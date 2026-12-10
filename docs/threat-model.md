@@ -131,12 +131,14 @@ Pictures over 20 MiB are scrubbed in the browser and the Worker trusts the flag 
 | Zip caps (25 MiB, 500 members, no zip64), safe paths | `crates/worker/js/packages-zip.mjs`, `crates/worker/js/packages-check.mjs` (`safePath`) | `tools/worker-test/packages-zip-js.test.mjs` "a zip that breaks a rule is refused..." |
 | A signed zip pins its key | `crates/worker/js/packages-zip.mjs` | `tools/worker-test/packages-zip-js.test.mjs` "a signed zip pins its key..." |
 | Files served sandboxed from `/_pkg/` | `crates/worker/js/packages.mjs` | `tools/worker-test/packages-js.test.mjs` (header pinned) |
+| Pushed theme files under `/_theme/` served with `Content-Security-Policy: sandbox` (an `.html` or `.svg` opened directly gets no script on the site's origin) | `scripts/assemble-assets` (the `_headers` rule) | `tools/worker-test/theme.test.mjs` "the page renders with the pushed theme and its assets" |
 | CLI theme push refuses secrets and unsafe names | `crates/cli` (`blog theme check`) | `crates/cli` theme tests |
 
 An installed theme or plugin is trusted code: its scripts run on reader pages with the site's
 origin, and so with the owner's power while they are signed in (it can edit or delete posts or invite accounts). The owner decides what to install; plumblog checks the package, not its intent. A signature only shows the same author as the previous version. The admin says so before the upload dialog opens. Pushed
-themes' static files under `/_theme/` are served by Cloudflare with only the `_headers` rules:
-#674.
+themes' static files under `/_theme/` are served by Cloudflare with the `_headers` rules, which
+include the sandbox. A theme's own scripts, loaded by its pages, still run: the sandbox only
+changes a file opened on its own.
 
 ### Update path
 
@@ -209,6 +211,4 @@ trusted browsers. The file is not encrypted: #676.
 
 Each is an open issue; close it with a control and a test, then move the row above.
 
-- #674: a pushed theme's `/_theme/` files (an `.html` or `.svg` among them) are served on the
-  site's origin with no sandbox CSP, unlike `/_pkg/`.
 - #676: backups are plain SQL; a copy that leaves the owner's machine exposes password hashes.

@@ -1,0 +1,1 @@
+- Files of a pushed theme that are opened on their own (an `.html` or `.svg` under `/_theme/`) are now served sandboxed, like package files, so they cannot run script on your site's address. The theme's own pages and scripts work as before.
