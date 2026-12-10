@@ -7,7 +7,7 @@ use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, SeriesId, TagId, UserId};
 
 use super::super::{MemoryStore, State, count};
-use super::{cover_of, date_key, grouped, link, listed, representatives};
+use super::{author_of, cover_of, date_key, grouped, link, listed, representatives};
 use crate::{
     Media, Post, PostKind, PostStatus, PostSummary, READER_MAX_OFFSET, READER_SITEMAP_MAX,
     ReaderAuthor, ReaderFilter, ReaderIndexPresence, ReaderLink, ReaderNeighbours, ReaderPage,
@@ -69,6 +69,7 @@ impl ReaderStore for MemoryStore {
                     post: PostSummary::from(p),
                     tags: s.reader_tags_of(p),
                     cover: cover_of(s, p),
+                    author: author_of(s, p),
                 })
                 .collect();
             ReaderPage {

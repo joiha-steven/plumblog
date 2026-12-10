@@ -449,6 +449,7 @@ impl Theme {
                 .map(|t| PrimaryTagData::of(t, sections)),
             initial: crate::data::initial(&post.title),
             versions: self.lang_labels(post, date_lang),
+            author: post.author.as_ref(),
         }
     }
 
