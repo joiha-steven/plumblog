@@ -331,13 +331,16 @@ export function diff(before, after, added = {}) {
 
 /**
  * Where the release before had no packages (no "site packages" object), the lines saying one
- * appeared after: an active theme or plugin package, or a package row. Empty when none did.
+ * appeared after: the object missing, with a field more, or set; or a package row. Empty when none did.
  */
 export function packagesAppeared(before, after) {
   if ("site packages" in before) return [];
   const site = after["site packages"];
   const lines = [];
-  if (site && (site.label !== "" || site.theme_package !== null || site.plugin_packages !== null)) lines.push(`site packages: ${JSON.stringify(site)}`);
+  // The newer schema always has the object, exactly empty: no field more, none set.
+  const empty = { label: "", theme_package: null, plugin_packages: null };
+  if (!site) lines.push("site packages: missing after");
+  else if (JSON.stringify(Object.entries(site).sort()) !== JSON.stringify(Object.entries(empty).sort())) lines.push(`site packages: ${JSON.stringify(site)}`);
   for (const key of Object.keys(after)) if (key.startsWith("package ")) lines.push(`${key}: new after`);
   return lines;
 }
