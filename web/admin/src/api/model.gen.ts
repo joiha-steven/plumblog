@@ -95,6 +95,8 @@ export const ERROR_CODES = [
   "setup.secret_weak",
   "section.limit_reached",
   "backup.failed",
+  "stats.job_failed",
+  "package_updates.failed",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
