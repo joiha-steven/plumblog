@@ -87,7 +87,7 @@ main{padding-top:clamp(1.5rem, 4vw, 2.75rem)}
 .list-title{margin:0 0 1.25rem;padding-bottom:.75rem;border-bottom:3px solid var(--c-text);font-size:clamp(2.2rem, 1.2rem + 4vw, 3.75rem);line-height:1.02}
 .list-desc, .search-count{font-family:var(--ty-font)}
 .older{position:relative;align-items:center;margin-top:2rem;padding-top:.5rem}
-.older .folio{margin-inline:auto;font:500 var(--t-xs)/1.2 var(--label);letter-spacing:.04em;font-feature-settings:"tnum";color:var(--c-text-2)}
+.older:has(.folio){display:grid;grid-template-columns:1fr auto 1fr}.older:has(.folio)>*{grid-row:1}.older:has(.folio) a[rel="prev"]{grid-column:1;justify-self:start}.older:has(.folio) a[rel="next"]{grid-column:3;justify-self:end;margin:0}.older .folio{grid-column:2;margin:0;font:500 var(--t-xs)/1.2 var(--label);letter-spacing:.04em;font-feature-settings:"tnum";color:var(--c-text-2)}
 .kicker .flag{margin-inline-end:.6em;padding:.15em .5em;background:var(--c-accent);color:var(--c-on-accent)}
 .older::before { content: ""; position: absolute; inset: 0 var(--s-3) auto; height: 3px; background: var(--c-text); } /* the rule on the content edges; the links' padding stays outside it */
 .site-foot::before{height:4px;background:var(--c-text)}
