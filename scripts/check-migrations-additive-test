@@ -8,10 +8,15 @@ fail() { echo "check-migrations-additive-test: FAIL: $1" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# expect PASS|FAIL SQL [message] [allow JSON]: a folder holding 0100_x.sql with that SQL.
+# expect PASS|FAIL SQL [message] [allow JSON]: a folder holding 0001_base.sql (posts, media,
+# settings) and 0100_x.sql with that SQL.
 expect() {
   rm -rf "$tmp/m"
   mkdir -p "$tmp/m"
+  # The tables a released Worker reads: made by an earlier file, so never this file's own.
+  printf '%s\n' "CREATE TABLE posts (id INTEGER PRIMARY KEY, slug TEXT, title TEXT, author_id INTEGER);
+CREATE TABLE media (id INTEGER PRIMARY KEY, uploaded_by INTEGER);
+CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT);" > "$tmp/m/0001_base.sql"
   printf '%s\n' "$2" > "$tmp/m/0100_x.sql"
   local allow='{"allow": []}'
   [ -n "${4:-}" ] && allow=$4
@@ -48,6 +53,27 @@ expect FAIL "CREATE UNIQUE INDEX IF NOT EXISTS posts_title ON posts (title);" "u
 expect FAIL "ALTER TABLE media ADD COLUMN s INTEGER NOT NULL DEFAULT 0; CREATE UNIQUE INDEX m ON media (uploaded_by, s);" "unique index m on media"
 expect FAIL "CREATE TRIGGER no_x BEFORE INSERT ON posts WHEN NEW.slug = 'x' BEGIN SELECT RAISE(ABORT, 'no'); END;" "raising trigger no_x on posts"
 expect FAIL "DROP TABLE posts;" "the previous release's Worker"
+
+# A table is this file's own only after its CREATE, and only if no earlier file made it (#687).
+expect FAIL "DROP TABLE posts; CREATE TABLE posts (id INTEGER);" "drop table posts"
+expect FAIL "ALTER TABLE posts RENAME TO posts_old; CREATE TABLE posts (id INTEGER NOT NULL); INSERT INTO posts SELECT id FROM posts_old;" "rename table posts"
+expect FAIL "CREATE TABLE IF NOT EXISTS posts (id INTEGER); CREATE UNIQUE INDEX p_t ON posts (title);" "unique index p_t on posts"
+expect FAIL "CREATE TABLE IF NOT EXISTS posts (id INTEGER); CREATE TRIGGER t BEFORE INSERT ON posts BEGIN SELECT RAISE(ABORT, 'x'); END;" "raising trigger t on posts"
+expect FAIL "CREATE UNIQUE INDEX n ON fresh (k); CREATE TABLE fresh (k TEXT);" "unique index n on fresh"
+# A NOT NULL column with no default refuses every INSERT of the previous Worker.
+expect FAIL "ALTER TABLE posts ADD COLUMN must TEXT NOT NULL;" "not null column posts.must without default"
+expect PASS "ALTER TABLE posts ADD COLUMN must TEXT NOT NULL DEFAULT '';"
+expect PASS "CREATE TABLE t (id INTEGER); ALTER TABLE t ADD COLUMN must TEXT NOT NULL;"
+# Only a bare new column in the key exempts a unique index, not one in an expression or WHERE.
+expect FAIL "ALTER TABLE posts ADD COLUMN z TEXT; CREATE UNIQUE INDEX u ON posts (title) WHERE z IS NULL;" "unique index u on posts"
+expect FAIL "ALTER TABLE posts ADD COLUMN z TEXT; CREATE UNIQUE INDEX u ON posts (coalesce(z, ''), title);" "unique index u on posts"
+expect PASS "ALTER TABLE posts ADD COLUMN z TEXT; CREATE UNIQUE INDEX u ON posts (title, z DESC);"
+# A trigger body ends at its own END, not a CASE's.
+expect FAIL "CREATE TRIGGER c BEFORE UPDATE ON posts BEGIN SELECT CASE WHEN 1 THEN 1 END; SELECT RAISE(ABORT, 'no'); END;" "raising trigger c on posts"
+expect PASS "CREATE TRIGGER c AFTER UPDATE ON posts BEGIN SELECT CASE WHEN 1 THEN 1 END; END; ALTER TABLE posts ADD COLUMN q TEXT;"
+# A comment is a space, and a quoted identifier is a name, never the start of a string.
+expect FAIL "DROP/**/TABLE posts;" "drop table posts"
+expect FAIL "UPDATE settings SET \"it's\" = 1; DROP TABLE posts;" "drop table posts"
 
 # The allow file: a matching entry with a why passes; a stale or why-less one fails.
 expect PASS "DROP TABLE posts;" "" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": "a test"}]}'

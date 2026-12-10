@@ -8,14 +8,21 @@ the new schema. ARCHITECTURE said "add, never drop, rename or narrow", but nothi
 and no test runs the previous Worker on this tree's migrations, so a dropped column would mean
 500s for the whole window with every test green.
 
-`scripts/check-migrations-additive` reads what each migration runs, ignoring comments and string
-literals, and refuses these:
+`scripts/check-migrations-additive` reads what each migration runs, statement by statement,
+ignoring comments and string literals, and refuses these:
 - dropping a table, view or column;
 - renaming a table or column;
+- adding a NOT NULL column with no default (every INSERT of the previous Worker would fail);
 - dropping an index or trigger that the same file does not create again;
-- adding a UNIQUE index, or a trigger that can RAISE, on a table the file did not create.
+- adding a UNIQUE index, or a trigger that can RAISE (read to the trigger's own END), on a table
+  that is not the file's own.
 
-A unique index keyed on a column the same file adds with no default passes. That column is NULL
+A table counts as the file's own only from its CREATE on, and only if no earlier file created
+it. So `DROP TABLE posts; CREATE TABLE posts ...` is still a drop, and `CREATE TABLE IF NOT
+EXISTS posts` exempts nothing.
+
+A unique index passes if its key holds, as a bare name, a column the same file adds with no
+default. That column is NULL
 in every row the previous Worker writes, and NULLs never collide. It matches by pattern, not by
 parsing SQL; its test covers each rule and the comment and string cases.
 
