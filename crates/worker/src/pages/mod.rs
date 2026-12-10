@@ -27,7 +27,7 @@ mod stored_toc;
 pub(crate) mod year;
 #[cfg(test)]
 use preview::PREVIEW_MARK;
-pub use preview::preview;
+pub use preview::{editor_type_css, preview};
 
 use crate::d1::D1Store;
 use crate::keys;
@@ -1166,6 +1166,15 @@ impl PostUrls {
         match &self.0 {
             Some((origin, default)) => format!("{origin}{}", routes::post_in(lang, default, slug)),
             None => format!("{UNSET_ORIGIN}/{lang}{}", routes::post(slug)),
+        }
+    }
+
+    /// The public origin's address for `path` (an admin screen such as `/admin/comments`).
+    #[must_use]
+    pub fn at(&self, path: &str) -> String {
+        match &self.0 {
+            Some((origin, _)) => format!("{origin}{path}"),
+            None => format!("{UNSET_ORIGIN}{path}"),
         }
     }
 }

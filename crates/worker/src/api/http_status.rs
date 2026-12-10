@@ -34,6 +34,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::ReauthRequired
         | ErrorCode::CommentsClosed
         | ErrorCode::DemoReadOnly
+        | ErrorCode::UpdateAdminDisabled
         | ErrorCode::CommentCheckFailed => 403,
         ErrorCode::PostNotFound
         | ErrorCode::UserNotFound

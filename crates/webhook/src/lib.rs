@@ -4,6 +4,7 @@
 //! `plumblog_store`. Nothing here reads a clock or does I/O on its own.
 
 mod b64;
+mod comments;
 mod deliver;
 mod event;
 mod payload;
@@ -15,8 +16,9 @@ pub mod ssrf;
 mod tests;
 mod transition;
 
+pub use comments::{NOTICE_ITEMS, NOTICE_WINDOW, PendingItem, plan as plan_comment_notices};
 pub use deliver::{
-    Created, DELIVERY_JOB, PRUNE_JOB, Run, Sender, create_webhook, enqueue, new_deliveries,
+    Birth, Created, DELIVERY_JOB, PRUNE_JOB, Run, Sender, create_webhook, enqueue, new_deliveries,
     prune_job, prune_passes, rotate_secret,
 };
 pub use event::{WebhookEvent, events_column, wants};

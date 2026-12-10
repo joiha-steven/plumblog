@@ -184,16 +184,21 @@ const EDITOR_TYPE: &str = "/admin/editor-type.css";
 async fn editor_type(req: &Request, env: &Env) -> Result<Response> {
     let css = match env.d1("DB") {
         Ok(d1) => {
-            crate::theme_package::prepare(env, &D1Store::new(d1)).await;
-            crate::theme_runtime::current()
-                .map(|t| t.editor_css().to_owned())
-                .unwrap_or_default()
+            let store = D1Store::new(d1);
+            crate::theme_package::prepare(env, &store).await;
+            let db = crate::pages::db_source(&store);
+            crate::pages::editor_type_css(&db).await
         }
         Err(e) => {
             worker::console_error!("admin: D1 binding DB for the editor's type: {e}");
             String::new()
         }
     };
+    // The variables come first, in a sheet the frame waits for; the font rules (`?faces`) are linked
+    // after the first paint, so no font is on the paint's path. They swap in (the frame is drawn in the
+    // metric-matched fallback, so lines break alike): the engine's `optional` would keep a face that
+    // lands after its first use out for good.
+    let css = editor_part(&css, req.url()?.query_pairs().any(|(k, _)| k == "faces"));
     // FNV-1a of the bytes: a name for this exact sheet, not a secret.
     let hash = css.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -208,6 +213,22 @@ async fn editor_type(req: &Request, env: &Env) -> Result<Response> {
     }
     h.set("content-type", "text/css; charset=utf-8")?;
     Ok(Response::ok(css)?.with_headers(h))
+}
+
+/// The sheet's font rules (`faces`, with `font-display: swap`) or everything else.
+/// The first part ends with `--ed-faces` when there are font rules to link, so a theme whose
+/// fonts the admin ships (Writer) asks for nothing more.
+fn editor_part(css: &str, faces: bool) -> String {
+    let has_faces = css.contains("@font-face");
+    let mut out: String = css
+        .split_inclusive('}')
+        .filter(|rule| rule.trim_start().starts_with("@font-face") == faces)
+        .map(|rule| rule.replace("font-display:optional", "font-display:swap"))
+        .collect();
+    if has_faces && !faces {
+        out.push_str(":root{--ed-faces:1}");
+    }
+    out
 }
 
 /// iOS reads no manifest and no SVG for its home screen. A static asset (scripts/assemble-assets).

@@ -1,3 +1,4 @@
+import { afterPaint } from "../ui";
 /**
  * The active theme's type for the editor: the Worker's /admin/editor-type.css (variables and font
  * rules rebuilt from checked values) as a stylesheet after the admin's own, whose defaults it
@@ -65,7 +66,24 @@ export function startEditorType(boot = false, live: () => boolean = () => true):
     // A link that is no longer the newest says nothing: the newest one answers for the editor.
     setTimeout(() => waiting.has(link) && (link === latest ? fail("no answer in 3 s") : settle(link, true)), 3000);
     document.head.append(link);
-  });
+  }).then(() => afterPaint(faces));
+}
+
+/**
+ * The theme's font rules, after the first paint (see the Worker's `editor_part`): never on the paint's path.
+ * The last open's link stays until the new one has loaded (a failed one, offline, leaves it), so the
+ * type never falls back in between; no font rules in the sheet: the old link goes.
+ */
+export function faces(): void {
+  const old = [...document.querySelectorAll("link[data-editor-faces]")];
+  if (!globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue("--ed-faces")) return old.forEach((l) => l.remove());
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.setAttribute("data-editor-faces", "");
+  link.href = "/admin/editor-type.css?faces";
+  link.onload = () => old.forEach((l) => l.remove());
+  link.onerror = () => link.remove();
+  document.head.append(link);
 }
 
 /** What the editor waits for; a start of its own (the route's has not run yet) is for the same open, so `live` is passed on. */

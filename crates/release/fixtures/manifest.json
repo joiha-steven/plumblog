@@ -4289,6 +4289,17 @@
     },
     {
       "expect": {
+        "count": 3,
+        "sha256": "8201d52aadb11d3aff16ace99d1fc77c8a5e3c8758e12c56dc497a70a2db4f0b"
+      },
+      "input": {
+        "migration": "0043_comment_notices.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0043_comment_notices.sql"
+    },
+    {
+      "expect": {
         "count": 6,
         "sha256": "f2271388b466362a3ce4283a786b459744fda4a6aba656ff1426f8c0092a338e"
       },

@@ -140,6 +140,7 @@ CREATE INDEX comments_reply_to ON comments (reply_to_id) WHERE reply_to_id IS NO
 CREATE INDEX post_tags_order ON post_tags (post_id, position, tag_id);
 CREATE INDEX tags_section ON tags (section_order, id)
   WHERE section_order IS NOT NULL;
+CREATE INDEX comments_pending_id ON comments (id) WHERE status = 'pending';
 CREATE VIEW listing_langs (v) AS
   SELECT CASE WHEN typeof(x) = 'text' AND x NOT GLOB '*[^a-z0-9-]*' AND x NOT GLOB '*--*'
       AND x NOT GLOB '-*' AND x NOT GLOB '*-'
@@ -1362,11 +1363,11 @@ BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
--- sequence "d1_migrations" 41
+-- sequence "d1_migrations" 42
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 41
+-- rows "d1_migrations" 42
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0

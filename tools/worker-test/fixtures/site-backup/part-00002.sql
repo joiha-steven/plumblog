@@ -1,5 +1,5 @@
 INSERT INTO "site" ("id", "content_version", "theme_package", "plugin_packages", "version_mark", "next_due_at") VALUES
-(1,44,NULL,NULL,'1 2026-12-10 08:52:12.679',NULL);
+(1,44,NULL,NULL,'1 2026-12-10 17:43:36.561',NULL);
 INSERT INTO "users" ("id", "login", "slug", "display_name", "bio", "role", "password_hash", "disabled_at", "created_at", "updated_at") VALUES
 (1,'sample','sample','Sample','','owner',NULL,NULL,0,0);
 INSERT INTO "tags" ("id", "slug", "name", "sort_key", "section_order") VALUES
@@ -17,9 +17,9 @@ INSERT INTO "posts" ("id", "kind", "translation_group", "lang", "slug", "status"
 <h2 id="what-small-means">What small means</h2>
 <p>Small is not the same as minimal. A small tool can have a lot inside it, as long as the part you touch every day is quiet. Here is the test I use:</p>
 <ul>
-<li>It starts in under a second.</li>
-<li>I can explain what it does in one sentence.</li>
-<li>Leaving it is a copy, not a project.</li>
+<li dir="auto">It starts in under a second.</li>
+<li dir="auto">I can explain what it does in one sentence.</li>
+<li dir="auto">Leaving it is a copy, not a project.</li>
 </ul>
 <p>The last point matters most. If my words live in files I can read without the tool, I can stay because I want to, not because I have to.</p>
 ','[{"level":2,"id":"what-small-means","text":"What small means"}]','A blog needs a place to write, a place to read, and nothing that gets in between.',0,1,1,0,NULL,NULL,NULL,1795176000000,1795176000000,1,NULL,0,NULL),
@@ -30,12 +30,12 @@ INSERT INTO "posts" ("id", "kind", "translation_group", "lang", "slug", "status"
 <p>Body text wants more space between lines than headings do. Languages with stacked accents, like Vietnamese, need a little more again, or the marks collide with the line above. Phones make this worse, since the text is already small.<sup class="fnref" id="fnref-1-2"><a href="#fn-1" role="doc-noteref">1</a></sup></p>
 <div class="table"><table>
 <thead>
-<tr><th scope="col">Setting</th><th scope="col">Body</th><th scope="col">Headings</th></tr>
+<tr><th scope="col" dir="auto">Setting</th><th scope="col" dir="auto">Body</th><th scope="col" dir="auto">Headings</th></tr>
 </thead>
 <tbody>
-<tr><td>Line height</td><td>1.7</td><td>1.2</td></tr>
-<tr><td>Size on phones</td><td>17 px</td><td>30 px</td></tr>
-<tr><td>Size on desktops</td><td>19 px</td><td>38 px</td></tr>
+<tr><td dir="auto">Line height</td><td dir="auto">1.7</td><td dir="auto">1.2</td></tr>
+<tr><td dir="auto">Size on phones</td><td dir="auto">17 px</td><td dir="auto">30 px</td></tr>
+<tr><td dir="auto">Size on desktops</td><td dir="auto">19 px</td><td dir="auto">38 px</td></tr>
 </tbody>
 </table></div>
 <h2 id="contrast">Contrast</h2>
@@ -45,9 +45,9 @@ INSERT INTO "posts" ("id", "kind", "translation_group", "lang", "slug", "status"
 </blockquote>
 <section class="footnotes" role="doc-endnotes">
 <ol>
-<li id="fn-1"><p>Pinch to zoom is a sign the page was designed for a different screen. <a class="fnback" href="#fnref-1" role="doc-backlink">&#8617;&#xFE0E;</a></p>
+<li id="fn-1" dir="auto"><p>Pinch to zoom is a sign the page was designed for a different screen. <a class="fnback" href="#fnref-1" role="doc-backlink">&#8617;&#xFE0E;</a></p>
 </li>
-<li id="fn-2"><p>Pure white on pure black also blooms on bright screens. <a class="fnback" href="#fnref-2" role="doc-backlink">&#8617;&#xFE0E;</a></p>
+<li id="fn-2" dir="auto"><p>Pure white on pure black also blooms on bright screens. <a class="fnback" href="#fnref-2" role="doc-backlink">&#8617;&#xFE0E;</a></p>
 </li>
 </ol>
 </section>
@@ -189,9 +189,9 @@ INSERT INTO "posts" ("id", "kind", "translation_group", "lang", "slug", "status"
 (5,'post',5,'en','notes-in-plain-text','published',NULL,1777809600000,1,'Notes in plain text','','<p>I keep notes as plain text files in one folder. Search is fast, backups are a copy, and every editor I have ever used can open them.</p>
 <p>The only structure is the file name: a date, then a few words. After eight years there are a few thousand files, and finding one still takes a second.</p>
 <ol>
-<li>One folder, no subfolders.</li>
-<li>Date first, so the list sorts itself.</li>
-<li>Links between notes are just file names.</li>
+<li dir="auto">One folder, no subfolders.</li>
+<li dir="auto">Date first, so the list sorts itself.</li>
+<li dir="auto">Links between notes are just file names.</li>
 </ol>
 ','[]','I keep notes as plain text files in one folder. Search is fast, backups are a copy, and every editor I have ever used can open them. The only structure is the file name: a date, then a few words. After eight years there are a few thousand files, and finding one still takes a…',0,1,0,0,NULL,NULL,NULL,1777809600000,1777809600000,1,NULL,1,NULL),
 (6,'post',6,'en','slow-mornings','published',NULL,1770811200000,1,'Slow mornings','','<p>For a month I tried writing before opening anything with a screen of notifications. The first week was hard. By the third, the first hour of the day felt longer, in a good way.</p>

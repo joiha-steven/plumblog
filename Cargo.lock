@@ -737,6 +737,7 @@ dependencies = [
 name = "plumblog-webhook"
 version = "0.1.1"
 dependencies = [
+ "plumblog-comments",
  "plumblog-model",
  "plumblog-store",
  "plumblog-syslog",

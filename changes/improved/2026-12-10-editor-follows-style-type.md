@@ -1,0 +1,1 @@
+- The editor's writing column now takes the type of the style you picked: with Spring's Book style you write in the same serif readers see, not in Inter.

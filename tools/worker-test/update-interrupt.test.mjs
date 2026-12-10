@@ -31,7 +31,8 @@ const seedSql = (url) => `INSERT INTO settings (key, value_json, updated_at) VAL
   ('origin', ${sq(JSON.stringify(url))}, ${T}),
   ('setup_code_hash', ${sq(JSON.stringify(createHash("sha256").update(CODE).digest("hex")))}, ${T}),
   ('setup_code_expires_at', '${T + 86_400_000}', ${T}),
-  ('turnstile_site_key', '"1x00000000000000000000AA"', ${T})
+  ('turnstile_site_key', '"1x00000000000000000000AA"', ${T}),
+  ('admin_updates', 'true', ${T})
   ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`;
 // A Cloudflare token as the owner pastes it (test value, accepted only by the fake).
 const CF_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;

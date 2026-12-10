@@ -10,7 +10,7 @@
 
 use plumblog_model::{Error, ErrorCode, PostId};
 use plumblog_syslog::{EventKind, Scope, request_id};
-use plumblog_webhook::{Policy, Sender, WebhookEvent, create_webhook, enqueue};
+use plumblog_webhook::{Birth, Policy, Sender, WebhookEvent, create_webhook, enqueue};
 use worker::{Context, Env, Request, Response, Result, console_error};
 
 use super::{Fetch, WebCrypto, delivery_limit, now_ms, policy, post_info};
@@ -145,6 +145,10 @@ async fn create(
             None
         }
     };
+    let cursor = match super::start_cursor(store, events).await {
+        Ok(c) => c,
+        Err(e) => return fail(500, &e),
+    };
     match create_webhook(
         store,
         &WebCrypto,
@@ -152,7 +156,10 @@ async fn create(
         target,
         events,
         pol,
-        now_ms(),
+        Birth {
+            now_ms: now_ms(),
+            comment_cursor: cursor,
+        },
     )
     .await
     {

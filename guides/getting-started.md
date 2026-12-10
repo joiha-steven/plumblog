@@ -38,7 +38,7 @@ are built into `blog`, so they always match the version you run; read them again
 | Daily caps, cost of a language change | `limits` |
 | Change the look | `theme` |
 | Turn on plugins, custom CSS or HTML; write one | `plugin`, `plugin-writing`, `options` (CLI) |
-| Readers and views | `analytics` |
+| Readers and views; comments waiting for review | `analytics`, `comments` |
 | PDFs and other files; strip photo metadata | `media-files`, `media-clean` |
 | Back up and schedule backups | `backup` |
 | Restore the database or media | `restore` |

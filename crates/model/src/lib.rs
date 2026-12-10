@@ -264,6 +264,9 @@ stable_codes! {
         UpdateCannotRollback => "update.cannot_rollback",
         UpdateProbeRefused => "update.probe_refused",
         UpdateRollbackFirst => "update.rollback_first",
+        // The owner's switch "Allow updates from the admin" is off (`api::ADMIN_UPDATES_SETTING`):
+        // a start, or storing the token, is refused until it is turned on in Settings > Update.
+        UpdateAdminDisabled => "update.admin_disabled",
         SetupSecretWeak => "setup.secret_weak",
         // The site already has `plumblog_store::MAX_SECTIONS` sections (tags flagged as
         // sections): unflag one first. Nothing was saved.
@@ -726,6 +729,7 @@ mod tests {
         (ErrorCode::UpdateCannotRollback, "update.cannot_rollback"),
         (ErrorCode::UpdateProbeRefused, "update.probe_refused"),
         (ErrorCode::UpdateRollbackFirst, "update.rollback_first"),
+        (ErrorCode::UpdateAdminDisabled, "update.admin_disabled"),
         (ErrorCode::SetupSecretWeak, "setup.secret_weak"),
         (ErrorCode::SectionLimit, "section.limit_reached"),
         (ErrorCode::BackupFailed, "backup.failed"),

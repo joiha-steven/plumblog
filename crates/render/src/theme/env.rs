@@ -311,6 +311,43 @@ pub(super) fn raw_values(
         .collect()
 }
 
+/// A toggle that is on may swap the font set (`system_fonts`): its key, `+toggle:true`, rides
+/// after the picked style's.
+fn toggled_fonts(
+    shared: &Shared,
+    fonts: Option<String>,
+    values: &BTreeMap<String, Json>,
+) -> Option<String> {
+    let on = shared
+        .schema
+        .decls
+        .iter()
+        .filter(|(k, d)| d.kind == FieldType::Toggle && values[*k].as_bool() == Some(true))
+        .map(|(t, _)| format!("+{t}:true"))
+        .find(|k| shared.style_fonts.contains_key(k));
+    match on {
+        Some(k) => Some(format!("{}{k}", fonts.unwrap_or_default())),
+        None => fonts,
+    }
+}
+
+/// The font rules and the variable blocks of a look's type: the picked style's (else the theme's),
+/// and a toggle's font tokens after them, which replace the style's font files.
+fn type_css(shared: &Shared, key: Option<&str>) -> (String, String) {
+    let (style, over) = split_key(key);
+    let own = style.and_then(|k| shared.style_fonts.get(k));
+    let over = over.and_then(|k| shared.style_fonts.get(k));
+    let faces = if over.is_some() {
+        ""
+    } else {
+        faces_of(own, &shared.faces_css)
+    };
+    (
+        faces.to_owned(),
+        format!("{}{}", vars_of(own), vars_of(over)),
+    )
+}
+
 /// Applies stored values: options, color tokens, the chosen style, enabled plugins.
 pub(super) fn look(
     shared: &Shared,
@@ -321,8 +358,7 @@ pub(super) fn look(
     let (values, mut problems) = shared.schema.resolve(&owner, stored);
 
     let (mut colors, s, st) = (shared.colors.clone(), &shared.schema, &shared.styles);
-    let mut styles = Vec::new();
-    let mut sheets = Vec::new();
+    let (mut styles, mut sheets) = (Vec::new(), Vec::new());
     let (mut sizes, mut fonts) = (None, None);
     for (key, decl) in &shared.schema.decls {
         match decl.kind {
@@ -360,6 +396,7 @@ pub(super) fn look(
             _ => {}
         }
     }
+    let fonts = toggled_fonts(shared, fonts, &values);
 
     let mut active = Vec::new();
     let mut plugin_css = String::new();
@@ -398,8 +435,8 @@ pub(super) fn look(
     // Same order as ever: fonts, one block of tokens (`light-dark()` lets `color-scheme`
     // switch the palette; docs/ARCHITECTURE.md, renderer contract), the theme, its style,
     // then plugins.
-    let own = fonts.as_deref().and_then(|k| shared.style_fonts.get(k));
-    let mut css = faces_of(own, &shared.faces_css).to_owned();
+    let (faces, vars) = type_css(shared, fonts.as_deref());
+    let mut css = faces;
     css.push_str(":root{");
     for (k, light) in &colors.light {
         let dark = &colors.dark[k];
@@ -408,7 +445,7 @@ pub(super) fn look(
     }
     css.push('}');
     css.push_str(&shared.style_css);
-    css.push_str(vars_of(own));
+    css.push_str(&vars);
     for path in styles {
         css.push_str(&shared.styles[path]);
     }
