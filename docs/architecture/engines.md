@@ -98,3 +98,6 @@ only. The editor, title and column carry the post's `lang`, so the script's own 
 **The editor follows the picked style.** `/admin/editor-type.css` is built for the theme as the site configured it (`pages::editor_type_css`: the stored options, as a reader page gets them).
 A style with its own `[typography.styles...]` table gives the writing column its type (`fonts.by_style[<option>:<value>]` carries `vars_css` and `editor_baked`, `Theme::editor_css` picks it), so Book's writer sees the serif, and Writer gets the theme's own again.
 The sheet's ETag is its bytes, so a style switch shows at the next open.
+
+**Editor parity is tested in a browser.** `tools/worker-test/type-parity.test.mjs` opens the specimen's text in the real admin and on the reader's page, for each Spring style with the switch off and on, at 375, 768 and 1440. It compares the computed family, weight, size and line height of p, h1 to h3, quote, list item, code and caption, and a paragraph's width.
+What a style's own CSS does beyond the engine's tokens (Book's chapter size, Magazine's pull quote) is listed in `BEYOND_ENGINE` there; an entry that stops differing must be removed.

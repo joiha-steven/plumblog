@@ -1,0 +1,1 @@
+- The editor now sets headings, inline code and captions at the same sizes and line heights as the published page, and a browser test compares the editor with the reader for every Spring style.
