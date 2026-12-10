@@ -4289,6 +4289,17 @@
     },
     {
       "expect": {
+        "count": 6,
+        "sha256": "f2271388b466362a3ce4283a786b459744fda4a6aba656ff1426f8c0092a338e"
+      },
+      "input": {
+        "migration": "0044_weekly_backup_state.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0044_weekly_backup_state.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",
