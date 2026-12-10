@@ -81,7 +81,7 @@ img, video { max-width: 100%; height: auto; }
 /* The separator hangs in the gap before its item and is clipped at the line's start, so a line
    that wraps begins with its item (the clip leaves room above and below for focus rings and the 44px tap areas). */
 .meta { --sep: 1.3em; margin: 0; font-size: var(--t-sm); color: var(--c-text-2); font-feature-settings: var(--features), "tnum"; clip-path: inset(-3rem -3px); }
-.meta > * { position: relative; }
+.meta > * { position: relative; unicode-bidi: plaintext; } /* each item is its own bidi run that reads in its own direction: a Latin date next to an Arabic label must not merge into one run and swap the separator's side */
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only; after the meta rule above, which would make it relative */
 .meta.series, .comment .meta { --sep: 0px; }
 .comment .meta > * + *::before { content: none; } /* the core thread sheet spaces the meta items itself */
@@ -152,11 +152,11 @@ span.lang-chips { display: inline-flex; margin: 0; }
 .menu-panel [aria-current] { color: var(--c-text); background: var(--key); box-shadow: var(--selected); }
 /* Languages: a submenu row that shows the current language and opens in place. */
 .menu-sub > summary { list-style: none; cursor: pointer; }
-.menu-now { margin-left: auto; color: var(--c-text-2); }
+.menu-now { margin-inline-start: auto; color: var(--c-text-2); }
 .menu-sub > summary::after { content: ""; flex: none; width: .45em; height: .45em; margin: 0 .15em 0 0; border: solid var(--c-text-2); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--state); }
 .menu-sub[open] > summary::after { transform: rotate(45deg); }
 /* Children keep the parent rows' box edges; only their text steps in, as admin nav children do. */
-.menu-sub .langs > a, .menu-sub .langs > span { padding-left: calc(var(--s-3) + var(--s-4)); }
+.menu-sub .langs > a, .menu-sub .langs > span { padding-inline-start: calc(var(--s-3) + var(--s-4)); }
 /* Inside the panel the ring is drawn inside the row, so it never meets the panel's edge. */
 .menu-panel a:focus-visible, .menu-sub > summary:focus-visible { outline-offset: -2px; }
 .menu-sub .langs > * { color: var(--c-text-2); }
@@ -179,6 +179,23 @@ h1 { font-size: var(--t-xl); line-height: 1.12; letter-spacing: -.025em; }
 p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 var(--space); }
 .excerpt { text-wrap: pretty; }
 
+/* Right-to-left pages. Text from the author takes its own direction: the elements named below and
+   the post body's blocks (rendered by the core, no dir) use plaintext, so a Latin paragraph in an
+   Arabic post reads left to right with its punctuation at the right end. List items keep the list's
+   direction and native markers: a marker cannot follow an item's own direction (the core has to
+   write dir="auto" on each <li>: #746). */
+/* Say `start` on the element itself: Safari resolves an inherited `start` with the parent's direction, not the element's own (dir="auto"). Centred text (the Book title page) is left alone. */
+:is(h1, .entry-title, .excerpt, .standfirst, .foot-note, .intro, .kicker, .site-name, .list-title, .related-list a, .tags a, .byline) { unicode-bidi: plaintext; }
+.excerpt, .foot-note { text-align: start; }
+.prose :is(p, h2, h3, h4, h5, h6, figcaption, dt, dd, th, td) { unicode-bidi: plaintext; }
+/* Arabic system fonts have a small x-height next to Inter: a body line reads about two sizes
+   smaller than the Latin around it. The core's stacks name them ("Geeza Pro", "Noto Naskh Arabic"),
+   so a face of the same name scales the very font the stack reaches, for Arabic-script characters only. */
+@font-face { font-family: "Geeza Pro"; font-weight: 400; src: local("Geeza Pro Regular"), local("GeezaPro"), local("Geeza Pro"); size-adjust: 125%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Geeza Pro"; font-weight: 500 900; src: local("Geeza Pro Bold"), local("GeezaPro-Bold"); size-adjust: 125%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Noto Naskh Arabic"; font-weight: 400; src: local("Noto Naskh Arabic"); size-adjust: 125%; unicode-range: U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF; }
+.prose:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(he), :lang(yi)) { line-height: 1.85; }
+
 a { transition: color var(--state), text-decoration-color var(--state); }
 
 /* Lists: spacing and indent are the core's. */
@@ -187,8 +204,8 @@ a { transition: color var(--state), text-decoration-color var(--state); }
 .prose :is(ul, ol):dir(ltr) > li:dir(rtl), .prose :is(ul, ol):dir(rtl) > li:dir(ltr) { list-style-position: inside; }
 
 /* Task lists: a drawn box in the theme's language, not the browser's. */
-.prose li:has(> label > input[type="checkbox"]) { list-style: none; margin-left: -1.4em; }
-.prose li > ul > li:has(> label > input[type="checkbox"]) { margin-left: 0; } /* a nested task stays indented */
+.prose li:has(> label > input[type="checkbox"]) { list-style: none; margin-inline-start: -1.4em; }
+.prose li > ul > li:has(> label > input[type="checkbox"]) { margin-inline-start: 0; } /* a nested task stays indented */
 /* Centre the box on the first line; flex baseline would sit it on the baseline instead. */
 .prose label:has(> input[type="checkbox"]) { display: inline-flex; gap: .65em; align-items: flex-start; }
 .prose input[type="checkbox"] { appearance: none; -webkit-appearance: none; font: inherit; flex: none; display: inline-grid; place-content: center; width: 1.25em; height: 1.25em; margin: calc((var(--lh) - 1.25) * .5em) 0 0; border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-field); box-shadow: var(--inset); }
@@ -297,13 +314,13 @@ figcaption { margin-top: .7em; font-size: var(--t-sm); line-height: 1.55; color:
 .table { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: var(--t-sm); line-height: 1.55; font-feature-settings: var(--features), "tnum"; }
 .table table { margin: 0; }
-th, td { padding: .6em 1em .6em 0; border-bottom: 1px solid var(--c-border); text-align: left; vertical-align: top; }
+th, td { padding: .6em 0; padding-inline: 0 1em; border-bottom: 1px solid var(--c-border); text-align: start; vertical-align: top; }
 th { font-weight: var(--w-strong); border-bottom-color: var(--c-text); white-space: nowrap; }
 /* A table whose head corner is empty labels its rows: the corner keeps the head's line, and
    row headers stay bold but sit on the body's rules and wrap like data. */
 thead td { border-bottom-color: var(--c-text); }
 tbody th { border-bottom-color: var(--c-rule); white-space: normal; }
-td:last-child, th:last-child { padding-right: 0; }
+td:last-child, th:last-child { padding-inline-end: 0; }
 
 /* Post */
 .post-head { margin-bottom: 2.75em; }
@@ -345,10 +362,10 @@ td:last-child, th:last-child { padding-right: 0; }
 
 /* Footnotes: classic list at the bottom (no JS, print). */
 .footnotes { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--c-rule); }
-.footnotes ol { padding-left: 1.4em; }
+.footnotes ol { padding-inline-start: 1.4em; }
 .footnotes li { margin-block: .5em; }
 .footnotes p { margin: 0; }
-.fnback { text-decoration: none; margin-left: .3em; }
+.fnback { text-decoration: none; margin-inline-start: .3em; }
 
 /* Sidenotes (JS): inline toggle under the sentence on narrow screens... */
 .has-sidenotes .footnotes { display: none; }
@@ -358,7 +375,7 @@ td:last-child, th:last-child { padding-right: 0; }
 .fnref button:hover { background: var(--tint-hover); }
 .fnref button[aria-expanded="true"] { color: var(--c-text); background: var(--tint-press); }
 .sidenote { display: none; font-size: var(--t-sm); line-height: 1.55; color: var(--c-text-2); letter-spacing: 0; }
-.sidenote-n { font-weight: var(--w-strong); font-feature-settings: "tnum"; color: var(--c-accent); margin-right: .45em; }
+.sidenote-n { font-weight: var(--w-strong); font-feature-settings: "tnum"; color: var(--c-accent); margin-inline-end: .45em; }
 .sidenote.open { display: block; margin: .6em 0 .9em; padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); animation: rise var(--dur-2) var(--ease); }
 /* ...and in the right margin beside the line where wide screens have room. */
 @media (min-width: 76rem) {
@@ -366,7 +383,7 @@ td:last-child, th:last-child { padding-right: 0; }
   .has-sidenotes .fnref button { pointer-events: none; }
   /* A footnote cited again points at the note beside its first citation. */
   .has-sidenotes .fnref button.again { pointer-events: auto; }
-  .sidenote, .sidenote.open { display: block; float: right; clear: right; width: var(--sn-w); margin: .3em calc(-1 * (var(--sn-w) + 2.75rem)) .8em 0; padding: 0 0 0 .8em; border-left: 2px solid var(--c-rule); border-radius: 0; background: none; animation: none; font-size: calc(var(--fs) * .78); }
+  .sidenote, .sidenote.open { display: block; float: inline-end; clear: inline-end; width: var(--sn-w); margin: .3em 0 .8em; margin-inline: 0 calc(-1 * (var(--sn-w) + 2.75rem)); padding: 0; padding-inline-start: .8em; border-inline-start: 2px solid var(--c-rule); border-radius: 0; background: none; animation: none; font-size: calc(var(--fs) * .78); }
 }
 
 /* Home: shared pieces; each style lays out the list itself. */
@@ -441,8 +458,8 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .comment-form > .hint { margin: 0; }
 .form-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .6em 1em; margin: 0; }
 .hint { font-size: var(--t-sm); color: var(--c-text-2); }
-.notice { padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); border-left: 2px solid var(--c-text-2); }
-.notice.is-error { border-left-color: var(--c-accent); }
+.notice { padding: var(--s-3) var(--s-4); border-radius: var(--r-item); background: var(--c-surface); border-inline-start: 2px solid var(--c-text-2); }
+.notice.is-error { border-inline-start-color: var(--c-accent); }
 .comment-compose > .notice { margin: var(--comment-gap) 0; } /* a result line sits at the top of the form, off the thread above it */
 
 .posts { list-style: none; padding: 0; margin: 0; }
@@ -477,7 +494,7 @@ textarea.field { resize: vertical; line-height: 1.55; }
 
 /* --- reader: untranslated notice --- */
 /* 2px rule: the same literal .notice and .sidenote use; the file has no border-width token. */
-.untranslated { margin: 0 0 var(--s-5); padding-left: var(--s-3); border-left: 2px solid var(--c-rule); font-size: var(--t-sm); color: var(--c-text-2); }
+.untranslated { margin: 0 0 var(--s-5); padding-inline-start: var(--s-3); border-inline-start: 2px solid var(--c-rule); font-size: var(--t-sm); color: var(--c-text-2); }
 
 /* --- reader: table of contents --- */
 /* Block gap is 2.5em, the post header's own (running-text rhythm stays in em); control padding uses --s-*. */
@@ -487,10 +504,10 @@ textarea.field { resize: vertical; line-height: 1.55; }
 .toc { margin: 0 0 2.5em; font: var(--t-xs)/1.5 var(--ty-mono); letter-spacing: 0; color: var(--c-text-2); }
 .toc h2 { margin: 0 0 var(--s-2); font: inherit; color: var(--c-text); letter-spacing: 0; }
 .toc ol { margin: 0; padding: 0; list-style: none; }
-.toc > ol { border-left: 2px solid var(--c-rule); }
+.toc > ol { border-inline-start: 2px solid var(--c-rule); }
 .toc a { position: relative; display: flex; align-items: center; min-height: var(--ctl); padding: var(--s-1) var(--s-3); border-radius: 0 var(--r-item) var(--r-item) 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; transition: color var(--state), background-color var(--state), box-shadow var(--state), transform var(--state); }
-.toc ol ol a { padding-left: calc(var(--s-3) + var(--s-4)); }
-.toc a::before { content: ""; position: absolute; left: -2px; top: var(--s-1); bottom: var(--s-1); width: 2px; border-radius: 1px; background: transparent; transition: background-color var(--state); }
+.toc ol ol a { padding-inline-start: calc(var(--s-3) + var(--s-4)); }
+.toc a::before { content: ""; position: absolute; inset-inline-start: -2px; top: var(--s-1); bottom: var(--s-1); width: 2px; border-radius: 1px; background: transparent; transition: background-color var(--state); }
 .toc a:hover { color: var(--c-text); background: var(--tint-hover); }
 .toc a:hover::before, .toc a:focus-visible::before { background: var(--c-accent); }
 .toc a:active { background: var(--tint-press); box-shadow: var(--pressed); transform: translateY(var(--sink)); }

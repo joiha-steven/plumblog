@@ -54,7 +54,7 @@ blockquote { border-left-color: var(--c-border); color: var(--c-text-2); }
 @media (34rem < width < 64rem) { .posts > li > .lang-chips { margin-inline-start: calc(var(--date-w) + 1.25rem); } }
 /* Wide screens: the date column hangs in the margin so titles line up with post text. */
 @media (min-width: 64rem) {
-  .entry { margin-left: calc(-1 * (var(--date-w) + 1.25rem)); }
+  .entry { margin-inline-start: calc(-1 * (var(--date-w) + 1.25rem)); }
 }
 /* Phones: one column, date under the excerpt. A picture floats at the inline end: the title and
    excerpt run beside it and then under it at full width, so a short title leaves no gap and a long

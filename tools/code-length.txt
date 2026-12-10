@@ -4,14 +4,10 @@
 # "<lines> <path>" is a production file over 800 lines; "<lines> <path> <function>" a TS/JS function over 150.
 
 # Files
-909 crates/cli/src/backup.rs
 1280 crates/cli/src/dump.rs
 1381 crates/cli/src/main.rs
-1093 crates/cli/src/media_clean_run.rs
 # why: #450 restore refuses chained folder redirects before writing: the module and its call (+2; the check itself is in restore/redirects.rs).
 1553 crates/cli/src/restore.rs
-870 crates/cli/src/theme/check.rs
-826 crates/markdown/src/html.rs
 1876 crates/model/src/api.rs
 919 crates/model/src/image_strip.rs
 980 crates/model/src/image_strip/all.rs
