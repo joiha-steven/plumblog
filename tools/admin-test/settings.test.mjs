@@ -49,6 +49,7 @@ const out = await build({
     contents: `export { mountSettings, settingsNav } from ${JSON.stringify(src("settings.ts"))};
       export { loadExtra } from ${JSON.stringify(src("ui.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};
+      export { startEarly } from ${JSON.stringify(src("early.ts"))};
       export { imageOk, preview } from ${JSON.stringify(src("settings-image.ts"))};
       export { followSiteTitle } from ${JSON.stringify(src("settings-title.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
@@ -79,7 +80,7 @@ const USAGE = { used_bytes: Math.round(0.4 * GIB), limit_bytes: 2 * GIB, left_by
 
 /** `hold` makes writes wait for `release()`; `fail[key]` answers that key's write with an error; `reread` answers settings reads after the first. */
 let setupReads = 0;
-async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, setupFails = false, fail = {}, hold = false, role = "owner", section = undefined, setup = { turnstile: "ready", edit_minutes: 15, rate_count: 5, rate_minutes: 10 }, icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
+async function mount({ clean = 0, mod = m, settings = STORED, reread = null, offline: off = false, loadFails = false, setupFails = false, early = false, fail = {}, hold = false, role = "owner", section = undefined, setup = { turnstile: "ready", edit_minutes: 15, rate_count: 5, rate_minutes: 10 }, icons = { ok: true, value: ICONS_FRESH }, library = [], usage = USAGE, usageReads = null, plans = PLANS, areaFails = 0, generalFails = 0, zoneNames = null, zoneGate = null, putBlob = async () => ({ ok: true, value: undefined }) } = {}) {
   // `en` holds every key already, areas included: loading one adds nothing.
   mod.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async (_lang, area) => {
     // `areaFails`: that many loads of the editor's text fail first (a text file gone after a deploy, or offline).
@@ -97,6 +98,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
   });
   let offline = off;
   const calls = [];
+  const setupGets = [];
   const zoneReads = [];
   const cleanReads = [];
   const onces = [];
@@ -124,6 +126,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
         return clean === "fail" ? { ok: false, error: { code: "network", status: 0 } } : { ok: true, value: { left: clean } };
       }
       // `setupFails`: the first read of the Comments rules fails (the settings read itself is fine); Try again's read answers.
+      if (path === "/api/v1/comments/setup") setupGets.push(path);
       if (path === "/api/v1/comments/setup") return setupFails && setupReads++ === 0 ? { ok: false, error: { code: "internal", status: 500 } } : { ok: true, value: setup };
       calls.push({ method, path, body });
       if (method !== "GET") onces.push(once === true);
@@ -140,6 +143,8 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
   };
   const box = document.createElement("div");
   document.body.append(box);
+  // `early`: what main.ts does at boot for /admin/settings/comments, before the screen mounts.
+  if (early) mod.startEarly(api, ["/api/v1/settings", "/api/v1/comments/setup"]);
   mod.mountSettings(box, api, { role, offline: () => offline, section, head: document.createElement("div") });
   await tick();
   await tick();
@@ -157,7 +162,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
     await tick();
     await tick();
   };
-  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, zoneReads, cleanReads, onces, release, media: () => mediaCalls, drop: () => (offline = true), writes: () => calls.filter((c) => c.method !== "GET") };
+  return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, setupGets, zoneReads, cleanReads, onces, release, media: () => mediaCalls, drop: () => (offline = true), writes: () => calls.filter((c) => c.method !== "GET") };
 }
 
 test("shows the stored values, and the defaults for keys that are absent", async () => {
@@ -420,6 +425,25 @@ test("a failed read says so, and Try again draws the whole page: switch, six rul
   assert.ok(s.$("#set-site_comments"));
   assert.equal(s.box.querySelectorAll("dl.kv dt").length, 6);
   assert.ok(s.$("[aria-labelledby=set-comments-notify]"));
+});
+
+test("Comments asks for the settings and the rules once each, using the answers started at boot", async () => {
+  const s = await mountComments({ early: true });
+  assert.equal(s.setupGets.length, 1, "one GET /comments/setup (the boot one is the page's read)");
+  assert.equal(s.calls.filter((c) => c.method === "GET" && c.path === "/api/v1/settings").length, 1, "one GET /settings");
+  assert.ok(s.$("#set-site_comments"));
+  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 6);
+});
+
+test("a rate-limited or unknown refusal of the Comments switch says so, not that the value is invalid", async () => {
+  const lim = await mountComments({ fail: { site_comments: { code: "api.rate_limited", status: 429, retry_after: "30" } } });
+  flip(lim);
+  for (let i = 0; i < 4; i++) await tick();
+  assert.match(lim.$("#set-site_comments-err").textContent, /Wait 30 seconds/);
+  const oth = await mountComments({ fail: { site_comments: { code: "internal", status: 500 } } });
+  flip(oth);
+  for (let i = 0; i < 4; i++) await tick();
+  assert.match(oth.$("#set-site_comments-err").textContent, /\(internal\)/);
 });
 
 test("a failed Comments rules read says so, shows no switch, and Try again draws the whole page", async () => {

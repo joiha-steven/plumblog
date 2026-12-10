@@ -2,7 +2,7 @@
  * request) and how comments work, as plain read-only rows: they cannot be changed here, so they
  * are text, not disabled fields. The switch saves as it is flipped and goes back if the save fails. */
 
-import type { Api, ApiError } from "./api/client";
+import { type Api, type ApiError, waitSecs } from "./api/client";
 import { h } from "./dom";
 import { getOnce } from "./early";
 import { t } from "./i18n";
@@ -20,8 +20,18 @@ export interface Setup {
 function saveFailed(e: ApiError): string {
   const wait = limitText(e);
   if (wait) return wait;
-  if (e.code === "network") return t("admin.settings.err_network");
-  return e.code === "auth.forbidden" ? t("admin.settings.err_forbidden") : t("admin.settings.err_invalid");
+  switch (e.code) {
+    case "network":
+      return t("admin.settings.err_network");
+    case "auth.forbidden":
+      return t("admin.settings.err_forbidden");
+    case "input.invalid":
+      return t("admin.settings.err_invalid");
+    case "api.rate_limited":
+      return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });
+    default:
+      return t("admin.settings.err_other", { code: e.code });
+  }
 }
 
 /** The three rules that need no read, as dt/dd pairs. */
@@ -36,7 +46,7 @@ function commentsRules(): HTMLElement[] {
 
 export type Reads = Promise<[Awaited<ReturnType<typeof readSettings>>, Awaited<ReturnType<typeof readSetup>>]>;
 export const readSettings = (api: Api) => getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings");
-export const readSetup = (api: Api) => api.call<Setup>("GET", "/api/v1/comments/setup");
+export const readSetup = (api: Api) => getOnce<Setup>(api, "/api/v1/comments/setup");
 
 /** The two reads the page needs; the caller starts them while the page's code loads, so they are not a wave behind it. */
 export function readComments(api: Api): Reads {
