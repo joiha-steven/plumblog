@@ -5,7 +5,7 @@ shell 62
 # why: the same shell bytes counted in the editor-load total; measured 192464 against 192462 by CI on the same merge.
 editor-load 5
 # why: the cron's notice gate in entry.mjs (one EXISTS query sets a globalThis flag before the wasm runs, so the notice job skips its read when nothing waits); measured 5189 by CI (check shard 1/8, run 48475671657, e30bbd99 merged with main).
-entry 206
+entry 216
 # why (2nd CI run, e3eb8c79 merged with main, run 48484059781): the phone badge on the Comments key adds 53 B to the shell (measured 27354 against 27301) and 5 B to the wasm (4308298 against 4308293); the shell and wasm-raw lines above include them.
 # why: the new guides/comments.md is bundled into the guides module; measured 44770 against 44460 by CI (check shard 1/8, run 48493959424, 204dc3c2 merged with main).
 guides-js 628
@@ -13,3 +13,4 @@ guides-js 628
 # why (4th run, 3d7b4d63 merged with main, run 48531515349): measured 45085 against 45033, so the guides-js line above is 573 + 55.
 # why (5th run, d1701325 merged with main, run 48547018013): the cron gate now queries in the stats window too; measured wasm gzip 1674265 against 1674127.
 wasm-gzip 141
+# why (6th run, ae73bc2c merged with main, run 48552966506): the gate query in the stats window grew entry.mjs; measured 5199 against 5192, so the entry line above is 206 + 10.
