@@ -12,9 +12,9 @@ Sizes are lines of Rust/TS counted on 2026-12-10 (tests included). The whole Wor
 |---|---|---|---|---|---|
 | Stats (collection, rollups, screen) | `worker/src/stats`, `admin/src/stats`, migration 0013, `plugins/stats` beacon | 3,266 + 612 | **Keep, already split**: the browser beacon is a plugin; the server half needs D1 and cron, so it stays. Off costs nothing but its wasm. | n/a | n/a |
 | Comments | `crates/comments`, `worker/src/comments`, `admin/src/comments`, tables in migrations 0001 (`comments`, `comments_enabled`), 0004, 0039, 0041 | 1,082 + 2,353 + 756 | **Keep, off by default; gate at build time** (issue 2). Not needed for a blog; needs routes and tables, so no plugin. | Large: a cargo feature across worker, admin and CLI | Medium: tests and the upgrade path must cover both builds |
-| Outgoing webhooks | `crates/webhook`, `worker/src/webhooks`, `api/v1/webhooks.rs`, `admin/src/webhooks`, migrations 0001 (`webhooks` table), 0003, 0035 | 2,642 + 818 + 317 + 628 | **Candidate for the same build gate** (issue 2). Useful to AI/automation owners, not to a blog. | Medium | Low-medium |
-| Embedded default theme (Spring) | text files `include_str!`d into the wasm by `worker/build.rs` | about 41 KB raw per style, +2.2 KB gzip per new style (budgets) | **Move out of the wasm** (issue 3): every new style grows the Worker. | Medium: serve the bundle from assets or R2, load lazily | Medium: first render and the cache key must not regress |
-| All seven locale files in the wasm | `locales/*.toml`, embedded | 23,870 lines, 1.7 MB source | **Load only the languages a site uses** (issue 4); `en` always. | Medium | Low-medium: a missing language must fall back to `en` |
+| Outgoing webhooks | `crates/webhook`, `worker/src/webhooks`, `api/v1/webhooks.rs`, `admin/src/webhooks`, migrations 0001 (`webhooks` table), 0003, 0035 | 2,642 + 818 + 317 + 628 | **Keep** (issue 2 closed): 0.9% of the wasm. Useful to AI/automation owners, not to a blog. | n/a | n/a |
+| Embedded default theme (Spring) | text files `include_str!`d into the wasm by `worker/build.rs` | about 41 KB raw per style, +2.2 KB gzip per new style (budgets) | **Keep in the wasm** (issue 3 closed): about 53 KB gzip, 3.2% of the wasm. Out of it, every cold isolate fetches the bundle before its first page and a failed fetch takes the site down. Revisit when the bundled styles pass 5 or the theme passes about 100 KB gzip. | n/a | n/a |
+| Reader text of `en` and `vi` in the wasm | `locales/*.toml`, `crates/locales_embed.rs` | 23,870 lines in all seven files, 1.7 MB source | **Keep** (issue 4 closed): the other five languages already load from `/_i18n/reader.json`; `vi` is about 7 KB gzip (0.4%), and moving it adds a fetch on every cold `vi` page. | n/a | n/a |
 | Package update check and one-click core update | `worker/src/package_updates`, `api/v1/update.rs`, `admin/src/update` | 1,489 + 238 | **Keep**: a self-hosted blog needs to update. | n/a | n/a |
 | Typography engine | `crates/typography`, `render` | 2,566 | **Keep**: optional by design (decision 2026-12-07 core engines); not a plugin because themes call it at render time. | n/a | n/a |
 | MCP server | `worker/src/api/mcp` | 928 | **Keep**: the AI surface is the product. | n/a | n/a |
@@ -61,9 +61,9 @@ What it says for the moves above:
 ## Opened issues (one per move worth doing)
 
 1. #719: Measure wasm bytes per feature, so every later move has a real number. Done: `scripts/wasm-bytes` and the table above.
-2. #720: Build-time gate for comments and outgoing webhooks (cargo features, default on), so a site that never uses them ships a smaller Worker.
-3. #721: Serve the bundled default theme from outside the wasm.
-4. #722: Embed only the locales a site needs.
+2. #720: Build-time gate for comments and outgoing webhooks. Closed, not done: comments 1.0% plus webhooks 0.9% of the wasm, and a gate means a second build, so no prebuilt release wasm for sites that turn them off.
+3. #721: Serve the bundled default theme from outside the wasm. Closed, not done: 3.2% of the wasm against a fetch before every cold first page and a site-down failure mode.
+4. #722: Embed only the locales a site needs. Closed, not done: only `en` and `vi` are embedded already, `vi` is 0.4%.
 
 ## Not recommended
 
