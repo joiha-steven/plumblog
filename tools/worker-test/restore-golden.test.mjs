@@ -135,7 +135,8 @@ describe("restore into an empty site", () => {
   });
 
   test("each command of the move succeeds with no warning or error line but the move's own", () => {
-    // The only warnings a move gives: the backup is another site's (what --allow-other-site is
+    // Warning, error and note lines (a note says something did not happen, e.g. deploy.log_failed).
+    // The only ones a move gives: the backup is another site's (what --allow-other-site is
     // for), and the address changed (what --change-origin is for).
     const expected = {
       restore: [/^Warning: .* is a backup of another site \(its site id .*Restoring it anyway \(--allow-other-site\)/],
@@ -150,7 +151,7 @@ describe("restore into an empty site", () => {
       deploy2: /^Deployed version \S+ to https:\/\/b\.example\.org\.$/m,
     };
     for (const [cmd, allowed] of Object.entries(expected)) {
-      const flagged = out[cmd].split("\n").filter((l) => /^(warning|error)\b/i.test(l.trim()) || /\berror \[/i.test(l));
+      const flagged = out[cmd].split("\n").filter((l) => /^(warning|error|note)\b/i.test(l.trim()) || /\berror \[/i.test(l));
       assert.equal(flagged.length, allowed.length, `${cmd}: ${flagged.join(" | ")}`);
       flagged.forEach((l, i) => assert.match(l, allowed[i], cmd));
       assert.match(out[cmd], done[cmd], `${cmd} says it finished`);
