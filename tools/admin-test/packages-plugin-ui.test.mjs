@@ -393,3 +393,10 @@ test("Remove: no permission is said in the question; offline sends nothing", asy
   assert.equal(off.calls.filter((c) => c[0] === "DELETE").length, 0);
   assert.equal(off.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.network_title"]);
 });
+
+test("the plugin list carries the same warning, worded for plugins", async () => {
+  const { box } = await mount([]);
+  const hint = box.querySelector("#pkg-fork-plugin");
+  assert.equal(hint.textContent, en["admin.packages.plugin_fork_hint"]);
+  assert.match(hint.textContent, /plugin\.toml/);
+});
