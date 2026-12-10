@@ -178,12 +178,12 @@ down to the folder; `blog restore` replaces the database from a file.
 |---|---|---|
 | Token never printed, logged or written; error text scrubbed | `crates/cli/src/cloudflare/client.rs` (`scrub`) | `crates/cli/tests/cloudflare.rs` `blog_binary_never_shows_the_token` |
 | API base fixed; an override only to loopback http (tests) | `crates/cli/src/cloudflare/client.rs` | `base_override_accepts_only_loopback_http` |
+| `blog` warns when the env file holding the token is readable by group or others, or sits in a git repo that does not ignore it (a warning, not a refusal) | `crates/cli/src/cloudflare/envfile.rs` | `envfile.rs` unit tests; `crates/cli/tests/cloudflare.rs` `an_env_file_open_to_others_is_warned_about` |
 | The env file, `site.local.toml` and `backups/` never tracked by git | `.gitignore`, `scripts/check` ("site secrets and state stay out of git") | `scripts/check` |
 | The release bundle checked against the hash baked into `blog` before deploy | `crates/cli/src/release/` | `crates/cli/tests/deploy/release.rs` `a_tampered_bundle_is_refused_with_a_plain_message_and_nothing_deployed` |
 | `blog update` takes only a binary signed by the release key | `crates/cli/src/release/minisign.rs`, `crates/cli/src/release/update.rs` | `crates/cli/tests/update/mod.rs` `a_good_signature_updates_the_binary`, `a_bad_signature_is_refused` |
 | A failed smoke check redeploys the previous version | `crates/cli/src/deploy.rs` | `crates/cli/tests/deploy/theme.rs` `a_push_that_fails_the_smoke_check_rolls_back` |
 
-`blog` does not check who can read the env file: #677.
 
 ### Backups
 
@@ -212,4 +212,3 @@ Each is an open issue; close it with a control and a test, then move the row abo
 
 - #672: no per-token rate limit on API or MCP reads, and tokens may never expire.
 - #676: backups are plain SQL; a copy that leaves the owner's machine exposes password hashes.
-- #677: `blog` does not check who can read the env file that holds the Cloudflare token.
