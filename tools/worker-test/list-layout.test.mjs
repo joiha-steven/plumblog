@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
-import { quietRoutes, startWorker } from "./harness.mjs";
+import { d1Exec, quietRoutes, startWorker } from "./harness.mjs";
 
 const T = Date.now();
 const TOKEN = `plb_${randomBytes(32).toString("base64url")}`;
@@ -628,6 +628,51 @@ test("writer: the footer row holds the credit and the menu, equal gaps, column e
     assert.deepEqual(problems, []);
   } finally {
     await api("PUT", "/settings/site_languages", { value: ["vi"] });
+  }
+});
+
+// The language chips on a post (#685): the chips and the screen-reader label inside each stay in the page
+// margins, so nothing (not even invisible text) reaches the edge or can scroll the page sideways. Eight
+// languages, the zh-Hant chip and the longest name (pt-br), on the three styles' phone widths; Writer and Book.
+test("a post's language chips and their labels stay inside the page margins on phones", async () => {
+  const langs = ["vi", "en", "fr", "ja", "ko", "zh-hans", "zh-hant", "pt-br"];
+  await api("PUT", "/settings/site_languages", { value: langs });
+  const rows = langs.map((l, i) => `(${700 + i},'post',700,'${l}','chips-${l}','published',${T - 1000 + i},1,'Chips ${l}','Words.','<p>Words.</p>',${T},${T})`);
+  d1Exec(worker.state, `INSERT INTO posts (id,kind,translation_group,lang,slug,status,published_at,author_id,title,markdown,html,created_at,updated_at) VALUES ${rows.join(",")};`);
+  try {
+    const problems = [];
+    for (const style of ["writer", "book"]) {
+      await api("PUT", "/themes/spring/options/style", { value: style });
+      for (const lang of ["vi", "zh-hant", "en"]) for (const width of [320, 375]) {
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        try {
+          await page.goto(`${worker.url}${lang === "vi" ? "" : `/${lang}`}/chips-${lang}`, { waitUntil: "networkidle" });
+          await page.evaluate(() => document.fonts.ready);
+          const m = await page.evaluate(() => {
+            const chips = document.querySelector(".post-head .lang-chips");
+            const walk = document.createTreeWalker(chips, NodeFilter.SHOW_TEXT);
+            let right = 0, n = 0, left = 1e9;
+            for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+              const r = document.createRange();
+              r.selectNodeContents(t);
+              for (const q of r.getClientRects()) { right = Math.max(right, q.right); left = Math.min(left, q.left); n++; }
+            }
+            return { n, left, right, W: document.documentElement.clientWidth, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+          });
+          const at = `${style} ${lang} ${width}px`;
+          if (m.n < 14) problems.push(`${at}: only ${m.n} chip texts`);
+          if (m.overflow > 0) problems.push(`${at}: the page scrolls sideways by ${m.overflow}px`);
+          if (m.right > m.W - 16 + 0.5) problems.push(`${at}: chip text reaches ${m.right.toFixed(1)}px, the margin is at ${m.W - 16}px`);
+          if (m.left < 16 - 0.5) problems.push(`${at}: chip text starts at ${m.left.toFixed(1)}px`);
+        } finally {
+          await page.close();
+        }
+      }
+    }
+    assert.deepEqual(problems, []);
+  } finally {
+    await api("PUT", "/settings/site_languages", { value: ["vi"] });
+    await api("PUT", "/themes/spring/options/style", { value: "writer" });
   }
 });
 
