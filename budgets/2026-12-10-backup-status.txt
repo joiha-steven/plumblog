@@ -1,7 +1,7 @@
 # why: #658 the Posts screen asks for the weekly backup's status after the first paint (screens.ts backupSlot: the chunk import, its hash and its text area); measured 27270 locally on the engine branch merged with main 0d7900f6, CI number still to copy
 shell 98
-# why: the editor load carries the same shell bytes; measured 192555 locally, as above
-editor-load 96
+# why: the editor load carries the same shell bytes; measured 192576 by CI on a merge with current main (192555 locally; main's shared bytes grew meanwhile)
+editor-load 111
 # why: the warning banner's modifier (.banner.warn) in components.css; measured 24091 locally, as above
 css 13
 # why: #658 the owner-only GET /api/v1/backup route, its reply shape and MCP tool name are in the wasm; measured 4290709 by CI on a merge with main fb8aa4c3
