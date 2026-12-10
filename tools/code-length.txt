@@ -10,10 +10,7 @@
 1553 crates/cli/src/restore.rs
 1876 crates/model/src/api.rs
 1058 crates/model/src/shape.rs
-823 crates/worker/src/api/limit.rs
-859 crates/worker/src/api/mod.rs
 1040 crates/worker/src/api/v1/settings.rs
-893 crates/worker/src/d1/reader_sql.rs
 2803 crates/worker/src/pages/mod.rs
 # why: #450 adds the folder lookup, a ReaderSource method of Db that can only live in this impl (+10).
 1070 web/admin/src/api/mock.ts
