@@ -2,6 +2,8 @@
 //! of it would upload. `tools/worker-test` serves it from a real Worker.
 //!
 //! `cargo run -q -p plumblog-cli --example theme_document -- <empty folder> <theme name>`
+//! With a third argument `--existing` the folder is a theme already (made by an older `blog`),
+//! and only the document is built.
 
 use plumblog_cli::text::Text;
 use plumblog_cli::theme;
@@ -9,11 +11,15 @@ use std::path::Path;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [dir, name] = args.as_slice() else {
-        eprintln!("usage: theme_document <empty folder> <theme name>");
-        std::process::exit(2);
+    let (dir, name, existing) = match args.as_slice() {
+        [dir, name] => (dir, name, false),
+        [dir, name, flag] if flag == "--existing" => (dir, name, true),
+        _ => {
+            eprintln!("usage: theme_document <folder> <theme name> [--existing]");
+            std::process::exit(2);
+        }
     };
-    if let Err(e) = theme::new(&Text::new("en"), Path::new(dir), Some(name)) {
+    if !existing && let Err(e) = theme::new(&Text::new("en"), Path::new(dir), Some(name)) {
         eprintln!("theme_document: theme new failed: {e:?}");
         std::process::exit(1);
     }
