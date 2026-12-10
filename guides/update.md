@@ -8,14 +8,14 @@ What the blog sends out while checking for a release: `docs/privacy.md`.
 
 1. In Settings > Update turn on "Allow updates from the admin" (off by default). It shows your version
    and the newest release with its notes.
-2. Paste a Cloudflare API token with two permissions on your account: Workers Scripts Edit and
-   D1 Edit (`blog guide token`). It is used for this update only and sent with each step.
+2. Paste a Cloudflare API token (Workers Scripts Edit and D1 Edit, `blog guide token`): used for this update only.
 3. The "Remember the token for updates" switch is off by default. On, the token is kept as a Worker
    secret and the blog can read it; use a Cloudflare account only for the blog.
-4. Press Start. Keep the page open: it drives the update one step at a time.
-5. When it says done, reload the admin to get the new files.
+4. Press Start and keep the page open: it drives the update one step at a time. When it says
+   done, reload the admin to get the new files.
 
 A blog deployed before one-click updates needs one `blog deploy` from the computer first.
+
 ## What happens
 
 1. The release's signed checksum list and its files are checked; one that fails is never installed.
