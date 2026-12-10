@@ -42,11 +42,12 @@ fn sections(fake: &Fake) -> Vec<String> {
 #[test]
 fn a_backup_from_before_0042_restores_in_id_order_with_no_section() {
     let mut old = migrations::bundled();
-    let last = old.pop().unwrap();
-    assert_eq!(
-        last.name, "0042_tag_order.sql",
-        "0042 is the newest migration"
-    );
+    // Everything from 0042 on is newer than the backup (later migrations land after it).
+    let at = old
+        .iter()
+        .position(|m| m.name == "0042_tag_order.sql")
+        .expect("0042 is bundled");
+    let last = old.split_off(at).into_iter().next().unwrap();
     let (fake, dir, bundle) = set_up(&old);
     fake.exec(DB, SEED);
     fake.exec(
