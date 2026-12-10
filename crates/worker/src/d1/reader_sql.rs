@@ -454,6 +454,9 @@ pub(super) fn feed_reps() -> String {
     )
 }
 
+const HITS: &str =
+    "(SELECT rowid FROM posts_fts WHERE posts_fts MATCH ? ORDER BY rowid DESC LIMIT 1000) h";
+
 /// Reader search: FTS5 `MATCH` first, then each hit's post by its integer primary key, kept
 /// when it represents its group in the bound language (the rule on `ReaderFilter`, over
 /// published posts and pages, so not migration 0019's `listing`, which ranks posts only). A
@@ -465,12 +468,12 @@ pub(super) fn feed_reps() -> String {
 /// against 3,372 on the selftest's site): the probe alone decides a hit as cheaply. CROSS
 /// JOIN fixes the order: without it the planner (no ANALYZE on D1) drives from `posts_admin`
 /// and runs one MATCH per published post. The only TEMP B-TREE is the sort of the hits (a
-/// wide query is cut to `LIMIT` after it); there is no index on `published_at` to avoid it.
+/// wide query is cut to `LIMIT` after it; `HITS` keeps the newest 1,000 hits so it stays bounded).
 /// Binds the query, the language [`SEARCH_LANG_BINDS`] times, then the limit.
 pub(super) fn search() -> String {
     format!(
-        "SELECT {SUMMARY_COLS} FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid \
-         WHERE posts_fts MATCH ? AND p.status = 'published' AND (p.lang = ? OR NOT EXISTS \
+        "SELECT {SUMMARY_COLS} FROM {HITS} CROSS JOIN posts p ON p.id = h.rowid \
+         WHERE p.status = 'published' AND (p.lang = ? OR NOT EXISTS \
          (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
           WHERE o.translation_group = p.translation_group AND (o.lang = ? OR o.id < p.id) \
           AND o.status = 'published')) \
@@ -482,8 +485,8 @@ pub(super) fn search() -> String {
 /// Binds the query, the language, then the limit.
 pub(super) fn search_native() -> String {
     format!(
-        "SELECT {SUMMARY_COLS} FROM posts_fts CROSS JOIN posts p ON p.id = posts_fts.rowid \
-         WHERE posts_fts MATCH ? AND p.status = 'published' AND p.lang = ? \
+        "SELECT {SUMMARY_COLS} FROM {HITS} CROSS JOIN posts p ON p.id = h.rowid \
+         WHERE p.status = 'published' AND p.lang = ? \
          ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
     )
 }
@@ -1259,8 +1262,8 @@ pub(in crate::d1) mod plans {
         let all = lines.join("\n");
         println!("search:\n{all}");
         assert_eq!(
-            lines[0], "SCAN posts_fts VIRTUAL TABLE INDEX 0:M2",
-            "MATCH first:\n{all}"
+            lines[1], "SCAN posts_fts VIRTUAL TABLE INDEX 192:M2",
+            "MATCH first, newest rowids first (192 = DESC):\n{all}"
         );
         for want in [
             "SEARCH p USING INTEGER PRIMARY KEY (rowid=?)",
@@ -2367,7 +2370,8 @@ pub(in crate::d1) mod plans {
         let (n, steps) = work(&c, &search(), &args);
         println!("search en: {steps} steps ({n} rows)");
         assert_eq!(n, 21);
-        assert!(steps < 24_500, "search: {steps} steps");
+        // (23,806 before the hit cap: the capped MATCH is a materialised subquery, a few steps a hit.)
+        assert!(steps < 30_000, "search: {steps} steps");
         for (name, sql) in [
             ("tag index", tag_counts()),
             ("series index", series_counts()),

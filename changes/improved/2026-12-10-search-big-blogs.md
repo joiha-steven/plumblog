@@ -1,0 +1,1 @@
+- Searching for a very common word on a blog with thousands of posts now reads a bounded number of posts: it looks at the 1,000 newest posts that contain the word (#656).

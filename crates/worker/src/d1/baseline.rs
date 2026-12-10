@@ -341,9 +341,16 @@ fn page_queries_stay_o_page() {
     let (big, big_w) = measure(SIZES[2]);
     for ((name, a), (_, b)) in small.iter().zip(&big) {
         println!("{name}: {} -> {} steps", a.steps, b.steps);
-        // A word in every post sorts every hit, and the archive counts every post of a year:
+        // The archive counts every post of a year:
         // linear by design (counters per year would be a migration: see the PR).
-        if matches!(*name, "search common" | "archive years" | "archive counts") {
+        if matches!(*name, "archive years" | "archive counts") {
+            // Pinned instead: linear in the posts (a covering scan), at most 20 steps a post
+            // (measured 16 and 11) and under a ceiling at 15k, so it cannot grow unnoticed.
+            assert!(
+                b.steps <= a.steps * 15_000 / 1_700 * 5 / 4,
+                "{name}: worse than linear"
+            );
+            assert!(b.steps < 400_000, "{name}: {} steps at 15k posts", b.steps);
             continue;
         }
         // 1.25x and a flat slack: a probe's count wobbles with the rowid it lands on.
