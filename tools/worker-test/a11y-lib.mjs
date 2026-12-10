@@ -7,7 +7,9 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-const AXE = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
+// Resolved when a scan runs, not on import: the text checks (scripts/check-a11y-allow, scripts/fresh-check in a
+// worktree with no tools/node_modules) import this file for its allow rules only.
+const axePath = () => createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 export const ALLOW_FILE = new URL("../a11y-allow.json", import.meta.url);
 const GATING = new Set(["serious", "critical"]);
 const SCOPES = new Set(["reader", "admin"]);
@@ -52,7 +54,7 @@ export async function scan(page, name, where) {
   for (const f of page.frames()) {
     const main = f === page.mainFrame();
     const label = main ? where : `${where} | frame ${f.name() || f.url().slice(0, 60)}`;
-    if (!(await f.addScriptTag({ path: AXE }).then(() => true, () => false))) {
+    if (!(await f.addScriptTag({ path: axePath() }).then(() => true, () => false))) {
       problems.push(label);
       continue;
     }
