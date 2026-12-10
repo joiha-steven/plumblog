@@ -23,6 +23,7 @@ const MOVES: &[RouteId] = &[
     RouteId::MediaVariant,
     RouteId::CommentModerate,
     RouteId::CommentReply,
+    RouteId::CommenterSetStatus,
     RouteId::CommentDelete,
     RouteId::RedirectPut,
     RouteId::RedirectDelete,

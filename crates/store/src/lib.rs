@@ -38,16 +38,16 @@ pub use auth::{
     PasskeyStore, Proof, Session, SessionStore, TokenLookup, TokenStore,
 };
 pub use comments::{
-    Actor, COUNT_CAP, Checked, Comment, CommentCounts, CommentRefs, CommentStatus, CommentStore,
-    Commenter, CommenterId, CommenterStatus, Moderation, NewComment, NewCommenter, QueuedComment,
-    THREAD_REPLIES_MAX, ThreadsPage,
+    Actor, BROWSER_BULK_MAX, BrowserChange, COUNT_CAP, Checked, Comment, CommentCounts,
+    CommentRefs, CommentStatus, CommentStore, Commenter, CommenterId, CommenterStatus, Moderation,
+    NewComment, NewCommenter, QueuedComment, THREAD_REPLIES_MAX, ThreadsPage,
 };
 /// Comment rules shared by every caller (limits, open, moderation).
 pub mod comment {
     pub use crate::comments::{
         BODY_MAX, LINKS_MAX, NAME_MAX, OWN_MAX, Posted, SETTING_ENABLED, check, delete_own,
         edit_own, is_open, is_own, moderate, own_on_post, preview_html, reply_as_author,
-        set_site_enabled, site_enabled, submit, submit_as,
+        set_browser_status, set_site_enabled, site_enabled, submit, submit_as,
     };
 }
 pub use folder_redirects::{

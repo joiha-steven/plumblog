@@ -237,3 +237,24 @@ fn the_thread_bodies_come_from_seeks_by_root_and_parent() {
         "{lines:?}"
     );
 }
+
+/// A trust or block press reads and writes one browser's pending rows through the partial
+/// `comments_commenter` index, never a scan of every comment.
+#[test]
+fn a_browser_press_seeks_the_commenter_index() {
+    let c = db();
+    for (sql, n) in [
+        (super::browser_sql::COUNT_PENDING_OF_SQL, 2),
+        (super::browser_sql::MOVE_PENDING_OF_SQL, 3),
+    ] {
+        let lines = plan_numbered(&c, sql, n);
+        assert!(
+            lines.iter().all(|l| !l.starts_with("SCAN comments")),
+            "table scan in {lines:?}"
+        );
+        assert!(
+            lines.iter().any(|l| l.contains("comments_commenter")),
+            "{lines:?}"
+        );
+    }
+}

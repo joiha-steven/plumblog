@@ -554,6 +554,12 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .kv { display: grid; grid-template-columns: var(--kv-key) minmax(0, 1fr); gap: var(--sp-6) var(--sp-12); margin: 0; font: var(--type-small); }
 .kv dt { color: var(--faint); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* `.fit`: the key column is as wide as its longest key (up to a cap), not the fixed key width; stacked on a phone. */
+.kv.fit { grid-template-columns: fit-content(16rem) minmax(0, 1fr); }
+@media (max-width: 599px) {
+  .kv.fit { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+  .kv.fit dd { margin-bottom: var(--sp-8); }
+}
 /* Empty, no-permission, loading and offline states. */
 .empty { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); justify-items: center; padding: var(--sp-56) var(--gutter); text-align: center; color: var(--muted); font: var(--type-small); }
 .empty strong { font: var(--type-section); color: var(--text); }

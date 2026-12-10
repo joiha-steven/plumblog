@@ -47,6 +47,7 @@ const LOADS = {
   "settings.ts": ["settings"],
   "settings-general.ts": ["settings", "general"],
   "settings-general-more.ts": ["settings", "general"],
+  "settings-comments.ts": ["settings", "general", "comments"],
   "settings-picker.ts": ["settings", "editor"], // the editor's picture library, without Upload
   "users.ts": ["settings", "users"],
   "webhooks/index.ts": ["settings", "webhooks"],

@@ -86,9 +86,9 @@ const removeConfirm = async (page) => {
   await settle(page, ".pop");
 };
 const TOKENS = ".tok";
-// The Comments switch and its help line, centred so the phone nav bar does not cover them.
+// The anonymity switch's hint, centred so the phone nav bar does not cover it.
 const toCommentsSwitch = (page) =>
-  page.evaluate(() => document.querySelector("#set-site_comments-hint").scrollIntoView({ block: "center" }));
+  page.evaluate(() => document.querySelector("#set-anonymity-hint").scrollIntoView({ block: "center" }));
 // The phone nav bar is fixed over the bottom of the screen: centre a control before using it, as a person would scroll to it.
 const centred = async (loc) => {
   await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -864,13 +864,12 @@ const STATES = [
   ],
   [
     "settings-comments-off",
-    "/admin/settings",
-    "#set-site_title",
+    "/admin/settings/comments",
+    "#set-site_comments",
     async (page) => {
       await page.click("label[for=set-site_comments]");
       await page.waitForFunction(() => !document.querySelector("#set-site_comments").checked);
       await settle(page, ".sw");
-      await toCommentsSwitch(page);
     },
   ],
   [

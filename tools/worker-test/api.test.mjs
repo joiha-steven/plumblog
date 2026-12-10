@@ -64,6 +64,9 @@ const ROUTES = [
   "GET /api/v1/comments/counts",
   "PUT /api/v1/comments/{id}/status",
   "POST /api/v1/comments/{id}/reply",
+  "GET /api/v1/comments/setup",
+  "GET /api/v1/commenters/{id}",
+  "PUT /api/v1/commenters/{id}/status",
   "DELETE /api/v1/comments/{id}",
   "GET /api/v1/webhooks",
   "POST /api/v1/webhooks",
@@ -224,7 +227,7 @@ describe("api v1", () => {
   // moderation data (writer and owner); users, invites and webhooks are owner only (invites
   // session only; the updater too); the icon status is the settings permission, upload usage and an upload in
   // parts need media.upload.
-  const OWNER_READS = new Set(["GET /api/v1/plugins/{name}/options", "GET /api/v1/plugins/{name}/declarations", "GET /api/v1/comments", "GET /api/v1/comments/queue", "GET /api/v1/comments/counts", "GET /api/v1/webhooks", "GET /api/v1/users", "GET /api/v1/log", "GET /api/v1/invites", "GET /api/v1/site/icons", "GET /api/v1/media/usage", "GET /api/v1/media/uploads/{id}", "GET /api/v1/media/uncleaned", "GET /api/v1/update", "GET /api/v1/packages"]);
+  const OWNER_READS = new Set(["GET /api/v1/plugins/{name}/options", "GET /api/v1/plugins/{name}/declarations", "GET /api/v1/comments", "GET /api/v1/comments/queue", "GET /api/v1/comments/counts", "GET /api/v1/comments/setup", "GET /api/v1/commenters/{id}", "GET /api/v1/webhooks", "GET /api/v1/users", "GET /api/v1/log", "GET /api/v1/invites", "GET /api/v1/site/icons", "GET /api/v1/media/usage", "GET /api/v1/media/uploads/{id}", "GET /api/v1/media/uncleaned", "GET /api/v1/update", "GET /api/v1/packages"]);
 
   test("read token: every read answers (owner-only reads aside), every write is 403 and changes nothing", async () => {
     const made = await api(w, "POST", "/api/v1/posts", { as: AS.ownerSession, body: newPost("read-target") });

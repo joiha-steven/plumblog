@@ -12,6 +12,7 @@ import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from 
 import { lock } from "./load";
 import { type Action, type QueueItem, type QueuePage, type Tab, TABS, actionsFor, mergePage, moveCount, queuePath, tabOf } from "./logic";
 import { countLabel, refreshPending, setPending } from "./pending";
+import { browserButton } from "./browser";
 import { replyButton } from "./reply";
 import { commentRow, pushParam, viewSwitch } from "./row";
 import { type View, replySlot, viewOf, viewPath } from "./threads";
@@ -101,7 +102,11 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     commentRow(c, view === "threads" && c.parent_id !== null, [
       ...(c.status === "approved" && !c.hidden ? [replyButton(c, api, { offline: o.offline, done: replied })] : []),
       ...actionsFor(c.status).map((a, i) => button(c, a, i === 0 && c.status === "pending")),
+      ...(typeof c.commenter_id === "number" && !c.hidden ? [browserButton(c, api, { offline: o.offline, done: reload })] : []),
     ]);
+
+  // A browser changed state: its rows may have moved, so the counts and the queue are read again.
+  const reload = (): void => { void refreshCounts(); void load(false); };
 
   /** The new reply goes under its thread (threads view); the counts are read again. */
   function replied(n: QueueItem): void {
