@@ -907,6 +907,7 @@ from_help = "讀取媒體的備份資料夾，搭配 --media 使用（預設為�
 from_value = "DIR"
 from_site_backup_help = "從媒體儲存貯體中每週備份外掛的副本還原，而不是從檔案還原：最新一次完成的執行，或指定的執行（YYYYMMDDTHHMMSSZ）。會先驗證並儲存到 backups/"
 from_site_backup_value = "RUN"
+media_flags_unused = "--media 不使用 --bundle 和 --build：放回媒體檔案不會執行遷移，所以沒有要讀取的安裝包。略過它們並繼續。"
 media_start = "正在對照資料庫，檢查 {dir}/media/ 中的媒體"
 media_plan = "媒體計畫：備份中有 {ready} 個檔案（{bytes} 位元組）且已驗證；備份缺少 {missing} 個；{failed} 個失敗。"
 media_unlisted = "備份中有 {count} 個檔案不在資料庫的清單內；它們不會被處理。"

@@ -35,7 +35,7 @@ since the backup is new again (approve their next comment); any commenter browse
 since then is unblocked (block it again). Passwords and passkeys are as they were then, passkey
 counters too: sign in once with each passkey, and remove any the owner does not recognise.
 `blog restore --media` (after the database) puts back each file the database lists and R2 lacks,
-from `backups/media` (`--from <dir>`) when `manifest.json` vouches for it, never overwriting; a file over 300 MiB (the API's limit for
+from `backups/media` (`--from <dir>`; `--bundle` and `--build` are accepted and ignored, it runs no migrations) when `manifest.json` vouches for it, never overwriting; a file over 300 MiB (the API's limit for
 one upload) goes up in parts through R2's S3 API, same token. Installed themes come back from
 `backups/packages` too; one missing from both only warns, and the site shows its bundled theme.
 Re-runs fix Cloudflare errors; other failures need the owner (see the error). The OS frees
