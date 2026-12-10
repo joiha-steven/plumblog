@@ -253,6 +253,11 @@ pub fn package_problems(plugin: &Plugin, files: &dyn ThemeFiles, bundled: &[&str
             &[("path", &path), ("host", &host)],
         ));
     }
+    out.extend(crate::inline_scripts::problems(
+        files,
+        super::MANIFEST,
+        "partials",
+    ));
     if bundled.contains(&plugin.name()) {
         out.push(Problem::new(
             ProblemKind::NameBundled,

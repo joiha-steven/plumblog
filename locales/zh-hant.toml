@@ -1301,6 +1301,8 @@ host_twice = "主機「{host}」重複列了兩次。"
 hosts_too_many = "capabilities.hosts 列了 {count} 個主機，最多允許 {max} 個。"
 needs_bindings = "它需要 Worker 繫結（{bindings}），也就是需要伺服器端程式碼；請改為內建提供。"
 host_undeclared = "{path}：用到了主機 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
+inline_scripts_undeclared = "{path}：有 {count} 個內嵌腳本；整個套件共有 {total} 個，[capabilities] inline_scripts 中宣告了 {declared} 個。"
+inline_scripts_invalid = "[capabilities] inline_scripts 必須是整數，例如 1。"
 name_bundled = "名稱「{name}」屬於一個內建外掛，請換一個名稱。"
 file_missing = "缺少 {path}。"
 api_malformed = "{file}：api 必須包含 min 和 max，且是從 1 開始的整數；目前是 {got}。"
@@ -1798,6 +1800,10 @@ fix = "請把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 what = "此外掛不能作為套件安裝：它需要 Worker 綁定。"
 fix = "`requires` 代表伺服器程式碼，而套件不會攜帶伺服器程式碼。該外掛仍可隨部落格一起內建發布。"
 
+[cli.finding.package_inline_script]
+what = "{file} 輸出了 {count} 個內嵌腳本；整個套件共輸出 {total} 個，宣告了 {declared} 個。"
+fix = "閱讀頁面會允許套件輸出的每個內嵌腳本，所以請宣告數量：在清單中寫 `[capabilities] inline_scripts = {total}`。或者把程式碼移到 `assets/` 中的檔案，這樣不需要宣告。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必須是像 \"jane/spring\" 這樣的文字，但收到的是 {got}。"
@@ -1823,6 +1829,7 @@ update_url_control = "`update_url` 不可包含空格或控制字元：「{got}�
 update_url_fragment = "`update_url` 不可包含 #片段：「{got}」。"
 update_url_length = "`update_url` 超過 512 個字元。"
 host_invalid = "`[capabilities] hosts` 無效：{detail}。"
+inline_scripts_invalid = "`[capabilities] inline_scripts` 必須是從 0 開始的整數，例如 1；目前為 {got}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
