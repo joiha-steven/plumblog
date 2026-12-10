@@ -7,8 +7,8 @@ be enough that nobody needs another theme: a blog, a book and a magazine you can
   in the dark; every text pair measured, 5.7:1 or better), Source Serif 4 (text cut at optical size 20,
   display cut at 60, true italics, old-style figures from the face), a centred set title with a
   small ornament, a title page for each post (meta line, display title, a hairline, an
-  italic standfirst), a drop cap and an italic first line, paragraphs indented rather than
-  spaced, justified from 640 px up with hyphenation, a roman numeral over each section title, a home that
+  italic standfirst), a drop cap, paragraphs indented rather than
+  spaced, ragged right (a theme may not set hyphens, and justified text without them leaves rivers), a roman numeral over each section title, a home that
   is a table of contents (title, dotted leader, date; the description in roman beneath).
 - **One vertical rhythm.** The unit u is the body line (`--ty-line`); every vertical space in the sheet is a
   multiple of u/2, never a hand-picked length. A chapter title has 3u above and 1u below, h3 2u and u/2, so a

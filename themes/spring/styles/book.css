@@ -50,15 +50,14 @@ h1 { font-size: clamp(2.4rem, 1.6rem + 3.4vw, 4rem); line-height: 1.1; letter-sp
 [dir="rtl"] .toc > ol { border-left: 0; border-right: 2px solid var(--c-rule); }
 .toc h2 { font-style: italic; letter-spacing: 0; margin-bottom: calc(var(--u) * .5); text-align: center; }
 
-/* The page: justified where there is room, hyphenated, paragraphs indented rather than spaced. */
+/* The page: ragged right (a theme may not set hyphens, and justified text without them leaves rivers),
+   paragraphs indented rather than spaced. */
 .prose { counter-reset: chapter; }
-@media (min-width: 40rem) { .prose { text-align: justify; text-justify: inter-word; } }
 .prose p { margin: 0; }
 .prose p + p { text-indent: 1.6em; }
 .prose p + :not(p, h2, h3, h4), .prose :not(p, h2, h3, h4) + p { margin-top: var(--u); }
-/* The opening: a drop cap in the accent (three lines tall), the rest of the first line in italic. */
+/* The opening: a drop cap in the accent, three lines tall. */
 .prose:not(:lang(ja)):not(:lang(zh)):not(:lang(ko)):not(:lang(ar)):not(:lang(he)):not(:lang(fa)) > p:first-child::first-letter { float: inline-start; font: 600 4.6em/.74 var(--ty-head-font); padding: .06em .1em 0 0; padding-inline: 0 .1em; color: var(--c-accent); }
-.prose > p:first-child::first-line { font-style: italic; }
 .prose > p:first-child { text-indent: 0; }
 /* Chapters: a roman numeral over each section title; 3u above, 1u below. */
 .prose h2 { counter-increment: chapter; text-align: center; text-wrap: balance; margin: calc(var(--u) * 3) 0 var(--u); }
@@ -91,7 +90,16 @@ figcaption { margin-top: calc(var(--u) * .5); text-align: center; font-style: it
 .entry-title::after { content: ""; flex: 1; min-width: 2em; border-bottom: 1px dotted var(--c-text-2); transform: translateY(-.3em); }
 .entry:hover .entry-title { color: var(--c-accent); }
 .entry .meta { grid-column: 2 !important; grid-row: 1; margin: 0; font-style: italic; font-variant-caps: normal; letter-spacing: 0; }
-.entry .meta span:not(.lang-badge) { display: none; }
+.entry .meta span:not(.lang-badge, .pin) { display: none; }
+.entry .meta { display: flex; gap: .5em; justify-content: flex-end; }
+.entry .meta .pin { order: -1; color: var(--c-accent); }
+.entry .meta .pin::after { content: " \00b7"; }
+/* Phones: the date goes on its own line under the title, so the title keeps the full width. */
+@media (max-width: 30rem) {
+  .entry-title::after { display: none; }
+  .entry-title { grid-column: 1 / -1 !important; }
+  .entry .meta { grid-column: 1 / -1 !important; grid-row: auto; justify-content: flex-start; font-size: .9em; color: var(--c-text-2); }
+}
 .entry .meta > * { margin: 0; }
 .entry .excerpt { font-size: .93em; line-height: 1.55; margin: calc(var(--u) * .25) 0 0; color: var(--c-text-2); max-width: 30em; }
 .thumb { display: none; }
