@@ -420,6 +420,23 @@ fn theme_fixtures() -> Vec<Fixture> {
     ]
 }
 
+/// A style sheet's own palette (`styles/*.css`).
+fn style_fixtures() -> Vec<Fixture> {
+    vec![
+        (Kind::ThemeStyleContrast, Target::Theme, |d| {
+            // A style's muted ink equal to its paper: 1:1 in both modes.
+            edit(d, "styles/book.css", |s| {
+                format!("{s}\n:root {{ --c-bg: #777777; --c-text-2: #777777; }}\n")
+            });
+        }),
+        (Kind::ThemeStyleColor, Target::Theme, |d| {
+            edit(d, "styles/book.css", |s| {
+                format!("{s}\n:root {{ --c-text-2: var(--c-text); }}\n")
+            });
+        }),
+    ]
+}
+
 fn file_fixtures() -> Vec<Fixture> {
     vec![
         (Kind::FileSecretName, Target::Theme, |d| {
@@ -529,6 +546,7 @@ fn locale_fixtures() -> Vec<Fixture> {
 #[test]
 fn every_rule_has_a_fixture_that_triggers_it() {
     let mut fixtures = theme_fixtures();
+    fixtures.extend(style_fixtures());
     fixtures.extend(file_fixtures());
     fixtures.extend(plugin_and_package_fixtures());
     fixtures.extend(locale_fixtures());
