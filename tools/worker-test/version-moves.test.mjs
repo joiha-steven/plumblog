@@ -117,7 +117,7 @@ describe("media and comments", () => {
     await moves(() => api("PATCH", "/api/v1/media/951", { alt: "Seen" }));
     await moves(() => api("PATCH", "/api/v1/media/952", { alt: "Unused" }), false);
   });
-  test("version-moves: CommentModerate and version-moves: CommentDelete and version-moves: CommentReply", async () => {
+  test("version-moves: CommentModerate and version-moves: CommentDelete and version-moves: CommentReply and version-moves: CommenterSetStatus", async () => {
     const p = await livePost();
     const pending = comment(p.id, "pending");
     await moves(() => api("PUT", `/api/v1/comments/${pending}/status`, { status: "approved" }));
@@ -127,6 +127,11 @@ describe("media and comments", () => {
     // An author's reply is stored approved, so readers see it at once.
     const approved = comment(p.id, "approved");
     await moves(() => api("POST", `/api/v1/comments/${approved}/reply`, { body: "Thanks for reading." }));
+    // Trusting a browser moves it only when its pending comments are approved with it.
+    w.exec(`INSERT INTO commenters (id, key_hash, name, status, created_at) VALUES (801, 'vm-801', 'B', 'new', ${T}), (802, 'vm-802', 'B', 'new', ${T})`);
+    w.exec(`INSERT INTO comments (post_id, commenter_id, author_name, body, status, created_at) VALUES (${p.id}, 801, 'A', 'B', 'pending', ${T}), (${p.id}, 802, 'A', 'B', 'pending', ${T})`);
+    await moves(() => api("PUT", "/api/v1/commenters/801/status", { status: "trusted", bulk: true }));
+    await moves(() => api("PUT", "/api/v1/commenters/802/status", { status: "blocked", bulk: true }), false);
   });
 });
 

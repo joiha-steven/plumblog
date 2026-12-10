@@ -83,9 +83,7 @@ export function savePart(c: Ctx, p: Parts): (confirmed?: boolean) => Promise<voi
       const path = `/api/v1/settings/${key}`;
       const v = cur[key].trim();
       const r =
-        key === "site_comments"
-          ? await api.call<undefined>("PUT", path, { value: v === "true" }, true)
-          : key === "site_languages" && v !== ""
+        key === "site_languages" && v !== ""
             ? await api.call<undefined>("PUT", path, { value: v.split(",") }, true)
             : key !== "site_lang" && v === ""
             ? await api.call<undefined>("DELETE", path, undefined, true)

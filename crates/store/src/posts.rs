@@ -476,5 +476,14 @@ mod tests {
         assert_eq!(shape::RENDER_WARNINGS, plumblog_markdown::WARNING_CODES);
         let comments: Vec<_> = CommentStatus::ALL.iter().map(|s| s.as_str()).collect();
         assert_eq!(shape::COMMENT_STATUSES, comments);
+        let browsers: Vec<_> = [
+            crate::CommenterStatus::New,
+            crate::CommenterStatus::Trusted,
+            crate::CommenterStatus::Blocked,
+        ]
+        .iter()
+        .map(|s| s.as_str())
+        .collect();
+        assert_eq!(shape::COMMENTER_STATUSES, browsers);
     }
 }

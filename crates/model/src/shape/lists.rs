@@ -2,6 +2,8 @@
 
 /// `PostStatus` in `crates/store`.
 pub const POST_STATUSES: &[&str] = &["draft", "scheduled", "published", "trashed"];
+/// `CommenterStatus` in `crates/comments`.
+pub const COMMENTER_STATUSES: &[&str] = &["new", "trusted", "blocked"];
 /// `PostKind` in `crates/store`.
 pub const POST_KINDS: &[&str] = &["post", "page"];
 /// `CommentStatus` in `crates/store`.
@@ -59,6 +61,7 @@ pub const LOG_KINDS: &[&str] = &[
     "error",
     "comment.created",
     "comment.moderated",
+    "commenter.moderated",
     "media.missing_sizes",
     "api.limit_refused",
     "package.file_missing",

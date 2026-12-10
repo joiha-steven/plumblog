@@ -1,8 +1,10 @@
 /** The Settings sections that are chunks of their own: the General form never carries them. */
 
 import type { Api } from "./api/client";
+import { getOnce } from "./early";
 import { loadArea, t } from "./i18n";
 import type { SettingsOptions } from "./settings";
+import type { Setup as CommentsSetup } from "./settings-comments";
 import { chunkFailed, loadingRows, secHeader } from "./ui";
 
 /** People is its own chunk: the General form never carries it. */
@@ -25,6 +27,22 @@ export function webhooksSection(content: HTMLElement, api: Api, o: SettingsOptio
     Promise.all([import("./webhooks/index"), loadArea("webhooks")]).then(
       ([m]) => m.mountWebhooks(content, api, { offline: o.offline, head: o.head }),
       (e: unknown) => content.replaceChildren(chunkFailed("webhooks", e, load, o.offline)),
+    );
+  };
+  load();
+}
+
+/** Comments: the site switch and how comments work, a chunk of its own. */
+export function commentsSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    const top = secHeader(t("admin.settings.comments"), t("admin.settings.comments_intro"));
+    top.classList.add("cols");
+    content.replaceChildren(top, loadingRows(2));
+    // The reads start now, beside the page's code, not after it (one request wave less before the rules can paint).
+    const first = Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), getOnce<CommentsSetup>(api, "/api/v1/comments/setup")]);
+    Promise.all([import("./settings-comments"), loadArea("general"), loadArea("comments")]).then(
+      ([m]) => m.mountCommentsSettings(content, api, top, o.offline, first),
+      (e: unknown) => content.replaceChildren(chunkFailed("settings comments", e, load, o.offline)),
     );
   };
   load();
