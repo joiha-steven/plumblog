@@ -4,7 +4,7 @@
    through `[typography.styles.style.magazine]`. No text is smaller than the 13px floor: the
    labels are --t-xs, 13.8px at the smallest body size. */
 :root {
-  --label: Inter, Inter-fallback, system-ui, sans-serif;
+  --label: var(--ty-label-font, Inter, Inter-fallback, system-ui, sans-serif); /* from the Magazine set's `label` stack */
   --features: "liga", "lnum";
   --list-max: 75rem;
   /* Paper and ink; every pair measured: text 17.6:1 and 15.6:1, secondary 7.2:1 and 7.3:1, accent 6.2:1 and 8.4:1. */
@@ -12,6 +12,7 @@
   --c-rule: light-dark(#d9d3ca, #3a3733); --c-surface: light-dark(#f1ece5, #1f1d1b); --c-field: light-dark(#f4efe8, #0d0c0b);
   --c-accent: light-dark(#b8281b, #ff8a78); --c-on-accent: light-dark(#ffffff, #1a0f0d); --c-border: light-dark(#8a8279, #766f66);
   --c-code: light-dark(#2a2623, #e0dad2);
+  --t-sm: max(var(--ty-sm, calc(var(--fs) * .875)), 14.9px);
 }
 .has-cards main { container-type: inline-size; }
 .site-head.wrap, .site-foot.wrap, .has-cards main.wrap { max-width: calc(var(--list-max) + 2 * var(--gutter)); }
@@ -26,7 +27,7 @@
 .site-head .site-name { display: block; flex: none; max-width: 100%; overflow: visible; white-space: normal; text-overflow: clip; text-align: center; font-family: var(--ty-head-font); font-weight: 700; font-size: clamp(2.4rem, 1.2rem + 5.4vw, 5.2rem); line-height: 1.05; margin: .1em 0 .15em; }
 .site-name { letter-spacing: -.045em; } /* tracking only on selectors the CJK reset names (style.css) */
 .standing { margin: 0 0 1.25rem; max-width: 46em; text-align: center; font: 500 var(--t-xs)/1.5 var(--label); letter-spacing: .03em; color: var(--c-text-2); }
-.sections { justify-self: stretch; display: flex; justify-content: safe center; gap: 0 1.75rem; overflow-x: auto; scrollbar-width: thin; border-block: 3px double var(--c-text); }
+.sections { justify-self: stretch; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.75rem; padding-inline: 1rem; border-block: 3px double var(--c-text); }
 .sections a { flex: none; display: inline-flex; align-items: center; min-height: var(--tap); font: 700 var(--t-xs)/1 var(--label); letter-spacing: .08em; color: var(--c-text); text-decoration: none; box-shadow: inset 0 -3px transparent; transition: color var(--state), box-shadow var(--state); }
 .sections a:hover { color: var(--c-accent); }
 .sections a[aria-current] { color: var(--c-accent); box-shadow: inset 0 -3px var(--c-accent); }
@@ -77,11 +78,18 @@ main { padding-top: clamp(1.5rem, 4vw, 2.75rem); }
 .magazine > li:first-child .entry-title { font-size: clamp(1.95rem, 1.2rem + 3vw, 3.1rem); line-height: 1.05; --tr: -.035em; -webkit-line-clamp: 5; line-clamp: 5; }
 .magazine > li:first-child .excerpt { font: italic 400 clamp(1.1rem, 1rem + .5vw, 1.35rem)/1.5 var(--ty-font); -webkit-line-clamp: 6; line-clamp: 6; }
 .magazine > li:first-child .entry > .meta { margin-top: 0; }
+.magazine > li:first-child .entry:has(> .thumb.is-empty) .entry-title { font-size: clamp(1.95rem, 1.2rem + 3vw, 3.1rem); }
+.magazine > li:first-child .entry:has(> .thumb.is-empty) .excerpt { font-size: clamp(1.1rem, 1rem + .5vw, 1.35rem); line-height: 1.5; -webkit-line-clamp: 6; line-clamp: 6; }
 .magazine > li:first-child .entry:has(> .thumb.is-empty) { padding: 0; background: none; border: 0; }
+/* With a picture the lead's <li> is the grid and the link a subgrid of it, so the language chips
+   (outside the link) sit in the text column right under the meta line. */
 @container (min-width: 34rem) {
-  .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: repeat(4, auto) 1fr; column-gap: 2rem; align-items: start; }
+  .magazine > li:first-child:has(> .entry > .thumb:not(.is-empty)) { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: repeat(5, auto) 1fr; column-gap: 2rem; align-items: start; }
+  .magazine > li:first-child > .entry:has(> .thumb:not(.is-empty)) { display: grid; grid-column: 1 / -1; grid-row: 1 / -1; grid-template-columns: subgrid; grid-template-rows: subgrid; gap: normal; }
   .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > * { grid-column: 2; }
+  .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > :not(.thumb):not(:nth-child(2)) { margin-top: .75rem; }
   .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > .thumb { grid-column: 1; grid-row: 1 / -1; margin: 0; }
+  .magazine > li:first-child:has(> .entry > .thumb:not(.is-empty)) > .lang-chips { grid-column: 2; grid-row: 5; position: relative; z-index: 1; margin-top: .75rem; }
 }
 .posts > li > .lang-chips { margin: .5rem 0 0; }
 .list-title { margin: 0 0 1.25rem; padding-bottom: .75rem; border-bottom: 3px solid var(--c-text); font-size: clamp(2.2rem, 1.2rem + 4vw, 3.75rem); line-height: 1.02; }
@@ -92,18 +100,11 @@ main { padding-top: clamp(1.5rem, 4vw, 2.75rem); }
 
 /* The post: kicker, headline, deck, then a credit line under a rule, then the cover. */
 .post-head { display: flex; flex-direction: column; margin-bottom: 2.5em; }
-.post-head > * { order: 2; }
-.post-head > .meta.series { order: 0; }
-.post-head > .kicker { order: 1; }
-.post-head > h1 { order: 2; }
-.post-head > .standfirst { order: 3; }
-.post-head > .meta:not(.series) { order: 4; }
-.post-head > .cover { order: 5; }
 h1 { font-family: var(--ty-head-font); font-weight: 700; font-size: clamp(2.4rem, 1.4rem + 4.2vw, 4.8rem); line-height: 1; letter-spacing: -.04em; text-wrap: balance; }
 .standfirst { margin: .6em 0 0; font: italic 400 clamp(1.2rem, 1.05rem + .7vw, 1.5rem)/1.45 var(--ty-font); color: var(--c-text); }
 .post-head > .meta:not(.series) { --sep: 0px; display: flex; flex-flow: row wrap; align-items: center; gap: .4rem 1rem; margin: 1.25rem 0 0; padding-top: .75rem; border-top: 1px solid var(--c-text); }
 .post-head .meta > * + *::before { content: none; }
-.post-head .byline { order: -1; display: inline; margin: 0; padding-inline-end: 1rem; border-inline-end: 1px solid var(--c-text); font-weight: 700; color: var(--c-text); }
+.post-head .byline { display: inline; margin: 0; padding-inline-end: 1rem; border-inline-end: 1px solid var(--c-text); font-weight: 700; color: var(--c-text); }
 .lang-chips a { font-family: var(--label); }
 .cover { margin: 1.75rem 0 0; }
 .cover img, .prose figure img { border-radius: var(--r-md); }
@@ -122,6 +123,14 @@ blockquote p:last-child { margin-bottom: 0; }
 .toc > ol > li > a::after { content: counter(toc, decimal-leading-zero); order: -1; flex: none; width: 2.2em; font-weight: 700; font-size: var(--t-xs); color: var(--c-accent); }
 .pager { border-top: 3px solid var(--c-text); }
 .comments, .related { border-top: 3px solid var(--c-text); }
+/* Things the core sheets shrink below the 13px floor stop there. The footnote mark and the
+   comment badge are clamped on their own box (the core `text` sheet owns the metrics of `.fnref`
+   and `code`, so it is the link inside the mark that is held, and code is held through the size
+   of the small text it sits in: 14.9px, and code is .875em of it). */
+.fnref a, .fnref button { font-size: max(1em, 13px); }
+.comment .badge { font-size: max(calc(var(--ty-size) * .75), 13px); }
+/* No Latin tracking in CJK (the list in style.css names the shared selectors). */
+:is(.sections a, .kicker, .toc h2, .meta, .standing):is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
 /* MathML scripts shrink below the 13px floor on their own; they stop there. */
 :is(msub, msup, msubsup) > :not(:first-child) { font-size: max(.75em, 13px); }
 @media (min-width: 60rem) { blockquote { margin-inline: -4rem; } }

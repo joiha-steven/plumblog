@@ -151,7 +151,6 @@ pub(crate) struct Stack {
     pub(crate) mono: String,
     /// A sans stack for small labels, for a set that ships one more face than the three roles (the
     /// theme's CSS names it itself; the engine only checks its fallback face belongs to a stack).
-    #[allow(dead_code)] // read by the fallback-coverage test; the theme's CSS uses the stack
     pub(crate) label: Option<String>,
     /// The family whose measured width estimates the measure in characters.
     pub(crate) text_family: Option<String>,

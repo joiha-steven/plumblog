@@ -4,7 +4,7 @@
 {% block main %}
 <h1 class="list-title" dir="auto">{{ author.name }}</h1>
 {%- set layout = "magazine-rows" if theme.options.style == "magazine" else theme.options.list_layout %}
-<ol class="posts{% if layout != "list" %} cards {{ layout }}{% endif %}">
+<ol class="posts{% if layout != "list" %}{% if layout not in ["magazine", "magazine-rows"] %} cards{% endif %} {{ layout }}{% endif %}">
   {%- for post in posts %}{{ entry(post, loop.index, theme.options.list_images, 2, layout) }}{% endfor %}
 </ol>
 {%- if older_url or newer_url %}
