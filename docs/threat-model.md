@@ -21,7 +21,7 @@ Each boundary is a place where input from a less trusted side reaches plumblog.
 
 - **Anonymous reader or bot**: any GET, the comment form, the sign-in page.
 - **Commenter**: holds a trust cookie for their own comments.
-- **Writer**: signed-in user with the writer role; drafts and own posts only.
+- **Writer**: signed-in user with the writer role. Writers can create, publish, edit and delete any post, upload media and moderate comments (`Permission::roles` in `crates/model/src/lib.rs`). They cannot change settings, themes, plugins or people, and cannot delete another writer's media. Trust a writer with the whole blog's posts.
 - **Owner**: everything on the site, including packages, settings and updates.
 - **AI agent with an API token, or an MCP client**: acts with the token's scope, never above its
   user's role. Treat what it sends like any writer's input; a leaked token is revoked by the owner.
