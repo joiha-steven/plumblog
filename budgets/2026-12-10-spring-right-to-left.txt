@@ -1,2 +1,4 @@
-# why: Spring on right-to-left pages (#636): bidi rules for the meta line, author text and prose blocks, list markers that take the item's direction, Arabic faces scaled with size-adjust, and the Book separator. Measured on the largest inline-CSS configuration against main's theme files: +1,460 B raw.
-theme-css 1463
+# why: Spring on right-to-left pages (#636): bidi rules for the meta line, author text and prose blocks, list markers that take the item's direction, Arabic faces scaled with size-adjust, the Book separator and the logical hanging-date margin. The theme's files are embedded in the Worker, so the added CSS also grows the wasm (no code changed). Measured by CI on a merge with main e529931d: theme-css +1,450 B, wasm gzip +505 B, wasm raw +3,216 B.
+theme-css 1453
+wasm-gzip 508
+wasm-raw 3219
