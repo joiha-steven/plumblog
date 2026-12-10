@@ -29,6 +29,9 @@ pub enum SiteError {
     PackageInvalid { field: Option<String> },
     /// 409 `package.incomplete`: files the theme lists are not on the site yet (their SHA-256s).
     PackageIncomplete { missing: Vec<String> },
+    /// 404 `api.not_found`: the site has no such route. A blog older than this `blog` answers so
+    /// for an API it does not have yet; the owner's fix is to deploy, not to retry.
+    RouteMissing,
     /// Any other error answer: its status and stable code (`auth.forbidden`, `input.invalid`...).
     Refused { status: u16, code: String },
     /// An answer that is not the API's JSON (a proxy page, a cut body): status and an excerpt.
@@ -47,6 +50,7 @@ impl fmt::Display for SiteError {
             Self::PackageIncomplete { missing } => {
                 write!(f, "409 package.incomplete ({} missing)", missing.len())
             }
+            Self::RouteMissing => write!(f, "404 api.not_found"),
             Self::Refused { status, code } => write!(f, "{status} {code}"),
             Self::BadReply { status, excerpt } => {
                 write!(f, "{status}: not the API's JSON: {excerpt}")
@@ -59,6 +63,9 @@ impl fmt::Display for SiteError {
 
 /// The failure a command ends with for a site error it does not handle itself.
 pub(crate) fn site_failure(text: &Text, e: &SiteError) -> Failure {
+    if matches!(e, SiteError::RouteMissing) {
+        return Failure::new(Code::SiteApi, text, key!("cli.error.site_too_old"), &[]);
+    }
     Failure::new(
         Code::SiteApi,
         text,
@@ -93,6 +100,7 @@ pub fn parse_error(status: u16, body: &str) -> SiteError {
                 })
                 .unwrap_or_default(),
         },
+        Some(ErrorCode::RouteNotFound) => SiteError::RouteMissing,
         _ => SiteError::Refused {
             status,
             code: code.to_string(),
@@ -274,6 +282,22 @@ impl SiteApi {
 #[cfg(test)]
 mod tests {
     use super::{SiteError, parse_error};
+
+    #[test]
+    fn a_missing_route_is_its_own_error() {
+        assert_eq!(
+            parse_error(404, r#"{"error":"api.not_found"}"#),
+            SiteError::RouteMissing
+        );
+        // A missing thing on a route that exists stays a plain refusal.
+        assert_eq!(
+            parse_error(404, r#"{"error":"store.not_found"}"#),
+            SiteError::Refused {
+                status: 404,
+                code: "store.not_found".into()
+            }
+        );
+    }
 
     #[test]
     fn error_answers_become_typed_errors() {

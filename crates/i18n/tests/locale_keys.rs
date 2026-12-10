@@ -847,7 +847,8 @@ fn locale_keys_are_complete_and_consistent() {
         for file in files(&crate_dir.path(), "rs") {
             let at = rel(&file);
             let src = fs::read_to_string(&file).unwrap_or_default();
-            let bridge = at == "crates/render/src/theme.rs";
+            let bridge =
+                at == "crates/render/src/theme.rs" || at.starts_with("crates/render/src/theme/");
             if at.starts_with("crates/cli/src/") {
                 for (p, line) in cli_hardcoded(&src) {
                     problems.push(format!("{at}:{line}: {p}"));
