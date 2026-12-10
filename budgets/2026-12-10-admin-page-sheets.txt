@@ -1,2 +1,2 @@
-# why: six page sheets (media, comments, settings, syslog, stats, users) load with their screen (#587): the shell gains the sheet loader (sheet.ts, ~60 B in app.js), the `s` marker in AREA_HASHES and one `loadSheet` call in loadArea; measured 27321 locally against 27175 cap (main 27166); to be replaced by CI's numbers for this PR's merge with main
-shell 149
+# why: six page sheets (media, comments, settings, syslog, stats, users) load with their screen (#587): the shell gains the sheet loader (sheet.ts, ~60 B in app.js), the `s` marker in AREA_HASHES and one `loadSheet` call in loadArea; CI measured shell 27282 on the merge with main 9575b7bd (run 48534925575), cap 27189 without this file
+shell 96
