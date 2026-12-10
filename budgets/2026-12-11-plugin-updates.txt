@@ -2,3 +2,5 @@
 wasm-raw 3486
 # why: packages-update.mjs gains the plugin plan, the hosts comparison and accept_hosts matching; measured 2351 by CI on a merge with main (job 149445350663)
 packages-update 494
+# why: the plugin update check and hosts compare are Worker code, which also grows the gzip size of the wasm; measured 1699986 by CI on a merge with main (job 149597589277)
+wasm-gzip 2108
