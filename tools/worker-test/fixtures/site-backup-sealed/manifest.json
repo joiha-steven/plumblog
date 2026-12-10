@@ -1,0 +1,69 @@
+{
+ "format": 1,
+ "run": "20261128T044200Z",
+ "site_id": null,
+ "started_at": 1795840920,
+ "finished_at": 1795845120,
+ "keep_applied": 4,
+ "bytes": 137529,
+ "parts": [
+  {
+   "name": "part-00001.sql.enc",
+   "bytes": 19381,
+   "sha256": "1a829d80bec10861d6bab191e6c4a0fe07fa59644895d29a9ab0b6df34ee2dee",
+   "statements": 48
+  },
+  {
+   "name": "part-00002.sql.enc",
+   "bytes": 25109,
+   "sha256": "7b4a832acb148be448d72e44b6db29e4f22920a41d0f38adeb34e9de0a710ffc",
+   "statements": 5
+  },
+  {
+   "name": "part-00003.sql.enc",
+   "bytes": 850,
+   "sha256": "951bd24b519ec88d5873ea5d642db55dd57423c0836e69f3b80dc741344eca52",
+   "statements": 2
+  },
+  {
+   "name": "part-00004.sql.enc",
+   "bytes": 1449,
+   "sha256": "1be83f6158be87cb25328cf9f743e68bd6c827dcb5e9c71e1deb629f963f585e",
+   "statements": 4
+  },
+  {
+   "name": "part-00005.sql.enc",
+   "bytes": 90740,
+   "sha256": "9b967c725c1034b6ac3a0df31feccb36ef2043c6b07c56bd646f82ec626e7ea5",
+   "statements": 1
+  }
+ ],
+ "rows": {
+  "d1_migrations": 42,
+  "site": 1,
+  "users": 1,
+  "tags": 8,
+  "posts": 10,
+  "posts_fts": 10,
+  "post_tags": 15,
+  "settings": 9,
+  "plugins": 1,
+  "tag_counts": 9,
+  "listing": 10,
+  "tag_listing": 15,
+  "listing_counts": 13
+ },
+ "sequences": {
+  "d1_migrations": 42,
+  "posts": 10,
+  "tags": 15,
+  "users": 1
+ },
+ "verified": {
+  "at": 1795845120,
+  "ok": true,
+  "scope": "stored"
+ },
+ "encrypted": true,
+ "recipient": "aaa8fff703b50b22"
+}

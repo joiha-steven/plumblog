@@ -29,4 +29,17 @@ mod tests {
         assert!(plumblog_store::is_internal_setting(key));
         assert!(include_str!("../../../js/backup-api.mjs").contains("./backup-state.mjs"));
     }
+
+    /// The job reads the owner's public key from the key the store hides from every client.
+    #[test]
+    fn the_backup_key_is_read_by_the_job_and_hidden() {
+        let key = plumblog_store::BACKUP_RECIPIENT_KEY;
+        let state = include_str!("../../../js/backup-state.mjs");
+        assert!(state.contains(&format!("key = '{key}'")));
+        assert!(plumblog_store::is_internal_setting(key));
+        let shown = plumblog_store::public_settings(vec![(key.into(), "\"x\"".into())]);
+        assert!(shown.is_empty());
+        // Written once a year: it moves the content version (no trigger migration for it).
+        assert!(plumblog_store::setting_moves_version(key));
+    }
 }

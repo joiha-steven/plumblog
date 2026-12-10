@@ -9,6 +9,7 @@ To a Time Travel bookmark (within 7 days, 30 on Workers Paid) or from a `.sql` f
 ```sh
 blog rollback --db <bookmark> --yes
 blog restore backups/<utc>-<database>.sql --yes
+blog restore backups/<utc>-<database>.sql.enc --key-file <file> --yes
 blog restore --from-site-backup --yes
 blog restore --media --yes
 ```
@@ -17,7 +18,8 @@ blog restore --media --yes
 finished run (one with `manifest.json`), or the run named (`20261206T030000Z`). Every part must
 match the manifest's size and SHA-256 and the totals (`restore.site_backup_corrupt`: try an older
 run); none finished is `restore.site_backup_missing`. It is saved as `backups/<run>-<database>.sql`,
-then restored as a file. That dump was read over hours, so rows whose parent was deleted meanwhile
+then restored as a file; an encrypted run (`blog guide backup`) needs `--key-file` and is only
+opened in memory, never saved. That dump was read over hours, so rows whose parent was deleted meanwhile
 are dropped at its end: fewer rows in those child tables only warn (`cli.restore.counts_reconciled`).
 
 The first two overwrite the whole database and cancel running queries; ask the owner first,

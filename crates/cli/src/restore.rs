@@ -11,6 +11,8 @@
 
 pub mod media;
 mod redirects;
+mod sealed;
+pub use sealed::KEY_ENV;
 pub mod site_backup;
 
 use crate::backup::md5_hex;
@@ -60,6 +62,9 @@ pub struct Options {
     pub allow_other_site: bool,
     /// `--from-site-backup`: the weekly backup plugin's run (`""`: the newest), downloaded first.
     pub from_site_backup: Option<String>,
+    /// `--key-file`, else `key_text` (`PLUMBLOG_BACKUP_KEY`): opens an encrypted backup.
+    pub key_file: Option<PathBuf>,
+    pub key_text: Option<String>,
 }
 
 // --- Reading the dump ---
@@ -1202,14 +1207,11 @@ fn plan(
 
 /// Step 1: the file, read and checked locally.
 fn read_file(cx: &Context, opts: &Options, shown: &str) -> Result<(Vec<u8>, Dump), Failure> {
-    let bytes = std::fs::read(cx.dir.join(&opts.file)).map_err(|e| {
-        Failure::new(
-            Code::RestoreUnreadable,
-            cx.text,
-            key!("cli.error.restore_unreadable"),
-            &[("path", shown.to_string()), ("reason", e.to_string())],
-        )
-    })?;
+    checked(cx, shown, sealed::read(cx, opts, shown)?)
+}
+
+/// A dump's bytes, read or decrypted, checked as a backup.
+fn checked(cx: &Context, shown: &str, bytes: Vec<u8>) -> Result<(Vec<u8>, Dump), Failure> {
     let not_backup = |r: Reason| {
         Failure::new(
             Code::RestoreNotABackup,

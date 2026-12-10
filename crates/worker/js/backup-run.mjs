@@ -49,9 +49,12 @@ function bindings(env) {
   return { ...env, DB: wrap(env.DB, { prepare, batch }) };
 }
 
-/** Takes a run id and saves the first state of a new backup. */
+/**
+ * Takes a run id and saves the first state of a new backup. `seal`: the owner's public key when
+ * one is set (`backup_recipient`), kept for the whole run so a key pushed mid-run never mixes.
+ */
 function start(ctx, st) {
-  const fresh = { run: runId(ctx.t), phase: "dump", table_idx: 0, cursor: null, n: null, part_no: 0, rows: {}, parts: [], started_at: Math.floor(ctx.t / 1000), attempts: 0 };
+  const fresh = { run: runId(ctx.t), phase: "dump", table_idx: 0, cursor: null, n: null, part_no: 0, rows: {}, parts: [], started_at: Math.floor(ctx.t / 1000), attempts: 0, seal: ctx.to ?? null };
   return save(ctx, { ...fresh, last_ok_at: st?.last_ok_at ?? null, last_ok: st?.last_ok ?? null, last_error: st?.last_error ?? null });
 }
 
@@ -112,8 +115,8 @@ export async function backup(env, t, gateCalls, why) {
   const ctx = { env: bindings(env), t, calls, limits: limits(env) };
   let step = "read";
   try {
-    const { old, st, on, keep, site } = await load(ctx.env, calls);
-    Object.assign(ctx, { old, keep, site });
+    const { old, st, on, keep, site, to } = await load(ctx.env, calls);
+    Object.assign(ctx, { old, keep, site, to });
     step = "run";
     if (!on) return inProgress(st) && (await stop(ctx, st));
     let cur = st;

@@ -194,6 +194,12 @@ invites, commenter key hashes, comments, drafts, settings and the system log. We
 sealed under `WEBHOOK_KEY`, which is not in it. Sessions, the sign-in limiter's rows, uploads in
 progress and the Worker's generated keys are never written (`crates/cli/src/dump.rs`, `NO_ROWS`).
 Keep it as safely as the token: anyone with the file can attack the password hashes offline.
+With a backup key (`blog backup key new`, opt in; docs/decisions/2026-12-11-encrypted-backups.md)
+the dump is sealed for the owner's X25519 public key (`.sql.enc`, AES-256-GCM in 64 KiB chunks,
+`crates/cli/src/seal.rs`), and after `blog backup key push` so is every weekly part the Worker
+writes (`crates/worker/js/backup-seal.mjs`). The private key never reaches the site; the public
+one sits in the hidden setting `backup_recipient`, which no API reads or writes. Media files are
+not encrypted. Losing the private key loses every copy made for it.
 
 | Control | Where | Test |
 |---|---|---|
@@ -201,14 +207,16 @@ Keep it as safely as the token: anyone with the file can attack the password has
 | No sessions, limiter rows or generated keys in a dump | `crates/cli/src/dump.rs` | `crates/cli/tests/dump/mod.rs` `a_dump_never_carries_sessions_or_limiter_rows_and_still_restores`, `a_dump_never_carries_generated_keys` |
 | Media keys must be plain relative paths before any request | `crates/cli/src/backup.rs` | `crates/cli/tests/backup/mod.rs` `an_unsafe_key_is_refused_before_any_request_for_it` |
 | Restore refuses a file that is not a dump, a newer schema, or another site's backup without `--allow-other-site` | `crates/cli/src/restore.rs` | `crates/cli/tests/restore/mod.rs` `a_file_that_is_not_a_backup_is_refused_before_any_call`, `a_backup_newer_than_the_code_is_refused`, `another_sites_backup_needs_allow_other_site` |
+| Encrypted backups: another key, a cut file, a changed, dropped or moved chunk all fail with their own error before any call; nothing decrypted is written to disk | `crates/cli/src/seal.rs`, `crates/cli/src/restore/sealed.rs` | `crates/cli/tests/seal/mod.rs` `another_key_fails_on_the_first_chunk`, `a_cut_file_is_truncated_never_short`, `a_swapped_or_dropped_middle_chunk_fails`; `crates/cli/tests/restore/sealed.rs` `an_encrypted_file_restores_with_its_key_and_only_with_it`, `a_changed_encrypted_part_is_refused_even_with_its_hash_rewritten` |
+| The weekly job seals every part for `backup_recipient`; the Rust and WebCrypto writers read each other's files | `crates/worker/js/backup-seal.mjs`, `crates/worker/js/backup-dump.mjs` | `tools/worker-test/backup-seal.test.mjs`; `crates/cli/tests/seal/mod.rs` `a_part_the_worker_wrote_opens_here`, `a_file_written_here_is_what_the_worker_test_opens` |
+| The backup key is never shown or written through the API, and a broken one stops `blog backup` instead of writing plain | `crates/store/src/signin.rs` (`BACKUP_RECIPIENT_KEY`), `crates/cli/src/backup/key.rs` | `tools/worker-test/backup-seal.test.mjs` `the key is never shown or written through the settings API`; `crates/cli/tests/backup/sealed.rs` `a_broken_key_in_the_state_stops_the_backup_before_any_file`, `a_new_key_is_written_once_privately_and_its_public_half_kept` |
 | Restore resets sign-in: every session ended, every token revoked, unused invites and one-time codes deleted, in the import and again after it | `crates/cli/src/restore.rs` (`credential_reset_statements`) | `crates/cli/tests/restore/mod.rs` `an_uncertain_import_still_resets_the_credentials`, `a_failed_credential_reset_is_an_error_with_the_rerun` |
 
 A restore trusts the file: it is the owner's, and runs as SQL against the site's database.
 Passwords, passkeys and webhooks come back as they were at backup time, and so do commenters'
-trusted browsers. The file is not encrypted: #676.
+trusted browsers. A plain file (no backup key) is not encrypted; see above.
 
 ## Gaps
 
 Each is an open issue; close it with a control and a test, then move the row above.
 
-- #676: backups are plain SQL; a copy that leaves the owner's machine exposes password hashes.

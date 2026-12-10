@@ -738,6 +738,7 @@ export interface BackupOk {
   run: string;
   bytes: number;
   parts: number;
+  encrypted: boolean;
 }
 export interface BackupError {
   at: number;
@@ -1398,6 +1399,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "run": "string",
     "bytes": "integer",
     "parts": "integer",
+    "encrypted": "boolean",
   },
   "backup_error": {
     "at": "integer",

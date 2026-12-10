@@ -64,7 +64,7 @@ Items tagged *(0.1.2)* are on `main` and not in the v0.1.1 download yet.
 
 - Sign in with a password or a passkey. Invite other writers. A writer can edit and delete any post, and the owner alone manages settings, people, themes and plugins.
 - Search (for a word that more than 1,000 posts of one language use, it looks at the newest 1,000), RSS, Atom and JSON feeds, comments with a spam check (see Install: comments need Turnstile), webhooks, redirects and cookieless stats.
-- Backup and restore of the database and images, export as Markdown, and deploys that roll back by themselves if the new version fails.
+- Backup and restore of the database and images (database copies can be encrypted with a key only you hold), export as Markdown, and deploys that roll back by themselves if the new version fails.
 - Anonymity mode is one switch in Settings, owner only. It turns off sign-in history, keeps a 7-day log and shows UTC dates as a day. Uploaded pictures are stripped of all metadata and renamed. PDF, Office, video and archive uploads are refused while it's on. Files you uploaded before you turned it on stay as they were: `blog media clean` only cleans pictures. Outside anonymity mode, pictures lose their location and other files keep whatever is inside them. `blog deploy` turns off Cloudflare's Workers Logs for you.
 - Free or Paid plan switch in Settings, which sets plumblog's own limits. Every setting has a "?" help.
 - Edits show at once. There's no cache to clear: a published post, a new image or a changed setting is what readers get on their next request, and a scheduled post goes out on time. [guides/cache.md](guides/cache.md) is for the day a page looks stale.

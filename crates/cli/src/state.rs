@@ -206,6 +206,10 @@ pub struct SiteState {
     pub r2: Option<R2State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_backup: Option<BackupRecord>,
+    /// The public key `blog backup` encrypts for (`blog backup key new`); its private half is
+    /// never stored here (docs/decisions/2026-12-11-encrypted-backups.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_recipient: Option<String>,
     #[serde(default)]
     pub migrations: MigrationsState,
     /// Newest last.

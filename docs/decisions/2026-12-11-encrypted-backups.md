@@ -66,6 +66,20 @@ for cron). It decrypts to the same statements the plain path reads; nothing is w
 decrypted to disk. `--from-site-backup` reads `.sql.enc` parts the same way. A plain file is
 read as before; an encrypted file with no key says exactly what to pass.
 
+## As built
+
+- Keys are written `plumblog-backup-public-1:<base64url>` and `plumblog-backup-secret-1:<base64url>`.
+- The CLI's AES-256-GCM and HKDF are ring's (already linked for release signatures); only
+  `x25519-dalek` is new, because ring cannot load a stored X25519 private key.
+- `key push` writes the setting through D1 with the Cloudflare token, as `last_backup` is
+  written: no new API route. `backup_recipient` is hidden and refused by the settings API like
+  the internal keys, but is not in `INTERNAL_SETTING_KEYS`: that would change the D1 version
+  triggers and need a migration; a push moving the content version costs one cache refresh.
+- The run keeps the key it started with (`seal` in the job state). A sealed part is scanned
+  and encrypted in the run that writes it, so that run reads half as much (CPU budget).
+- Each part records `statements` (counted up to the reconcile line); restore of a weekly run
+  matches the key's fingerprint against the manifest before opening any part.
+
 ## Not covered (said in the guide, not hidden)
 
 - Media files (`backups/media/`) are not encrypted: they are the blog's public pictures and

@@ -23,7 +23,7 @@ function progress(st) {
  * stale, so the admin shows nothing.
  */
 export function status(st, on, onSinceMs, nowMs) {
-  const ok = st?.last_ok && when(st.last_ok_at) ? { at: st.last_ok_at, run: String(st.last_ok.run ?? ""), bytes: int(st.last_ok.bytes), parts: int(st.last_ok.parts) } : null;
+  const ok = st?.last_ok && when(st.last_ok_at) ? { at: st.last_ok_at, run: String(st.last_ok.run ?? ""), bytes: int(st.last_ok.bytes), parts: int(st.last_ok.parts), encrypted: st.last_ok.encrypted === true } : null;
   const e = st?.last_error;
   const error = e && when(e.at) ? { at: e.at, code: CODES.has(e.reason) ? e.reason : "backup.failed" } : null;
   return {

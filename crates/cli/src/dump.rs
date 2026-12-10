@@ -1155,7 +1155,13 @@ pub(crate) fn export(
     } else {
         run.line(key!("cli.backup.exporting"), &[("dir", dir.to_string())]);
     }
-    let rel = format!("{dir}/{stamp}-{}.sql", site.db_name);
+    // A backup (not deploy's own copy) is sealed when the owner made a key.
+    let to = crate::backup::key::recipient(run).filter(|_| !deploy);
+    let rel = format!(
+        "{dir}/{stamp}-{}.sql{}",
+        site.db_name,
+        if to.is_some() { ".enc" } else { "" }
+    );
     let path = run.cx.dir.join(&rel);
     let part = run.cx.dir.join(format!("{rel}.blog-part"));
     let text = run.cx.text;
@@ -1180,14 +1186,7 @@ pub(crate) fn export(
     // A part left by a run that was killed is ours to replace.
     let _ = fs::remove_file(&part);
     let file = create(&part).map_err(|e| unwritable(&part, e.to_string()))?;
-    let mut w = std::io::BufWriter::new(file);
-    let written = write(db, bookmark, &mut w).and_then(|counts| {
-        let f = w
-            .into_inner()
-            .map_err(std::io::IntoInnerError::into_error)?;
-        f.sync_all()?;
-        Ok(counts)
-    });
+    let written = crate::seal::write_file(file, to.as_ref(), |w| write(db, bookmark, w));
     let written = match written {
         Ok(c) => c,
         Err(e) => {
