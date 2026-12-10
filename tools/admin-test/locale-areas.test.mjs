@@ -39,6 +39,7 @@ const LOADS = {
   "api/media-client.ts": [], // shows no text
   "api/media-parts.ts": [], // the upload in parts: shows no text
   "units.ts": [], // number and time formats, no text; loaded by Settings after its first paint
+  "editor/kept.ts": [], // the posts list's strip of kept drafts: core keys only, loaded beside the list's data
   "editor/drafts.ts": [], // the kept-drafts store, no text of its own: loaded by the posts list, sign-out and the editor
   "ui-extra.ts": [], // the toast and popover part: core keys only (loaded after the first paint)
   "media/index.ts": ["media"],
@@ -62,6 +63,7 @@ const LOADS = {
   "stats/detail.ts": ["stats"],
   "stats/screen.ts": ["stats"],
   "comments/screen.ts": ["comments"],
+  "comments/pending.ts": [], // the nav's waiting count, loaded after the first paint: core keys only
   "taxonomy/index.ts": ["taxonomy", "tags"],
   "tags/pick.ts": ["tags"], // the posts list's tag filter, loaded when the list draws
   "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
