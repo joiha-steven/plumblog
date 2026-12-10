@@ -5,12 +5,15 @@
 /* --comment-gap: the space between comments; a theme sets it to its own section rhythm. */
 .comments { --comment-gap: var(--ty-line); }
 .comment-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--comment-gap); }
-/* The initial avatar: a round letter in one of six hues (oklch, so no hex), light or dark by scheme. */
-.comment { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .75em; }
+/* The initial avatar: a round letter in one of six hues (oklch, so no hex), light or dark by scheme.
+   A name with no letter or digit has none; the first column keeps the text aligned anyway. */
+.comment { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); column-gap: .75em; }
 .comment > :not(.avatar) { grid-column: 2; }
-.avatar { grid-area: 1 / 1; display: grid; place-items: center; width: 2.2em; height: 2.2em; border-radius: 50%; font-size: var(--ty-sm); font-weight: var(--ty-strong); line-height: 1; --h: 20; background: light-dark(oklch(.9 .05 var(--h)), oklch(.35 .07 var(--h))); color: light-dark(oklch(.35 .09 var(--h)), oklch(.9 .05 var(--h))); }
-[data-tone="1"] { --h: 70; } [data-tone="2"] { --h: 150; } [data-tone="3"] { --h: 210; } [data-tone="4"] { --h: 270; } [data-tone="5"] { --h: 330; }
-.replies .avatar { width: 1.8em; height: 1.8em; }
+.comment .avatar { grid-area: 1 / 1; display: grid; place-items: center; width: 2.2em; height: 2.2em; border-radius: 50%; font-size: var(--ty-sm); font-weight: var(--ty-strong); line-height: 1; --h: 20; background: light-dark(oklch(.9 .05 var(--h)), oklch(.35 .07 var(--h))); color: light-dark(oklch(.35 .09 var(--h)), oklch(.9 .05 var(--h))); }
+.comment .avatar[data-tone="1"] { --h: 70; } .comment .avatar[data-tone="2"] { --h: 150; } .comment .avatar[data-tone="3"] { --h: 210; }
+.comment .avatar[data-tone="4"] { --h: 270; } .comment .avatar[data-tone="5"] { --h: 330; }
+.replies .comment { grid-template-columns: 1.8em minmax(0, 1fr); }
+.replies .comment .avatar { width: 1.8em; height: 1.8em; }
 .comment-list.replies { margin-top: calc(var(--comment-gap) * .75); padding-inline-start: calc(var(--ty-size) * 1.25); border-inline-start: 1px solid var(--c-rule); }
 .comment .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2em .7em; margin: 0 0 .35em; font-size: var(--ty-sm); color: var(--c-text-2); }
 .comment .meta b { min-width: 0; overflow-wrap: anywhere; font-weight: var(--ty-strong); color: var(--c-text); } /* a long name wraps inside its row, never past the screen */
