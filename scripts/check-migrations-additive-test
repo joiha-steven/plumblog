@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Tests scripts/check-migrations-additive on one-file migration folders.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "check-migrations-additive-test: FAIL: $1" >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# expect PASS|FAIL SQL [message] [allow JSON]: a folder holding 0100_x.sql with that SQL.
+expect() {
+  rm -rf "$tmp/m"
+  mkdir -p "$tmp/m"
+  printf '%s\n' "$2" > "$tmp/m/0100_x.sql"
+  local allow='{"allow": []}'
+  [ -n "${4:-}" ] && allow=$4
+  printf '%s\n' "$allow" > "$tmp/allow.json"
+  out=$(scripts/check-migrations-additive "$tmp/m" "$tmp/allow.json" 2>&1) && rc=0 || rc=$?
+  if [ "$1" = PASS ] && { [ "$rc" -ne 0 ] || [ -n "$out" ]; }; then fail "'$2' should pass silently, got: $out"; fi
+  if [ "$1" = FAIL ] && [ "$rc" -ne 1 ]; then fail "'$2' should fail, rc=$rc: $out"; fi
+  if [ -n "${3:-}" ] && ! grep -qF -- "$3" <<< "$out"; then fail "'$2': expected '$3' in: $out"; fi
+  return 0
+}
+
+# What only adds, or drops only what it makes again.
+expect PASS "ALTER TABLE posts ADD COLUMN note TEXT;"
+expect PASS "CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, k TEXT); CREATE UNIQUE INDEX t_k ON t (k);"
+expect PASS "DROP TRIGGER IF EXISTS a; CREATE TRIGGER IF NOT EXISTS a AFTER INSERT ON posts BEGIN SELECT 1; END;"
+expect PASS "DROP INDEX IF EXISTS i; CREATE INDEX IF NOT EXISTS i ON posts (slug);"
+expect PASS "ALTER TABLE media ADD COLUMN sha TEXT; CREATE UNIQUE INDEX m ON media (uploaded_by, sha);"
+expect PASS "CREATE TABLE tmp_x (id INTEGER); DROP TABLE tmp_x;"
+expect PASS "CREATE TABLE t (id INTEGER); CREATE TRIGGER r BEFORE INSERT ON t BEGIN SELECT RAISE(ABORT, 'x'); END;"
+# Words in comments and strings are not statements.
+expect PASS "-- Rollback: DROP TABLE posts; ALTER TABLE posts DROP COLUMN slug
+/* DROP TABLE users */ INSERT INTO settings (key, value_json) VALUES ('k', 'drop table posts; it''s fine');"
+
+# What the previous Worker would trip on.
+expect FAIL "DROP TABLE posts;" "0100_x.sql: drop table posts"
+expect FAIL "DROP TABLE IF EXISTS \"posts\";" "drop table posts"
+expect FAIL "ALTER TABLE posts DROP COLUMN slug;" "drop column posts.slug"
+expect FAIL "ALTER TABLE posts RENAME TO articles;" "rename table posts"
+expect FAIL "ALTER TABLE posts RENAME COLUMN slug TO path;" "rename column posts.slug"
+expect FAIL "DROP VIEW listing_langs;" "drop view listing_langs"
+expect FAIL "DROP INDEX posts_slug;" "drop index posts_slug"
+expect FAIL "DROP TRIGGER version_posts;" "drop trigger version_posts"
+expect FAIL "CREATE UNIQUE INDEX IF NOT EXISTS posts_title ON posts (title);" "unique index posts_title on posts"
+expect FAIL "ALTER TABLE media ADD COLUMN s INTEGER NOT NULL DEFAULT 0; CREATE UNIQUE INDEX m ON media (uploaded_by, s);" "unique index m on media"
+expect FAIL "CREATE TRIGGER no_x BEFORE INSERT ON posts WHEN NEW.slug = 'x' BEGIN SELECT RAISE(ABORT, 'no'); END;" "raising trigger no_x on posts"
+expect FAIL "DROP TABLE posts;" "the previous release's Worker"
+
+# The allow file: a matching entry with a why passes; a stale or why-less one fails.
+expect PASS "DROP TABLE posts;" "" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": "a test"}]}'
+expect FAIL "DROP TABLE posts;" "an entry without file, rule and why" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": " "}]}'
+expect FAIL "SELECT 1;" "matches nothing any more" '{"allow": [{"file": "0100_x.sql", "rule": "drop table posts", "why": "a test"}]}'
+
+echo "check-migrations-additive-test: ok"

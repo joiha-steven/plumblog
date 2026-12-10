@@ -1,0 +1,78 @@
+#!/usr/bin/env node
+// Migrations only add: scripts/check-migrations-additive [MIGRATIONS_DIR [ALLOW_FILE]].
+// Why: an update migrates D1 first and switches the code last (`blog deploy`, the admin updater),
+// and a rollback runs old code on the new schema, so the previous release's Worker serves readers
+// on every new migration for a while (#684). A dropped or renamed table or column, or a tightened
+// constraint, turns that window into 500s while every test stays green. So a migration may not:
+// drop a table, view or column; rename a table or column; drop an index or trigger it does not
+// create again; add a UNIQUE index (unless keyed on a column it adds with no default, NULL for
+// the previous Worker) or a trigger that can RAISE, on a table it did not create. Each
+// exception is one entry in tools/migrations-allow.json naming the file, the rule this prints and
+// why the previous Worker copes; an entry that no longer matches fails too.
+const { existsSync, readFileSync, readdirSync } = require("node:fs");
+const { join } = require("node:path");
+
+const dir = process.argv[2] ?? "migrations";
+const allowFile = process.argv[3] ?? "tools/migrations-allow.json";
+
+/** The SQL with comments dropped and string literals blanked, lower-cased: what runs, not what it says. */
+function code(sql) {
+  let out = "";
+  for (let i = 0; i < sql.length; i++) {
+    const [ch, next] = [sql[i], sql[i + 1]];
+    if (ch === "-" && next === "-") i = sql.indexOf("\n", i) < 0 ? sql.length : sql.indexOf("\n", i) - 1;
+    else if (ch === "/" && next === "*") i = sql.indexOf("*/", i + 2) < 0 ? sql.length : sql.indexOf("*/", i + 2) + 1;
+    else if (ch === "'") {
+      let j = i + 1;
+      while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'")) j += sql[j] === "'" ? 2 : 1;
+      out += "''";
+      i = j;
+    } else out += ch;
+  }
+  return out.toLowerCase();
+}
+
+const NAME = String.raw`(?:if\s+(?:not\s+)?exists\s+)?["\`\[]?(\w+)["\`\]]?`;
+const all = (text, re) => [...text.matchAll(new RegExp(re, "g"))].map((m) => m.slice(1));
+
+/** The rules `sql` breaks, one string each, e.g. "drop table api_tokens". */
+function breaks(sql) {
+  const c = code(sql);
+  const made = (kind) => new Set(all(c, String.raw`create\s+(?:unique\s+)?(?:temp\w*\s+)?${kind}\s+${NAME}`).map(([n]) => n));
+  const tables = made("table");
+  const out = [];
+  for (const [t] of all(c, String.raw`drop\s+table\s+${NAME}`)) if (!tables.has(t)) out.push(`drop table ${t}`);
+  for (const [t, col] of all(c, String.raw`alter\s+table\s+${NAME}\s+drop\s+(?:column\s+)?${NAME}`)) out.push(`drop column ${t}.${col}`);
+  for (const [t] of all(c, String.raw`alter\s+table\s+${NAME}\s+rename\s+to\b`)) if (!tables.has(t)) out.push(`rename table ${t}`);
+  for (const [t, col] of all(c, String.raw`alter\s+table\s+${NAME}\s+rename\s+(?:column\s+)?(?!to\b)${NAME}`)) out.push(`rename column ${t}.${col}`);
+  for (const kind of ["view", "index", "trigger"]) {
+    const again = made(kind);
+    for (const [n] of all(c, String.raw`drop\s+${kind}\s+${NAME}`)) if (!again.has(n)) out.push(`drop ${kind} ${n}`);
+  }
+  // A column this file adds with no default is NULL in every row the previous Worker writes,
+  // and NULLs never collide: a unique index keyed on one cannot refuse that Worker's writes.
+  const nullable = new Set(all(c, String.raw`alter\s+table\s+${NAME}\s+add\s+(?:column\s+)?${NAME}([^;]*)`).filter(([, , rest]) => !/\b(default|not\s+null)\b/.test(rest)).map(([t, col]) => `${t}.${col}`));
+  for (const [i, t, cols] of all(c, String.raw`create\s+unique\s+index\s+${NAME}\s+on\s+${NAME}\s*\(([^;]*)`)) {
+    if (tables.has(t) || [...cols.matchAll(/\w+/g)].some(([w]) => nullable.has(`${t}.${w}`))) continue;
+    out.push(`unique index ${i} on ${t}`);
+  }
+  for (const [tr, t, body] of all(c, String.raw`create\s+trigger\s+${NAME}[^;]*?\bon\s+${NAME}([\s\S]*?)\bend\b`)) {
+    if (!tables.has(t) && /\braise\s*\(\s*(abort|fail|rollback)/.test(body)) out.push(`raising trigger ${tr} on ${t}`);
+  }
+  return out;
+}
+
+const allow = existsSync(allowFile) ? JSON.parse(readFileSync(allowFile, "utf8")).allow : [];
+const used = new Set();
+const errors = [];
+for (const e of allow) if (!e.file || !e.rule || !(e.why ?? "").trim()) errors.push(`${allowFile}: an entry without file, rule and why: ${JSON.stringify(e)}`);
+for (const file of readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+  for (const rule of breaks(readFileSync(join(dir, file), "utf8"))) {
+    const i = allow.findIndex((e) => e.file === file && e.rule === rule);
+    if (i >= 0) used.add(i);
+    else errors.push(`${dir}/${file}: ${rule}: the previous release's Worker still reads the old schema during an update. Add instead of changing (a new column or table), or add an entry to ${allowFile} with why that Worker copes`);
+  }
+}
+allow.forEach((e, i) => used.has(i) || errors.push(`${allowFile}: ${e.file}: "${e.rule}" matches nothing any more; remove the entry`));
+for (const e of errors) console.error(e);
+process.exit(errors.length ? 1 : 0);

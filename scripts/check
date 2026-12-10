@@ -541,6 +541,10 @@ step "motion: themes, plugins and the admin time things with the motion tokens"
 scripts/check-motion-test || fail "motion check tests (above)"
 scripts/check-motion || fail "motion rules (see scripts/check-motion for why)"
 
+step "migrations only add: the previous Worker serves every new migration during an update"
+scripts/check-migrations-additive-test || fail "migrations check tests (above)"
+scripts/check-migrations-additive || fail "a migration drops, renames or tightens (see scripts/check-migrations-additive for why)"
+
 step "code length: files <= 800 lines, TS/JS functions <= 150, listed ones never growing"
 # Raises are judged against main's list at the branch point (git merge-base HEAD origin/main). CI
 # checks out the PR merge commit and its parents, so fetch main's recent history if needed.
