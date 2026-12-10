@@ -476,6 +476,11 @@ fn without_the_reconcile_marker_a_shortfall_is_still_a_count_mismatch() {
     ok(&r);
     assert!(r.out.contains("post_tags 5 -> 4"), "{}", r.out);
     assert!(Path::new(&dir.0.join(FILE)).exists());
+    // The marker forgives only the tables its deletes target: a short parent still stops.
+    fake.state().after_import = Some("DELETE FROM settings WHERE key = 'only_in_backup'".into());
+    let r = restore_with(&fake, &dir, &super::opts(&bundle, true));
+    assert_eq!(code(&r), Code::RestoreCountMismatch, "{}", r.out);
+    assert!(message(&r).contains("settings"), "{}", message(&r));
 }
 
 /// Each damage the check finds: nothing saved, no call that changes anything.
@@ -521,6 +526,33 @@ fn a_damaged_run_is_refused_before_anything_changes() {
         (
             "format 2",
             Box::new(|f: &Fake| edit_manifest(f, |m| m["format"] = json!(2))),
+        ),
+        // A table in the file the manifest does not list, and one listed but not in the file.
+        (
+            "tags 2 / 0",
+            Box::new(|f: &Fake| {
+                edit_manifest(f, |m| {
+                    m["rows"].as_object_mut().unwrap().remove("tags");
+                });
+            }),
+        ),
+        (
+            "ghost 0 / 3",
+            Box::new(|f: &Fake| edit_manifest(f, |m| m["rows"]["ghost"] = json!(3))),
+        ),
+        // A manifest claiming 10,000 parts of 16 MiB (160 GiB): refused at the first part,
+        // never allocated up front.
+        (
+            "part-00001.sql",
+            Box::new(|f: &Fake| {
+                edit_manifest(f, |m| {
+                    let part = 16 * 1024 * 1024_u64;
+                    m["parts"] = (1..=10_000)
+                        .map(|i| json!({"name": format!("part-{i:05}.sql"), "bytes": part, "sha256": "00"}))
+                        .collect();
+                    m["bytes"] = json!(part * 10_000);
+                });
+            }),
         ),
         (
             "manifest.json cannot be read",

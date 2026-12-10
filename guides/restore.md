@@ -18,7 +18,7 @@ finished run (one with `manifest.json`), or the run named (`20261206T030000Z`). 
 match the manifest's size and SHA-256 and the totals (`restore.site_backup_corrupt`: try an older
 run); none finished is `restore.site_backup_missing`. It is saved as `backups/<run>-<database>.sql`,
 then restored as a file. That dump was read over hours, so rows whose parent was deleted meanwhile
-are dropped at its end: fewer rows then only warn (`cli.restore.counts_reconciled`).
+are dropped at its end: fewer rows in those child tables only warn (`cli.restore.counts_reconciled`).
 
 The first two overwrite the whole database and cancel running queries; ask the owner first,
 and keep the undo command they print. Without `--yes`, `blog restore` only checks and prints

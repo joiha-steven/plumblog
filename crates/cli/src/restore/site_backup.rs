@@ -5,7 +5,7 @@
 //! `backups/<run>-<database>.sql` (0600, through a temp file and a rename); the restore then
 //! goes on exactly as for that file. Nothing is changed before the check passes.
 
-use super::{Dump, Options, Tok, is_word, read_file, statements};
+use super::{Dump, Options, Tok, is_word, read_file, statements, table_at};
 use crate::backup::{folder, write_atomic};
 use crate::cloudflare::{Call, Endpoint, ObjectError};
 use crate::deploy::Site;
@@ -56,18 +56,31 @@ struct Verified {
     ok: bool,
 }
 
-/// Whether the dump ends with the plugin's orphan cleanup: the marker line, then only
-/// `DELETE` statements without string literals before the trailer's comment lines. A post
-/// holding the marker line inside its text is followed by more than that, so it never counts.
+/// The tables the plugin's orphan cleanup deletes from, when the dump ends with it: the
+/// marker line, then only `DELETE FROM <table>` statements without string literals before the
+/// trailer's comment lines; otherwise none. A post holding the marker line inside its text is
+/// followed by more than that, so it never counts. Only these tables may come back short.
 #[must_use]
-pub fn reconciled(text: &str) -> bool {
+pub fn reconciled(text: &str) -> Vec<String> {
     let Some(at) = text.rfind(RECONCILE) else {
-        return false;
+        return Vec::new();
     };
-    statements(&text[at + RECONCILE.len()..]).is_ok_and(|sts| {
-        sts.iter()
-            .all(|st| is_word(st.first(), "DELETE") && !st.iter().any(|t| matches!(t, Tok::Str(_))))
-    })
+    let Ok(sts) = statements(&text[at + RECONCILE.len()..]) else {
+        return Vec::new();
+    };
+    let mut tables = Vec::new();
+    for st in &sts {
+        let target = (is_word(st.first(), "DELETE") && is_word(st.get(1), "FROM"))
+            .then(|| table_at(st, 2))
+            .flatten();
+        match target {
+            Some((t, _)) if !st.iter().any(|t| matches!(t, Tok::Str(_))) => tables.push(t),
+            _ => return Vec::new(),
+        }
+    }
+    tables.sort();
+    tables.dedup();
+    tables
 }
 
 /// `20261206T030000Z`: a run id as the plugin names them (the UTC time it started).
@@ -212,7 +225,8 @@ impl Check<'_, '_> {
 
     /// Every part in order, each matching its size and SHA-256.
     fn parts(&self, site: &Site, m: &Manifest) -> Result<Vec<u8>, Failure> {
-        let mut all = Vec::with_capacity(usize::try_from(m.bytes).unwrap_or(0));
+        // Grown part by part, each already checked: the manifest's own total is not trusted.
+        let mut all = Vec::new();
         for p in &m.parts {
             let key = format!("{PREFIX}{}/{}", self.id, p.name);
             let body = get(self.run, site, &key, MAX_PART)?.ok_or_else(|| {
@@ -405,16 +419,16 @@ mod tests {
             "INSERT INTO \"t\"(\"a\") VALUES(1);{RECONCILE}DELETE FROM \"c\" WHERE \"p\" IS NOT \
              NULL AND \"p\" NOT IN (SELECT \"id\" FROM \"t\");\n{end}"
         );
-        assert!(reconciled(&ok));
-        assert!(reconciled(&format!("x;{RECONCILE}{end}")));
-        assert!(!reconciled(&format!("INSERT INTO t VALUES(1);\n{end}")));
+        assert_eq!(reconciled(&ok), ["c"]);
+        assert!(reconciled(&format!("x;{RECONCILE}{end}")).is_empty());
+        assert!(reconciled(&format!("INSERT INTO t VALUES(1);\n{end}")).is_empty());
         // The marker line inside a post's text: what follows is not only deletes.
         let in_text = format!(
             "INSERT INTO \"posts\"(\"markdown\") VALUES('a{RECONCILE}b');\nCREATE INDEX i ON \
              posts (a);\n{end}"
         );
-        assert!(!reconciled(&in_text));
+        assert!(reconciled(&in_text).is_empty());
         let quoted = format!("x;{RECONCILE}DELETE FROM t WHERE a = 'x';\n{end}");
-        assert!(!reconciled(&quoted));
+        assert!(reconciled(&quoted).is_empty());
     }
 }

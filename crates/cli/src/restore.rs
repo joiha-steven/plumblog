@@ -291,8 +291,9 @@ pub struct Dump {
     pub counts: Vec<(String, u64)>,
     /// AUTOINCREMENT marks at dump time (`-- sequence` lines).
     pub sequences: Vec<(String, i64)>,
-    /// Ends with the plugin's orphan cleanup ([`site_backup::reconciled`]): fewer rows only warn.
-    pub reconciled: bool,
+    /// Tables the plugin's orphan cleanup deletes from ([`site_backup::reconciled`]): fewer
+    /// rows in these only warn.
+    pub reconciled: Vec<String>,
 }
 
 /// Column names of a `CREATE TABLE ... (...)`, from the `(` at `i`.
@@ -977,7 +978,7 @@ fn poll(
 fn check_counts(
     run: &mut Run,
     db: &Database,
-    (counts, reconciled): (&[(String, u64)], bool),
+    (counts, reconciled): (&[(String, u64)], &[String]),
     deleted: Option<&[(String, u64)]>,
     undo: &str,
 ) -> Result<(), Stopped> {
@@ -1015,7 +1016,7 @@ fn check_counts(
             );
             if got.is_some() && lenient(t) {
                 pruned.push(shown);
-            } else if got.is_some() && reconciled {
+            } else if got.is_some() && reconciled.iter().any(|r| r == t) {
                 // The plugin's cleanup removed children whose parent was gone (spec #658).
                 dropped.push(shown);
             } else {
@@ -1259,7 +1260,7 @@ fn replace(
     let counted = check_counts(
         run,
         db,
-        (&dump.counts, dump.reconciled),
+        (&dump.counts, &dump.reconciled),
         deleted.as_deref(),
         undo,
     );
