@@ -2305,7 +2305,7 @@ err_input = "Blog không nhận các thông tin này. Hãy kiểm tra lại rồ
 
 [admin.webhooks]
 title = "Webhook"
-intro = "Webhook báo cho một dịch vụ khác khi bài được đăng, sửa hoặc gỡ, hoặc có bình luận chờ bạn duyệt, để bản tin, nhóm chat hay một lần dựng lại trang phản ứng theo. Mỗi lần gọi đều có chữ ký, nên bên nhận kiểm được là từ blog này."
+intro = "Webhook báo cho một dịch vụ khác khi bài được đăng, sửa hoặc gỡ, hoặc có bình luận chờ bạn duyệt hay vừa lên trang (cả trả lời), để bản tin, nhóm chat hay một lần dựng lại trang phản ứng theo. Mỗi lần gọi đều có chữ ký, nên bên nhận kiểm được là từ blog này."
 offline = "Đang ngoại tuyến, nên chưa thay đổi được webhook cho tới khi có mạng."
 empty = "Chưa có webhook nào"
 empty_hint = "Thêm một cái khi có dịch vụ khác cần biết về bài của bạn."
@@ -2318,7 +2318,7 @@ url_placeholder = "https://example.com/hooks/blog"
 events = "Sự kiện"
 events_hint = "Chọn ít nhất một."
 help_url = "Hãy thử trước với một dịch vụ cho bạn xem nó nhận được gì. Mọi cuộc gọi đều có chữ ký, nên bên nhận kiểm tra được là từ blog này."
-help_events = "Chọn điều gì sẽ kích hoạt một cuộc gọi: bài được đăng, được cập nhật hay bị gỡ, hoặc có bình luận chờ bạn duyệt (tối đa một bản tóm tắt mỗi 10 phút). Chọn ít nhất một."
+help_events = "Chọn điều gì sẽ kích hoạt một cuộc gọi: bài được đăng, được cập nhật hay bị gỡ, hoặc có bình luận chờ bạn duyệt (tối đa một bản tóm tắt mỗi 10 phút), hoặc bình luận vừa lên trang, cả trả lời. Chọn ít nhất một."
 event_published = "Bài được đăng"
 event_updated = "Bài được sửa"
 event_deleted = "Bài bị gỡ"
