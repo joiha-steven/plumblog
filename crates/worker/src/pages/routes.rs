@@ -9,6 +9,7 @@
 //! `/archive` every year. `/search?q=` and `/<lang>/search?q=`. The names in [`RESERVED`] cannot be post slugs.
 
 use plumblog_model::slug::{self, decode_segment, encode_path};
+use plumblog_store::READER_MAX_OFFSET;
 
 /// Which listing a tag, series or author route is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -626,10 +627,26 @@ pub fn archive(year: i32, n: usize) -> String {
 }
 
 /// Which page of a paged list page `n` is, for a list of `total` posts at `per` a page: the
-/// number and the count of pages (at least 1: an empty list is one empty page).
+/// number and the count of pages (at least 1: an empty list is one empty page). Pages past
+/// the offset cap are a 404, so they are not counted.
 pub fn paging(n: usize, per: usize, total: usize) -> Option<plumblog_render::Paging> {
+    let reachable = total.min(READER_MAX_OFFSET as usize);
     Some(plumblog_render::Paging {
         number: u32::try_from(n).ok()?,
-        count: u32::try_from(total.div_ceil(per.max(1)).max(1)).ok()?,
+        count: u32::try_from(reachable.div_ceil(per.max(1)).max(1)).ok()?,
     })
+}
+
+#[cfg(test)]
+mod paging_tests {
+    use super::paging;
+
+    #[test]
+    fn the_count_stops_at_the_last_page_that_is_served() {
+        let count = |per, total| paging(1, per, total).unwrap().count;
+        assert_eq!(count(10, 0), 1, "an empty list is one page");
+        assert_eq!(count(10, 41), 5);
+        assert_eq!(count(10, 25_000), 1000, "pages past offset 10000 are 404");
+        assert_eq!(count(7, 25_000), 1429, "ceil(10000 / 7)");
+    }
 }
