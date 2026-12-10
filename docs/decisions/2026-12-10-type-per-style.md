@@ -19,4 +19,5 @@ set every style would load every style's fonts, or a style could not change its 
 - **Rejected: a stylesheet-only switch (`font-family` in the style's CSS).** The set also writes the
   metric fallback faces, preload lists and per-script system stacks; a style CSS would copy
   them by hand and drift.
-- **Known limit:** the admin's editor still takes the theme's own set whatever style is picked.
+- **Editor:** it follows the picked style (its variables sheet carries the style's stack, the faces load after first paint). The title's line height is rounded to whole pixels in `--type-write-title`, so the frame and CodeMirror start the body on the same pixel and the page has one largest paint.
+- **Edge to keep:** the editor frame chunk must stay under about 4130 B gzip (one TCP window with headers): over it, mobile Lighthouse loses a round trip (99 to 97). It is 4111 now; prefer CSS or code in a later chunk for further frame changes.

@@ -1,2 +1,2 @@
-# why: the editor links a theme's font rules after the first paint (type.ts faces, a second request only when the sheet says it has font rules), so a theme font such as Book's serif is never on the first paint's path; measured 192599 locally on a merge with main 21faa1ca, to be replaced by the number CI measures
-editor-load 134
+# why: the editor links a theme's font rules after the first paint (type.ts faces, a second request only when the sheet says it has font rules), so a theme font such as Book's serif is never on the first paint's path; measured 192599 locally on a merge with main 21faa1ca, to be replaced by the number CI measures; the title's line height is rounded to whole pixels in CSS (one declaration) so the frame and the editor's title field stay the same height and the first body line starts on the same pixel, keeping the largest paint on the frame: editor load +8 more, local number
+editor-load 142
