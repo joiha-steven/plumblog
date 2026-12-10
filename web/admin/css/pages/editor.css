@@ -43,7 +43,8 @@
 /* CodeMirror glue: transparent, inherits the column's font. */
 .cm-editor { background: transparent; color: var(--ink-text); font-family: inherit; }
 .cm-editor.cm-focused { outline: none; }
-.cm-scroller { font-family: inherit !important; line-height: var(--ty-lh); overflow: visible !important; }
+/* Body leading comes from the typography engine (--ty-lh), as in the published page. CodeMirror's own scoped rule (1.4) is out-ranked by the doubled class; the frame below uses the same value, so the text does not move when the editor replaces it. */
+.cm-editor .cm-scroller.cm-scroller { font-family: inherit !important; line-height: var(--ty-lh); overflow: visible !important; }
 .cm-content { padding: 0 !important; caret-color: var(--accent); }
 .cm-line { padding: 0 !important; }
 .cm-cursor { border-left: 2px solid var(--accent) !important; }
@@ -52,7 +53,7 @@
    (its base theme for .cm-editor, .cm-content and .cm-lineWrapping, with the glue above), so the
    text does not move when the editor replaces it. */
 .fr { position: relative; display: flex; flex-direction: column; color: var(--ink-text); }
-.fr-content { display: block; line-height: var(--lh-cm); white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; tab-size: 4; cursor: text; }
+.fr-content { display: block; line-height: var(--ty-lh); white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; tab-size: 4; cursor: text; }
 .fr .cm-placeholder { display: inline-block; vertical-align: top; user-select: none; }
 /* The title as text, wrapped as a textarea wraps it. */
 .fr-title { white-space: pre-wrap; overflow-wrap: break-word; }

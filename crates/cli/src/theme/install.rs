@@ -201,6 +201,18 @@ pub(super) fn open(text: &Text, site: &Path, env: &Env) -> Result<SiteApi> {
         .map_err(|e| failure(text, &e))
 }
 
+/// [`failure`], after one cheap read of the packages route when the site answered 413: a site
+/// too old to have packages answers an upload with its generic body cap before any 404, so the
+/// 413 alone would blame the file. Only on that failure, so a normal install makes no extra call.
+fn upload_failure(api: &SiteApi, text: &Text, e: &SiteError) -> Failure {
+    if matches!(e, SiteError::Refused { status: 413, .. })
+        && let Err(too_old @ SiteError::RouteMissing) = api.get("/api/v1/packages")
+    {
+        return failure(text, &too_old);
+    }
+    failure(text, e)
+}
+
 /// A call's refusal in words an owner can act on; what is not theirs to fix keeps the
 /// generic message with its code.
 pub(super) fn failure(text: &Text, e: &SiteError) -> Failure {
@@ -276,7 +288,7 @@ fn upload(api: &SiteApi, text: &Text, have: &BTreeMap<&str, &[u8]>, shas: &[&str
         .into_iter()
         .find_map(|m| m.into_inner().ok().flatten())
     {
-        Some(e) => Err(failure(text, &e)),
+        Some(e) => Err(upload_failure(api, text, &e)),
         None => Ok(()),
     }
 }
@@ -372,7 +384,9 @@ pub(super) fn send_zip(
         return Err(Failure::new(Code::PackageInvalid, text, k, &[path]));
     }
     let api = open(text, site, env)?;
-    let answer = api.post_zip(ZIP, &bytes).map_err(|e| failure(text, &e))?;
+    let answer = api
+        .post_zip(ZIP, &bytes)
+        .map_err(|e| upload_failure(&api, text, &e))?;
     let name = vec![("id", p.id), ("version", p.version)];
     say(out, text, key!("cli.theme.install.installed"), &name);
     let signed = answer.get("signed") == Some(&Value::Bool(true));
