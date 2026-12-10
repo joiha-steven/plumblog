@@ -1,2 +1,2 @@
-# why: the last physical sides in the style sheets and the core blockquote rule become start/end, so Writer, Book and Magazine mirror on right-to-left pages (#636); the longer property names add a few bytes of CSS (local gate: 9 over the cap, +3). The theme is embedded in the Worker; CI's wasm figures to follow.
-theme-css 12
+# why: the last physical sides in the style sheets and the core blockquote rule become start/end, so Writer, Book and Magazine mirror on right-to-left pages (#636); the longer property names add a few bytes of CSS (local gate: 113 over main, +3). The theme is embedded in the Worker; CI's wasm figures to follow.
+theme-css 116

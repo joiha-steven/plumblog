@@ -56,8 +56,8 @@ kbd { padding: .05em .4em; border: 1px solid var(--c-rule); border-bottom-width:
 blockquote { margin-inline: 0; padding-inline-start: 1.2em; border-inline-start: 2px solid var(--c-text); }
 blockquote > :last-child { margin-bottom: 0; }
 
-:is(.prose, .comment-body) :is(ul, ol) { margin-block: 0 var(--ty-gap); padding-left: 1.4em; }
-.prose li { margin-block: .35em; padding-left: 0; }
+:is(.prose, .comment-body) :is(ul, ol) { margin-block: 0 var(--ty-gap); padding-inline-start: 1.4em; }
+.prose li { margin-block: .35em; padding-inline-start: 0; }
 .prose li > :is(ul, ol) { margin-block: .35em 0; }
 .prose ::marker { color: var(--c-text-2); font-variant-numeric: tabular-nums; }
 
