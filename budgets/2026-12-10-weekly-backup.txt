@@ -1,4 +1,8 @@
 # why: the cron gate in entry.mjs reads the weekly-backup plugin's switch and state in its one D1 query (three subqueries) and decides whether to import backup-run.mjs (backupDue, a few lines). The job itself is its own lazy module (backup-*.mjs, own budget). Measured locally: entry.mjs 5,280 B gzip against 4,983 B on main at 2ceaaea5 (cap 4,986): +297, rounded up to 300. CI's number on the merge wins (skill land-pr, size caps).
-entry 300
+entry 304
 # why: backup-run.mjs records a run that cannot read or start a backup (last_error and one system log row a day, PM review round 4) and its test hooks fail the state read or start on demand. Measured locally with scripts/worker-entry's strip: 12,442 B gzip summed against the 11,900 base: +542, +3 margin. CI's number on the merge wins.
 backup-js 545
+# why: the admin's text area and the system log's label list carry the new `backup_failed` error label (all 7 locales); measured 27193 by CI on a merge with current main
+shell 7
+# why: the editor load carries the same shell bytes; measured 192476 by CI on a merge with current main
+editor-load 11

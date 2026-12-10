@@ -18,6 +18,7 @@ pub mod package;
 mod palette;
 pub mod plugin;
 pub mod push;
+mod readability;
 mod renamed;
 pub mod sample;
 mod secrets;

@@ -1,0 +1,1 @@
+- A new skill, `cloudflare-free-drill`, holds the upgrade and cron drills on real Cloudflare with the timings to expect (the rest is in `throwaway-site`), and `scripts/drill-tail-summary` reads a `wrangler tail` capture.

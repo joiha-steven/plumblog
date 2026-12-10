@@ -111,6 +111,42 @@ pub fn typography_errors(src: &str) -> Vec<plumblog_typography::Error> {
     out
 }
 
+/// The readability floor's findings (size, leading, measure) for the theme's own type (`None`)
+/// and for each style that brings its own (`option:value`), so a style cannot slip under the
+/// floor the theme meets (level 0 themes too: their four values are checked). Empty when the declaration is absent or refused (that is
+/// [`typography_errors`]'s to say).
+#[must_use]
+pub fn typography_floor(src: &str) -> Vec<(Option<String>, Vec<plumblog_typography::Finding>)> {
+    use plumblog_typography::{FindingCode, Prepared, Scope};
+    let Ok(table) = toml::from_str::<toml::Table>(src) else {
+        return Vec::new();
+    };
+    let Some(Ok(decls)) = table.get("typography").map(declarations) else {
+        return Vec::new();
+    };
+    decls
+        .into_iter()
+        .filter_map(|(style, d)| {
+            let prepared = Prepared::new(&d, "{{fonts}}").ok()?;
+            // The numbers do not depend on the page language.
+            let found = prepared
+                .resolve("en", &[], Scope::All)
+                .findings
+                .into_iter()
+                .filter(|f| {
+                    matches!(
+                        f.code,
+                        FindingCode::SizeOutOfRange
+                            | FindingCode::LeadingOutOfRange
+                            | FindingCode::MeasureOutOfRange
+                    )
+                })
+                .collect();
+            Some((style, found))
+        })
+        .collect()
+}
+
 /// The first of [`typography_errors`].
 #[must_use]
 pub fn typography_error(src: &str) -> Option<plumblog_typography::Error> {
