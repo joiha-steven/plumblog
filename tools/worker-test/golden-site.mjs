@@ -117,7 +117,7 @@ async function uploadMedia(api, m) {
  * an approved reader comment, then a webhook. Returns the created items
  * by fixture ref.
  */
-export async function buildSite(w, { code, siteId, packages, scheduledAt = Date.now() + 86_400_000 }) {
+export async function buildSite(w, { code, siteId, packages, folders = false, scheduledAt = Date.now() + 86_400_000 }) {
   const { owner } = SITE;
   const setup = await client(w).call("POST", "/api/auth/setup", {
     body: { code, login: owner.login, slug: owner.slug, display_name: owner.display_name, password: await stretched(siteId), turnstile_token: "pass" },
@@ -177,6 +177,8 @@ export async function buildSite(w, { code, siteId, packages, scheduledAt = Date.
     comments[c.name] = row.id;
     browsers[c.name] = r.cookies.find((k) => !k.startsWith(`${COOKIE}=`)) ?? null;
   }
+  // Folder redirects (migration 0034; v0.1.1 has none): owner content the backup must carry.
+  if (folders) for (const f of SITE.folder_redirects) await api.ok("PUT", "/api/v1/redirects", { body: { from: f.from, to: f.to } });
   // Last, so publishing the sample's posts sends it nothing.
   for (const h of SITE.webhooks) await api.ok("POST", "/api/v1/webhooks", { body: { url: h.url, events: h.events } });
   return { cookie: setup.session, media, tags, series, posts, comments, browsers };

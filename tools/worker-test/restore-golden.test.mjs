@@ -10,10 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 
-import { diff, r2Objects, report, snapshot } from "./golden-check.mjs";
+import { diff, r2Objects, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
 import { blog, buildHeadCli, deploy, fakeCloudflare, headBundle, mirrorR2, setUpSite } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, stretched, turnstileStub } from "./golden-site.mjs";
-import { d1Query, makeStateDir, startWorker } from "./harness.mjs";
+import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
 
 const setOrigin = (url) => `UPDATE settings SET value_json = '${JSON.stringify(url)}' WHERE key = 'origin';`;
 const setting = (dir, key) => d1Query(dir, `SELECT value_json FROM settings WHERE key = '${key}'`)[0]?.value_json;
@@ -31,23 +31,41 @@ async function newSite(domain, cleanup, otherWidgets = 0) {
   return { state, fake, site, secrets: (await fake.dump()).secrets.plumblog };
 }
 
+// The tables a restore leaves different on purpose, with why; each is asserted to exactly that.
+const FTS = "FTS5's own segments: the import builds the index in fewer; posts_fts (the indexed text) is equal";
+const RESET = {
+  api_tokens: "revoked, rows kept (restore.rs CREDENTIAL_RESET)",
+  login_failures: "a dump carries none: no hash of a caller's address in a backup (dump.rs NO_ROWS)",
+  posts_fts_data: FTS,
+  posts_fts_idx: FTS,
+  sessions: "a dump carries none, and the restore ends every session",
+  settings: "row by row in the golden diff: the four lines the move changes",
+  site: "content_version and version_mark move past every value used before; every other column equal",
+  system_log: "B's own setup, deploy and restore rows are added; every row of A's is kept",
+};
+
 describe("restore into an empty site", () => {
   const cleanup = [];
-  let stub, a, b, built, beforeSnap, afterSnap, wB, tokenA, sql, bKey, bSiteId, stored;
+  let stub, a, b, built, beforeSnap, afterSnap, wB, tokenA, sql, bKey, bSiteId, stored, tablesA, tablesB, rowsA;
   const out = {};
 
   before(async () => {
     stub = await turnstileStub();
     a = await newSite("a.example.org", cleanup);
+    // The local Worker serves on its own URL; the backup carries the address setup stored.
+    const originA = setting(a.state.dir, "origin");
     const wA = await startWorker({ state: a.state.dir, vars: siteVars(a.secrets, stub), seedSql: setOrigin });
     cleanup.push(() => wA.stop());
     const siteId = JSON.parse(setting(a.state.dir, "site_id"));
-    built = { siteId, ...(await buildSite(wA, { code: a.site.code, siteId, packages: true })) };
+    built = { siteId, ...(await buildSite(wA, { code: a.site.code, siteId, packages: true, folders: true })) };
     const made = await client(wA, built.cookie).ok("POST", "/api/auth/tokens", { body: { name: "golden", scope: "read", current_password: await stretched(siteId) } });
     tokenA = made.json.token;
     assert.equal((await fetch(`${wA.url}/api/v1/posts`, { headers: { authorization: `Bearer ${tokenA}` } })).status, 200, "the token works on A");
     beforeSnap = await snapshot({ state: a.state.dir, url: wA.url });
     await wA.stop({ keepState: true });
+    d1Exec(a.state.dir, `UPDATE settings SET value_json = '${originA}' WHERE key = 'origin';`);
+    tablesA = tableDigests(a.state.dir);
+    rowsA = Object.fromEntries(["site", "system_log", "api_tokens"].map((t) => [t, d1Query(a.state.dir, `SELECT * FROM ${t}`)]));
 
     // What the Worker wrote to R2 is in the local bucket; Cloudflare's copy is what backup reads.
     const bucket = bucketOf(a.site);
@@ -65,6 +83,9 @@ describe("restore into an empty site", () => {
     out.restore = blog(head.blog, b.site.dir, b.fake.base, ["restore", join(a.site.dir, "backups", sql), "--allow-other-site", "--yes", "--bundle", headBundle(b.site)]);
     out.origin = blog(head.blog, b.site.dir, b.fake.base, ["setup", "--change-origin"]);
     out.media = blog(head.blog, b.site.dir, b.fake.base, ["restore", "--media", "--from", join(a.site.dir, "backups"), "--yes"]);
+    // The fake's `/` cannot run the Worker: it answers as the installed theme D1 names, as B's does.
+    const themePackage = d1Query(b.state.dir, "SELECT theme_package FROM site")[0].theme_package;
+    await b.fake.servePackage(themePackage.split("#")[1]);
     out.deploy2 = deploy(head, b.site, b.fake);
     // The stored values the move sets, before a local Worker serves the site on its own URL.
     stored = Object.fromEntries(["origin", "site_id", "turnstile_site_key", "device_key"].map((k) => [k, setting(b.state.dir, k)]));
@@ -72,6 +93,7 @@ describe("restore into an empty site", () => {
     wB = await startWorker({ state: b.state.dir, vars: siteVars(b.secrets, stub), seedSql: setOrigin });
     cleanup.push(() => wB.stop());
     afterSnap = await snapshot({ state: b.state.dir, url: wB.url });
+    tablesB = tableDigests(b.state.dir);
     if (process.env.GOLDEN_DUMP) writeFileSync(process.env.GOLDEN_DUMP, JSON.stringify({ beforeSnap, afterSnap, out }, null, 1));
   });
   after(async () => {
@@ -94,6 +116,46 @@ describe("restore into an empty site", () => {
     const expected = (l) => /^setting (origin|turnstile_site_key): (value|updated_at) /.test(l) || l === "setting device_key: missing after";
     assert.deepEqual(lines.filter((l) => !expected(l)), [], "nothing else differs");
     assert.equal(lines.length, 4, "the four expected lines, no more");
+  });
+
+  test("every table of the database: equal on A and B, except those the restore resets", () => {
+    const lines = tableDiff(tablesA, tablesB);
+    console.log(`# tables A -> B: ${Object.keys(tablesA).length} on A, ${Object.keys(tablesB).length} on B; differ:\n${lines.map((l) => `#   ${l}`).join("\n")}`);
+    assert.deepEqual(lines.map((l) => l.split(":")[0]), Object.keys(RESET).sort(), "exactly the tables the restore resets differ");
+    const rowsB = (t) => d1Query(b.state.dir, `SELECT * FROM ${t}`);
+    assert.deepEqual([rowsB("sessions").length, rowsB("login_failures").length], [0, 0]);
+    const [siteA, siteB] = [rowsA.site[0], rowsB("site")[0]];
+    assert.ok(siteB.content_version > siteA.content_version, "the content version moves up");
+    assert.notEqual(siteB.version_mark, siteA.version_mark, "and its mark (migration 0039)");
+    const cache = { content_version: 0, version_mark: "" };
+    assert.deepEqual({ ...siteB, ...cache }, { ...siteA, ...cache }, "every other site column equal");
+    const logB = new Set(rowsB("system_log").map((r) => JSON.stringify(r)));
+    assert.deepEqual(rowsA.system_log.filter((r) => !logB.has(JSON.stringify(r))), [], "every log row of A is on B");
+    assert.deepEqual(rowsB("api_tokens").map((r) => ({ ...r, revoked_at: null })), rowsA.api_tokens, "the token rows are A's, only revoked");
+  });
+
+  test("each command of the move succeeds with no warning or error line but the move's own", () => {
+    // The only warnings a move gives: the backup is another site's (what --allow-other-site is
+    // for), and the address changed (what --change-origin is for).
+    const expected = {
+      restore: [/^Warning: .* is a backup of another site \(its site id .*Restoring it anyway \(--allow-other-site\)/],
+      origin: [/^Warning: the site address changed from https:\/\/a\.example\.org to https:\/\/b\.example\.org\. /],
+      media: [],
+      deploy2: [],
+    };
+    const done = {
+      restore: /^Restore from .* finished\.$/m,
+      origin: /^Setup is done\. /m,
+      media: /^Media restore complete: every file the database lists is in R2\.$/m,
+      deploy2: /^Deployed version \S+ to https:\/\/b\.example\.org\.$/m,
+    };
+    for (const [cmd, allowed] of Object.entries(expected)) {
+      const flagged = out[cmd].split("\n").filter((l) => /^(warning|error)\b/i.test(l.trim()) || /\berror \[/i.test(l));
+      assert.equal(flagged.length, allowed.length, `${cmd}: ${flagged.join(" | ")}`);
+      flagged.forEach((l, i) => assert.match(l, allowed[i], cmd));
+      assert.match(out[cmd], done[cmd], `${cmd} says it finished`);
+    }
+    assert.match(out.deploy2, /^Smoke check passed: /m);
   });
 
   test("the PDF and the video come back byte for byte, as a download and a playable file", () => {

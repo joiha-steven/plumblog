@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
-import { diff, r2BlobPath, r2Media, report, snapshot } from "./golden-check.mjs";
+import { diff, r2BlobPath, r2Media, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
 import { RELEASES, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./golden-site.mjs";
 import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
@@ -55,9 +55,18 @@ async function mutated(state, vars, mutate) {
   }
 }
 
+// The tables an upgrade changes on purpose (old columns compared; added ones are the golden
+// diff's), with why; each is asserted to exactly that. New tables must start empty.
+const UPGRADE_TABLES = {
+  d1_migrations: "this tree's migrations are recorded; every row from before is kept",
+  settings: "row by row in the golden diff (UPGRADE_ADDS names what may appear)",
+  site: "content_version and version_mark move on the deploy; every other old column equal",
+  system_log: "the deploy's own rows are added; every row from before is kept",
+};
+
 for (const release of RELEASES) {
   describe(`upgrade from v${release.version}`, () => {
-    let stub, rel, stateDir, fake, site, worker, built, secrets, beforeSnap, afterSnap, deployOut, originAfterDeploy;
+    let stub, rel, stateDir, fake, site, worker, built, secrets, beforeSnap, afterSnap, deployOut, originAfterDeploy, tablesBefore, tablesAfter, rowsBefore;
     const workers = [];
 
     before(async () => {
@@ -78,6 +87,8 @@ for (const release of RELEASES) {
       beforeSnap = await snapshot({ state: stateDir.dir, url: old.url });
       await old.stop({ keepState: true });
       d1Exec(stateDir.dir, `UPDATE settings SET value_json = '${origin}' WHERE key = 'origin'`);
+      tablesBefore = tableDigests(stateDir.dir);
+      rowsBefore = Object.fromEntries(["d1_migrations", "system_log", "site"].map((t) => [t, d1Query(stateDir.dir, `SELECT * FROM ${t}`).map((r) => JSON.stringify(r))]));
 
       deployOut = deploy(head, site, fake);
       originAfterDeploy = storedOrigin(stateDir.dir);
@@ -87,6 +98,8 @@ for (const release of RELEASES) {
       worker = await startWorker({ state: stateDir.dir, vars: siteVars(secrets, stub), seedSql: setOrigin });
       workers.push(worker);
       afterSnap = await snapshot({ state: stateDir.dir, url: worker.url });
+      // The columns each table had before: what a migration adds is the golden diff's to judge.
+      tablesAfter = tableDigests(stateDir.dir, Object.fromEntries(Object.entries(tablesBefore).map(([n, t]) => [n, t.columns])));
       // Both snapshots and the CLIs' output as JSON, for a person reading what was compared.
       if (process.env.GOLDEN_DUMP) writeFileSync(process.env.GOLDEN_DUMP, JSON.stringify({ beforeSnap, afterSnap, setup: site.out, deploy: deployOut, r2: Object.keys(deployed.objects) }, null, 1));
     });
@@ -111,6 +124,22 @@ for (const release of RELEASES) {
       const mine = readdirSync(new URL("../../migrations", import.meta.url)).filter((f) => f.endsWith(".sql")).sort();
       assert.deepEqual(applied, mine, "setup ran the release's migrations, deploy ran this tree's on top");
       assert.deepEqual(applied.slice(0, shipped.length), shipped);
+    });
+
+    test("every table of the database: equal, except those the upgrade changes", () => {
+      const lines = tableDiff(tablesBefore, tablesAfter);
+      console.log(`# tables: ${Object.keys(tablesBefore).length} before, ${Object.keys(tablesAfter).length} after; differ:\n${lines.map((l) => `#   ${l}`).join("\n")}`);
+      const added = Object.keys(tablesAfter).filter((n) => !(n in tablesBefore));
+      for (const n of added) assert.equal(tablesAfter[n].rows, 0, `${n}, new in this tree's schema, starts empty`);
+      const changed = lines.map((l) => l.split(":")[0]).filter((n) => !added.includes(n));
+      assert.deepEqual(changed, Object.keys(UPGRADE_TABLES).sort(), "exactly the tables an upgrade changes differ");
+      const rows = (t) => d1Query(stateDir.dir, `SELECT * FROM ${t}`).map((r) => JSON.stringify(r));
+      for (const t of ["d1_migrations", "system_log"]) {
+        const now = new Set(rows(t));
+        assert.deepEqual(rowsBefore[t].filter((r) => !now.has(r)), [], `every ${t} row from before is kept`);
+      }
+      const [siteA, siteB] = [JSON.parse(rowsBefore.site[0]), d1Query(stateDir.dir, "SELECT * FROM site")[0]];
+      for (const [k, v] of Object.entries(siteA)) if (!["content_version", "version_mark"].includes(k)) assert.deepEqual(siteB[k], v, `site.${k}`);
     });
 
     test("the draft stays private after the upgrade", async () => {
@@ -257,12 +286,14 @@ describe("the sample blog on this tree's schema", () => {
       const secrets = (await fake.dump()).secrets.plumblog;
       w = await startWorker({ state: state.dir, vars: siteVars(secrets, stub), seedSql: setOrigin });
       assert.ok(hasPackages(state.dir), "this tree's schema has packages");
-      await buildSite(w, { code: site.code, siteId: siteIdOf(state.dir), packages: true });
+      await buildSite(w, { code: site.code, siteId: siteIdOf(state.dir), packages: true, folders: true });
       const snap = await snapshot({ state: state.dir, url: w.url });
       const key = `package theme/test/paper/${SITE.theme_package.version}`;
       assert.equal(snap[key]?.status, "active", `${key}: ${JSON.stringify(snap[key])}`);
       assert.ok(snap["site packages"]?.theme_package, `the site runs the package: ${JSON.stringify(snap["site packages"])}`);
       assert.equal(snap[`post 1`].reader_status, 200, "the post reads under the package theme");
+      const folder = snap["folder-redirect /category/"];
+      assert.deepEqual([folder?.to_path, folder?.reader], ["/tag/*", `301 /tag/${SITE.tags[0].slug}`], JSON.stringify(folder));
     } finally {
       await w?.stop();
       fake?.close();

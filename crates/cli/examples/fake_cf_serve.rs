@@ -9,7 +9,8 @@
 //! `dump` prints one JSON line `{"secrets": {script: {name: value}}, "objects": {"<bucket>/<key>":
 //! hex bytes}}` (what the site's Worker gets as secrets, and R2 objects written through the API);
 //! `put <bucket>/<key> <file>` stores an object with the file's bytes and `delete <bucket>/<key>`
-//! removes one; both print `ok`.
+//! removes one; `package <hash16>` makes the site's `/` answer as rendered by the installed theme
+//! with that hash (`-`: the bundled theme), as a Worker that loaded it from R2 does; all print `ok`.
 //! The server ends when stdin closes.
 
 #[path = "../tests/fake_cf/mod.rs"]
@@ -118,6 +119,12 @@ fn main() {
             None if line.trim() == "dump" => writeln!(out, "{}", dump(&fake))
                 .and_then(|()| out.flush())
                 .expect("stdout"),
+            Some(("package", hash)) => {
+                fake.state().site.package = (hash != "-").then(|| hash.to_string());
+                writeln!(out, "ok")
+                    .and_then(|()| out.flush())
+                    .expect("stdout");
+            }
             Some(("delete", key)) => {
                 fake.state().objects.remove(key);
                 writeln!(out, "ok")

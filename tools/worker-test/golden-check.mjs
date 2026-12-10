@@ -253,6 +253,16 @@ export async function snapshot({ state, url }) {
     const { from_path: _, ...row } = r;
     out[`redirect ${r.from_path}`] = { label: "", ...row, reader };
   }
+  // Folder redirects (migration 0034) where the schema has them: the row, and what a reader of
+  // the folder gets for the first tag.
+  if (q("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'redirect_prefixes'").length) {
+    const tag = q("SELECT slug FROM tags ORDER BY id LIMIT 1")[0]?.slug ?? "x";
+    for (const r of q("SELECT * FROM redirect_prefixes ORDER BY from_prefix")) {
+      const res = await fetch(`${url}${r.from_prefix}${tag}`, { redirect: "manual" });
+      await res.arrayBuffer();
+      out[`folder-redirect ${r.from_prefix}`] = { label: "", ...r, reader: `${res.status} ${(res.headers.get("location") ?? "").replace(origin, "")}` };
+    }
+  }
   const langs = [...new Set([mainLang, ...(setting("multilang") === "by_lang" ? (setting("site_languages") ?? []) : [])])];
   const prefix = (l) => (l === mainLang ? "" : `/${l}`);
   // Home per language, then each tag's and series' page (main language): which posts of that
@@ -265,6 +275,32 @@ export async function snapshot({ state, url }) {
   const feeds = ["/sitemap.xml", ...langs.flatMap((l) => [`${prefix(l)}/feed.xml`, `${prefix(l)}/feed.json`])];
   for (const f of feeds) out[`feed ${f}`] = { label: "", ...(await readFeed(url, f, origin)) };
   return out;
+}
+
+/**
+ * Every table of the database, `sqlite_master` read fresh (virtual and shadow tables too): its
+ * row count and a hash of its rows, sorted, over its columns (`only[table]`: these instead, as an
+ * older schema had them). Catches a table the snapshot does not read by row.
+ */
+export function tableDigests(state, only = {}) {
+  const q = (sql) => d1Query(state, sql);
+  const out = {};
+  for (const { name } of q("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name")) {
+    const columns = only[name] ?? q(`SELECT name FROM pragma_table_info('${name}')`).map((c) => c.name);
+    const rows = q(`SELECT ${columns.map((c) => `"${c}"`).join(", ")} FROM "${name}"`).map((r) => JSON.stringify(r, (_, v) => (typeof v === "bigint" ? String(v) : v))).sort();
+    out[name] = { rows: rows.length, sha256: sha256hex(rows.join("\n")), columns };
+  }
+  return out;
+}
+
+/** The tables whose digests differ, and those only one side has: "<table>: <rows> -> <rows>". */
+export function tableDiff(before, after) {
+  const lines = [];
+  for (const name of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+    const [a, b] = [before[name], after[name]];
+    if (a?.sha256 !== b?.sha256) lines.push(`${name}: ${a ? a.rows : "(none)"} -> ${b ? b.rows : "(none)"} rows`);
+  }
+  return lines;
 }
 
 const show = (v) => (v === undefined ? "(none)" : typeof v === "string" ? v : JSON.stringify(v));

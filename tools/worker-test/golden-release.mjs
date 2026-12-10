@@ -116,7 +116,7 @@ function bundleConfig(bundle) {
  * The fake Cloudflare API on the local D1 file of `state` (created empty here, as `blog setup`
  * creates the database; with the release `bundle`'s config, or this tree's without one;
  * `otherWidgets` Turnstile widgets of other sites make this site's key differ). Returns
- * { base, dump(), put(key, file), remove(key), close() }; dump() is { secrets: {script: {name: value}},
+ * { base, dump(), put(key, file), remove(key), servePackage(hash16), close() }; dump() is { secrets: {script: {name: value}},
  * objects: {"<bucket>/<key>": hex bytes} }.
  */
 export async function fakeCloudflare(server, state, bundle = null, { otherWidgets = 0 } = {}) {
@@ -147,7 +147,13 @@ export async function fakeCloudflare(server, state, bundle = null, { otherWidget
     const reply = await next();
     if (reply !== "ok") throw new Error(`the fake API refused delete ${key}: ${reply}`);
   };
-  return { base, dump, put, remove, close: () => child.kill("SIGKILL") };
+  /** `/` answers as rendered by the installed theme with this hash (`-`: bundled). */
+  const servePackage = async (hash16) => {
+    child.stdin.write(`package ${hash16}\n`);
+    const reply = await next();
+    if (reply !== "ok") throw new Error(`the fake API refused package ${hash16}: ${reply}`);
+  };
+  return { base, dump, put, remove, servePackage, close: () => child.kill("SIGKILL") };
 }
 
 /** Runs `blog <args>` in the site folder against the fake; stdout, or an error with both streams. */

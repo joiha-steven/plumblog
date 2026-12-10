@@ -10,6 +10,7 @@
   },
   "plugins": ["reading-progress"],
   "theme_package": { "version": "1.0.0" },
+  "folder_redirects": [{ "from": "/category/*", "to": "/tag/*" }],
   "webhooks": [{ "url": "https://hooks.example.org/plumblog", "events": ["post.published", "post.updated"] }],
   "theme_options": { "spring": { "list_images": true } },
   "tags": [{ "ref": "street", "slug": "am-thuc-duong-pho", "name": "\u1ea8m th\u1ef1c \u0111\u01b0\u1eddng ph\u1ed1" }],

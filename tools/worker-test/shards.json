@@ -161,7 +161,7 @@
   "webhooks-api.test.mjs": 46.2,
   "webhooks.test.mjs": 40.4,
   "upgrade.test.mjs": 37.2,
-  "restore-golden.test.mjs": 30
+  "restore-golden.test.mjs": 36.5
  },
  "shards": {
   "1": [],

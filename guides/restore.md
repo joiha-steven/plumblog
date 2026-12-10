@@ -22,7 +22,8 @@ rows than the file in a table the site never prunes is `restore.count_mismatch`;
 migration fails, give the owner the undo command it prints (deploy names the same one). Last, it
 signs everyone out and revokes every token, invite and code; if that fails or a run dies, run `blog
 restore --reset-credentials --yes`. The owner signs in again, makes new tokens, redoes password,
-passkey and user changes since the backup, and checks webhooks. Passwords and passkeys are as they
+passkey and user changes since the backup, checks webhooks, and approves again commenters trusted
+since then (they are new again). Passwords and passkeys are as they
 were then, passkey counters too: sign in once with each passkey, and remove any the owner does not
 recognise.
 `blog restore --media` (after the database) puts back each file the database lists and R2 lacks,
