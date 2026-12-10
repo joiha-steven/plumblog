@@ -24,7 +24,8 @@ export function commentsScreen(me: Me, api: Api): Child[] {
   const body = h("div", { class: "cmt-box" });
   const load = (): void => {
     body.replaceChildren(loadingRows());
-    Promise.all([import("./screen"), loadArea("comments")]).then(
+    // The count module is its own chunk (out of the shell) that the screen imports: asked beside it, not after it.
+    Promise.all([import("./screen"), import("./pending"), loadArea("comments")]).then(
       ([m]) => m.mountComments(body, api, { offline: () => !navigator.onLine }),
       (e: unknown) => {
         body.replaceChildren(chunkFailed("comments", e, load, () => !navigator.onLine));

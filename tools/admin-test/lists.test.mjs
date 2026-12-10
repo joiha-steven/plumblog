@@ -15,7 +15,7 @@ for (const k of ["document", "location", "history", "Node", "HTMLElement"]) {
 const root = new URL("../../", import.meta.url);
 const src = (f) => new URL(`web/admin/src/${f}`, root).pathname;
 const out = await build({
-  stdin: { contents: `export * from ${JSON.stringify(src("lists.ts"))}; export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`, resolveDir: root.pathname },
+  stdin: { contents: `export * from ${JSON.stringify(src("lists.ts"))}; export { initI18n } from ${JSON.stringify(src("i18n.ts"))}; export * as drafts from ${JSON.stringify(src("editor/drafts.ts"))};`, resolveDir: root.pathname },
   bundle: true,
   write: false,
   format: "esm",
@@ -24,7 +24,8 @@ const out = await build({
 const lists = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 // The search code's text area loads through a stand-in reader: keys show as themselves.
 lists.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: {}, fallback: {} }, async () => ({ messages: {}, fallback: {} }));
-const drafts = await import(new URL("web/admin/src/editor/drafts.ts", root).href);
+// The same module instance the list reads its strip from (editor/drafts.ts holds the strip now).
+const drafts = lists.drafts;
 
 const wait = async () => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));

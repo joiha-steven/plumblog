@@ -62,6 +62,7 @@ const LOADS = {
   "stats/detail.ts": ["stats"],
   "stats/screen.ts": ["stats"],
   "comments/screen.ts": ["comments"],
+  "comments/pending.ts": [], // the nav's waiting count, loaded after the first paint: core keys only
   "taxonomy/index.ts": ["taxonomy", "tags"],
   "tags/pick.ts": ["tags"], // the posts list's tag filter, loaded when the list draws
   "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field

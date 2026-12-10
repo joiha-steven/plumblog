@@ -21,7 +21,7 @@ const out = await build({
   stdin: {
     contents: `export * from ${JSON.stringify(new URL("web/admin/src/shell.ts", root).pathname)};
       export { initI18n } from ${JSON.stringify(new URL("web/admin/src/i18n.ts", root).pathname)};
-      export { setPending } from ${JSON.stringify(new URL("web/admin/src/comments/pending.ts", root).pathname)};`,
+      export * as pending from ${JSON.stringify(new URL("web/admin/src/comments/pending.ts", root).pathname)};`,
     resolveDir: new URL("web/admin/src/", root).pathname,
     loader: "ts",
   },
@@ -41,7 +41,7 @@ m.initI18n(
       "admin.nav.version": key("admin.nav", "version"),
       "admin.nav.comments": key("admin.nav", "comments"),
       "admin.nav.comments_waiting": key("admin.nav", "comments_waiting"),
-      "admin.comments.count_over": key("admin.comments", "count_over"),
+      "admin.nav.at_least": key("admin.nav", "at_least"),
     },
     fallback: {},
   },
@@ -50,7 +50,8 @@ m.initI18n(
 const draw = (n) => {
   const app = document.createElement("div");
   document.body.replaceChildren(app);
-  m.setPending(n, 1000);
+  m.havePending(m.pending); // main.ts does this once the module has loaded: a nav drawn after it paints the count at once
+  m.pending.setPending(n, 1000);
   m.shell(app, "posts", "Site", undefined, undefined, true, "owner");
   const link = app.querySelector('.nav a[href="/admin/comments"]');
   return { link, dot: link.querySelector(".nav-badge"), count: link.querySelector(".count") };
@@ -79,10 +80,10 @@ test("over 99 the badge says 99+; the link still names the real count", () => {
 
 test("a later count repaints the badge and the name; going to 0 hides it again", () => {
   const { link, dot } = draw(5);
-  m.setPending(7, 1000);
+  m.pending.setPending(7, 1000);
   assert.equal(dot.textContent, "7");
   assert.equal(link.getAttribute("aria-label"), "Comments, 7 waiting");
-  m.setPending(0, 1000);
+  m.pending.setPending(0, 1000);
   assert.equal(dot.hidden, true);
   assert.equal(link.getAttribute("aria-label"), null);
 });
