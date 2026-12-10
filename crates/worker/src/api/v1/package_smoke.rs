@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_long_detail_is_cut_on_a_char_boundary() {
-        let long = "é".repeat(MAX_DETAIL + 5);
+        let long = "\u{e9}".repeat(MAX_DETAIL + 5);
         let cut = short(&long);
         assert_eq!(cut.chars().count(), MAX_DETAIL + 3);
         assert!(cut.ends_with("..."));
