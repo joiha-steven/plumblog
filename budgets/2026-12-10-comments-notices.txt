@@ -1,8 +1,9 @@
 # why: C5 owner notices: the cron's notice job and gate, the comment.pending event and its webhook cursor, the admin nav count; measured 4307871 by CI (check shard 1/8 on 3cd68b3a merged with main 2ceaaea5), less the 11 that the main fix (#699) adds for main itself.
-wasm-raw 20095
+wasm-raw 20103
 # why: the nav's waiting-comments count in the shell; measured 27178 against 27175 by CI on the same merge.
-shell 6
+shell 62
 # why: the same shell bytes counted in the editor-load total; measured 192464 against 192462 by CI on the same merge.
 editor-load 5
 # why: the cron's notice gate in entry.mjs (one EXISTS query sets a globalThis flag before the wasm runs, so the notice job skips its read when nothing waits); measured 5189 by CI (check shard 1/8, run 48475671657, e30bbd99 merged with main).
 entry 206
+# why (2nd CI run, e3eb8c79 merged with main, run 48484059781): the phone badge on the Comments key adds 53 B to the shell (measured 27354 against 27301) and 5 B to the wasm (4308298 against 4308293); the shell and wasm-raw lines above include them.
