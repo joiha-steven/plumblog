@@ -81,7 +81,7 @@ describe("owner mail digest", () => {
 
   before(async () => {
     box = await mailbox();
-    w = await startWorker({ vars: { PLUMBLOG_TEST_MAIL_URL: box.url } });
+    w = await startWorker({ vars: { PLUMBLOG_TEST_MAIL_URL: box.url, PLUMBLOG_TEST_PAUSES: "1" } });
     await seedSample(w);
     w.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('origin', '"${w.url}"', 0)`);
     const ownerId = w.query("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")[0].id;
@@ -203,14 +203,31 @@ describe("owner mail digest", () => {
     assert.doesNotMatch(await list({ cookie: `__Host-plumblog_session=${WRITER_SESSION}` }), /example\.com|mail_to|mail_from/);
   });
 
-  test("two runs at once send one mail (the turn is claimed before the send)", async () => {
+  test("two runs that read the same state send one mail: the second loses the claim", async () => {
+    w.exec("CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); DELETE FROM test_pause");
     const id = comment("pending", "both runs see this");
     due();
     const sent = box.got.length;
-    await Promise.all([cron(w, NORMAL), cron(w, NORMAL)]);
+    const skipped = () => (w.log().match(/another run took this turn/g) ?? []).length;
+    const before = skipped();
+    w.exec("INSERT INTO test_pause (point) VALUES ('mail:before_claim')");
+    const held = cron(w, NORMAL); // run A: read the state, held before its claim
+    try {
+      for (let i = 0; i < 100 && !w.query("SELECT holder FROM test_pause")[0]?.holder; i++) await new Promise((r) => setTimeout(r, 100));
+      assert.ok(w.query("SELECT holder FROM test_pause")[0]?.holder, "run A is held before its claim");
+      await cron(w, NORMAL); // run B reads the same state, claims, sends
+      assert.equal(box.got.length, sent + 1, "run B sent");
+    } finally {
+      w.exec("UPDATE test_pause SET released = 1");
+    }
+    await held; // run A resumes: its claim finds the state moved
+    w.exec("DELETE FROM test_pause");
     assert.equal(box.got.length, sent + 1, "one mail, not two");
     assert.equal(state().comment_cursor, id);
-    // A run that finds the turn taken (lease still running) sends nothing.
+    for (let i = 0; i < 50 && skipped() === before; i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(skipped(), before + 1, "run A logged that it lost the turn");
+    assert.equal(w.query("SELECT count(*) n FROM system_log WHERE detail LIKE '%claimed%'")[0].n, 1, "and one job.run entry says skipped=claimed");
+    // A run that finds a lease still running sends nothing.
     comment("pending", "behind a lease");
     w.exec(`UPDATE mail_state SET next_at_ms = ${Date.now() + 240_000}`);
     await fire();

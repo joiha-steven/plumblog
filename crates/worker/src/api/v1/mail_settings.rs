@@ -67,7 +67,12 @@ pub(super) async fn after(ctx: &Ctx, key: &str, value: &str) -> Result<()> {
                 "[{}] mail digest start failed, switch put back off: {e}",
                 ctx.request_id.as_str()
             );
-            let _ = ctx.store.delete_setting(api::MAIL_COMMENTS_SETTING).await;
+            if let Err(undo) = ctx.store.delete_setting(api::MAIL_COMMENTS_SETTING).await {
+                worker::console_error!(
+                    "[{}] mail digest: putting the switch back off failed too: {undo}",
+                    ctx.request_id.as_str()
+                );
+            }
             return Err(e);
         }
     }

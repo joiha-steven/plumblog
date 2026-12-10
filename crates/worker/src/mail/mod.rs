@@ -155,6 +155,10 @@ pub async fn mail_job(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
         window.waiting,
         &urls.at("/admin/comments"),
     );
+    // Test builds: a worker-test holds this run here, after it read the state and before it claims,
+    // so a second run can go through the whole job first.
+    #[cfg(feature = "contract-tests")]
+    crate::test_hooks::pause_env(env, &format!("mail-{now}"), "mail:before_claim").await;
     // Take the turn first: an overlapping run that read the same state loses here and sends nothing.
     match store.mail_claim(row.next_at_ms, now + LEASE_MS).await {
         Ok(true) => {}
