@@ -54,7 +54,7 @@ before(async () => {
   // Small type lives in footnotes, code, tables and captions: one post with each.
   await api("POST", "/posts", {
     lang: "en", slug: "rich", status: "published", published_at: Date.UTC(2024, 11, 1, 12), title: "A post with small print",
-    markdown: "Intro with a note[^1] and `inline code` in the line.\n\n## One\n\nText.\n\n## Two\n\nText.\n\n## Three\n\nText.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n> A quote.\n\n[^1]: The note, with `code` inside.\n",
+    markdown: "Intro with a note[^1] and `inline code` in the line.\n\n## One\n\nText.\n\n## Two\n\nText.\n\n## Three\n\nText.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n![A harbour](/media/1/harbour.png \"A caption under the figure\")\n\n> A quote.\n\n[^1]: The note, with `code` inside.\n",
   });
   await api("POST", "/posts", { lang: "vi", slug: "bai-4", status: "published", published_at: Date.UTC(2025, 0, 5, 11), title: "Bai 4", markdown: "Chu." });
   worker.exec(`UPDATE posts SET translation_group = (SELECT translation_group FROM posts WHERE slug = 'p4') WHERE slug = 'bai-4'; UPDATE site SET content_version = content_version + 1;`);
@@ -118,7 +118,8 @@ test("the lead: about 60% wide, a 4:3 picture, language chips under the meta lin
     });
     assert.ok(got.share > 0.56 && got.share < 0.62, `the picture is ${(got.share * 100).toFixed(1)}% of the lead`);
     assert.ok(Math.abs(got.ratio - 4 / 3) < 0.03, `the picture is ${got.ratio.toFixed(3)}:1`);
-    if (got.chips) {
+    assert.ok(got.chips, "the lead shows its language chips");
+    {
       assert.ok(Math.abs(got.chips.left - got.chips.metaLeft) < 2, "the chips share the meta line's left edge");
       assert.ok(got.chips.top >= got.chips.metaBottom - 1 && got.chips.top - got.chips.metaBottom < 40, `the chips sit right under the meta (${got.chips.top - got.chips.metaBottom}px)`);
     }
@@ -131,7 +132,7 @@ test("the lead: about 60% wide, a 4:3 picture, language chips under the meta lin
 
 // The 13 px floor: every rendered text node, home and a post with footnotes, code and a table.
 for (const [name, path] of [["home", "/"], ["post", "/rich"]]) {
-  for (const width of [375, 1440]) {
+  for (const width of [320, 375, 1440]) {
     test(`no text under 13px: ${name} at ${width}`, async () => {
       await option("list_layout", "list");
       const page = await open(path, width);
@@ -156,4 +157,51 @@ for (const [name, path] of [["home", "/"], ["post", "/rich"]]) {
       }
     });
   }
+}
+
+// The section row wraps: whatever the number of links and however long a name, the page never scrolls
+// sideways and every wrapped row is filled edge to edge on a phone and a tablet (no ragged or lone link).
+// Vietnamese, as escapes: source files stay ASCII.
+const LONG = "Ghi ch\u00e9p du l\u1ecbch v\u00e0 nhi\u1ebfp \u1ea3nh \u1edf mi\u1ec1n B\u1eafc";
+let sectionTags;
+for (const count of [3, 5, 6, 8, 11]) for (const long of [false, true]) {
+  test(`the section row at ${count} links${long ? " with a long name" : ""}: no sideways scroll, rows filled`, async () => {
+    if (!sectionTags) {
+      sectionTags = await Promise.all(Array.from({ length: 11 }, (_, i) => api("POST", "/tags", { slug: `sec-${i + 1}`, name: `Section ${i + 1}` })));
+      // A section shows in the row only once a post in the language carries it.
+      await api("POST", "/posts", { lang: "en", slug: "sectioned", status: "published", published_at: Date.UTC(2023, 0, 1), title: "Sectioned", markdown: "Words.", tags: sectionTags.map((t) => t.id) });
+    }
+    await api("PATCH", `/tags/${sectionTags[0].id}`, { name: long ? LONG : "Section 1" });
+    await api("PUT", "/tags/sections", { ids: sectionTags.slice(0, count).map((t) => t.id) });
+    try {
+      for (const width of [320, 375, 768]) {
+        const page = await open("/rich", width);
+        try {
+          const m = await page.evaluate(() => {
+            const nav = document.querySelector("nav.sections");
+            const cs = getComputedStyle(nav), n = nav.getBoundingClientRect();
+            const left = n.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), right = n.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+            const rows = new Map();
+            for (const a of nav.querySelectorAll("a")) {
+              const r = a.getBoundingClientRect();
+              const key = Math.round(r.top);
+              const row = rows.get(key) ?? { left: 1e9, right: 0, n: 0 };
+              row.left = Math.min(row.left, r.left); row.right = Math.max(row.right, r.right); row.n++;
+              rows.set(key, row);
+            }
+            return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, left, right, rows: [...rows.values()] };
+          });
+          const at = `${count} links, ${width}px`;
+          assert.ok(m.overflow <= 0, `${at}: the page scrolls sideways by ${m.overflow}px`);
+          assert.ok(m.rows.every((r) => r.right <= m.right + 0.5 && r.left >= m.left - 0.5), `${at}: a link leaves the row`);
+          assert.ok(m.rows.length <= Math.ceil((count + 3) / 2), `${at}: ${m.rows.length} rows`);
+          if (m.rows.length > 1) assert.ok(m.rows.every((r) => r.right - r.left >= m.right - m.left - 1.5), `${at}: a row is not filled edge to edge: ${JSON.stringify(m.rows)}`);
+        } finally {
+          await page.close();
+        }
+      }
+    } finally {
+      await api("PUT", "/tags/sections", { ids: [] });
+    }
+  });
 }

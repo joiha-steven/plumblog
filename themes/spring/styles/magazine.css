@@ -28,7 +28,7 @@
 .site-name { letter-spacing: -.045em; } /* tracking only on selectors the CJK reset names (style.css) */
 .standing { margin: 0 0 1.25rem; max-width: 46em; text-align: center; font: 500 var(--t-xs)/1.5 var(--label); letter-spacing: .03em; color: var(--c-text-2); }
 .sections { justify-self: stretch; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.75rem; padding-inline: 1rem; border-block: 3px double var(--c-text); }
-.sections a { flex: none; display: inline-flex; align-items: center; min-height: var(--tap); font: 700 var(--t-xs)/1 var(--label); letter-spacing: .08em; color: var(--c-text); text-decoration: none; box-shadow: inset 0 -3px transparent; transition: color var(--state), box-shadow var(--state); }
+.sections a { flex: 0 1 auto; min-width: 0; max-width: 100%; display: inline-flex; align-items: center; justify-content: center; text-align: center; text-wrap: balance; overflow-wrap: anywhere; min-height: var(--tap); font: 700 var(--t-xs)/1.2 var(--label); letter-spacing: .08em; color: var(--c-text); text-decoration: none; box-shadow: inset 0 -3px transparent; transition: color var(--state), box-shadow var(--state); }
 .sections a:hover { color: var(--c-accent); }
 .sections a[aria-current] { color: var(--c-accent); box-shadow: inset 0 -3px var(--c-accent); }
 main { padding-top: clamp(1.5rem, 4vw, 2.75rem); }
@@ -136,8 +136,8 @@ blockquote p:last-child { margin-bottom: 0; }
 /* MathML scripts shrink below the 13px floor on their own; they stop there. */
 :is(msub, msup, msubsup) > :not(:first-child) { font-size: max(.75em, 13px); }
 @media (min-width: 60rem) { blockquote { margin-inline: -4rem; } }
-/* Seven links fit one row (tablet) or two even rows (phone), never one left over on its own. */
-@media (max-width: 48rem) { .sections { gap: 0 .875rem; padding-inline: 0; } .sections a { letter-spacing: .04em; } }
+/* On a phone and a tablet the links wrap and each row is filled edge to edge, so no row ends ragged or leaves one link stranded; a long name wraps inside its own link. */
+@media (max-width: 48rem) { .sections { gap: 0 .875rem; padding-inline: 0; } .sections a { flex-grow: 1; letter-spacing: .04em; } }
 @media (max-width: 30rem) { .site-head .site-name { font-size: clamp(2.2rem, 11vw, 3rem); } }
 
 /* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker
