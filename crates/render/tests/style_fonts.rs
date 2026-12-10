@@ -772,13 +772,15 @@ fn the_editor_and_the_reader_set_the_same_type_variables_for_every_style() {
             let reader = home_stored(&files, &stored);
             for token in tokens {
                 let (r, e) = (
-                    first_root_token(&reader, token),
-                    first_root_token(&editor, token),
+                    last_screen_root_token(&reader, token),
+                    last_screen_root_token(&editor, token),
                 );
-                if token.starts_with("--ty-")
-                    && ["--ty-font", "--ty-head-font", "--ty-mono"].contains(&token)
-                {
+                if ["--ty-font", "--ty-head-font", "--ty-mono"].contains(&token) {
                     assert!(!e.is_empty(), "{style} system={on}: editor lacks {token}");
+                }
+                // Never vacuous: a format change that hides these from the reader fails here.
+                if ["--ty-font", "--ty-size"].contains(&token) {
+                    assert!(!r.is_empty(), "{style} system={on}: reader lacks {token}");
                 }
                 if !r.is_empty() {
                     assert_eq!(r, e, "{style} system={on}: {token} differs");
@@ -790,7 +792,7 @@ fn the_editor_and_the_reader_set_the_same_type_variables_for_every_style() {
 
 /// A token's value in the last `:root{}` block that sets it outside print rules (the engine's
 /// block follows the core defaults), with the minifier's spelling undone (no spaces or brackets, `0.5` as `.5`).
-fn first_root_token(css: &str, token: &str) -> String {
+fn last_screen_root_token(css: &str, token: &str) -> String {
     let screen = strip_print(css);
     let mut out = String::new();
     for block in screen.split(":root{").skip(1) {
