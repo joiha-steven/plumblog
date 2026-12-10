@@ -33,11 +33,11 @@ last_owner = "サイトには、有効なオーナーが少なくとも1人必�
 [error.api]
 # An API token or session sent more than 300 writes in a minute (HTTP 429).
 rate_limited = "短時間に変更が集中しました。1分ほど待ってから、もう一度お試しください。"
-daily_write_limit = "このトークンまたはアカウントは、本日の変更の上限に達しました。UTCの00:00以降に再び書き込めます。サイトのオーナーは、設定項目のwrite_daily_rowsで上限を引き上げられます（ログイン中のセッションからのみ）。"
+daily_write_limit = "このトークンまたはアカウントは、本日の変更の上限に達しました。UTCの00:00以降に再び書き込めます。"
 
 [error.media]
 # The site's daily upload cap would be passed (HTTP 429). {limit} and {left} are sizes such as "2 GB".
-daily_quota = "このサイトで1日にアップロードできるのは最大{limit}で、本日の残りは{left}です。上限はUTCの00:00にリセットされます。サイトのオーナーは、設定項目のupload_daily_bytesで引き上げられます（ログイン中のセッションからのみ。APIトークンでは変更できません）。"
+daily_quota = "このサイトで1日にアップロードできるのは最大{limit}で、本日の残りは{left}です。上限はUTCの00:00にリセットされます。サイトのオーナーは、設定 > 一般（1日のアップロード上限）で引き上げられます（ログイン中のセッションからのみ。APIトークンでは変更できません）。"
 
 [error.plugin]
 # The switch that code outside the database reads (an R2 marker) was not written or removed.
@@ -905,6 +905,8 @@ reset_credentials_help = "全員をログアウトさせ、すべてのAPIトー
 media_help = "データベースを復元する代わりに、バックアップフォルダーのメディアファイルをR2に戻します。対象は、データベースに記載されていてR2にないファイルだけで、R2にあるファイルは上書きされません"
 from_help = "--mediaと併用：メディアを読み取るバックアップフォルダー（デフォルト：このフォルダー内のbackups/）"
 from_value = "DIR"
+from_site_backup_help = "ファイルの代わりに、メディアバケットにある週次バックアッププラグインのコピーから復元します：完了した最新の実行、または指定した実行（YYYYMMDDTHHMMSSZ）。先に検証して backups/ に保存します"
+from_site_backup_value = "RUN"
 media_start = "{dir}/media/のメディアをデータベースと照合しています"
 media_plan = "メディアの計画：バックアップにあり検証済みのファイルは{ready}件（{bytes}バイト）、バックアップにないものは{missing}件、失敗は{failed}件です。"
 media_unlisted = "バックアップにあるファイルのうち{count}件はデータベースに記載がないため、そのままにします。"
@@ -955,6 +957,18 @@ reason_row_unreadable = "d1_migrationsまたはsettingsの行を読み取れま�
 reason_no_counts = "blogが書き込む行数の記録で終わっていません。途中で切れているか、blog backupやblog deployで作成されたものではありません"
 counts_ok = "確認しました：{tables}件のテーブルすべてに、ファイルにある{rows}行以上が入っています。"
 counts_pruned = "サイト自身が期限切れの行を削除するテーブル（{tables}）は、ファイルより行数が少なくなっています。サイトの稼働中は想定どおりで、失われたものはありません。"
+counts_reconciled = "{tables} はファイルより行数が少なくなっています：この週次バックアップは何時間もかけて読み取られ、最後の手順でその間に親が削除されたこれらのテーブルの行を取り除きました。ほかのテーブルはいつもどおり検査しました。"
+site_backup_fetching = "週次バックアップ {run} をダウンロードしています：{parts} パート、{bytes} バイト。"
+site_backup_saved = "マニフェストと照合し、{file} として保存しました。あとで blog restore {file} を実行すると同じコピーを復元できます。"
+site_backup_kept = "{file} にはすでにこの週次バックアップが入っています。そのファイルを使います。"
+site_reason_unreadable = "manifest.json を読み取れません（{detail}）"
+site_reason_format = "manifest.json は実行 {other} の形式 {format} で、この実行の形式 1 ではありません"
+site_reason_unverified = "manifest.json に実行が検証済みと記されていません"
+site_reason_part_name = "manifest.json に {part}（{bytes} バイト）がありますが、プラグインが書くパートではありません"
+site_reason_part_missing = "R2 に {part} がありません"
+site_reason_part_mismatch = "{part} は {got} バイト、SHA-256 {sha}... ですが、マニフェストでは {want} バイト、{want_sha}... です"
+site_reason_totals = "パートの合計は {got} バイトですが、マニフェストでは {want} です"
+site_reason_rows = "ファイルの行数がマニフェストと異なります（ファイル / マニフェスト）：{tables}"
 sequence_warning = "警告：データベースがIDカウンターの引き上げを受け付けませんでした（{detail}）。復元自体は完了していますが、新しい投稿、メディア、ログのエントリーに、復元前に使われたIDが付く場合があります。リンクやWebhookがそのIDを指している可能性があります。"
 reason_upload_not_https = "Cloudflareから渡されたアップロード用リンクがhttpsではありません"
 reason_upload_no_reply = "アップロード用リンクから応答がありません"
@@ -1152,6 +1166,10 @@ media_clean_unrecovered = "バッチが途中で止まり、元に戻せませ�
 site_api = "サイトから、blogに必要な応答が返されませんでした：{detail}。"
 restore_unconfirmed = "何も変更していません。{path}を復元すると、上に挙げたとおり、データベース全体が置き換えられ、実行中のクエリが取り消されます。それで構わない場合は、同じコマンドに--yesを付けてもう一度実行してください。"
 restore_unreadable = "{path}を読み取れません：{reason}。何も変更していません。"
+restore_site_backup_none = "メディアバケット（{prefix} 以下）に完了した週次バックアップがありません。週次バックアッププラグインをオンにして最初の実行を待つか、ファイルから復元してください。何も変更していません。"
+restore_site_backup_missing = "{run} という完了した週次バックアップはありません。完了した実行：{runs}。何も変更していません。"
+restore_site_backup_corrupt = "週次バックアップ {run} は検証に失敗しました：{reason}。何も変更・保存していません。より古い実行を試してください（blog restore --from-site-backup <run>）。"
+restore_site_backup_unwritable = "週次バックアップを {path} に保存できません：{reason}。何も変更していません。"
 restore_not_a_backup = "{path}はblogが作成したデータベースのバックアップではありません：{reason}。何も変更していません。"
 restore_redirect_chain = "{path}には、フォルダーのリダイレクト{from} -> {to}があり、すべての訪問者を別のフォルダー{into}に送ってしまいます。サイトはこれを受け付けません。バックアップが手動で編集されています。ファイル内の2つのルールのどちらかを直すか削除して、もう一度復元してください。何も変更していません。"
 restore_other_site = "{path}は別のサイトのバックアップです（サイトIDは{theirs}、このサイトは{ours}）。何も変更していません。このサイトをそのサイトのコピーにする場合に限り、--allow-other-siteを付けてもう一度実行してください。"
@@ -1636,6 +1654,14 @@ fix = "theme.tomlの[colors.{missing}]に`{name}`を追加してください。�
 what = "{mode}モードのコントラストが低すぎます：`{bg}`上の`{fg}`は{ratio}:1で、{need}:1を下回っています。"
 fix = "[colors.{mode}]の`{fg}`または`{bg}`（またはそれを上書きするオプション）を、比率が{need}:1以上になるまで変更してください。"
 
+[cli.finding.theme_style_contrast]
+what = "このスタイルの{mode}モードでコントラストが低すぎます：`--c-{bg}`上の`--c-{fg}`は{ratio}:1で、{need}:1を下回っています。"
+fix = "このシートの`:root`にある`--c-{fg}`または`--c-{bg}`（スタイルが設定しない色はtheme.tomlの[colors.{mode}]）を、比率が{need}:1以上になるまで変更してください。"
+
+[cli.finding.theme_style_color]
+what = "スタイルの色`--c-{name}`は16進数の色でも、2色の`light-dark()`でもないため、コントラストを確認できません。"
+fix = "`:root`に`--c-{name}: light-dark(#rrggbb, #rrggbb)`と書いてください。混ぜた色や計算した色はパレットではなくルールに書きます。"
+
 [cli.finding.theme_css_size]
 what = "スタイルシートの圧縮後のサイズは{size} KBで、上限は{max} KBです。"
 fix = "使われていないルールを削除するか、ほとんどの読者に必要ないスタイルを、オプションで選ぶスタイルファイルに移してください。"
@@ -1868,7 +1894,7 @@ timezone_anon_hint = "匿名モードがオンの間、サイトはUTCで動作�
 section_privacy = "プライバシー"
 anonymity = "匿名モード"
 anonymity_hint = "あなたの痕跡をできるだけ残しません。"
-help_anonymity = "ログインの履歴は保存されず、システムログには直近7日分だけが残ります。パスキーはデバイス名や最終使用日時なしで保存されます。無効にしたトークンと使用済みの招待は削除されます。サイトはUTCで動作し、公開される日付は日だけが表示されます。アップロードした画像からは、位置情報などの隠れたデータが取り除かれ、ファイル名はランダムになります。"
+help_anonymity = "ログインの履歴は保存されず、システムログには直近7日分だけが残ります。パスキーはデバイス名や最終使用日時なしで保存されます。無効にしたトークンと使用済みの招待は削除されます。サイトはUTCで動作し、公開される日付は日だけが表示されます。アップロードした画像からは、位置情報などの隠れたデータが取り除かれ、ファイル名はランダムになります。このモードがオンの間に追加できるのは、画像とプレーンテキストのファイル（TXT、CSV）だけです。PDF、Officeファイル、動画、圧縮ファイル、SVGには名前や位置情報が含まれることがあり、取り除けません。"
 anonymity_clean = { other = "以前にアップロードした画像のうち{count}件に、隠れたデータが残っています。`blog media clean`を実行すると取り除けます。" }
 anonymity_title = "匿名モードをオンにしますか？"
 anonymity_text = "次のデータが完全に削除されます：ログインの履歴、7日より古いログ、無効にしたトークン、使用済みの招待、パスキーの名前と最終使用日時、サイトのタイムゾーン。大きなログは、1日以内にすべて消去されます。すでにアップロードした画像には、隠れたデータが残ります。取り除くには、画像を削除してからアップロードし直してください。"
@@ -2091,6 +2117,9 @@ now_default = "デフォルトのテーマを使用中です。"
 unsigned_q = "署名のないテーマを使いますか？"
 unsigned_hint = "{id} {version}を誰が作ったかを証明するものがありません。入手元を信頼できる場合だけ使ってください。"
 use_anyway = "それでも使う"
+trust_q = "信頼できるテーマだけをアップロードしてください"
+trust_hint = "アップロードしたテーマは、あなたがサインインしている間ブログ上で動き、記事の編集や削除、アカウントの招待など、あなたにできることをすべて行えます。「署名済み」は前のバージョンと同じ作者という意味だけで、その作者が誰かは分かりません。"
+choose_file = "ファイルを選ぶ"
 stop_q = "デフォルトのテーマに戻しますか？"
 stop_hint = "アップロードしたテーマはインストールされたままなので、いつでも戻せます。"
 uploading = "{name}をアップロード中…"
@@ -2112,6 +2141,8 @@ plugin_stopped = "{id} {version}の使用を止めました。元に戻すには
 plugin_use_again = "再び使う"
 plugin_unsigned_q = "署名のないプラグインを使いますか？"
 plugin_unsigned_hint = "{id} {version}を誰が作ったかを証明するものがなく、プラグインはブログのすべてのページを変えられます。入手元を信頼できる場合だけ使ってください。"
+plugin_trust_q = "信頼できるプラグインだけをアップロードしてください"
+plugin_trust_hint = "アップロードしたプラグインは、あなたがサインインしている間ブログ上で動き、記事の編集や削除、アカウントの招待など、あなたにできることをすべて行えます。「署名済み」は前のバージョンと同じ作者という意味だけで、その作者が誰かは分かりません。"
 plugin_err_invalid = "このファイルは、blogがインストールできるプラグインパッケージではありません。blog plugin packで作ってから、もう一度アップロードしてください。"
 plugin_err_key = "このプラグインの以前のバージョンは別の鍵で署名されていたか、このバージョンが署名されていません。作者の名前でプラグインをすり替えられないよう、インストールしませんでした。作者が本当に鍵を変えたのなら、新しいプラグインidで公開してもらってください。"
 plugin_err_conflict = "同じ名前の別のプラグインが使用中か、すでに16個のプラグインが使用中です。どれかの使用を止めてから、もう一度お試しください。"

@@ -71,7 +71,7 @@ Don't poll CI: Auto-fix and the main session watch it.
 - `dependency audit` red: `NOT CHECKED` = network, rerun that job; an advisory or license finding = bump, or an entry with its why (`deny.toml`, `tools/audit-allow.json`).
 - Logs: `gh run view <run-id> --job <job-id> --log`; each shard ends its timing table in a totals line (`grep "worker-test:"`).
 
-A failure unrelated to the change (a flake also seen on main): `gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake. Never rerun until green without saying so.
+A failure unrelated to the change (a flake also seen on main): `gh run rerun <run-id> --failed`. Say so on the PR, and open or update an issue for the flake (`scripts/ci-flakes.mjs` lists the known ones, with counts). Never rerun until green without saying so.
 
 ## 5. Merge conflict
 

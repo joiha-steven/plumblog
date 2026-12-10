@@ -2220,11 +2220,11 @@ mod tests {
         ] {
             assert!(dev.contains(&format!("\n{name} = \"")), "{name} in [vars]");
         }
-        let arch = fs::read_to_string(root.join("docs/ARCHITECTURE.md")).unwrap();
+        let arch = fs::read_to_string(root.join("docs/architecture/overview.md")).unwrap();
         assert!(
             arch.lines()
                 .any(|l| l.starts_with("| Scheduled jobs |") && l.contains(&format!("`{CRON}`"))),
-            "ARCHITECTURE Platform row must name {CRON}"
+            "architecture/overview.md Platform row must name {CRON}"
         );
     }
 }
