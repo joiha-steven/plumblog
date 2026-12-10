@@ -72,6 +72,7 @@ fn templates_see_the_sections_and_each_posts_primary_tag() {
                 posts: &posts,
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -130,6 +131,7 @@ fn a_site_without_sections_has_an_empty_list_and_no_section_flags() {
                 posts: &posts,
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap();
@@ -157,6 +159,7 @@ fn the_tag_page_knows_when_its_tag_is_a_section() {
                     posts: &posts,
                     older_url: None,
                     newer_url: None,
+                    paging: None,
                 },
             )
             .unwrap()
@@ -170,6 +173,7 @@ fn render_pages(theme: &Theme, site: &Site, posts: &[&Post], tag: &Link) -> Vec<
         posts,
         older_url: Some("/page/2".into()),
         newer_url: None,
+        paging: None,
     };
     let one = Body::Post {
         post: posts[0],
@@ -182,6 +186,7 @@ fn render_pages(theme: &Theme, site: &Site, posts: &[&Post], tag: &Link) -> Vec<
         posts,
         older_url: None,
         newer_url: None,
+        paging: None,
     };
     [home, one, on_tag]
         .iter()

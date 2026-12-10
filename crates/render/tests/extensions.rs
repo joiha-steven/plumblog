@@ -104,6 +104,7 @@ fn home(theme: &Theme) -> plumblog_render::Report {
                 posts: &[],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap()
@@ -797,6 +798,7 @@ fn whole_numbers_stored_as_floats_still_count() {
                 posts: &[&post],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap()

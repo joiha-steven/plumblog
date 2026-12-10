@@ -184,6 +184,7 @@ fn home_pages_link_to_the_other_homes() {
                 posts: &[],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
             &alts,
         )

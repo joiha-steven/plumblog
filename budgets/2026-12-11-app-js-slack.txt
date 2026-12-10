@@ -1,2 +1,0 @@
-# why: the Comments count module and the kept-drafts strip left the shell for lazy chunks (app.js 21588 -> ~21200 B gzip, #229): the shell total counts those chunks as separate files, which gzip worse than one merged app.js; CI measured 27911 against main 27270 (run 48616941360)
-shell 644
