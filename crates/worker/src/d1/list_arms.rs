@@ -4,9 +4,7 @@
 //! Each arm keeps the whole filter, so the group rule (a row stands for its group) is the same.
 
 use super::posts::Bind;
-
-/// The statuses a post can have, each one arm.
-const STATUSES: [&str; 4] = ["draft", "scheduled", "published", "trashed"];
+use plumblog_store::PostStatus;
 
 fn dup(b: &Bind) -> Bind {
     match b {
@@ -27,9 +25,10 @@ pub(super) fn per_status(wh: &[String], params: &[Bind], limit: u32) -> (String,
         format!(" AND {}", wh.join(" AND "))
     };
     let mut binds = Vec::new();
-    let arms: Vec<String> = STATUSES
+    let arms: Vec<String> = PostStatus::ALL
         .iter()
         .map(|s| {
+            let s = s.as_str();
             binds.extend(params.iter().map(dup));
             binds.push(Bind::Probe(limit));
             format!(

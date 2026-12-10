@@ -410,60 +410,117 @@ fn baseline_table() {
     }
 }
 
-/// The admin list with no status (merged per-status reads, `list_arms`) returns exactly the rows
-/// of the plain query it replaced, on the first page and on the page after a cursor.
+/// The admin list with no status (merged per-status reads, `list_arms`) returns exactly the
+/// rows of the plain query it replaced, walking every page, with trashed posts (also inside a
+/// translation group), many posts sharing one updated time (the id breaks the tie), pages, and
+/// each filter alone and together: tag, language, grouping off.
+// One scenario read top to bottom: seed, old query, new query, walk.
+#[allow(clippy::too_many_lines)]
 #[test]
 fn list_without_status_matches_the_plain_query() {
-    let c = site(3_000);
-    // The groups: a live row stands for its group when no live version has a smaller id.
-    let plain = |after: &str| -> Vec<i64> {
-        let sql = format!(
-            "SELECT id FROM posts p WHERE kind = 'post' {after} AND (status = 'trashed' OR NOT EXISTS \
-             (SELECT 1 FROM posts x INDEXED BY posts_group_lang WHERE x.kind = 'post' \
-              AND x.translation_group = p.translation_group AND x.id < p.id \
-              AND x.status <> 'trashed')) ORDER BY updated_at DESC, id DESC LIMIT 21"
-        );
-        c.prepare(&sql)
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect()
-    };
-    let list = |after: Option<PostCursor>| -> Vec<i64> {
-        let mut q = PostQuery::new(PostOrder::UpdatedDesc, 21);
-        q.kind = Some(PostKind::Post);
-        q.groups = true;
-        q.after = after;
-        let (from, tail, binds) = listing_shape(&q).unwrap();
-        let args: Vec<Value> = binds
-            .into_iter()
-            .map(|b| match b {
-                Bind::Text(s) => Value::Text(s),
-                Bind::Int(n) | Bind::Bound(n) => Value::Integer(n),
-                Bind::Flag(f) => Value::Integer(i64::from(f)),
-                Bind::Probe(n) => Value::Integer(i64::from(n)),
-            })
-            .collect();
-        let sql = format!("SELECT p.id FROM {from} {tail}");
-        c.prepare(&sql)
+    let c = db();
+    c.execute_batch(
+        "DELETE FROM posts; \
+         INSERT INTO tags (id, slug, name) VALUES (1, 'a', 'A'), (2, 'b', 'B'); \
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) \
+         INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, \
+           author_id, title, markdown, html, created_at, updated_at, trashed_from) \
+         SELECT i, CASE WHEN i % 25 = 0 THEN 'page' ELSE 'post' END, (i + 1) / 2, \
+           CASE WHEN i % 2 = 0 THEN 'vi' ELSE 'en' END, 's' || i, \
+           CASE i % 7 WHEN 0 THEN 'draft' WHEN 1 THEN 'scheduled' WHEN 3 THEN 'trashed' \
+             WHEN 6 THEN 'draft' ELSE 'published' END, \
+           i, 1, 't', 'm', 'h', i, i / 6, CASE WHEN i % 7 = 3 THEN 'published' END FROM n; \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, 1 FROM posts WHERE id % 3 = 0; \
+         INSERT OR IGNORE INTO post_tags (post_id, tag_id) SELECT id, 2 FROM posts WHERE id % 2 = 0;",
+    )
+    .unwrap();
+    let ids = |sql: &str, args: Vec<Value>| -> Vec<i64> {
+        c.prepare(sql)
             .unwrap()
             .query_map(params_from_iter(args.iter()), |r| r.get(0))
             .unwrap()
             .map(Result::unwrap)
             .collect()
     };
-    let first = list(None);
-    assert_eq!(first, plain(""));
-    assert_eq!(first.len(), 21);
-    // updated_at = id in the seed: the cursor is the last id of the first page.
-    let edge = *first.last().unwrap();
-    let cursor = PostCursor {
-        key: Some(edge),
-        id: plumblog_model::PostId(edge),
-    };
-    assert_eq!(
-        list(Some(cursor)),
-        plain(&format!("AND (updated_at, id) < ({edge}, {edge})"))
-    );
+    // (tag, language, groups)
+    let combos = [
+        (None, None, true),
+        (Some(1), None, true),
+        (None, Some("vi"), true),
+        (Some(2), Some("vi"), true),
+        (None, None, false),
+        (Some(1), Some("vi"), false),
+    ];
+    for (tag, lang, groups) in combos {
+        // The old query: every status together, sorted, a group's live rows once.
+        let conds = |a: &str| {
+            let tagged = tag.map_or(String::new(), |t| {
+                format!(" AND EXISTS (SELECT 1 FROM post_tags pt WHERE pt.post_id = {a}.id AND pt.tag_id = {t})")
+            });
+            let langed = lang.map_or(String::new(), |l| format!(" AND {a}.lang = '{l}'"));
+            format!("{a}.kind = 'post'{tagged}{langed}")
+        };
+        let (filter, sibling) = (conds("p"), conds("x"));
+        let group = if groups {
+            format!(
+                " AND (p.status = 'trashed' OR NOT EXISTS (SELECT 1 FROM posts x INDEXED BY \
+                 posts_group_lang WHERE {sibling} AND x.translation_group = p.translation_group \
+                 AND x.id < p.id AND x.status <> 'trashed'))"
+            )
+        } else {
+            String::new()
+        };
+        let plain = |after: Option<(i64, i64)>| {
+            let cursor = after.map_or(String::new(), |(u, i)| {
+                format!(" AND (p.updated_at, p.id) < ({u}, {i})")
+            });
+            ids(
+                &format!(
+                    "SELECT p.id FROM posts p WHERE {filter}{group}{cursor} \
+                     ORDER BY p.updated_at DESC, p.id DESC LIMIT 21"
+                ),
+                vec![],
+            )
+        };
+        let list = |after: Option<(i64, i64)>| {
+            let mut q = PostQuery::new(PostOrder::UpdatedDesc, 21);
+            q.kind = Some(PostKind::Post);
+            q.groups = groups;
+            q.tag = tag.map(TagId);
+            q.lang = lang.map(str::to_owned);
+            q.after = after.map(|(u, i)| PostCursor {
+                key: Some(u),
+                id: plumblog_model::PostId(i),
+            });
+            let (from, tail, binds) = listing_shape(&q).unwrap();
+            let args = binds
+                .into_iter()
+                .map(|b| match b {
+                    Bind::Text(s) => Value::Text(s),
+                    Bind::Int(n) | Bind::Bound(n) => Value::Integer(n),
+                    Bind::Flag(f) => Value::Integer(i64::from(f)),
+                    Bind::Probe(n) => Value::Integer(i64::from(n)),
+                })
+                .collect();
+            ids(&format!("SELECT p.id FROM {from} {tail}"), args)
+        };
+        let (mut after, mut seen) = (None, 0);
+        loop {
+            let (new, old) = (list(after), plain(after));
+            assert_eq!(new, old, "{tag:?} {lang:?} groups={groups} after {after:?}");
+            seen += new.len();
+            let Some(&tail_id) = new.last().filter(|_| new.len() == 21) else {
+                break;
+            };
+            let updated: i64 = c
+                .query_row(
+                    "SELECT updated_at FROM posts WHERE id = ?",
+                    [tail_id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            after = Some((updated, tail_id));
+        }
+        assert!(seen > 21, "{tag:?} {lang:?}: the walk covers several pages");
+    }
 }
