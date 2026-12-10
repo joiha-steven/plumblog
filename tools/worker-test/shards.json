@@ -163,7 +163,8 @@
   "webhooks-api.test.mjs": 46.2,
   "webhooks.test.mjs": 40.4,
   "upgrade.test.mjs": 37.2,
-  "upgrade-window.test.mjs": 20
+  "upgrade-window.test.mjs": 20,
+  "update-interrupt.test.mjs": 32
  },
  "shards": {
   "1": [],
@@ -271,6 +272,7 @@
    "version-rows.test.mjs"
   ],
   "6": [
+   "update-interrupt.test.mjs",
    "admin-media-encode.test.mjs",
    "admin-media.test.mjs",
    "admin-sidebar-cls.test.mjs",
