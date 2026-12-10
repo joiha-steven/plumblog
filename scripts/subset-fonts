@@ -17,6 +17,7 @@ Run:   scripts/subset-fonts            (every set that has fonts)
        scripts/subset-fonts writer     (one set)
 """
 
+import re
 import hashlib
 import io
 import json
@@ -130,8 +131,12 @@ def build_set(name):
     out_dir = ROOT / data["install"]
     zips = {s["name"]: fetch(s) for s in data["source"]}
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Only the files this set wrote last time: another set's files may share the folder.
+    gen = ROOT / "typography/sets" / f"{name}.gen.toml"
+    mine = set(re.findall(r'^name = "([^"]+\.woff2)"', gen.read_text(), re.M)) if gen.exists() else set()
     for old in out_dir.glob("*.woff2"):
-        old.unlink()
+        if old.name in mine:
+            old.unlink()
     for s in data["source"]:
         if not s.get("measure_only"):
             (out_dir / s["license_out"]).write_bytes(zips[s["name"]].read(s["license"]))

@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// Every entry of tools/a11y-allow.json needs a scope, a page, a rule, an impact and a real `why`
+// (the gate itself, tools/worker-test/a11y-lib.mjs, also fails an entry that matches nothing).
+// Exit 1: an entry is wrong (listed). Exit 2: the check itself could not run (its own error is printed,
+// never mistaken for a bad entry). A11Y_ALLOW_LIB points the import elsewhere: the test's way to throw.
+import { readFileSync } from "node:fs";
+
+try {
+  const lib = process.env.A11Y_ALLOW_LIB ?? new URL("../tools/worker-test/a11y-lib.mjs", import.meta.url);
+  const { allowProblems } = await import(lib);
+  const list = JSON.parse(readFileSync(new URL("../tools/a11y-allow.json", import.meta.url), "utf8")).allow;
+  const bad = allowProblems(list);
+  for (const b of bad) console.log(`  ${b}`);
+  process.exit(bad.length ? 1 : 0);
+} catch (e) {
+  console.error(`check-a11y-allow: could not run: ${e?.stack ?? e}`);
+  process.exit(2);
+}
