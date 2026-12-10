@@ -1112,14 +1112,15 @@ fn check_live(
     b: &Bundle,
     opts: &Options,
     shown: &str,
-) -> Result<(Vec<String>, Option<i64>), Failure> {
+) -> Result<(Vec<String>, Option<i64>, bool), Failure> {
     migrations::check_ours(db).map_err(|e| setup::migration_error(run, e))?;
     let live_id = d1::settings(db, &[SITE_ID_KEY])
         .map_err(|e| run.api(&e))?
         .into_iter()
         .next()
         .map(|(_, v)| v);
-    if dump.site_id.is_none() || dump.site_id != live_id {
+    let other_site = dump.site_id.is_none() || dump.site_id != live_id;
+    if other_site {
         let args = [
             ("path", shown.to_string()),
             ("theirs", printable(dump.site_id.as_deref().unwrap_or("-"))),
@@ -1156,7 +1157,7 @@ fn check_live(
         .map(|m| m.name.clone())
         .collect();
     let version_before = d1::content_version(db).map_err(|e| run.api(&e))?;
-    Ok((pending, version_before))
+    Ok((pending, version_before, other_site))
 }
 
 /// Step 3: what the restore will do.
@@ -1404,6 +1405,26 @@ fn raise_sequences(run: &mut Run, db: &Database, live: &[(String, i64)], dumped:
     log_events(run, db, &[event]);
 }
 
+/// After an allowed restore of another site's backup: the database carries that site's id and
+/// address, so the folder's marks no longer match it and nothing that checks them (tokens,
+/// deploy) works until `blog setup --change-origin` puts this site's address back.
+fn restored_notes(run: &mut Run, (shown, undo): (String, String), other_site: bool) {
+    run.line(key!("cli.restore.done"), &[("file", shown)]);
+    run.line(key!("cli.restore.undo"), &[("command", undo)]);
+    if !other_site {
+        return;
+    }
+    let domain = run
+        .state
+        .domain
+        .as_ref()
+        .map_or(String::new(), |d| format!(" --domain {d}"));
+    run.line(
+        key!("cli.restore.other_site_next"),
+        &[("command", format!("blog setup --change-origin{domain}"))],
+    );
+}
+
 /// `blog restore`. Progress goes to `out` as each step finishes.
 ///
 /// # Errors
@@ -1455,7 +1476,7 @@ pub fn run(
         secrets: Vec::new(),
     };
     let db = Database::new(client, site.db_id.clone());
-    let (pending, version_before) = check_live(&mut run, &db, &dump, &b, opts, &shown)?;
+    let (pending, version_before, other_site) = check_live(&mut run, &db, &dump, &b, opts, &shown)?;
 
     // 3. The plan.
     plan(&mut run, opts, &shown, bytes.len(), &site.db_name, &pending);
@@ -1525,8 +1546,7 @@ pub fn run(
         return Err(s.failure);
     }
     saved?;
-    run.line(key!("cli.restore.done"), &[("file", shown)]);
-    run.line(key!("cli.restore.undo"), &[("command", undo)]);
+    restored_notes(&mut run, (shown, undo), other_site);
     Ok(())
 }
 

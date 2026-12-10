@@ -935,6 +935,7 @@ plan_replace = "Al restaurar se elimina cada tabla de la base de datos {database
 plan_pending = "Tras la importación, estas migraciones se ejecutan de nuevo para coincidir con el código: {list}"
 plan_no_pending = "Ninguna migración necesita ejecutarse tras la importación."
 other_site_allowed = "Aviso: {path} es una copia de otro sitio (su id de sitio es {theirs}, el de este sitio es {ours}). Se restaura de todos modos (--allow-other-site): sus entradas, usuarios y ajustes, incluido el origen, reemplazan los de este sitio."
+other_site_next = "La base de datos ahora lleva el id y la dirección del otro sitio. Para que esta carpeta y este sitio vuelvan a coincidir, ejecuta `{command}`, vuelve a iniciar sesión y crea nuevos tokens de API."
 bookmark = "Marcador de Time Travel anterior a la restauración: {bookmark} (guardado en site.local.toml)."
 undo = "Para deshacer la restauración (en un plazo de 7 días): `{command}`"
 cancels = "La restauración cancela las consultas que se ejecutan ahora en la base de datos, y el sitio puede responder con errores hasta que termine."
