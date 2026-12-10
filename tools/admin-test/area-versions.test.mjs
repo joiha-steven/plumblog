@@ -21,14 +21,14 @@ const root = new URL("../../", import.meta.url).pathname;
 const tmp = mkdtempSync(join(tmpdir(), "admin-areas-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
-const KEY_LINE = 'publish = "Publish"'; // admin.editor.pub.publish, in the `editor` area
+const KEY_LINE = 'settings_tip = "Post settings (link, tags, cover, schedule)"'; // admin.editor.pub.settings_tip, in the `editor` area
 async function buildAdmin(name, publishText) {
   const locales = join(tmp, `${name}-locales`);
   cpSync(join(root, "locales"), locales, { recursive: true });
   const en = join(locales, "en.toml");
   const src = readFileSync(en, "utf8");
   assert.ok(src.includes(KEY_LINE), "the key this test edits moved: update KEY_LINE");
-  writeFileSync(en, src.replace(KEY_LINE, `publish = "${publishText}"`));
+  writeFileSync(en, src.replace(KEY_LINE, `settings_tip = "${publishText}"`));
   const out = join(tmp, name);
   execFileSync("cargo", ["run", "-q", "-p", "plumblog-i18n", "--example", "admin_locales", "--", locales, join(out, "i18n")], { cwd: root, stdio: "pipe" });
   const hashes = hashAreas(join(out, "i18n"));
@@ -75,14 +75,14 @@ test("a shell keeps asking for its own build's area text after a deploy changed 
 
   // The old shell, against the old build's files: its own text.
   const own = await v1.shell.loadAreaText("en", "editor", v1.serve(v1.out));
-  assert.equal(own.messages["admin.editor.pub.publish"], "Publish");
+  assert.equal(own.messages["admin.editor.pub.settings_tip"], "Publish");
   // After the deploy only the new files exist. The old URL is gone: loading fails (the screen's
   // "could not load" state, tests in area-loading.test.mjs), never the new text under old code.
   assert.equal(existsSync(join(v2.out, url1.replace(/^\/admin\//, ""))), false);
   await quiet(() => assert.rejects(v1.shell.loadAreaText("en", "editor", v1.serve(v2.out)), /404/));
   // The new shell reads the new text.
   const fresh = await v2.shell.loadAreaText("en", "editor", v2.serve(v2.out));
-  assert.equal(fresh.messages["admin.editor.pub.publish"], "Publish now");
+  assert.equal(fresh.messages["admin.editor.pub.settings_tip"], "Publish now");
 });
 
 test("an area the build does not have fails to load, never resolves to nothing", async () => {

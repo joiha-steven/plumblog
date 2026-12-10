@@ -1309,6 +1309,8 @@ host_twice = 'Tên miền "{host}" được liệt kê hai lần.'
 hosts_too_many = "capabilities.hosts liệt kê {count} tên miền; tối đa {max}."
 needs_bindings = "Plugin cần các liên kết Worker ({bindings}), tức là cần mã chạy trên máy chủ; hãy đưa nó vào bản dựng sẵn."
 host_undeclared = "{path}: nhắc đến tên miền {host}, nhưng tên miền này không có trong [capabilities] hosts của plugin.toml."
+inline_scripts_undeclared = "{path}: có {count} script nội tuyến; cả gói có {total} và khai báo {declared} trong [capabilities] inline_scripts."
+inline_scripts_invalid = "[capabilities] inline_scripts phải là một số nguyên, ví dụ 1."
 name_bundled = 'Tên "{name}" thuộc về một plugin dựng sẵn; hãy chọn tên khác.'
 file_missing = "Thiếu {path}."
 api_malformed = "{file}: api phải có min và max, là số nguyên từ 1; nhận được {got}."
@@ -1806,6 +1808,10 @@ fix = "Thêm nó vào [capabilities] hosts trong plugin.toml (hosts = [\"{host}\
 what = "Plugin này không thể cài dưới dạng gói: nó cần Worker binding."
 fix = "`requires` nghĩa là có mã chạy trên máy chủ, mà gói thì không bao giờ mang mã đó. Plugin vẫn có thể được đóng sẵn cùng blog."
 
+[cli.finding.package_inline_script]
+what = "{file} in {count} đoạn script nội tuyến; cả gói in {total} đoạn và khai báo {declared}."
+fix = "Trang đọc cho phép mọi script nội tuyến mà gói in ra, nên hãy khai báo số lượng: `[capabilities] inline_scripts = {total}` trong tệp khai báo. Hoặc chuyển mã sang một tệp trong `assets/`, không cần khai báo."
+
 [cli.finding.package]
 id_missing = "Thiếu `id`."
 id_type = "`id` phải là chữ dạng \"jane/spring\", đang là {got}."
@@ -1831,6 +1837,7 @@ update_url_control = "`update_url` không được chứa khoảng trắng hay k
 update_url_fragment = "`update_url` không được chứa #phần-neo: \"{got}\"."
 update_url_length = "`update_url` dài quá 512 ký tự."
 host_invalid = "`[capabilities] hosts` không hợp lệ: {detail}."
+inline_scripts_invalid = "`[capabilities] inline_scripts` phải là số nguyên từ 0, ví dụ 1; hiện là {got}."
 
 [cli.guide_token]
 title = "# API token Cloudflare"

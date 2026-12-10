@@ -20,16 +20,17 @@ const rs = readFileSync(new URL("crates/i18n/src/admin.rs", root), "utf8");
 const AREA_PREFIXES = [...rs.matchAll(/\("(admin\.[\w.]+\.)",\s*"(\w+)"\)/g)].map((m) => [m[1], m[2]]);
 const CORE_KEYS = new Set([...(/CORE_KEYS: &\[&str\] = &\[([^\]]*)\]/.exec(rs)?.[1] ?? "").matchAll(/"([\w.]+)"/g)].map((m) => m[1]));
 const AREA_KEYS = new Map([...(/AREA_KEYS: &\[\(&str, &str\)\] = &\[([^\]]*)\]/.exec(rs)?.[1] ?? "").matchAll(/\("([\w.]+)",\s*"(\w+)"\)/g)].map((m) => [m[1], m[2]]));
-const areaOf = (key) => (CORE_KEYS.has(key) ? null : (AREA_KEYS.get(key) ?? AREA_PREFIXES.find(([p]) => key.startsWith(p))?.[1] ?? null));
+const areaOf = (key) => (CORE_KEYS.has(key) ? null : (AREA_KEYS.get(key) ?? AREA_KEYS.get(`${key}.one`) /* a plural message is mapped by its forms */ ?? AREA_PREFIXES.find(([p]) => key.startsWith(p))?.[1] ?? null));
 
 // --- Which areas each lazy entry loads (its import() sites call loadArea for these) ---
 const LOADS = {
-  "editor/index.ts": ["editor", "tags"],
-  "editor/frame.ts": ["editor"], // the read-only frame drawn while the editor chunk loads
+  "editor/index.ts": ["editor", "frame", "tags"],
+  "editor/frame.ts": ["frame"], // the read-only frame drawn while the editor chunk loads: its own small text file (#229)
   "editor/type.ts": [], // the editor type sheet's link: no text
-  "editor/sync.ts": ["editor", "tags"],
-  "editor/paste-md.ts": ["editor", "tags"],
-  "editor/publish.ts": ["editor", "tags"],
+  "editor/frame-count.ts": [], // the frame's word count for Han, Kana and South-East Asian text: no text
+  "editor/sync.ts": ["editor", "frame", "tags"],
+  "editor/paste-md.ts": ["editor", "frame", "tags"],
+  "editor/publish.ts": ["editor", "frame", "tags"],
   "editor/lang.ts": ["langs"], // the panel's language sections, loaded when the panel first opens
   "editor/find.ts": ["editor"], // find and replace, loaded on the first Mod-f
   "editor/tag-move.ts": ["editor"], // the tag chip mover, loaded on the first move (the editor area is open by then)
