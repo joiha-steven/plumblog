@@ -142,9 +142,21 @@ pub fn run_batches(
     db: &Database,
     dry_run: bool,
     budget: u64,
+    on_batch: impl FnMut(&Counts),
+) -> Result<Counts, ApiError> {
+    run_limited(db, dry_run, budget, u32::MAX, on_batch)
+}
+
+/// [`run_batches`] that stops after `max_batches` reads (the oldest posts first).
+fn run_limited(
+    db: &Database,
+    dry_run: bool,
+    budget: u64,
+    max_batches: u32,
     mut on_batch: impl FnMut(&Counts),
 ) -> Result<Counts, ApiError> {
     let mut total = Counts::default();
+    let mut batches = 0u32;
     let sql = read_sql();
     let mut after = 0i64;
     loop {
@@ -234,9 +246,42 @@ pub fn run_batches(
         total.search_written += batch.search_written;
         total.rows += batch.rows;
         total.media_changed.extend(batch.media_changed);
-        if rows.len() < BATCH {
+        batches += 1;
+        if rows.len() < BATCH || batches >= max_batches {
             return Ok(total);
         }
+    }
+}
+
+/// Posts a hint reads: 5 requests of [`BATCH`], so a deploy of a big blog does not wait for
+/// every post. A renderer change shows in the first few hundred posts, so a yes/no is enough.
+pub const HINT_BATCHES: u32 = 5;
+
+/// After a deploy or a restore: names `blog posts rerender` once when a sample of the saved
+/// posts would be stored differently by this renderer (0.1.2 upgrade drill: an upgraded or
+/// restored blog kept its old post HTML and nothing said so). Never fails the caller: if the
+/// posts cannot be read, it says so and gives the command to run by hand. Reads only.
+///
+/// Why not heal by itself (decision 2026-12-11-rerender-hint): the Worker has 10 ms of CPU per
+/// request on Free, a post's search row costs about 30 D1 rows written, and the owner's
+/// 100,000 daily rows are shared with comments and saves.
+pub(crate) fn hint(run: &mut Run, db: &Database) {
+    match run_limited(db, true, 0, HINT_BATCHES, |_| {}) {
+        Ok(c) if c.changed + c.media_changed.len() as u64 > 0 => run.line(
+            key!("cli.rerender_hint.stale"),
+            &[
+                (
+                    "count",
+                    (c.changed + c.media_changed.len() as u64).to_string(),
+                ),
+                ("read", c.read.to_string()),
+            ],
+        ),
+        Ok(_) => {}
+        Err(e) => run.line(
+            key!("cli.rerender_hint.check_failed"),
+            &[("detail", e.message(run.cx.text))],
+        ),
     }
 }
 

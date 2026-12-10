@@ -806,6 +806,10 @@ about = "文章工具"
 rerender_about = "在更新改變文章的呈現方式後，以這個發行版的算繪器從 Markdown 重新算繪每篇文章。只會寫入頁面有變動的文章；編輯日期、歷史紀錄、訂閱來源和 Webhook 都維持原狀。可以隨時中止，之後再執行也沒問題"
 dry_run_help = "只計算會變動的文章數，不寫入任何內容"
 
+[cli.rerender_hint]
+stale = "檢查的 {read} 篇已儲存文章中，有 {count} 篇在這個版本下會顯示得不一樣。執行 `blog posts rerender` 即可更新，不會更動編輯日期。"
+check_failed = "無法檢查已儲存的文章是否需要更新：{detail}。升級後請執行 `blog posts rerender --dry-run` 查看。"
+
 [cli.posts_rerender]
 batch = "已讀取 {read} 篇文章，這一批會更新 {changed} 篇。"
 dry_run = "試執行：{read} 篇文章中有 {count} 篇會變動。沒有寫入任何內容。"

@@ -793,6 +793,10 @@ about = "Công cụ cho bài viết"
 rerender_about = "Dựng lại mọi bài từ Markdown của nó bằng bộ dựng của bản này, sau một lần cập nhật làm đổi cách bài hiển thị. Chỉ ghi những bài mà trang sẽ khác đi; ngày sửa, lịch sử, feed và webhook giữ nguyên. Dừng giữa chừng rồi chạy lại vẫn an toàn"
 dry_run_help = "Chỉ đếm số bài sẽ đổi, không ghi gì"
 
+[cli.rerender_hint]
+stale = "{count} trong {read} bài đã lưu được kiểm tra sẽ hiển thị khác với bản này. Chạy `blog posts rerender` để cập nhật chúng; lệnh không đổi ngày sửa."
+check_failed = "Không kiểm tra được các bài đã lưu có cần cập nhật không: {detail}. Sau khi nâng cấp, chạy `blog posts rerender --dry-run` để xem."
+
 [cli.posts_rerender]
 batch = "Đã đọc {read} bài, đợt này có {changed} bài cần cập nhật."
 dry_run = "Chạy thử: {count} trên {read} bài sẽ đổi. Chưa ghi gì."

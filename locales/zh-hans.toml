@@ -806,6 +806,10 @@ about = "文章工具"
 rerender_about = "更新改变了文章的显示效果后，用这个版本的渲染器从 Markdown 重新渲染每篇文章。只写入页面会变化的文章；编辑时间、历史记录、订阅源和 Webhook 都保持不变。可以随时中止，之后再运行也没问题"
 dry_run_help = "只统计会变化的文章数，不写入任何内容"
 
+[cli.rerender_hint]
+stale = "检查的 {read} 篇已保存文章中，有 {count} 篇在这个版本下会显示得不一样。运行 `blog posts rerender` 即可更新，不会改动编辑日期。"
+check_failed = "无法检查已保存的文章是否需要更新：{detail}。升级后请运行 `blog posts rerender --dry-run` 查看。"
+
 [cli.posts_rerender]
 batch = "已读取 {read} 篇文章，本批更新 {changed} 篇。"
 dry_run = "试运行：{read} 篇文章中有 {count} 篇会变化。没有写入任何内容。"

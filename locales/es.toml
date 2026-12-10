@@ -806,6 +806,10 @@ about = "Herramientas para entradas"
 rerender_about = "Vuelve a generar cada entrada desde su Markdown con el renderizador de esta versión, tras una actualización que cambió el aspecto de las entradas. Solo escribe las entradas cuya página cambiaría; las fechas de edición, el historial, los feeds y los webhooks quedan como están. Puedes detenerlo y volver a ejecutarlo sin riesgo"
 dry_run_help = "Cuenta las entradas que cambiarían, sin escribir nada"
 
+[cli.rerender_hint]
+stale = "{count} de las {read} entradas guardadas revisadas se verían distintas con esta versión. Ejecuta `blog posts rerender` para actualizarlas; no cambia las fechas de edición."
+check_failed = "No se pudo comprobar si las entradas guardadas necesitan actualizarse: {detail}. Tras una actualización, ejecuta `blog posts rerender --dry-run` para verlo."
+
 [cli.posts_rerender]
 batch = "{read} entradas leídas; en este lote se actualizan {changed}."
 dry_run = "Simulación: cambiarían {count} de {read} entradas. No se escribió nada."

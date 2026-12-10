@@ -1404,6 +1404,18 @@ fn raise_sequences(run: &mut Run, db: &Database, live: &[(String, i64)], dumped:
     log_events(run, db, &[event]);
 }
 
+/// The lines after "finished": the undo command, then, since the backup's posts carry the HTML
+/// of the release that made it, `blog posts rerender` when this renderer would store some
+/// differently. A site known to serve another release than this blog would be compared
+/// against the wrong renderer: no hint.
+fn restored_notes(run: &mut Run, db: &Database, undo: String) {
+    run.line(key!("cli.restore.undo"), &[("command", undo)]);
+    let serving = crate::rerender::serving_release(&run.state).map(str::to_owned);
+    if serving.is_none_or(|r| r == crate::release::VERSION) {
+        crate::rerender::hint(run, db);
+    }
+}
+
 /// `blog restore`. Progress goes to `out` as each step finishes.
 ///
 /// # Errors
@@ -1526,7 +1538,7 @@ pub fn run(
     }
     saved?;
     run.line(key!("cli.restore.done"), &[("file", shown)]);
-    run.line(key!("cli.restore.undo"), &[("command", undo)]);
+    restored_notes(&mut run, &db, undo);
     Ok(())
 }
 
