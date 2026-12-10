@@ -8,6 +8,9 @@
 // `stalled` with the restore point and the admin's restore command. The CLI's interrupted deploy
 // is not here (crates/cli tests). Time Travel cannot run locally: the bookmark is the fake's, and
 // the restore itself is `blog rollback --db`'s own test.
+// The limit: the migrations here are made up and only add, and the readers are served by this
+// tree's Worker. This does NOT prove that the previous release's Worker survives this tree's real
+// migrations; that is #684 (an additive-only migrations check and an N-1 Worker test).
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
