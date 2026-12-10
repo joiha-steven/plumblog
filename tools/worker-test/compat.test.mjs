@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -61,12 +61,19 @@ async function mcpSession(w) {
   const got = await call("post_get", { id: post.id });
   const updated = await call("post_update", { id: post.id, expected_version: post.version, title: "Compat draft 2" });
   const stale = await call("post_update", { id: post.id, expected_version: post.version, title: "Lost" });
-  const unknown = await rpc("tools/call", { name: "no_such_tool", arguments: {} }).catch((e) => e);
+  // The answer as sent (JSON-RPC error code and message), not a thrown assertion.
+  const raw = await fetch(`${w.url}/mcp`, {
+    method: "POST",
+    headers: { ...AUTH, "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: id++, method: "tools/call", params: { name: "no_such_tool", arguments: {} } }),
+  });
+  const body = await raw.json();
+  const unknown = { status: raw.status, code: body.error?.code, message: body.error?.message, result: body.result };
   return { init, tools, created, got, updated, stale, unknown };
 }
 
 describe("client compatibility with v0.1.1", () => {
-  let rel, state, old, head, cli, work;
+  let rel, state, old, head, cli, work, headRoutes;
 
   before(async () => {
     rel = await released(RELEASES[0]);
@@ -76,6 +83,7 @@ describe("client compatibility with v0.1.1", () => {
     head = await startWorker({ seedSql: SEED });
     cli = buildHeadCli();
     work = mkdtempSync(join(tmpdir(), "plumblog-compat-"));
+    headRoutes = (await (await fetch(`${head.url}/api/v1/reference`, { headers: AUTH })).json()).routes;
   });
   after(async () => {
     await Promise.all([old?.stop(), head?.stop()]);
@@ -110,7 +118,8 @@ describe("client compatibility with v0.1.1", () => {
     assert.equal(now.updated.structuredContent.title, "Compat draft 2");
     assert.equal(now.stale.isError, true);
     assert.deepEqual(now.stale.structuredContent, { ...was.stale.structuredContent, version: now.updated.structuredContent.version });
-    assert.equal(now.unknown.constructor, was.unknown.constructor, "an unknown tool fails the same way");
+    assert.ok(was.unknown.code !== undefined || was.unknown.result?.isError === true, `v0.1.1 refuses an unknown tool: ${JSON.stringify(was.unknown)}`);
+    assert.deepEqual(now.unknown, was.unknown, "an unknown tool fails the same way (status, JSON-RPC code, message)");
   });
 
   test("the HTTP API: every route of v0.1.1 is still served, as strict as before", async () => {
@@ -136,6 +145,31 @@ describe("client compatibility with v0.1.1", () => {
       const added = n.fields.filter((f) => f.required && !r.fields.some((o) => o.name === f.name));
       assert.deepEqual(added.map((f) => f.name), [], `${key(r)}: a new required field breaks a v0.1.1 call`);
     }
+  });
+
+  test("an admin page cached from v0.1.1 only calls routes this Worker still has", () => {
+    // The admin is browser JS run against /api/v1 with the session cookie. A tab left open (or a
+    // cached script) from v0.1.1 keeps calling what v0.1.1's admin called, so every /api/v1 path it names
+    // must match a route of this tree (or the media clean routes, answered 410).
+    const files = [];
+    const walk = (d) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name));
+        else if (/\.js$/.test(e.name) && d.includes("admin")) files.push(join(d, e.name));
+      }
+    };
+    walk(rel.bundle.assets);
+    assert.ok(files.length > 10, `the v0.1.1 admin scripts were found (${files.length})`);
+    const literals = new Set(files.flatMap((f) => readFileSync(f, "utf8").match(/\/api\/v1\/[A-Za-z0-9_\/{}-]+/g) ?? []));
+    const routes = headRoutes.map((r) => r.path.split("/"));
+    const known = (lit) => {
+      if (lit.startsWith("/api/v1/media/clean/") || lit.endsWith("/clean/stage")) return true;
+      const parts = lit.split("/");
+      const open = lit.endsWith("/"); // a path continued by the script (`/api/v1/posts/${id}`)
+      return routes.some((r) => (open ? r.length > parts.length - 1 : r.length === parts.length) && parts.every((seg, i) => (open && i === parts.length - 1) || seg === r[i] || r[i]?.startsWith("{")));
+    };
+    assert.ok(literals.size > 10, `routes found in the admin scripts: ${literals.size}`);
+    assert.deepEqual([...literals].filter((l) => !known(l)), [], "the v0.1.1 admin calls a route this Worker lacks");
   });
 
   test("the removed `blog media clean` routes tell a v0.1.1 `blog` to update, and write nothing", async () => {
@@ -179,7 +213,9 @@ describe("client compatibility with v0.1.1", () => {
       });
       return { ...r, text: `${r.stdout}\n${r.stderr}` };
     };
-    const NEEDS_UPDATE = /needs a newer|update your blog|blog deploy/i;
+    // The rendered `cli.error.site_too_old` (locales/en.toml), not any text that mentions `blog deploy`.
+    const TOO_OLD = readFileSync(join(ROOT, "locales/en.toml"), "utf8").match(/^site_too_old = "(.*)"$/m)[1];
+    const NEEDS_UPDATE = new RegExp(TOO_OLD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
     for (const args of [["theme", "installed"], ["theme", "use", "you/paper@1.0.0"], ["plugin", "use", "you/stats@1.0.0"]]) {
       test(`blog ${args.join(" ")} says the blog is older, never "not installed"`, () => {
