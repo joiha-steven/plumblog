@@ -18,8 +18,8 @@ The blog ships one theme, `spring` (sans-serif, light and dark). Writing options
 Only stored values come back; anything missing uses its declared default. Values by
 type: `choice` the choice's `value` string; `color` a hex string that overrides the token the
 option names; `toggle` `true`/`false`; `number` within its limits; `image` a media id from
-`blog guide write`. Choices marked `draft` are not offered: do not set them. `frame` (with
-`frame_width`, `frame_color`) frames pictures and the cover, but never a picture that is a link.
+`blog guide write`. Never set a choice marked `draft`. `system_fonts` (`true`) swaps the style's web fonts for the reader's own, sizes kept.
+`frame` (with `frame_width`, `frame_color`) frames pictures and the cover, never a picture that is a link.
 
 The API checks only the key's shape, not the declaration. A value that fails it is not refused:
 pages use the default and log `option.invalid`. So check each value against the declarations

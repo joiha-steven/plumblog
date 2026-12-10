@@ -75,7 +75,8 @@ test("webhook delivery with more due rows than fit: sends what the budget allows
     console.log("webhook_deliveries.send:", JSON.stringify(runs));
     assert.equal(runs.length, entered);
     // A normal run has 3 calls used before deliveries (gate 2, publish 1): (50 - 3 - 2) / 3 =
-    // 15 claimed, then 5, then none (when run 3 reaches wasm at all).
+    // 15 claimed, then 5, then none (when run 3 reaches wasm at all). No webhook listens for
+    // comments, so the gate says so and the notice job takes no read and no share.
     const budgets = [DELIVERY_FIXED + 15 * PER_DELIVERY, DELIVERY_FIXED + 5 * PER_DELIVERY, DELIVERY_FIXED];
     assert.deepEqual(runs.map((r) => r.budgeted), budgets.slice(0, entered));
     // With rows claimed it counts exactly what it calls; with none the claim alone is made,

@@ -7,6 +7,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 port="${PORT:-8791}"
 log=$(mktemp "${TMPDIR:-/tmp}/webkit-smoke.XXXXXX")
+# A fresh local D1: CI caches target/, and a state left by an earlier run of the branch keeps a
+# migration that was since renamed, so applying the new name fails (duplicate column).
+rm -rf target/worker-dev/state
 set -m  # the server gets its own process group, so only what this script started is stopped
 PORT="$port" scripts/worker-test --serve > "$log" 2>&1 &
 pid=$!
