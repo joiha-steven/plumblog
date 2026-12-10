@@ -27,11 +27,14 @@ export interface TokenPanel {
 export interface TokenOptions {
   remembered: boolean;
   offline: () => boolean;
+  /** The server no longer holds a token: the screen around the panel is drawn again. */
+  forgotten?: () => void;
 }
 
 /** Why a save or forget was refused, in words; the code is kept for whoever debugs it. */
 function refusal(code: string): string {
   if (code === "auth.forbidden") return t("admin.update.err_forbidden");
+  if (code === "update.admin_disabled") return t("admin.update.err_admin_disabled");
   // A failed or rolled back canary is the newest upload: Cloudflare would deploy it with the secret.
   if (code === "update.rollback_first") return t("admin.update.token_rollback_first");
   return t("admin.update.err_call", { code });
@@ -153,6 +156,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
       saved = r.value.remember_token;
       paint();
       toast(t("admin.update.forget_toast"));
+      o.forgotten?.();
       input.focus();
     });
   });

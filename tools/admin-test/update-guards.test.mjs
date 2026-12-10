@@ -205,6 +205,8 @@ test("Allow updates from the admin: off with a token still remembered, the owner
   btn(s.box, T("forget")).click();
   await settle();
   assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map((c) => [c.path, c.body]), [["/api/v1/update/token", { remember: false }]]);
+  assert.equal(s.box.querySelector("#upd-token"), null, "no paste field once forgotten while off");
+  assert.equal(s.box.querySelector("#upd-remember"), null, "no Remember toggle either");
 });
 
 test("Allow updates from the admin: a start refused as admin_disabled reads the switch again", async () => {

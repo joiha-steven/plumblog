@@ -99,7 +99,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     loadError = null;
     info = r.value;
     run = openRun(info.run) ? info.run : null;
-    panel ??= tokenPanel(api, { remembered: info.remember_token, offline: o.offline });
+    panel ??= tokenPanel(api, { remembered: info.remember_token, offline: o.offline, forgotten: () => render() });
     allow?.set(info.admin_updates);
     allow ??= allowPanel(api, { allowed: info.admin_updates, offline: o.offline, changed: (on) => ((info!.admin_updates = on), render()) });
     if (run) progress.set(run);
