@@ -290,7 +290,9 @@ impl Writer {
                     }
                 }
             }
-            Tag::Item => self.push("<li>"),
+            // dir="auto": a list item in another script than the page's takes its own direction,
+            // and its marker follows (CSS cannot do this; #746).
+            Tag::Item => self.push("<li dir=\"auto\">"),
             Tag::FootnoteDefinition(label) => {
                 self.note_label = Some(label.to_string());
                 self.note_depth += 1;
@@ -343,6 +345,7 @@ impl Writer {
                 };
                 let tag_at = self.out().len();
                 self.push(open);
+                self.push(" dir=\"auto\"");
                 // A data attribute, not `style`, so a strict CSP (admin preview) still applies.
                 match self.table.align.get(self.table.cell) {
                     Some(Alignment::Left) => self.push(" data-align=\"left\""),
@@ -614,7 +617,7 @@ impl Writer {
                 let back = format!(
                     " <a class=\"fnback\" href=\"#{target}\" role=\"doc-backlink\">&#8617;&#xFE0E;</a>"
                 );
-                let _ = write!(html, "<li id=\"fn-{n}\">");
+                let _ = write!(html, "<li id=\"fn-{n}\" dir=\"auto\">");
                 if let Some(head) = body.strip_suffix("</p>\n") {
                     let _ = writeln!(html, "{head}{back}</p>");
                 } else {

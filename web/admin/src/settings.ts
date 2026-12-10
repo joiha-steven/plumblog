@@ -4,6 +4,8 @@
  * Adding a section: one line in `ENTRIES` (and a renderer in `SECTIONS` when this file draws it).
  */
 
+// The save bar is imported by General (two chunks) and Appearance: a chunk of its own, which each of them used to ask for only once it had arrived, a round trip after itself. Named here it is asked for with the Settings chunk, which arrives first (#229).
+import "./settings-savebar";
 import { type Api } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";

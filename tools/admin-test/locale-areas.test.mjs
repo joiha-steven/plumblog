@@ -46,7 +46,7 @@ const LOADS = {
   "media/uploader.ts": ["media"], // the same
   "settings.ts": ["settings"],
   "settings-general.ts": ["settings", "general"],
-  "settings-general-more.ts": ["settings", "general"],
+  "settings-general-more.ts": ["settings", "general", "genmore"],
   "settings-comments.ts": ["settings", "general", "comments"],
   "settings-picker.ts": ["settings", "editor"], // the editor's picture library, without Upload
   "users.ts": ["settings", "users"],
@@ -247,7 +247,9 @@ test("every import() call site loads the areas its target needs, beyond what its
       if (target === undefined || LOADS[rel(target)] === undefined) continue; // a fixture, the mock, or no text
       const line = text.slice(0, site.index).split("\n").length;
       const need = LOADS[rel(target)].filter((x) => !have.has(x));
-      const warmUp = /\bvoid\s+$/.test(text.slice(0, site.index)) && text.startsWith(".catch(() => undefined)", site.index + site[0].length);
+      const warmUp =
+        (/\bvoid\s+$/.test(text.slice(0, site.index)) && text.startsWith(".catch(() => undefined)", site.index + site[0].length)) ||
+        (/\bwarm\($/.test(text.slice(0, site.index)) && text.startsWith(")", site.index + site[0].length));
       if (need.length === 0 || warmUp) continue; // a warm-up draws nothing
       const all = allArray(text, site.index);
       assert.ok(all, `${from}:${line} imports ${rel(target)}, whose text is not loaded yet: write Promise.all([import(...), loadArea(...)])`);

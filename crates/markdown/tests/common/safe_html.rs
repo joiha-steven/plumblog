@@ -85,6 +85,8 @@ const ATTRIBUTES: &[&str] = &[
     // A numbered code block's digit count, written by the renderer from a line count.
     "data-digits",
     "data-align",
+    // Written by the renderer on list items and table cells, always `auto` (checked below).
+    "dir",
     // Table headers (`scope="col"`).
     "scope",
     "data-provider",
@@ -217,6 +219,9 @@ pub fn check_attributes(attrs: &str, math: bool) -> Result<(), String> {
         let value = &v[..close];
         if value.contains(['<', '>']) {
             return Err(format!("raw < or > in {name}={value:?}"));
+        }
+        if name == "dir" && value != "auto" {
+            return Err(format!("dir must be auto, not {value:?}"));
         }
         if matches!(name, "href" | "src") {
             // What the browser sees: entities decoded, control and space characters gone.

@@ -571,9 +571,7 @@ test("sidenotes: in the margin at 608 on 1440, inline (never over the text) at 1
 // menu shares its line and its last text ends where the column ends, like the header icons and the older/newer row
 // (#357), its links at their natural width with one equal gap between the texts. Labels differ in length (en, vi), so
 // equal gaps prove the links do not sit in fixed-width cells. Under 640px the menu takes its own line under the credit,
-// its first text on the start edge, and nothing overflows. Writer and Book are the styles an owner can pick (magazine is a draft, the option refuses it,
-// so its sheet is pinned: it may not style the
-// footer, or they would move it.
+// its first text on the start edge, and nothing overflows. Every style an owner can pick holds it (their sheets are pinned below).
 test("writer: the footer row holds the credit and the menu, equal gaps, column edges, no overflow on phones", async () => {
   await api("PUT", "/themes/spring/options/style", { value: "writer" });
   await api("PUT", "/settings/site_languages", { value: ["vi", "en"] });
@@ -676,17 +674,10 @@ test("a post's language chips and their labels stay inside the page margins on p
   }
 });
 
-for (const draft of ["magazine"]) {
-  test(`${draft} (draft): its sheet leaves the footer alone`, () => {
-    const css = readFileSync(new URL(`../../themes/spring/styles/${draft}.css`, import.meta.url), "utf8");
-    assert.doesNotMatch(css, /site-foot|foot-links/);
-  });
-}
-
-// Book is offered, so the footer row above holds for it too: its sheet may set the footer's type (a
-// face, a size) but never its layout, or the credit and the menu would leave the column's edges.
-test("book: its sheet sets the footer's type only, never its layout", () => {
-  const css = readFileSync(new URL("../../themes/spring/styles/book.css", import.meta.url), "utf8");
+// Book and Magazine are offered, so the footer row above holds for them too: a sheet may set the footer's type (a
+// face, a size) or draw its rule (height, background) but never its layout, or the credit and the menu would leave the column's edges.
+for (const style of ["book", "magazine"]) test(`${style}: its sheet sets the footer's type only, never its layout`, () => {
+  const css = readFileSync(new URL(`../../themes/spring/styles/${style}.css`, import.meta.url), "utf8");
   const rules = [...css.matchAll(/([^{}]*(?:site-foot|foot-links|foot-credit)[^{}]*)\{([^}]*)\}/g)];
   assert.ok(rules.length > 0, "it types the footer");
   for (const [, sel, body] of rules) {

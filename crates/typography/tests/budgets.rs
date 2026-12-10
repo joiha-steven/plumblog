@@ -87,6 +87,13 @@ fn the_writer_set_is_within_its_budget() {
 }
 
 #[test]
+fn the_magazine_set_is_within_its_budget() {
+    let size = set_size("magazine");
+    println!("typography-set-magazine: {size} B");
+    check("typography-set-magazine", 287_000, size);
+}
+
+#[test]
 fn the_book_set_is_within_its_budget() {
     let size = set_size("book");
     println!("typography-set-book: {size} B");

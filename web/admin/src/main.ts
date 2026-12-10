@@ -26,9 +26,13 @@ initI18n(boot, await loadText(boot.lang));
 applyTheme(storedTheme());
 
 const params = new URLSearchParams(location.search);
+/** Starts a chunk or text early; a failure is reported by the screen that needs it, where it asks again. */
+const warm = (p: Promise<unknown>): void => void p.catch(() => undefined);
+
 // The mock and its fixtures load as their own chunk: imported statically they sat in the shell,
 // pushing the dev build over the shell budget the real build is held to.
 // Watched: writes to posts and tags refresh the sidebar counts (sidenav.ts).
+
 const api: Api = watch(MOCK ? (await import("./api/mock")).mockApi(params) : httpApi());
 const forceOffline = MOCK && params.get("mock") === "offline";
 const root = document.getElementById("app") ?? document.body.appendChild(h("div", { id: "app" }));
@@ -235,25 +239,25 @@ if (isAuth(first)) {
     // The editor chunk, a new post's too, waits for the frame's first paint (frame.ts openEditor).
     askPost(current().id);
     void import("./editor/type").then((m) => m.startEditorType(true)).catch(() => undefined);
-    void import("./editor/frame").catch(() => undefined);
-    void loadArea("editor").catch(() => undefined);
+    warm(import("./editor/frame"));
+    warm(loadArea("editor"));
   } else if (first === "posts") prefetch(api, "post", location.search);
   else if (first === "pages") prefetch(api, "page", location.search);
   else if (first === "account") {
     // The account page is its own chunk with two lists: fetch all three alongside `me` rather than
     // one after another. A chunk failure is reported by the screen's own import (screens.ts).
     startEarly(api, ["/api/auth/passkey", "/api/auth/tokens"]);
-    void import("./auth/account").catch(() => undefined);
-    void import("./auth/tokens").catch(() => undefined);
-    void loadArea("account").catch(() => undefined);
-    void loadArea("auth").catch(() => undefined);
+    warm(import("./auth/account"));
+    warm(import("./auth/tokens"));
+    warm(loadArea("account"));
+    warm(loadArea("auth"));
   } else if (first === "settings" && current().section === "users") {
     // People, the same way: its two lists and both chunks alongside `me`.
     startEarly(api, ["/api/v1/users", "/api/v1/invites"]);
-    void import("./settings").catch(() => undefined);
-    void import("./users").catch(() => undefined);
-    void loadArea("settings").catch(() => undefined);
-    void loadArea("users").catch(() => undefined);
+    warm(import("./settings"));
+    warm(import("./users"));
+    warm(loadArea("settings"));
+    warm(loadArea("users"));
   } else if (first === "settings" && [undefined, "webhooks", "redirects", "update", "comments"].includes(current().section)) {
     // General, Webhooks, Redirects, Update and Comments: their chunks alongside `me`, and their reads as soon as
     // `me` says this user may manage settings (a writer must never call these APIs), not after the
@@ -265,41 +269,42 @@ if (isAuth(first)) {
     void meCall.then((r) => {
       if (r.ok && PERMISSION_ROLES["settings.manage"].includes(r.value.role)) startEarly(api, section ? (early[section] ?? []) : ["/api/v1/settings"]);
     }).catch((e: unknown) => console.error("admin: starting the early list read failed", e));
-    void import("./settings").catch(() => undefined);
-    void loadArea("settings").catch(() => undefined);
+    warm(import("./settings"));
+    warm(loadArea("settings"));
     if (section === "webhooks") {
-      void import("./webhooks/index").catch(() => undefined);
-      void loadArea("webhooks").catch(() => undefined);
+      warm(import("./webhooks/index"));
+      warm(loadArea("webhooks"));
     } else if (section === "update") {
-      void import("./update/index").catch(() => undefined);
-      void loadArea("update").catch(() => undefined);
+      warm(import("./update/index"));
+      warm(loadArea("update"));
     } else if (section === "comments") {
-      void import("./settings-comments").catch(() => undefined);
-      void loadArea("general").catch(() => undefined);
-      void loadArea("comments").catch(() => undefined);
+      warm(import("./settings-comments"));
+      warm(loadArea("general"));
+      warm(loadArea("comments"));
     } else if (section) {
-      void import("./redirects/index").catch(() => undefined);
-      void loadArea("redirects").catch(() => undefined);
+      warm(import("./redirects/index"));
+      warm(loadArea("redirects"));
     } else {
-      void import("./settings-general").catch(() => undefined);
-      void import("./settings-general-more").catch(() => undefined);
-      void loadArea("general").catch(() => undefined);
+      warm(import("./settings-general"));
+      warm(import("./settings-general-more"));
+      warm(loadArea("general"));
+      warm(loadArea("genmore"));
     }
   } else if (first === "tags" || first === "series") {
     // Tags and Series: the chunk and the first page alongside `me` (the first row is the page's largest paint).
     startEarly(api, [taxaFirst(first)]);
-    void import("./taxonomy/index").catch(() => undefined);
-    void loadArea("taxonomy").catch(() => undefined);
-    void loadArea("tags").catch(() => undefined);
+    warm(import("./taxonomy/index"));
+    warm(loadArea("taxonomy"));
+    warm(loadArea("tags"));
   } else if (first === "settings" && (current().section === "appearance" || current().section === "plugins")) {
     // Appearance and Plugins, the same way: their first list and both chunks alongside `me`.
     if (current().section === "appearance") startThemes(api);
     else startEarly(api, [listPath("plugins")]);
-    void import("./settings").catch(() => undefined);
-    void import("./options/index").catch(() => undefined);
-    void loadArea("settings").catch(() => undefined);
-    void loadArea("options").catch(() => undefined);
-    if (current().section === "plugins") void import("./options/plugins").catch(() => undefined);
+    warm(import("./settings"));
+    warm(import("./options/index"));
+    warm(loadArea("settings"));
+    warm(loadArea("options"));
+    if (current().section === "plugins") warm(import("./options/plugins"));
   }
   void load();
 }
