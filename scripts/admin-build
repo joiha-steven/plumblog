@@ -165,9 +165,15 @@ cargo run -q -p plumblog-i18n --example admin_locales -- locales "$out/i18n" \
 app_version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
 [ -n "$app_version" ] || fail "no [workspace.package] version in Cargo.toml"
 area_hashes=$(node tools/admin-areas.mjs "$out/i18n") || fail "hashing the UI text areas (tools/admin-areas.mjs, above)"
+# Page sheets that load with their screen (web/admin/src/sheet.ts): one file each, hashed like the text areas.
+sheets=(media comments settings syslog stats users)
+for n in "${sheets[@]}"; do
+  "$bin/esbuild" "web/admin/css/pages/$n.css" "${common[@]}" --outfile="$out/css/$n.css" || fail "esbuild: sheet $n"
+done
+sheet_hashes=$(node tools/admin-sheets.mjs "$out/css") || fail "hashing the page sheets (tools/admin-sheets.mjs, above)"
 "$bin/esbuild" web/admin/src/main.ts "${common[@]}" --format=esm --splitting \
   --outdir="$out" --entry-names=app --chunk-names='chunks/[name]-[hash]' --define:MOCK="$mock" --define:APP_VERSION="\"v$app_version\"" \
-  --define:AREA_HASHES="$area_hashes" --define:ENCODER_WORKER_URL="\"/admin/encode/$worker_name\"" --define:ENCODER_WASM_URL="\"/admin/encode/$wasm_name\"" \
+  --define:AREA_HASHES="$area_hashes" --define:SHEET_HASHES="$sheet_hashes" --define:ENCODER_WORKER_URL="\"/admin/encode/$worker_name\"" --define:ENCODER_WASM_URL="\"/admin/encode/$wasm_name\"" \
   --define:SCRUB_WORKER_URL="\"/admin/scrub/$scrub_worker\"" --define:SCRUB_WASM_URL="\"/admin/scrub/$scrub_wasm\"" \
   --metafile="$meta" || fail "esbuild: admin script"
 "$bin/esbuild" web/admin/src/app.css "${common[@]}" --outfile="$out/app.css" \
@@ -212,6 +218,8 @@ cat > "$out/_headers" <<'HEADERS'
   X-Content-Type-Options: nosniff
   Strict-Transport-Security: max-age=31536000
 /admin/chunks/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/css/*
   Cache-Control: public, max-age=31536000, immutable
 /admin/encode/*
   Cache-Control: public, max-age=31536000, immutable
@@ -318,6 +326,15 @@ node -e '
   echo "admin-build: settings section $(basename "$f") gzip = $size bytes (one TCP window $TCP_WINDOW, minus ~$HEADERS of headers)"
   if [ $((size + HEADERS)) -gt "$TCP_WINDOW" ]; then
     echo "admin-build: WARNING: $(basename "$f") is over one TCP window ($size + $HEADERS > $TCP_WINDOW): on the LCP path it costs a round trip in Lighthouse mobile"
+  fi
+done
+# The page sheets (web/admin/src/sheet.ts) are requests beside a screen's chunk, so the same window applies to each.
+for f in "$out"/css/*.css; do
+  [ -e "$f" ] || continue
+  size=$(gz "$f")
+  echo "admin-build: page sheet $(basename "$f") gzip = $size bytes (one TCP window $TCP_WINDOW, minus ~$HEADERS of headers)"
+  if [ $((size + HEADERS)) -gt "$TCP_WINDOW" ]; then
+    echo "admin-build: WARNING: sheet $(basename "$f") is over one TCP window ($size + $HEADERS > $TCP_WINDOW): on the LCP path it costs a round trip in Lighthouse mobile"
   fi
 done
 # The auth part: its entry chunks and every chunk they import statically, minus the shell.

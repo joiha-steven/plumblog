@@ -4,6 +4,7 @@ import type { Api, Me } from "../api/client";
 import { type Child, h } from "../dom";
 import { loadArea, t } from "../i18n";
 import { HREF } from "../router";
+import { loadSheet } from "../sheet";
 import { chunkFailed, empty, head, loadingRows } from "../ui";
 import { canModerate } from "./logic";
 
@@ -24,7 +25,7 @@ export function commentsScreen(me: Me, api: Api): Child[] {
   const body = h("div", { class: "cmt-box" });
   const load = (): void => {
     body.replaceChildren(loadingRows());
-    Promise.all([import("./screen"), loadArea("comments")]).then(
+    Promise.all([import("./screen"), loadArea("comments"), loadSheet("comments")]).then(
       ([m]) => m.mountComments(body, api, { offline: () => !navigator.onLine }),
       (e: unknown) => {
         body.replaceChildren(chunkFailed("comments", e, load, () => !navigator.onLine));

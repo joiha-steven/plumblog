@@ -1,0 +1,2 @@
+# why: six page sheets (media, comments, settings, syslog, stats, users) load with their screen (#587): the shell gains the sheet loader (sheet.ts, ~190 B), the hash map (SHEET_HASHES, ~120 B) and one loadSheet call per screen; measured 27629 locally against 27175 cap (main 27166). app.css and the editor load shrink by 2.7 KB and 2.3 KB, which this PR does not claim back.
+shell 457

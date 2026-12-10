@@ -11,6 +11,7 @@ import { loadArea, t } from "./i18n";
 import { commentsScreen } from "./comments/load";
 import { pagesList, postsList } from "./lists";
 import { HREF, type Screen } from "./router";
+import { loadSheet } from "./sheet";
 import { statsScreen } from "./stats/load";
 import { syslogScreen } from "./syslog/load";
 import { chunkFailed, empty, head, loadingRows } from "./ui";
@@ -54,7 +55,7 @@ const mediaBox = (me: Me, api: Api): HTMLElement =>
     // here (queryFor("all", null), PAGE in media/query.ts) so the shell imports nothing from media;
     // a filtered view drops this answer and asks for its own once the chunk runs.
     const first = api.media({ limit: 24 });
-    const [{ mountMedia }] = await Promise.all([import("./media/index"), loadArea("media")]);
+    const [{ mountMedia }] = await Promise.all([import("./media/index"), loadArea("media"), loadSheet("media")]);
     box.replaceChildren();
     mountMedia(box, me, api, box.previousElementSibling as HTMLElement, first);
   });
@@ -72,7 +73,7 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
   const box = h("div", { class: "settings-box" });
   const load = (): void => {
     box.replaceChildren(loadingRows(3));
-    Promise.all([import("./settings"), loadArea("settings")]).then(
+    Promise.all([import("./settings"), loadArea("settings"), loadSheet("settings")]).then(
       ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine, head: box.previousElementSibling as HTMLElement }),
       (e: unknown) => {
         box.replaceChildren(chunkFailed("settings", e, load, () => !navigator.onLine));

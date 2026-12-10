@@ -130,6 +130,41 @@ const zone = await page.evaluate(() => {
 });
 console.log(`info WebKit and the time zone CST6CDT: ${zone} (the admin must cope either way, #403)`);
 
+// A page sheet loads with its screen (web/admin/src/sheet.ts, #587): the screen waits for it, so it is never drawn
+// unstyled, and a sheet that cannot load shows the "could not load" state. Its own context without the service
+// worker, so the test's routes see the request. The sheet is held back 1.2 s; every time Settings' layout
+// appears in the page it must already be styled.
+const sheetCtx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+const sp = await sheetCtx.newPage();
+await sp.addInitScript(() => {
+  window.__styled = [];
+  new MutationObserver((list) => {
+    for (const m of list) for (const n of m.addedNodes) {
+      const el = n instanceof Element ? (n.matches(".settings") ? n : n.querySelector(".settings")) : null;
+      if (el) window.__styled.push(getComputedStyle(el).display);
+    }
+  }).observe(document, { childList: true, subtree: true });
+});
+await sp.route("**/admin/css/settings-*.css", async (route) => {
+  await new Promise((r) => setTimeout(r, 1200));
+  await route.continue();
+});
+await sp.goto(`${base}/admin/settings`);
+await sp.waitForSelector(".settings", { timeout: 15000 });
+const styled = await sp.evaluate(() => window.__styled);
+check(styled.length > 0 && styled.every((d) => d === "grid"), `Settings is never drawn before its sheet (display at insertion: ${styled.join(",")})`);
+await sheetCtx.close();
+
+const brokenCtx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+const bp = await brokenCtx.newPage();
+await bp.route("**/admin/css/settings-*.css", (route) => route.abort());
+await bp.goto(`${base}/admin/settings`);
+const broken = await bp
+  .waitForSelector('.settings-box [role="alert"]', { timeout: 15000 })
+  .then(() => true, () => false);
+check(broken && (await bp.locator(".settings").count()) === 0, "a Settings sheet that cannot load shows the could-not-load state");
+await brokenCtx.close();
+
 if (errors.length) for (const n of net.slice(0, 12)) console.log(`net  ${n}`);
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(" | ")}` : ""}`);
 await browser.close();

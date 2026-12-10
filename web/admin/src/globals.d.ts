@@ -12,3 +12,6 @@ declare module "*.txt" {
   const text: string;
   export default text;
 }
+
+/** This build's page sheets, `css/<name>-<hash>.css`: one hash per name (scripts/admin-build); absent in tests. */
+declare const SHEET_HASHES: Record<string, string>;
