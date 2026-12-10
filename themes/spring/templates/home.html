@@ -3,15 +3,15 @@
 {% block main %}
 {#- The page's one h1, for screen readers and outlines: the site name already shows in the header. #}
 <h1 class="vh">{{ site.title }}</h1>
-{%- if site.description and theme.options.show_description %}
+{%- if site.description and theme.options.show_description and theme.options.style != "magazine" %}
 <p class="intro">{{ site.description }}</p>
 {%- endif %}
 {%- set pinned = posts | selectattr("pinned") | list %}
-{%- set layout = theme.options.list_layout %}
+{%- set layout = "magazine" if theme.options.style == "magazine" else theme.options.list_layout %}
 {%- if layout != "list" %}
 {#- A grid is one run of cards, pinned first: year groups would leave half-empty rows. #}
 {%- if posts %}
-<ol class="posts cards {{ layout }}">
+<ol class="posts{% if layout not in ["magazine", "magazine-rows"] %} cards{% endif %} {{ layout }}">
   {%- for post in pinned %}{{ entry(post, loop.index, true, 2, layout) }}{% endfor %}
   {%- for post in posts | rejectattr("pinned") %}{{ entry(post, loop.index + pinned | length, true, 2, layout) }}{% endfor %}
 </ol>

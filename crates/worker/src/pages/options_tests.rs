@@ -100,7 +100,7 @@ fn a_bad_stored_value_never_breaks_a_page() {
         "accent",
         "{\"light\":\"red}body{display:none\",\"dark\":\"#000\"}",
     );
-    put(&db, "style", "\"magazine\"");
+    put(&db, "style", "\"poster\"");
     assert_eq!(
         page(&db, "/"),
         default,

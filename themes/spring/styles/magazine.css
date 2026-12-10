@@ -1,66 +1,141 @@
-/* DRAFT style, not offered to owners and not shipped until it reaches the writer standard
-   (all widths, light and dark, every control state, Lighthouse 100). Loaded after style.css. */
-/* Home */
-.intro { margin: 0 0 3em; max-width: 30em; font-size: 1.2em; line-height: 1.55; color: var(--c-text-2); }
-.feature { margin-bottom: 3.5em; }
-.feature a, .entry { display: block; text-decoration: none; color: inherit; }
-.feature img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); margin-bottom: 1.4em; background: var(--c-surface); }
-.feature-title { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.2rem); line-height: 1.15; letter-spacing: -.022em; transition: color var(--state); }
-.feature .excerpt { margin-top: .6em; font-size: 1.06em; }
-.feature a:hover .feature-title, .entry:hover .entry-title { color: var(--c-accent); }
-.excerpt { margin: .35em 0 0; color: var(--c-text-2); line-height: 1.6; }
-.year { margin-bottom: 2.5em; }
-.year-label { display: flex; align-items: center; gap: .9em; margin: 0 0 1.25em; font: var(--w-head) .9em/1 var(--ty-head-font); color: var(--c-text-2); font-feature-settings: "tnum"; }
-.year-label::after { content: ""; flex: 1; height: 1px; background: var(--c-rule); }
-.posts { list-style: none; padding: 0; margin: 0; display: grid; gap: 2em; }
-/* Phones: thumbnail beside the title only, excerpt full width. Wider: thumbnail beside it all. */
-.entry { display: grid; grid-template-columns: 1fr auto; gap: 0 1.25rem; align-items: start; }
-.entry > :not(.thumb) { grid-column: 1 / -1; }
-.entry > .entry-title { grid-column: 1; }
-.thumb { grid-column: 2; grid-row: 1; }
-.entry-title { font-size: 1.22em; line-height: 1.3; letter-spacing: -.015em; transition: color var(--state); }
-.entry .meta { margin-top: .5em; }
-.thumb { width: 4.5rem; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: var(--c-surface); margin-top: .2em; }
-.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur-2) var(--ease); }
-.entry:hover .thumb img { transform: scale(var(--zoom)); }
-@media (min-width: 40rem) {
-  .entry > :not(.thumb) { grid-column: 1; }
-  .thumb { width: 8.5rem; aspect-ratio: 4 / 3; grid-row: 1 / 4; }
+/* MAGAZINE: a heavy nameplate, one lead story over a grid of cards under bold rules; Fraunces
+   headlines, Source Serif 4 body, Inter labels (the set's fonts). No text under 13px. */
+:root {
+  --label: var(--ty-label-font, Inter, Inter-fallback, system-ui, sans-serif); /* from the Magazine set's `label` stack */
+  --features: "liga", "lnum";
+  --list-max: 75rem;
+  /* Paper and ink; every pair measured: text 17.6:1 and 15.6:1, secondary 7.2:1 and 7.3:1, accent 6.2:1 and 8.4:1. */
+  --c-bg: light-dark(#fdfbf8, #141312); --c-text: light-dark(#141210, #ece7df); --c-text-2: light-dark(#5a544d, #a8a198);
+  --c-rule: light-dark(#d9d3ca, #3a3733); --c-surface: light-dark(#f1ece5, #1f1d1b); --c-field: light-dark(#f4efe8, #0d0c0b);
+  --c-accent: light-dark(#b8281b, #ff8a78); --c-on-accent: light-dark(#ffffff, #1a0f0d); --c-border: light-dark(#8a8279, #766f66);
+  --c-code: light-dark(#2a2623, #e0dad2);
+  --t-sm: max(var(--ty-sm, calc(var(--fs) * .875)), 14.9px);
 }
-/* Wide screens: the year hangs in the left margin and stays in view while its posts scroll. */
-@media (min-width: 64rem) {
-  .year { display: grid; grid-template-columns: 6rem 1fr; gap: 0 2rem; margin-left: -8rem; }
-  .year-label { position: sticky; top: 1.5rem; align-self: start; justify-content: flex-end; margin: .35em 0 0; }
-  .year-label::after { display: none; }
-}
+.has-cards main{container-type:inline-size}
+.site-head.wrap, .site-foot.wrap, .has-cards main.wrap{max-width:calc(var(--list-max) + 2 * var(--gutter))}
+.search-panel{inset-inline-start:auto;inset-inline-end:var(--gutter);width:min(calc(100% - 2 * var(--gutter)), 40rem)}
 
-/* C "Editorial": big display type, wide whitespace, one bold accent moment (the pinned post). */
-:root { --measure: calc(31 * var(--fs)); }
-.site-name { font-size: 1.15em; letter-spacing: -.02em; }
-h1 { font-size: clamp(2.4rem, 1.4rem + 4vw, 4rem); line-height: 1.04; letter-spacing: -.035em; }
-.post-head { margin-bottom: 3.5em; }
-.post-head .meta { margin-bottom: 1.6em; }
-.standfirst { font-size: 1.3em; line-height: 1.45; color: var(--c-text); margin-top: 1em; }
-.prose h2 { font-size: 1.75em; letter-spacing: -.028em; line-height: 1.15; margin-top: 2.4em; }
-blockquote { border: 0; padding: 0; font: var(--w-head) 1.35em/1.35 var(--ty-head-font); letter-spacing: -.015em; }
-/* Code is set dark on every page: a deliberate object, not a grey box. */
-.code, pre { color-scheme: dark; background: var(--c-bg); color: var(--c-code); }
-.code pre { background: none; }
-.copy { background: var(--c-surface); border-color: var(--c-rule); }
-/* Home */
-.intro { font: var(--w-head) clamp(1.6rem, 1.1rem + 2vw, 2.4rem)/1.15 var(--ty-head-font); letter-spacing: -.025em; color: var(--c-text); max-width: none; margin-bottom: 1.6em; }
-.feature a { padding: clamp(1.25rem, 4vw, 2.25rem); border-radius: 12px; background: var(--c-accent); color: var(--c-on-accent); }
-.feature img { border-radius: 6px; margin-bottom: 1.5em; }
-.feature .meta, .feature .excerpt { color: color-mix(in srgb, var(--c-on-accent) 80%, transparent); }
-.feature a:hover .feature-title { color: inherit; }
-.feature-title { font-size: clamp(1.7rem, 1.2rem + 2vw, 2.5rem); }
-.year-label { font-size: 2.4em; letter-spacing: -.03em; color: var(--c-rule); }
-.year-label::after { display: none; }
-.posts { gap: 2.4em; }
-.entry-title { font-size: 1.45em; line-height: 1.2; letter-spacing: -.02em; }
-.thumb { width: 7rem; aspect-ratio: 3 / 2; border-radius: 6px; }
-@media (min-width: 40rem) { .thumb { width: 10rem; aspect-ratio: 3 / 2; } }
-@media (min-width: 64rem) { .year { grid-template-columns: 8rem 1fr; margin-left: -10rem; } .year-label { margin-top: -.15em; } }
+/* The nameplate: an 8px rule, the name, the standing line, the sections between double rules. */
+.site-head{display:grid;justify-items:center;padding-block:8px 0}
+.site-head::before{content:"";position:absolute;inset:0 var(--gutter) auto;height:8px;background:var(--c-text)}
+.site-head::after{display:none}
+.site-head .tools{grid-row:1;justify-self:end}
+.site-head .site-name{display:block;flex:none;max-width:100%;overflow:visible;white-space:normal;text-overflow:clip;text-align:center;font-family:var(--ty-head-font);font-weight:700;font-size:clamp(2.4rem, 1.2rem + 5.4vw, 5.2rem);line-height:1.05;margin:.1em 0 .15em}
+.site-name { letter-spacing: -.045em; } /* tracking only on selectors the CJK reset names (style.css) */
+.standing{margin:0 0 1.25rem;max-width:46em;text-align:center;font:500 var(--t-xs)/1.5 var(--label);letter-spacing:.03em;color:var(--c-text-2)}
+.sections{justify-self:stretch;display:flex;flex-wrap:wrap;justify-content:center;gap:0 1.75rem;padding-inline:1rem;border-block:3px double var(--c-text)}
+.sections a{flex:0 1 auto;min-width:0;max-width:100%;display:inline-flex;align-items:center;justify-content:center;text-align:center;text-wrap:balance;overflow-wrap:anywhere;min-height:var(--tap);font:700 var(--t-xs)/1.2 var(--label);letter-spacing:.08em;color:var(--c-text);text-decoration:none;box-shadow:inset 0 -3px transparent;transition:color var(--state), box-shadow var(--state)}
+.sections a:hover{color:var(--c-accent)}
+.sections a[aria-current]{color:var(--c-accent);box-shadow:inset 0 -3px var(--c-accent)}
+main{padding-top:clamp(1.5rem, 4vw, 2.75rem)}
+
+/* Kickers and small print: the post's primary section over its title; meta in the label face. */
+.kicker{margin:0 0 .45em;font:700 var(--t-xs)/1.2 var(--label);letter-spacing:.05em;color:var(--c-accent)}
+.kicker a{min-height:0;min-width:0;color:inherit}
+.meta{--sep:.9em;font:500 var(--t-xs)/1.5 var(--label);letter-spacing:.02em;font-feature-settings:"tnum"}
+.meta > * + *::before{content:"/";opacity:.55}
+.meta > .lang-badge::before{content:none}
+
+/* Rows (tag, series, archive, search): two columns from 56rem. Cards (home, a section's front): the first is the lead. */
+.posts{list-style:none;margin:0;padding:0;display:grid;gap:0 2.5rem;grid-template-columns:minmax(0, 1fr)}
+.posts > li{display:flex;flex-direction:column;min-width:0;padding-block:1.1rem 1.25rem;border-top:1px solid var(--c-rule)}
+.entry{display:flex;flex-direction:column;flex:1;text-decoration:none;color:inherit}
+.entry-title{margin:0;font-family:var(--ty-head-font);font-weight:700;font-size:clamp(1.3rem, 1.1rem + .8vw, 1.6rem);line-height:1.12;letter-spacing:var(--tr, -.025em);text-wrap:pretty;overflow-wrap:anywhere;transition:color var(--state)}
+.entry:hover .entry-title{color:var(--c-accent)}
+.excerpt{margin:.5em 0 0;font-size:var(--t-sm);line-height:1.55;color:var(--c-text-2)}
+.entry .read{display:inline}
+.entry > .meta{margin-top:.75rem;display:flex;flex-flow:row wrap}
+.posts:not(.magazine) .excerpt{display:none}
+.thumb{display:block;width:100%;aspect-ratio:3 / 2;border-radius:var(--r-md);overflow:hidden;background:var(--c-surface)}
+.thumb img{display:block;width:100%;height:100%;object-fit:cover;transition:transform var(--dur-2) var(--ease)}
+.entry:hover .thumb img{transform:scale(var(--zoom))}
+@container (min-width: 56rem){.posts { grid-template-columns:repeat(2, minmax(0, 1fr));}}
+.posts.magazine{--cols:1;grid-template-columns:repeat(var(--cols), minmax(0, 1fr));gap:2.5rem 1.5rem}
+@container (min-width: 34rem){.posts.magazine { --cols:2;}}
+@container (min-width: 60rem){.posts.magazine { --cols:3;}}
+.posts.magazine > li{padding:1rem 0 0;border-top:3px solid var(--c-text)}
+.magazine .entry{gap:.6rem}
+.magazine .entry > .thumb{order:-1;margin-bottom:.4rem}
+.magazine .entry > .meta{margin-top:auto;padding-top:.5rem}
+.magazine .excerpt{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.magazine .entry-title{padding-bottom:.14em;margin-bottom:-.14em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.magazine .kicker{margin:0}
+/* A card with no cover is a text card: a tinted panel, an accent underline, the deck in italics. */
+.magazine .entry:has(> .thumb.is-empty){padding:1.25rem 1.25rem 1rem;background:var(--c-surface);border-bottom:3px solid var(--c-accent)}
+.magazine .entry > .thumb.is-empty{display:none}
+.magazine .entry:has(> .thumb.is-empty) .entry-title{font-size:clamp(1.5rem, 1.2rem + 1vw, 1.9rem)}
+.magazine .entry:has(> .thumb.is-empty) .excerpt{font-style:italic;font-size:var(--ty-size);-webkit-line-clamp:6;line-clamp:6}
+.magazine .entry:has(> .thumb.is-empty) > .meta{margin-top:.5rem}
+/* The lead: the whole width, under the heavy rule. */
+.magazine > li:first-child{grid-column:1 / -1;border-top-width:8px;padding-top:1.25rem}
+.magazine > li:first-child .entry{gap:.75rem}
+.magazine > li:first-child .thumb{aspect-ratio:4 / 3}
+.magazine > li:first-child .entry-title, .magazine > li:first-child .entry:has(> .thumb.is-empty) .entry-title{font-size:clamp(1.95rem, 1.2rem + 3vw, 3.1rem);line-height:1.05;--tr:-.035em;-webkit-line-clamp:5;line-clamp:5}
+.magazine > li:first-child .excerpt{font:italic 400 clamp(1.1rem, 1rem + .5vw, 1.35rem)/1.5 var(--ty-font);-webkit-line-clamp:6;line-clamp:6}
+.magazine > li:first-child .entry > .meta{margin-top:0}
+.magazine > li:first-child .entry:has(> .thumb.is-empty) .excerpt{font-size:clamp(1.1rem, 1rem + .5vw, 1.35rem);line-height:1.5}
+.magazine > li:first-child .entry:has(> .thumb.is-empty){padding:0;background:none;border:0}
+/* The lead's <li> is the grid and the link a subgrid, so the language chips (outside the link) sit under the meta. */
+@container (min-width: 34rem) {
+  .magazine > li:first-child:has(> .entry > .thumb:not(.is-empty)){display:grid;grid-template-columns:minmax(0, 3fr) minmax(0, 2fr);grid-template-rows:repeat(5, auto) 1fr;column-gap:2rem;align-items:start}
+  .magazine > li:first-child > .entry:has(> .thumb:not(.is-empty)){display:grid;grid-column:1 / -1;grid-row:1 / -1;grid-template-columns:subgrid;grid-template-rows:subgrid;gap:normal}
+  .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > *{grid-column:2}
+  .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > :not(.thumb):not(:nth-child(2)){margin-top:.75rem}
+  .magazine > li:first-child .entry:has(> .thumb:not(.is-empty)) > .thumb{grid-column:1;grid-row:1 / -1;margin:0}
+  .magazine > li:first-child:has(> .entry > .thumb:not(.is-empty)) > .lang-chips{grid-column:2;grid-row:5;position:relative;z-index:1;margin-top:.75rem}
+}
+.posts > li > .lang-chips{margin:.5rem 0 0}
+.list-title{margin:0 0 1.25rem;padding-bottom:.75rem;border-bottom:3px solid var(--c-text);font-size:clamp(2.2rem, 1.2rem + 4vw, 3.75rem);line-height:1.02}
+.list-desc, .search-count{font-family:var(--ty-font)}
+.older{position:relative;margin-top:2rem;padding-top:.5rem}
+.older::before { content: ""; position: absolute; inset: 0 var(--s-3) auto; height: 3px; background: var(--c-text); } /* the rule on the content edges; the links' padding stays outside it */
+.site-foot::before{height:4px;background:var(--c-text)}
+
+/* The post: kicker, headline, deck, then a credit line under a rule, then the cover. */
+.post-head{display:flex;flex-direction:column;margin-bottom:2.5em}
+h1{font-family:var(--ty-head-font);font-weight:700;font-size:clamp(2.4rem, 1.4rem + 4.2vw, 4.8rem);line-height:1;letter-spacing:-.04em;text-wrap:balance}
+.standfirst{margin:.6em 0 0;font:italic 400 clamp(1.2rem, 1.05rem + .7vw, 1.5rem)/1.45 var(--ty-font);color:var(--c-text)}
+.post-head > .meta:not(.series){--sep:0px;display:flex;flex-flow:row wrap;align-items:center;gap:.4rem 1rem;margin:1.25rem 0 0;padding-top:.75rem;border-top:1px solid var(--c-text)}
+.post-head .meta > * + *::before{content:none}
+.post-head .byline{display:inline;margin:0;padding-inline-end:1rem;border-inline-end:1px solid var(--c-text);font-weight:700;color:var(--c-text)}
+.lang-chips a{font-family:var(--label)}
+.cover{margin:1.75rem 0 0}
+.cover img, .prose figure img{border-radius:var(--r-md)}
+figcaption{margin-top:.6rem;padding-top:.5rem;border-top:1px solid var(--c-text);font:var(--t-sm)/1.5 var(--label)}
+.prose h2{margin-top:2.2em;padding-top:.45em;border-top:3px solid var(--c-text)}
+.prose h3{font-family:var(--ty-head-font)}
+/* Block quotes are pull quotes: the headline face under a short accent rule. */
+blockquote{margin-block:2rem;padding:1rem 0 0;border:0;border-top:4px solid var(--c-accent);font-family:var(--ty-head-font);font-weight:700;font-size:clamp(1.5rem, 1.2rem + 1.4vw, 2.05rem);line-height:1.2;letter-spacing:-.02em;color:var(--c-text)}
+blockquote p:last-child{margin-bottom:0}
+.code{border:1px solid var(--c-rule)}
+.footnotes{border-top:3px solid var(--c-text)}
+.toc{margin:0 0 2.5em;padding:1rem 1.25rem 1.25rem;border-top:4px solid var(--c-text);background:var(--c-surface);font:var(--t-sm)/1.4 var(--label);color:var(--c-text)}
+.toc h2{margin:0 0 .25rem;font:700 var(--t-xs)/1.2 var(--label);letter-spacing:.05em;color:var(--c-accent)}
+.toc > ol{counter-reset:toc;border-left:0}
+.toc > ol > li{counter-increment:toc}
+.toc > ol > li > a::after{content:counter(toc, decimal-leading-zero);order:-1;flex:none;width:2.2em;font-weight:700;font-size:var(--t-xs);color:var(--c-accent)}
+.pager{border-top:3px solid var(--c-text)}
+.comments, .related{border-top:3px solid var(--c-text)}
+/* What the core sheets shrink stops at 13px; they own `.fnref` and `code`, so the mark's link is held and code through its note's size (.875em of 14.9px). */
+.fnref a, .fnref button{font-size:max(1em, 13px)}
+.sidenote, .sidenote.open{font-size:max(var(--t-sm), 14.9px)}
+.footnotes li { font-size: max(1em, 14.9px); } /* code in a note is .875em of this */
+.comment .badge{font-size:max(calc(var(--ty-size) * .75), 13px)}
+/* No Latin tracking in CJK (the list in style.css names the shared selectors). */
+:is(.sections a, .kicker, .toc h2, .meta, .standing):is(:lang(ja), :lang(zh)){letter-spacing:0}
+/* MathML scripts shrink below the 13px floor on their own; they stop there. */
+:is(msub, msup, msubsup) > :not(:first-child){font-size:max(.75em, 13px)}
+@media (min-width: 60rem){blockquote { margin-inline:-4rem;}}
+/* A 12-column grid; rows of four, the last 1, 2 or 3 rows of three (count mod 4 = 3, 2, 1 -> the last 3, 6, 9 links), so rows differ by one link at most, for 1 to 23 links. 1, 2, 4, 5 are special. */
+@media (max-width:48rem){
+  .sections{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:0 .875rem;padding-inline:0}
+  .sections>a{grid-column:span 3;letter-spacing:.04em}
+  .sections:has(>:nth-child(4n+3):last-child)>:nth-last-child(-n+3),.sections:has(>:nth-child(4n+2):last-child)>:nth-last-child(-n+6),.sections:has(>:nth-child(4n+1):last-child)>:nth-last-child(-n+9){grid-column:span 4}
+  .sections:is(:has(>:nth-child(2):last-child),:has(>:nth-child(4):last-child))>:nth-child(n){grid-column:span 6}
+  .sections:has(>:nth-child(5):last-child)>:nth-child(n+4){grid-column:span 6}
+  .sections:has(>:only-child:first-child)>:only-child{grid-column:span 12}
+}
+@media (max-width: 30rem){.site-head .site-name { font-size:clamp(2.2rem, 11vw, 3rem);}}
 
 /* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker
    stroke whose edges wander (two edge layers repeating at different lengths, so the wobble never
@@ -82,15 +157,7 @@ mark {
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-mark[data-color="green"] { --mark: var(--c-mark-green); }
-mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+mark[data-color="green"]{--mark:var(--c-mark-green)}
+mark[data-color="pink"]{--mark:var(--c-mark-pink)}
 /* On a marker, links and note numbers keep the text color, so any accent stays readable. */
-mark a, mark a:hover, mark .fnref a { color: inherit; }
-u {
-  text-decoration: none;
-  padding-bottom: .14em;
-  background: linear-gradient(179.5deg, transparent calc(100% - .19em), color-mix(in srgb, currentColor 80%, transparent) calc(100% - .16em) calc(100% - .07em), transparent calc(100% - .03em));
-  border-radius: 0 0 .6em .15em / 0 0 .2em .1em;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
+mark a, mark a:hover, mark .fnref a{color:inherit}

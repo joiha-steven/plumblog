@@ -1,0 +1,1 @@
+- Spring has a new Magazine style: a front page with a big site name, a lead story beside its picture over a grid of cards, section labels above every title, Fraunces headlines over a serif body and pull quotes. Pick it in Settings > Look > Style.

@@ -48,8 +48,11 @@
   {%- endif %}
   {%- set cover_sizes = cover_sizes_for(theme.options.width, theme.image_sizes) %}
   <header class="post-head">
-    <p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>{{ lang_chips(post.versions, "span") }}
-    {%- if post.author and theme.options.show_author %}<span class="byline"{{ ui | safe }}>{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}</p>
+    {%- set mag = theme.options.style == "magazine" %}
+    {#- Magazine reads the credit line after the deck: the markup is in that order, not reordered in CSS, so Tab and screen readers follow what they see. #}
+    {%- set byline %}{%- if post.author and theme.options.show_author %}<span class="byline"{{ ui | safe }}>{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}{% endset %}
+    {%- set meta_line %}<p class="meta">{% if mag %}{{ byline | safe }}{% endif %}<time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>{{ lang_chips(post.versions, "span") }}{% if not mag %}{{ byline | safe }}{% endif %}</p>{% endset %}
+    {%- if not mag %}{{ meta_line | safe }}{% endif %}
     {%- if post.series %}
     <p class="meta series">{% if ui %}<span{{ ui | safe }}>{{ t("post.series") }}</span>{% else %}{{ t("post.series") }}{% endif %} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>
     {%- endif %}
@@ -61,6 +64,7 @@
     {%- if post.standfirst %}
     <p class="standfirst">{{ post.standfirst }}</p>
     {%- endif %}
+    {%- if mag %}{{ meta_line | safe }}{% endif %}
     {%- if post.cover %}
     <figure class="cover">
       {%- if post.cover.sources %}<picture>{% for s in post.cover.sources %}<source type="{{ s.mime }}" srcset="{{ s.srcset }}" sizes="{{ cover_sizes }}">{% endfor %}{% endif %}

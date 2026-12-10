@@ -92,7 +92,7 @@ impl Writer {
             }
             Tag::List(Some(_)) => "<ol>\n",
             Tag::List(None) => "<ul>\n",
-            Tag::Item => "<li>",
+            Tag::Item => "<li dir=\"auto\">",
             Tag::Emphasis => "<em>",
             Tag::Strong => "<strong>",
             Tag::Link { dest_url, .. } => {
@@ -209,8 +209,8 @@ mod tests {
         assert_eq!(
             r.html,
             "<p>Title</p>\n<p><em>a</em> <strong>b</strong> <code>c</code></p>\n\
-             <blockquote>\n<p>q</p>\n</blockquote>\n<ul>\n<li>x</li>\n</ul>\n\
-             <ol start=\"3\">\n<li>y</li>\n</ol>\n<pre><code>&lt;b&gt;\n</code></pre>\n"
+             <blockquote>\n<p>q</p>\n</blockquote>\n<ul>\n<li dir=\"auto\">x</li>\n</ul>\n\
+             <ol start=\"3\">\n<li dir=\"auto\">y</li>\n</ol>\n<pre><code>&lt;b&gt;\n</code></pre>\n"
         );
         assert_eq!(r.links, 0);
     }
