@@ -26,6 +26,7 @@
   "anonymity.test.mjs": 26.1,
   "api-decls.test.mjs": 44.5,
   "api-export.test.mjs": 18.9,
+  "export-guide.test.mjs": 18.9,
   "api-paging.test.mjs": 24.2,
   "api-post-counts.test.mjs": 21.4,
   "api-post-search.test.mjs": 20.6,
@@ -352,7 +353,8 @@
    "site-timezone.test.mjs",
    "token-cache.test.mjs",
    "version-moves.test.mjs",
-   "webhooks.test.mjs"
-  ]
+   "webhooks.test.mjs",
+   "export-guide.test.mjs"
+ ]
  }
 }

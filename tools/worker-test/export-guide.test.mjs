@@ -12,6 +12,7 @@ import { after, before, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
 import { exportSite } from "./export-walk.mjs";
+import { importSite, parsePost } from "./export-import.mjs";
 import { r2 } from "./r2.mjs";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -40,28 +41,32 @@ const png = (w, h) =>
     chunk("IEND", Buffer.alloc(0)),
   ]);
 
-let w;
-let dir;
-before(async () => {
-  dir = mkdtempSync(join(tmpdir(), "plumblog-export-"));
-  w = await startWorker({
-    seedSql: `INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
+const seed = `INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
       (1, 'olga', 'olga', 'Olga', 'Owner bio', 'owner', 'pbkdf2$1000$aa$bb', NULL, 1, 1),
       (2, 'will', 'will', 'Will', '', 'writer', NULL, NULL, 2, 2);
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
-      (1, 1, 'owner', '${sha(TOKEN)}', 'owner', 1, NULL, NULL), (2, 1, 'reader', '${sha(READ)}', 'read', 1, NULL, NULL);`,
-  });
+      (1, 1, 'owner', '${sha(TOKEN)}', 'owner', 1, NULL, NULL), (2, 1, 'reader', '${sha(READ)}', 'read', 1, NULL, NULL);`;
+
+let w;
+let fresh; // an empty site the export is brought back into
+let dir;
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), "plumblog-export-"));
+  w = await startWorker({ seedSql: seed });
+  fresh = await startWorker({ seedSql: seed });
 });
 after(async () => {
   await w?.stop();
+  await fresh?.stop();
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-const as = (token) => async (path, { method = "GET", body, raw, query = "" } = {}) => {
-  const headers = { authorization: `Bearer ${token}`, origin: w.url };
+const as = (token, site = () => w) => async (path, { method = "GET", body, raw, query = "" } = {}) => {
+  const { url } = site();
+  const headers = { authorization: `Bearer ${token}`, origin: url };
   if (body !== undefined) headers["content-type"] = "application/json";
   if (raw !== undefined) headers["content-type"] = "application/octet-stream";
-  const res = await fetch(`${w.url}/api/v1${path}${query}`, { method, headers, body: body === undefined ? raw : JSON.stringify(body) });
+  const res = await fetch(`${url}/api/v1${path}${query}`, { method, headers, body: body === undefined ? raw : JSON.stringify(body) });
   const bytes = Buffer.from(await res.arrayBuffer());
   const text = bytes.toString("utf8");
   return { status: res.status, bytes, text, json: (res.headers.get("content-type") ?? "").startsWith("application/json") && text ? JSON.parse(text) : null };
@@ -82,6 +87,8 @@ const BODIES = {
 const media = []; // {id, bytes, missing}
 
 test("seed: posts in every status, tags, a series, redirects and a folder rule, comments, media", async () => {
+  const SETTINGS = { site_title: "Olga's notes", site_description: "Things I made", site_footer: "(c) Olga", site_per_page: 7, site_comments: false };
+  for (const [k, value] of Object.entries(SETTINGS)) await ok(`/settings/${k}`, { method: "PUT", body: { value } });
   const rust = await ok("/tags", { method: "POST", body: { slug: "rust", name: "Rust" } });
   const notes = await ok("/tags", { method: "POST", body: { slug: "notes", name: "Notes" } });
   const series = await ok("/series", { method: "POST", body: { slug: "journey", title: "Journey" } });
@@ -120,9 +127,18 @@ test("the export, two rows to a page: one Markdown file per post, the body uncha
     const text = read(`posts/en/${slug}.md`).toString("utf8");
     assert.ok(text.endsWith(`\n---\n\n${BODIES[slug]}`), `${slug}: the body follows the front matter unchanged: ${JSON.stringify(text.slice(-60))}`);
   }
-  const hello = read("posts/en/hello.md").toString("utf8").split("\n---\n")[0];
-  assert.match(hello, /^---\nid: \d+\ntitle: "Hello: \\"world\\""\nlang: en\nslug: hello\nstatus: published\npublished_at: \d{4}-\d\d-\d\dT[\d:.]+Z\ntags: \[rust, notes\]\nseries: journey\ntranslation_group: \d+\nexcerpt: "The first one"$/);
-  assert.match(read("posts/en/notes.md").toString("utf8"), /^---\nid: \d+\ntitle: "notes"\nlang: en\nslug: notes\nstatus: draft\ntags: \[\]\ntranslation_group/);
+  // The front matter says what the site holds for each post, read back through the API.
+  for (const slug of ["hello", "second", "notes"]) {
+    const { meta } = parsePost(read(`posts/en/${slug}.md`).toString("utf8"));
+    const post = (await owner(`/posts/${meta.id}`)).json;
+    assert.equal(meta.title, post.title);
+    assert.deepEqual([meta.lang, meta.slug, meta.status], [post.lang, post.slug, post.status]);
+    assert.equal(meta.published_at ? Date.parse(meta.published_at) : null, post.published_at);
+    assert.deepEqual(meta.tags, post.tag_names.map((n) => n.toLowerCase()));
+    assert.equal(String(meta.translation_group), String(post.translation_group));
+  }
+  assert.equal(parsePost(read("posts/en/hello.md").toString("utf8")).meta.series, "journey");
+  assert.equal(parsePost(read("posts/en/hello.md").toString("utf8")).meta.excerpt, "The first one");
 });
 
 test("media: each original is the bytes uploaded; the one whose file is gone is listed as missing", async () => {
@@ -145,7 +161,8 @@ test("export.json: tags, series, redirects with the folder rule, media metadata,
   assert.deepEqual(out.comments.map((c) => [c.id, c.status, c.parent_id]).sort(), [[1, "approved", null], [2, "spam", 1]]);
   assert.deepEqual(out.users.map((u) => u.login).sort(), ["olga", "will"]);
   assert.ok(out.log.length > 0, "the log is there");
-  assert.ok("settings" in out.settings && Array.isArray(out.plugins.plugins));
+  assert.deepEqual(out.settings.settings, { site_title: "Olga's notes", site_description: "Things I made", site_footer: "(c) Olga", site_per_page: 7, site_comments: false });
+  assert.ok(out.plugins.plugins.some((p) => p.name === "custom-css"), "the plugin list is there");
   const raw = readFileSync(join(dir, "export.json"), "utf8");
   for (const secret of ["pbkdf2", "password_hash", TOKEN, READ, "token_hash"]) assert.ok(!raw.includes(secret), `no ${secret} in the export`);
 });
@@ -160,6 +177,35 @@ test("a page size of 100, as the guide says, gives the same files; the trash com
   } finally {
     rmSync(again, { recursive: true, force: true });
   }
+});
+
+test("the way back: the export imported into an empty site brings posts, tags, series, media bytes, redirects and settings back", async () => {
+  const there = as(TOKEN, () => fresh);
+  const call = (method, path, o) => there(path, { method, ...o });
+  const left = await importSite({ call, dir });
+  // Only the media whose stored file was gone is missing; comments, users and the log have no write route.
+  assert.deepEqual(left, [`media ${media[1].id}: no file in the export`]);
+  const list = async (get, path, key) => (await get(`${path}?limit=100`)).json[key];
+  const here = as(TOKEN);
+  const slugs = async (get) => (await list(get, "/posts", "posts")).map((p) => `${p.lang}/${p.slug}`).sort();
+  assert.deepEqual(await slugs(there), ["en/hello", "en/notes", "en/second"]); // the trash stayed behind
+  for (const slug of ["hello", "second", "notes"]) {
+    const [was, now] = await Promise.all([here, there].map(async (get) => {
+      const row = (await list(get, "/posts", "posts")).find((p) => p.slug === slug);
+      return (await get(`/posts/${row.id}`)).json;
+    }));
+    const pick = ({ title, lang, slug: sl, status, published_at, markdown, tag_names, excerpt, series_id }) => ({ title, lang, sl, status, published_at, markdown, tag_names, excerpt, has_series: series_id !== null });
+    assert.deepEqual(pick(now), pick(was), slug);
+  }
+  const helloNow = (await there("/posts", { query: "?limit=100" })).json.posts.find((p) => p.slug === "hello");
+  assert.equal((await list(there, "/series", "series")).find((s) => s.id === helloNow.series_id).slug, "journey");
+  assert.deepEqual((await list(there, "/tags", "tags")).map((t) => t.slug).sort(), ["notes", "rust"]);
+  assert.deepEqual(helloNow.tags.length, 2);
+  const [first] = await list(there, "/media", "media");
+  assert.ok((await there(`/media/${first.id}/original`)).bytes.equals(media[0].bytes), "the media original is the same bytes");
+  assert.deepEqual((await there("/settings")).json.settings, (await here("/settings")).json.settings);
+  const rd = (await there("/redirects", { query: "?limit=100" })).json;
+  assert.deepEqual([rd.redirects.map((r) => r.from), rd.folders.map((r) => r.from)], [["/2019/05/hello"], ["/category/*"]]);
 });
 
 test("a read token gets the posts, taxonomy and media but is refused the comments, users and log (the guide's token notes)", async () => {
