@@ -136,6 +136,8 @@ blockquote p:last-child { margin-bottom: 0; }
 /* MathML scripts shrink below the 13px floor on their own; they stop there. */
 :is(msub, msup, msubsup) > :not(:first-child) { font-size: max(.75em, 13px); }
 @media (min-width: 60rem) { blockquote { margin-inline: -4rem; } }
+/* Seven links fit one row (tablet) or two even rows (phone), never one left over on its own. */
+@media (max-width: 48rem) { .sections { gap: 0 .875rem; padding-inline: 0; } .sections a { letter-spacing: .04em; } }
 @media (max-width: 30rem) { .site-head .site-name { font-size: clamp(2.2rem, 11vw, 3rem); } }
 
 /* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker
