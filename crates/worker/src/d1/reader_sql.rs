@@ -454,9 +454,6 @@ pub(super) fn feed_reps() -> String {
     )
 }
 
-const HITS: &str =
-    "(SELECT rowid FROM posts_fts WHERE posts_fts MATCH ? ORDER BY rowid DESC LIMIT 1000) h";
-
 /// Reader search: FTS5 `MATCH` first, then each hit's post by its integer primary key, kept
 /// when it represents its group in the bound language (the rule on `ReaderFilter`, over
 /// published posts and pages, so not migration 0019's `listing`, which ranks posts only). A
@@ -467,27 +464,30 @@ const HITS: &str =
 /// row per hit) and the probe only for pages and fallbacks read more on D1 (3,472 rows
 /// against 3,372 on the selftest's site): the probe alone decides a hit as cheaply. CROSS
 /// JOIN fixes the order: without it the planner (no ANALYZE on D1) drives from `posts_admin`
-/// and runs one MATCH per published post. The only TEMP B-TREE is the sort of the hits (a
-/// wide query is cut to `LIMIT` after it; `HITS` keeps the newest 1,000 hits so it stays bounded).
+/// and runs one MATCH per published post. The only TEMP B-TREE sorts the kept hits (see `capped`).
 /// Binds the query, the language [`SEARCH_LANG_BINDS`] times, then the limit.
 pub(super) fn search() -> String {
-    format!(
-        "SELECT {SUMMARY_COLS} FROM {HITS} CROSS JOIN posts p ON p.id = h.rowid \
-         WHERE p.status = 'published' AND (p.lang = ? OR NOT EXISTS \
-         (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
-          WHERE o.translation_group = p.translation_group AND (o.lang = ? OR o.id < p.id) \
-          AND o.status = 'published')) \
-         ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
+    capped(
+        "(p.lang = ? OR NOT EXISTS (SELECT 1 FROM posts o INDEXED BY posts_group_lang \
+         WHERE o.translation_group = p.translation_group AND (o.lang = ? OR o.id < p.id) \
+         AND o.status = 'published'))",
     )
 }
 
 /// [`search`] for `by_lang`: only posts and pages written in the language, so no group probe.
 /// Binds the query, the language, then the limit.
 pub(super) fn search_native() -> String {
+    capped("p.lang = ?")
+}
+
+/// The hits of the MATCH that pass `filter`, newest 1,000 by id (FTS5 walks rowids backwards;
+/// the cap follows the filters: drafts and other languages use no slot), newest published first.
+fn capped(filter: &str) -> String {
     format!(
-        "SELECT {SUMMARY_COLS} FROM {HITS} CROSS JOIN posts p ON p.id = h.rowid \
-         WHERE p.status = 'published' AND p.lang = ? \
-         ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
+        "SELECT {SUMMARY_COLS} FROM (SELECT posts_fts.rowid AS id FROM posts_fts \
+         CROSS JOIN posts p ON p.id = posts_fts.rowid WHERE posts_fts MATCH ? \
+         AND p.status = 'published' AND {filter} ORDER BY posts_fts.rowid DESC LIMIT 1000) h \
+         CROSS JOIN posts p ON p.id = h.id ORDER BY p.published_at DESC, p.id DESC LIMIT ?"
     )
 }
 
