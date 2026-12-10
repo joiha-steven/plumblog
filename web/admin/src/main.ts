@@ -6,8 +6,7 @@ import { loadText, readBoot } from "./boot";
 import { followSiteTitle } from "./settings-title";
 import { helpPair } from "./help";
 import { browserZone } from "./zone-clock";
-import { canModerate } from "./comments/logic";
-import { clearAppBadge, refreshPending } from "./comments/pending";
+import { canModerate, havePending } from "./comments/logic";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
 import { dropEarly, earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
@@ -168,7 +167,7 @@ function render(): void {
   else if (!me.ok) main.append(titled(), failed(me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section, route.id).filter((c): c is HTMLElement => c instanceof HTMLElement));
-    if (canModerate(me.value.role) && name !== "comments") afterPaint(() => void refreshPending(api));
+    if (canModerate(me.value.role) && name !== "comments") afterPaint(() => void import("./comments/pending").then((p) => (havePending(p), p.paint(), p.refreshPending(api))).catch((e: unknown) => console.error("admin: the comments count failed to load", e)));
   }
   // Focus moves once the page is on screen (a hidden title cannot take it), and only from where the
   // route change left it: never from a control the user went on to while the page was loading.
@@ -198,7 +197,8 @@ async function load(): Promise<void> {
 /** Sign-in, setup, invite and owner reset load their own chunk and never ask `me()` first. */
 async function signedOut(kind: "signin" | "setup" | "invite" | "reset"): Promise<void> {
   rememberRole(null);
-  clearAppBadge();
+  // After the sign-in page has painted: the installed app's icon badge is a hint, never on the first paint's path.
+  afterPaint(() => void import("./comments/pending").then((p) => p.clearAppBadge()).catch((e: unknown) => console.error("admin: clearing the app badge failed", e)));
   try {
     const [{ mountAuth }] = await Promise.all([import("./auth/screens"), loadArea("auth")]);
     mountAuth({ root, api, kind, site: boot.site, query: params });

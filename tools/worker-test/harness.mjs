@@ -31,8 +31,10 @@ const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
 /** The static assets scripts/assemble-assets laid out for this build. */
 export const ASSETS_DIR = join(OUT, "assets");
 // Readiness and helper-process bounds. A start is wrangler migrations + seed + build of the
-// worker: about 5 s idle, 17 s under a loaded 16-core run (measured); 60 s leaves 3x on a slow CI box.
-const READY_TIMEOUT_MS = 60_000;
+// worker: about 5 s idle, 17 s under a loaded 16-core run (measured); on a CI box so loaded that its
+// shard ran 504 s, three parallel starts took over 60 s (run 48637564099, harness.test.mjs). 120 s
+// costs nothing when a start dies: the loop below stops at once on an early exit or a foreign Worker.
+const READY_TIMEOUT_MS = 120_000;
 // One wrangler helper run (`d1 migrations apply`): about 1 s; a hang here must fail, not stall the file.
 const HELPER_TIMEOUT_MS = 60_000;
 // How long SQLite itself waits for a lock held by workerd or another connection before it gives

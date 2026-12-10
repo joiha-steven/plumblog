@@ -7,10 +7,10 @@
 #   scripts/budget --over <key> <size> <cap>  prints what to add when a measured size is over its cap
 #   scripts/budget --record <key> <size>      appends "<key> <size>" to $BUDGET_SIZES (default target/budget-sizes.txt)
 #   scripts/budget --growth <main-sizes|-> [pr-sizes]  prints each key's growth against main and the lines to add
-# Keys: shell css frame editor-load chunk auth encoder entry stats update-js guides-js backup-js packages packages-check packages-zip pkg-assets wasm-gzip wasm-raw theme-css (spring's inlined CSS, raw) typography-sheet-text (core text sheet, raw) typography-sheet-layout (core layout sheet, raw) typography-set-writer (writer font files, total) typography-set-book typography-set-magazine (book font files, total) core-js-comments (the inlined comments script, raw). BUDGETS_DIR overrides the folder (tests).
+# Keys: shell appjs (the merged app.js, gzip: the editor and every page's first load; see the cap's comment in scripts/admin-build) css frame editor-load chunk auth encoder entry stats update-js guides-js backup-js packages packages-check packages-zip pkg-assets wasm-gzip wasm-raw theme-css (spring's inlined CSS, raw) typography-sheet-text (core text sheet, raw) typography-sheet-layout (core layout sheet, raw) typography-set-writer (writer font files, total) typography-set-book typography-set-magazine (book font files, total) core-js-comments (the inlined comments script, raw). BUDGETS_DIR overrides the folder (tests).
 set -euo pipefail
 dir=${BUDGETS_DIR:-$(dirname "$0")/../budgets}
-keys=" shell css frame editor-load chunk auth encoder entry stats update-js guides-js backup-js packages packages-check packages-zip pkg-assets wasm-gzip wasm-raw theme-css typography-sheet-text typography-sheet-layout typography-set-writer typography-set-book typography-set-magazine core-js-comments "
+keys=" shell appjs css frame editor-load chunk auth encoder entry stats update-js guides-js backup-js packages packages-check packages-zip pkg-assets wasm-gzip wasm-raw theme-css typography-sheet-text typography-sheet-layout typography-set-writer typography-set-book typography-set-magazine core-js-comments "
 
 bad() { echo "budget: FAIL: $1" >&2; exit 1; }
 
