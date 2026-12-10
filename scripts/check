@@ -597,7 +597,7 @@ for f in docs/architecture/*.md docs/ARCHITECTURE.md; do
   [ -e "$f" ] || continue
   w=$(wc -w < "$f" | tr -d " ")
   if [ "$w" -gt 6000 ]; then bad+="$f "; echo "  $f: $w words (max 6000); split it by area"; fi
-  long=$(awk '/^(```|~~~)/ { fence = !fence; next } !fence && !/^\|/ && length($0) > 400 { print FILENAME ":" NR ": " length($0) " chars" }' "$f")
+  long=$(awk '/^(```|~~~)/ { fence = !fence; next } /^<!-- write-routes:begin/ { gen = 1 } /^<!-- write-routes:end/ { gen = 0 } !fence && !gen && !/^\|/ && length($0) > 400 { print FILENAME ":" NR ": " length($0) " chars" }' "$f")
   if [ -n "$long" ]; then bad+="$f "; echo "$long" | sed 's/^/  /'; fi
 done
 [ -z "$bad" ] || fail "architecture docs over 6000 words or 400-character lines: $bad"

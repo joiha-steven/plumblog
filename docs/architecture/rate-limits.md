@@ -117,8 +117,7 @@
 | DELETE | `/api/v1/packages/themes/{author}/{name}/{version}` | token or session, `theme.manage` | write counter |
 | DELETE | `/api/v1/packages/plugins/{author}/{name}/{version}` | token or session, `plugin.manage` | write counter |
 
-- write counter: the `WRITE_LIMIT` binding, then a D1 count per user (all its tokens; a non-owner's sessions too): 300 on the free plan, 600 on paid per 60 s, and the rows its writes wrote today under the setting `write_daily_rows` (default 25000 on the free plan, 400000 on paid; each write reserves 40 first); the owner's browser session has its own minute row (`write:user:<id>:session`) and no
-  day cap, so a token can't block the owner's saves. Anonymous: 401 before any count.
+- write counter: the `WRITE_LIMIT` binding, then a D1 count per user (all its tokens; a non-owner's sessions too): 300 on the free plan, 600 on paid per 60 s, and the rows its writes wrote today under the setting `write_daily_rows` (default 25000 on the free plan, 400000 on paid; each write reserves 40 first); the owner's browser session has its own minute row (`write:user:<id>:session`) and no day cap, so a token can't block the owner's saves. Anonymous: 401 before any count.
 - write counter + upload cap: the write counter, checked before the body is read, then the daily byte cap `upload_daily_bytes` (default 2 GiB on the free plan, 20 on paid) before R2.
 - write counter (write tools): tool calls that write dispatch through `/api/v1`, so the write counter (and the upload cap) apply; reads and protocol messages write nothing.
 - sign-in counters: D1 `login_failures` counters per login or code and per address in a 15-minute window, counted before the secret is checked: Turnstile after 5 failures, locked at 20; site-wide cap of 50 on the free plan, 200 on paid anonymous attempts a window, past it each needs Turnstile (a browser with a valid known-device cookie is not counted there).
@@ -126,8 +125,7 @@
 - passkey counters: D1 counters per address and per credential, as sign-in, inside the site-wide cap of 50 on the free plan, 200 on paid.
 - re-auth counters: the current password (or, for passkeys, one of the user's own passkeys) is re-checked and counted like sign-in (Turnstile after 5, locked at 20), outside the site-wide cap.
 - write counter + re-auth: the write counter, before the body is parsed, then re-auth (as above); adding a passkey also needs a fresh challenge from `register/options` (also counted).
-- comment gate: Turnstile, then a D1 count of 5 per address per 10 minutes (only attempts with a valid token count), size caps; a malformed token is refused before any D1 read or fetch; a well-shaped garbage token costs one siteverify fetch (#236), at most 20 per address (IPv4 /32, IPv6 /64) per 10 minutes per isolate (`comments::CHECKS_PER_WINDOW`, counted in memory so a flood still writes no
-  row), then `comments.rate_limited` before the call.
+- comment gate: Turnstile, then a D1 count of 5 per address per 10 minutes (only attempts with a valid token count), size caps; a malformed token is refused before any D1 read or fetch; a well-shaped garbage token costs one siteverify fetch (#236), at most 20 per address (IPv4 /32, IPv6 /64) per 10 minutes per isolate (`comments::CHECKS_PER_WINDOW`, counted in memory so a flood still writes no row), then `comments.rate_limited` before the call.
 - preview cap: writes nothing: same origin, 60 per address per 10 minutes per isolate in memory, then `comments.rate_limited`.
 - session only: a signed-in session writes its own rows; no count, so signing out always works (a login or password change in `PATCH /api/auth/me` is re-checked like re-auth).
 - once per token: a signed-in session revokes its own unrevoked token, so at most one write per token it created (counted); not counted itself, so a token that used up its user's day can still be revoked.
