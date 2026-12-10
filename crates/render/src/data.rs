@@ -280,7 +280,8 @@ pub struct Post {
     pub series: Option<SeriesRef>,
     /// Set on the post page only: posts sharing a tag, best first.
     pub related: Vec<RelatedPost>,
-    /// Set on the post page only; `None` for a static page. Feeds and lists leave it out.
+    /// `None` for a static page. Set on the post page and on list rows (read with the row);
+    /// feeds leave it out.
     pub author: Option<AuthorRef>,
 }
 
@@ -418,6 +419,9 @@ pub(crate) struct EntryData<'a> {
     /// The languages the post is written in, itself included, by code; empty unless it has a
     /// translation. A row or a post page shows them as links (`lang_labels` in `entry.html`).
     pub versions: Vec<LangLabel>,
+    /// The post's author, `null` when the list read none; a row is one link, so it prints the
+    /// name only.
+    pub author: Option<&'a AuthorRef>,
 }
 
 /// One language of a post, for its label.
