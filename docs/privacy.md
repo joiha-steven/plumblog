@@ -6,7 +6,7 @@ not make it.
 
 ## Asking which release is newest
 
-Once a day, and when you open Settings > Update, your blog asks `updates-plumblog.stevensdesk.com`
+*(0.1.2)* Once a day, and when you open Settings > Update, your blog asks `updates-plumblog.stevensdesk.com`
 which release is the newest. The request comes from Cloudflare's network, not your computer. The
 blog puts only two things in it: your plumblog version, and whether the daily check, the Update
 page or an update start asked. Cloudflare adds one thing of its own to every request a Worker
@@ -17,6 +17,14 @@ answer within five seconds, your blog asks GitHub directly, and updates work the
 
 The counter's code is in `tools/update-counter/`. Its answer is checked like any other: a release
 is installed only if its signed checksum list and files verify, whoever relayed the news of it.
+
+## Asking installed themes for updates
+
+*(0.1.2)* A theme can name an update address in its `theme.toml`. If one does, your blog asks that
+address for the theme's update list at most once a day. The request is a plain GET with a fixed
+generic `User-Agent` and nothing about your blog: no cookie, `Referer` or `Origin`. Cloudflare still
+adds the same `CF-Worker` header naming your domain, so the theme's publisher can see it. Anonymity
+mode turns this check off. Nothing is installed by it; the admin only shows that an update exists.
 
 ## Downloading a release
 
