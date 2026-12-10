@@ -190,6 +190,7 @@ cp "$fonts"/*.woff2 "$fonts"/license-*.txt "$out/fonts/" || fail "copying $fonts
 faces=typography/generated/writer-faces.css # the typography engine's rules for the writer set
 sed -e 's#{{fonts}}#fonts#g' -e 's#font-display:swap#font-display:optional#g' "$faces" >> "$out/app.css" \
   || fail "reading $faces"
+cat typography/generated/writer-fonts.css >> "$out/app.css" || fail "reading typography/generated/writer-fonts.css"
 if grep -q 'font-display:swap' "$out/app.css"; then
   fail "a font face still swaps late ($faces changed form?)"
 fi
