@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import { startWorker } from "./harness.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
-import { cacheKeys, r2 } from "./r2.mjs";
+import { cacheKeys, emptyCache, r2 } from "./r2.mjs";
 import { DAILY, NORMAL, cron } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -276,8 +276,9 @@ test("the active theme's document gone from R2: the default renders, 200, logged
   const doc = `packages/theme/test/paper/1.1.0-${h16(docB)}.json`;
   assert.equal(r2(w, (db) => db.prepare("DELETE FROM _mf_objects WHERE key = ?").run(doc).changes, 0), 1);
   // A new isolate (this one keeps the document in memory).
+  const port = Number(new URL(w.url).port);
   await w.stop({ keepState: true });
-  w = await startWorker({ state: w.state });
+  w = await startWorker({ state: w.state, port });
   // A page, a search (which reads the site row itself) and a 404 page.
   for (const [path, status] of [["/", 200], ["/search?q=x", 200], ["/no-such-page", 404]]) {
     const { res, html } = await home(path);
@@ -285,17 +286,17 @@ test("the active theme's document gone from R2: the default renders, 200, logged
     assert.equal(accentOf(html), DEFAULT_ACCENT, path);
     assert.equal(res.headers.get("x-plumblog-package"), null, path);
   }
+  // The URL names the content (`<version>-<hash16>`), so a copy the edge cache holds is served as it is while
+  // the edge keeps it, document gone or not: the Cache API file outlives the restart, and the restart is on
+  // this Worker's own port, which is what a reused random port looked like in #642 (a flake, here a rule).
+  // Pages never name a removed or lost version's URL, so only a stale page or a direct request meets it.
+  const held = await fetch(assetUrl(docB, "marker.css"));
+  assert.equal(held.status, 200, "the cached copy is served");
+  assert.equal(held.headers.get("cf-cache-status"), "HIT");
+  // A data centre that never cached it: the missing document is a 404.
+  emptyCache(w);
   const asset = await fetch(assetUrl(docB, "marker.css"));
-  // A 200 here once came back on CI (#642) with nothing to say where it came from: the failure now names the
-  // Cache API entries for the package files, whether the document is in R2, and the answer's headers.
-  if (asset.status !== 404) {
-    assert.fail(`expected 404, got ${asset.status}: ` + JSON.stringify({
-      url: w.url,
-      cached: cacheKeys(w).filter((k) => k.includes("/_pkg/")),
-      docInR2: r2(w, (db) => db.prepare("SELECT count(*) AS n FROM _mf_objects WHERE key = ?").get(doc).n, null),
-      headers: Object.fromEntries(asset.headers),
-    }));
-  }
+  assert.equal(asset.status, 404, `no cached copy and no document: ${JSON.stringify({ cached: cacheKeys(w).filter((k) => k.includes("/_pkg/")), headers: Object.fromEntries(asset.headers) })}`);
   const log = await w.waitLog("theme.package_invalid");
   assert.equal(count(log, "theme.package_invalid"), 1, log);
 });
