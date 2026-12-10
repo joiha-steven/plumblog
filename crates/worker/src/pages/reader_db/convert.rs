@@ -10,7 +10,7 @@ use plumblog_markdown::Rendered;
 use plumblog_model::{PostId, TagId};
 use plumblog_render::{ImageVariant, PostImage};
 use plumblog_store::{
-    Media, PostKind, PostSummary, ReaderCover, ReaderLink, ReaderPost, ReaderRelated,
+    Media, PostKind, PostSummary, ReaderAuthor, ReaderCover, ReaderLink, ReaderPost, ReaderRelated,
     ReaderSitemapRow, ReaderTag, ReaderTaxonCount, ReaderTaxonPage,
 };
 use std::collections::BTreeMap;
@@ -64,6 +64,7 @@ pub(super) fn from_summary(
     s: PostSummary,
     row_tags: Vec<ReaderTag>,
     cover: Option<&ReaderCover>,
+    author: Option<ReaderAuthor>,
 ) -> StoredPost {
     StoredPost {
         id: s.id,
@@ -87,7 +88,13 @@ pub(super) fn from_summary(
         tags: tags(row_tags),
         translations: Vec::new(),
         series: None,
-        author: None,
+        // Read with the row; a static page lists on no author page, so it names none.
+        author: author
+            .filter(|_| s.kind == PostKind::Post)
+            .map(|a| PostAuthor {
+                slug: a.slug,
+                name: a.display_name,
+            }),
     }
 }
 

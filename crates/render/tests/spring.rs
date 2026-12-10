@@ -1079,6 +1079,75 @@ fn comment_threads() {
     assert!(!closed.contains("class=\"forget\""));
 }
 
+/// Avatars: a round initial with a tone from the name (the same for one name, either case); a
+/// name with no letter or digit gets none; markup in a name is escaped, never run.
+#[test]
+fn comment_avatars() {
+    let theme = load(&theme_files(), &BTreeMap::new());
+    let p = post("x", "X", 0, false);
+    let item = |id, author: &str| CommentItem {
+        id,
+        author: author.into(),
+        owner: false,
+        created_at: 1_772_668_800,
+        html: format!("<p>text {id}</p>"),
+        edited: false,
+        reply_to: String::new(),
+        replies: Vec::new(),
+    };
+    let c = Comments {
+        open: false,
+        items: vec![
+            item(1, "Ann"),
+            item(2, "ann"),
+            item(3, "\u{1f389}\u{1f389}"),
+            item(4, "<b>x</b>"),
+        ],
+        count: 4,
+        action_url: "/x/comments".into(),
+        turnstile_key: String::new(),
+        max_length: 5000,
+        name_max_length: 60,
+        max_links: 30,
+        more: false,
+    };
+    let html = theme
+        .render(
+            &site(),
+            &page("en"),
+            &Body::Post {
+                post: &p,
+                prev: None,
+                next: None,
+                comments: Some(&c),
+            },
+        )
+        .unwrap();
+    let li = |id: i64| {
+        let from = html.find(&format!("id=\"c{id}\"")).unwrap();
+        let rest = &html[from..];
+        rest[..rest.find("</li>").unwrap()].to_owned()
+    };
+    let tone = |li: &str| {
+        let at = li.find("data-tone=\"").map(|i| i + 11);
+        at.map(|i| li[i..=i].to_owned())
+    };
+    let (ann, lower) = (li(1), li(2));
+    assert!(ann.contains("aria-hidden=\"true\">A</span>"), "{ann}");
+    assert!(tone(&ann).is_some());
+    assert_eq!(tone(&ann), tone(&lower), "one name, one tone");
+    assert!(
+        !li(3).contains("class=\"avatar\""),
+        "an emoji-only name has no avatar"
+    );
+    let markup = li(4);
+    assert!(
+        markup.contains("&lt;b&gt;x&lt;&#x2F;b&gt;") || markup.contains("&lt;b&gt;x&lt;/b&gt;"),
+        "{markup}"
+    );
+    assert!(!markup.contains("<b>x</b>"), "{markup}");
+}
+
 /// The comments script (C3b): inlined once, only with the form, with every hook it reads in the
 /// partial (tools/theme-test/comments.test.mjs mirrors this markup); a closed post carries none.
 #[test]

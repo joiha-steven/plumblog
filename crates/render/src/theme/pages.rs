@@ -371,6 +371,8 @@ impl Theme {
             id: i.id,
             author: &i.author,
             owner: i.owner,
+            initial: crate::data::initial(&i.author),
+            tone: crate::data::tone(&i.author),
             date_iso: format!("{year:04}-{month:02}-{day:02}"),
             date_display: self.date_display(lang, (year, month, day), zone),
             html: super::data::untrusted(&i.html),
@@ -447,6 +449,7 @@ impl Theme {
                 .map(|t| PrimaryTagData::of(t, sections)),
             initial: crate::data::initial(&post.title),
             versions: self.lang_labels(post, date_lang),
+            author: post.author.as_ref(),
         }
     }
 
