@@ -296,7 +296,7 @@ impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore + FolderRedi
             posts: page
                 .rows
                 .into_iter()
-                .map(|r| from_summary(r.post, r.tags, r.cover.as_ref()))
+                .map(|r| from_summary(r.post, r.tags, r.cover.as_ref(), r.author))
                 .collect(),
         })
     }

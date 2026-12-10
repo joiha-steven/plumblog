@@ -12,8 +12,8 @@
 {#- A grid is one run of cards, pinned first: year groups would leave half-empty rows. #}
 {%- if posts %}
 <ol class="posts{% if layout not in ["magazine", "magazine-rows"] %} cards{% endif %} {{ layout }}">
-{%- for post in pinned %}{{ entry(post, loop.index, true, 2, layout) }}{% endfor %}
-{%- for post in posts | rejectattr("pinned") %}{{ entry(post, loop.index + pinned | length, true, 2, layout, latest=loop.first and not pinned and page_number == 1) }}{% endfor %}
+{%- for post in pinned %}{{ entry(post, loop.index, true, 2, layout, byline=theme.options.show_author) }}{% endfor %}
+{%- for post in posts | rejectattr("pinned") %}{{ entry(post, loop.index + pinned | length, true, 2, layout, latest=loop.first and not pinned and page_number == 1, byline=theme.options.show_author) }}{% endfor %}
 </ol>
 {%- endif %}
 {%- else %}

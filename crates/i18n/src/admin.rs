@@ -115,7 +115,6 @@ mod build {
         "admin.account.err_signout",
         "admin.account.signout",
         "admin.account.title",
-        "admin.comments.count_over",
         "admin.comments.no_permission_hint",
         "admin.comments.no_permission_title",
         "admin.editor.pub.failed",
