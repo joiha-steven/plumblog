@@ -71,3 +71,17 @@ Owners never need Rust or Node: they download `blog`, and `blog` downloads the r
   `crates/cli/src/deploy_button.rs`, pinned by its test, the constants `blog deploy` uploads with), and `package.json`, `.dev.vars.example` and README from `release/deploy-branch/`. The button clones it and runs `npm run deploy` (migrations, then `wrangler deploy`); the owner claims the site with `SETUP_SECRET` (decision `2026-12-08-first-run-setup`).
 - Release notes: the version's `CHANGELOG.md` section, in fixed groups (New, Improved, Fixed, Before you update, Known issues, For contributors), checked by `scripts/check-changelog` (decision `2026-12-07-release-notes-format`). Until the release, each bullet is its own file `changes/<group>/YYYY-MM-DD-<slug>.md`, so parallel PRs never edit one section; `scripts/changelog-assemble` builds the
   version's section from them and deletes them (decision `2026-12-07-changelog-fragments`).
+
+## Client compatibility
+
+Decision `2026-12-10-client-compatibility`. Four kinds of client talk to a site, and each has its own promise. Released versions are in `tools/worker-test/fixtures/upgrade/releases.json`; `tools/worker-test/compat.test.mjs` checks every row below against the newest of them, from its signed assets.
+
+| Client | Promise |
+|---|---|
+| API and MCP clients written for a released version (the `/api/v1` table, `POST /mcp` tools) | Keep working on every later 0.x Worker, for the whole 0.x series: no route, tool or input removed, no permission made stricter, no input made required, no answer field dropped, no body cap lowered. New routes, optional inputs and new answer fields are fine. A route that must go is first answered with a 410 and a stable code that names the fix (`media.clean_update_blog`), never a bare 404; the test lists each such removal by name. |
+| The released `blog` against a newer Worker | Its two Worker contacts keep working: `/healthz` with `x-plumblog-version`, and `/`. Anything else it called is covered by the row above. A released `blog` is not forced to update. |
+| A newer `blog` against an older Worker | Never a crash, a wrong write or a misleading message. A route the old Worker lacks (404 `api.not_found`) is reported as "this blog is older than this blog command: run `blog deploy`" (`SiteError::RouteMissing`, `cli.error.site_too_old`); `blog theme install` reads the packages route before it uploads anything, since the old Worker would answer a large file with a 413 first. |
+| A theme or plugin made for an older contract | The Worker loads a pushed theme whose manifest has no `api` (made before the contract) and renders it; one that names a range leaving out the running `API` is refused at load with the log code `theme.pushed_invalid` and the default theme serves. `blog theme check` and `push` additionally ask a theme for `id` and `api`, each with its Fix line, so an old theme needs two added lines before it can be pushed again. |
+
+Breaking any row needs the `API`/contract bump or a new decision file, a `Before you update` note, and a changed test, in the same PR.
+

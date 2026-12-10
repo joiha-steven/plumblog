@@ -165,6 +165,7 @@
   "version-rows.test.mjs": 17.6,
   "webhooks-api.test.mjs": 46.2,
   "webhooks.test.mjs": 40.4,
+  "compat.test.mjs": 40,
   "upgrade.test.mjs": 37.2,
   "upgrade-window.test.mjs": 20,
   "restore-golden.test.mjs": 36.5,
@@ -333,6 +334,7 @@
   ],
   "8": [
    "admin-media-backfill.test.mjs",
+   "compat.test.mjs",
    "admin-media-files.test.mjs",
    "anonymity.test.mjs",
    "api-post-search.test.mjs",

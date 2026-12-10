@@ -452,7 +452,7 @@ fn use_switches_to_a_version_or_to_the_default() {
 #[test]
 fn use_of_a_version_the_site_lacks_says_so() {
     let f = Fake::start(Box::new(|_, _| {
-        (404, r#"{"error":"api.not_found"}"#.to_string())
+        (404, r#"{"error":"store.not_found"}"#.to_string())
     }));
     let (t, _) = setup(&f.base);
     let (r, _) = run_use(
@@ -464,6 +464,27 @@ fn use_of_a_version_the_site_lacks_says_so() {
         },
     );
     assert!(r.unwrap_err().message.contains("not installed"));
+}
+
+/// A site older than this `blog` has no packages API: 404 `api.not_found` is "run blog deploy",
+/// never "not installed".
+#[test]
+fn use_on_a_site_without_packages_says_the_blog_is_older() {
+    let f = Fake::start(Box::new(|_, _| {
+        (404, r#"{"error":"api.not_found"}"#.to_string())
+    }));
+    let (t, _) = setup(&f.base);
+    let (r, _) = run_use(
+        &f,
+        &t,
+        &UseArgs {
+            target: Some("x/y@1.0.0".into()),
+            default: false,
+        },
+    );
+    let message = r.unwrap_err().message;
+    assert!(message.contains("blog deploy"), "{message}");
+    assert!(!message.contains("not installed"), "{message}");
 }
 
 #[test]
