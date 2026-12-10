@@ -295,8 +295,9 @@ describe("client compatibility with v0.1.1", () => {
       const res = await fetch(`${themed.url}/`);
       assert.equal(res.status, 200);
       assert.equal(res.headers.get("x-plumblog-theme"), JSON.parse(doc).hash.slice(0, 16));
-      const log = themed.log();
-      assert.ok(log.includes("theme.pushed_loaded name=oldtheme"), log);
+      // The Worker's console reaches the log a moment after the response (harness waitLog): reading
+      // it at once missed the line in CI run 48553987789.
+      const log = await themed.waitLog("theme.pushed_loaded name=oldtheme");
       assert.ok(!log.includes("theme.pushed_invalid"), log);
     });
 
@@ -315,7 +316,7 @@ describe("client compatibility with v0.1.1", () => {
         const res = await fetch(`${w.url}/`);
         assert.equal(res.status, 200);
         assert.equal(res.headers.get("x-plumblog-theme"), null, "the default theme served");
-        assert.match(w.log(), /theme\.pushed_invalid[^\n]*api/, "the log names the api range");
+        assert.match(await w.waitLog(/theme\.pushed_invalid[^\n]*api/), /theme\.pushed_invalid[^\n]*api/, "the log names the api range");
       } finally {
         await w.stop();
       }

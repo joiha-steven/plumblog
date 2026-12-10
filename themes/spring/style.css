@@ -195,6 +195,9 @@ p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code { margin: 0 0 v
 a { transition: color var(--state), text-decoration-color var(--state); }
 
 /* Lists: spacing and indent are the core's. */
+/* A list item can read in another direction than its list (dir="auto", #746): say `start` on the item itself (Safari resolves an inherited `start` with the parent's direction), and keep the marker of such an item inside its first line, where it takes the item's direction: an outside marker would hang in the margin on the side the list has no indent. */
+.prose li { text-align: start; }
+.prose :is(ul, ol):dir(ltr) > li:dir(rtl), .prose :is(ul, ol):dir(rtl) > li:dir(ltr) { list-style-position: inside; }
 
 /* Task lists: a drawn box in the theme's language, not the browser's. */
 .prose li:has(> label > input[type="checkbox"]) { list-style: none; margin-inline-start: -1.4em; }
