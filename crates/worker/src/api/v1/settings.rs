@@ -180,6 +180,7 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
         return Err(invalid("value", "true or false"));
     }
+    super::mail_settings::check(ctx, key, &value).await?;
     // Last check before the write: a language change that does not fit today writes nothing.
     super::lang_guard::check(ctx, p, key, Some(&value)).await?;
     ctx.store
@@ -197,7 +198,9 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             }
         })?;
     changed(ctx, p, "setting.put", key).await;
+    super::mail_settings::after(ctx, key, &value).await?;
     if key == api::ANONYMITY_SETTING && value == "true" {
+        super::mail_settings::forget(ctx).await?;
         // Turning on clears what was stored while off. The switch is already saved; a failed
         // sweep is reported (the daily run repeats it), never undone.
         let now_ms = u64::try_from(ctx.now).unwrap_or(0);

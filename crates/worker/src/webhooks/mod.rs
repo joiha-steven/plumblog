@@ -136,7 +136,7 @@ fn now_ms() -> i64 {
     i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX)
 }
 
-fn ms(t: i64) -> u64 {
+pub(crate) fn ms(t: i64) -> u64 {
     u64::try_from(t).unwrap_or(0)
 }
 

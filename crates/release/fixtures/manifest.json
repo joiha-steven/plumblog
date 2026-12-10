@@ -4300,6 +4300,17 @@
     },
     {
       "expect": {
+        "count": 1,
+        "sha256": "05376fadf2a1bb48531978234f11c77f91f6b2d0a1ad024479656fa2c8894017"
+      },
+      "input": {
+        "migration": "0045_mail_state.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0045_mail_state.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

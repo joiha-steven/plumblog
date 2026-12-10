@@ -49,6 +49,7 @@
   "comments-own.test.mjs": 9.2,
   "comments-threads.test.mjs": 9,
   "comment-notice.test.mjs": 33.9,
+  "mail-digest.test.mjs": 30,
   "comments.test.mjs": 43.2,
   "contract.test.mjs": 47.9,
   "crongate.test.mjs": 46.1,
@@ -247,7 +248,8 @@
    "redirect-cache.test.mjs",
    "reset.test.mjs",
    "update-counter.test.mjs",
-   "webhooks-api.test.mjs"
+   "webhooks-api.test.mjs",
+   "mail-digest.test.mjs"
   ],
   "5": [
    "admin-media-dup-shift.test.mjs",

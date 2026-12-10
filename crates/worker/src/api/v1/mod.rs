@@ -13,6 +13,7 @@ mod icons;
 mod input;
 mod lang_guard;
 mod log;
+mod mail_settings;
 mod media;
 mod media_uncleaned;
 pub(crate) mod media_upload;

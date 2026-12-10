@@ -387,6 +387,65 @@ test("a refused save puts the switch back", async () => {
   assert.equal(s.$("#set-site_comments").disabled, false);
 });
 
+// --- Settings > Comments > Email (the owner's digest) ---
+
+const SETUP_MAIL = (mail) => ({ turnstile: "ready", edit_minutes: 15, rate_count: 5, rate_minutes: 10, mail });
+const flipMail = (s) => {
+  const sw = s.$("#set-mail_comments");
+  sw.checked = !sw.checked;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+};
+const clickSave = async (s) => {
+  s.$("#set-mail-title").closest("section").querySelector("button[type=button]").click();
+  await tick();
+  await tick();
+};
+
+test("the Email section is off by default and says so; the guide link is there", async () => {
+  const s = await mountComments({ setup: SETUP_MAIL("off") });
+  assert.equal(s.$("#set-mail_comments").checked, false);
+  assert.equal(s.$("#set-mail-state").textContent, en["admin.comments.mail_state_off"]);
+  assert.equal(s.$("#set-mail_to").value, "");
+  assert.ok(s.$("#set-mail-title").closest("section").querySelector("a[href$='guides/comments.md']"));
+});
+
+test("the Email switch saves a boolean at once and says what is missing; a refusal puts it back", async () => {
+  const s = await mountComments({ setup: SETUP_MAIL("off") });
+  flipMail(s);
+  await tick();
+  assert.deepEqual(s.writes().at(-1), { method: "PUT", path: "/api/v1/settings/mail_comments", body: { value: true } });
+  assert.equal(s.$("#set-mail-state").textContent, en["admin.comments.mail_state_address"], "on with no address yet");
+  const bad = await mountComments({ setup: SETUP_MAIL("off"), fail: { mail_comments: { code: "settings.anonymity_on", status: 409 } } });
+  flipMail(bad);
+  await tick();
+  assert.equal(bad.$("#set-mail_comments").checked, false, "back to the saved value");
+  assert.equal(bad.$("#set-mail-err").textContent, en["admin.comments.mail_err_anonymity"]);
+});
+
+test("the addresses are checked before any write, then saved one key each; an empty one deletes it", async () => {
+  const s = await mountComments({ settings: { ...STORED, mail_to: "me@example.com", mail_from: "blog@example.com", mail_comments: true }, setup: SETUP_MAIL("on") });
+  assert.equal(s.$("#set-mail_to").value, "me@example.com");
+  assert.equal(s.$("#set-mail-state").textContent, en["admin.comments.mail_state_on"]);
+  const before = s.writes().length;
+  s.$("#set-mail_to").value = "not an address";
+  await clickSave(s);
+  assert.equal(s.writes().length, before, "nothing sent");
+  assert.equal(s.$("#set-mail-err").textContent, en["admin.comments.mail_bad"]);
+  s.$("#set-mail_to").value = "new@example.com";
+  s.$("#set-mail_from").value = "";
+  await clickSave(s);
+  assert.deepEqual(s.writes().slice(before), [
+    { method: "PUT", path: "/api/v1/settings/mail_to", body: { value: "new@example.com" } },
+    { method: "DELETE", path: "/api/v1/settings/mail_from", body: undefined },
+  ]);
+  assert.equal(s.$("#set-mail-state").textContent, en["admin.comments.mail_state_address"], "no sender: nothing is sent");
+});
+
+test("offline, the Email controls are off", async () => {
+  const s = await mountComments({ offline: true, setup: SETUP_MAIL("off") });
+  for (const id of ["#set-mail_comments", "#set-mail_to", "#set-mail_from"]) assert.equal(s.$(id).disabled, true, id);
+});
+
 test("the how-it-works rows are text, not fields", async () => {
   const s = await mountComments();
   const rows = [...s.box.querySelectorAll("dl.kv dt")].map((d) => d.textContent);

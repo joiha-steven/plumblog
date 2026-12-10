@@ -21,6 +21,7 @@ mod generated_keys;
 mod lang_guard;
 mod log;
 mod log_sql;
+pub(crate) mod mail;
 mod media;
 mod media_upload;
 mod package_heads;

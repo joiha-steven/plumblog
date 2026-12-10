@@ -88,6 +88,10 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         let noticed = webhooks::notice_job(&store, &scope).await;
         crate::subrequests::lap(NOTICE_JOB, noticed);
         used += noticed;
+        // The owner's mail digest, in the same slot and gate: off by default, one D1 read when off.
+        let mailed = crate::mail::mail_job(env, &store, &scope).await;
+        crate::subrequests::lap(crate::mail::MAIL_JOB, mailed);
+        used += mailed;
     }
     if daily {
         used += daily_jobs(&store, &scope).await;
