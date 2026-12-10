@@ -240,3 +240,4 @@
   --signal-ring: inset 0 0 0 1px var(--signal);
   --glass-ring: inset 0 0 0 1px var(--lb-rim);
 }
+@supports not (line-height: round(1em, 1px)) { :root { --type-write-title: var(--fw-title) 1.5em/1.25 var(--read); } }

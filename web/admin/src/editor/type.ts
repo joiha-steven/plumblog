@@ -69,14 +69,20 @@ export function startEditorType(boot = false, live: () => boolean = () => true):
   }).then(() => afterPaint(faces));
 }
 
-/** The theme's font rules, after the first paint (see the Worker's `editor_part`): never on the paint's path. */
-function faces(): void {
-  if (!globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue("--ed-faces")) return;
-  for (const l of document.querySelectorAll("link[data-editor-faces]")) l.remove();
+/**
+ * The theme's font rules, after the first paint (see the Worker's `editor_part`): never on the paint's path.
+ * The last open's link stays until the new one has loaded (a failed one, offline, leaves it), so the
+ * type never falls back in between; no font rules in the sheet: the old link goes.
+ */
+export function faces(): void {
+  const old = [...document.querySelectorAll("link[data-editor-faces]")];
+  if (!globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue("--ed-faces")) return old.forEach((l) => l.remove());
   const link = document.createElement("link");
   link.rel = "stylesheet";
   link.setAttribute("data-editor-faces", "");
   link.href = "/admin/editor-type.css?faces";
+  link.onload = () => old.forEach((l) => l.remove());
+  link.onerror = () => link.remove();
   document.head.append(link);
 }
 

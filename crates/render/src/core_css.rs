@@ -52,6 +52,8 @@ impl Theme {
             .as_deref()
             .and_then(|k| self.shared.style_fonts.get(k))
             .and_then(|f| f.editor_css.as_deref())
+            // Empty (a style with no variables) is no sheet: the theme's own then.
+            .filter(|c| !c.is_empty())
             .unwrap_or(&self.shared.editor_css)
     }
 
