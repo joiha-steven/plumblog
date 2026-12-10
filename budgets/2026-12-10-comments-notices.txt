@@ -12,5 +12,6 @@ guides-js 628
 # why (3rd run, 541a8301 merged with main, run 48520632417): guides/comments.md grew the guides bundle again on the newer main; measured 45030 against 44773, so the guides-js line above is 313 + 260.
 # why (4th run, 3d7b4d63 merged with main, run 48531515349): measured 45085 against 45033, so the guides-js line above is 573 + 55.
 # why (5th run, d1701325 merged with main, run 48547018013): the cron gate now queries in the stats window too; measured wasm gzip 1674265 against 1674127.
-wasm-gzip 141
+wasm-gzip 8747
 # why (6th run, ae73bc2c merged with main, run 48552966506): the gate query in the stats window grew entry.mjs; measured 5199 against 5192, so the entry line above is 206 + 10.
+# why (7th run, 8e9b058e merged with main, run 48561780904): the growth table against main puts the whole C5 wasm gzip growth at +8744 (1666515 -> 1675259); it says raise 141 to 8747.
