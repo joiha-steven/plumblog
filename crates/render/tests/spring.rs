@@ -3,6 +3,7 @@
 
 mod common;
 mod css_cap;
+mod rtl;
 mod sections;
 
 use common::runtime;

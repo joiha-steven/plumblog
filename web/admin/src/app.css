@@ -1,17 +1,12 @@
-/* The admin stylesheet bundle: tokens, then components, then page layouts (see tokens.css). */
+/* The admin stylesheet bundle (media, comments, settings, syslog, stats and users are separate sheets loaded with their screen, scripts/admin-build; sheet.ts): tokens, then components, then page layouts (see tokens.css). */
 @import "../css/tokens.css";
 @import "../css/components.css";
 @import "../css/pages/states.css";
 @import "../css/pages/signin.css";
 @import "../css/pages/editor.css";
-@import "../css/pages/media.css";
-@import "../css/pages/comments.css";
-@import "../css/pages/settings.css";
+@import "../css/pages/rows.css";
 @import "../css/pages/options.css";
-@import "../css/pages/syslog.css";
-@import "../css/pages/stats.css";
 @import "../css/pages/tokens.css";
-@import "../css/pages/users.css";
 @import "../css/pages/webhooks.css";
 @import "../css/pages/taxonomy.css";
 @import "../css/pages/redirects.css";

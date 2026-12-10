@@ -1,5 +1,5 @@
 {
- "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three; preview-search-cors.test.mjs: 14.3 s measured on its own PR's local run, not yet a CI mean (PR #659); a11y-admin and a11y-reader: measured in CI run 48412063201 of PR #666; export-guide.test.mjs: mean of 4 local runs (16.7 to 18.9 s), not yet a CI mean; compat.test.mjs: 90.2 s in CI run 48525767078 of PR #733",
+ "source": "mean of 5 CI runs of 2026-12-09 (main 48235194044, 48236714425, 48241640291; PR 48247242383, 48253419040); r2cron split in three; preview-search-cors.test.mjs: 14.3 s measured on its own PR's local run, not yet a CI mean (PR #659); a11y-admin and a11y-reader: measured in CI run 48412063201 of PR #666; export-guide.test.mjs: 45.7 s in CI run 48507834224 (shard 8); compat.test.mjs: 90.2 s in CI run 48525767078 of PR #733",
  "times_s": {
   "a11y-admin.test.mjs": 128.6,
   "a11y-reader.test.mjs": 48.8,
@@ -27,7 +27,7 @@
   "anonymity.test.mjs": 26.1,
   "api-decls.test.mjs": 44.5,
   "api-export.test.mjs": 18.9,
-  "export-guide.test.mjs": 18.0,
+  "export-guide.test.mjs": 45.7,
   "api-paging.test.mjs": 24.2,
   "api-post-counts.test.mjs": 21.4,
   "api-post-search.test.mjs": 20.6,

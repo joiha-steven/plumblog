@@ -9,10 +9,7 @@
 # why: #450 restore refuses chained folder redirects before writing: the module and its call (+2; the check itself is in restore/redirects.rs).
 1553 crates/cli/src/restore.rs
 1876 crates/model/src/api.rs
-919 crates/model/src/image_strip.rs
-980 crates/model/src/image_strip/all.rs
 1058 crates/model/src/shape.rs
-933 crates/store/src/memory/reader.rs
 823 crates/worker/src/api/limit.rs
 859 crates/worker/src/api/mod.rs
 1040 crates/worker/src/api/v1/settings.rs
@@ -23,7 +20,6 @@
 # why: #450 adds the folder lookup, a ReaderSource method of Db that can only live in this impl (+10).
 853 crates/worker/src/pages/reader_db.rs
 1070 web/admin/src/api/mock.ts
-1656 web/admin/src/editor/index.ts
 1065 web/admin/src/settings.ts
 
 # Functions
@@ -33,7 +29,7 @@
 218 web/admin/src/auth/screens.ts mountAuth
 251 web/admin/src/auth/tokens.ts mountTokens
 243 web/admin/src/comments/screen.ts mountComments
-1502 web/admin/src/editor/index.ts mountEditor
+655 web/admin/src/editor/index.ts mountEditor
 153 web/admin/src/editor/publish.ts draw
 331 web/admin/src/editor/sync.ts startSync
 157 web/admin/src/lists.ts postsList

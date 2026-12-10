@@ -389,9 +389,10 @@ pub fn token_guide(text: &Text) -> String {
     .unwrap();
     writeln!(
         out,
-        "{}\n\n```sh\nblog setup --check-token\n```\n\n{}",
+        "{}\n\n```sh\nblog setup --check-token\n```\n\n{}\n\n{}",
         t(key!("cli.guide_token.step_check")),
-        t(key!("cli.guide_token.never_share"))
+        t(key!("cli.guide_token.never_share")),
+        t(key!("cli.guide_token.keep_private"))
     )
     .unwrap();
     out
