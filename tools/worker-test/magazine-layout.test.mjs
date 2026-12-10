@@ -218,3 +218,54 @@ for (const [menu, count] of ROWS) for (const long of count === 5 || count === 12
     }
   });
 }
+
+// A paged home: the folio ("Page 2 of N") sits between the pager links and is not under 13 px; the lead
+// of the newest page, and only that one, carries the Latest flag.
+test("a paged Magazine home has a folio between the pager links and flags only the first page's lead", async () => {
+  await api("PUT", "/settings/site_per_page", { value: 2 });
+  try {
+    for (const [path, n] of [["/", 1], ["/page/2", 2]]) {
+      const page = await open(path, 1440);
+      try {
+        const got = await page.evaluate(() => {
+          const nav = document.querySelector("nav.older");
+          const folio = nav?.querySelector(".folio");
+          return {
+            folio: folio?.textContent, size: folio && parseFloat(getComputedStyle(folio).fontSize),
+            order: nav && [...nav.children].map((c) => c.getAttribute("rel") ?? c.className),
+            flags: [...document.querySelectorAll(".posts .kicker .flag")].map((f) => f.textContent),
+          };
+        });
+        assert.match(got.folio ?? "", new RegExp(`^Page ${n} of [3-9]$`), `page ${n}: ${JSON.stringify(got)}`);
+        assert.ok(got.size >= 13, `the folio is ${got.size}px`);
+        assert.deepEqual(got.order, n === 1 ? ["folio", "next"] : ["prev", "folio", "next"], `page ${n} order`);
+        assert.deepEqual(got.flags, n === 1 ? ["Latest"] : [], `page ${n} flags`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await api("PUT", "/settings/site_per_page", { value: 10 });
+  }
+});
+
+test("a Magazine series page says how many parts the series has, whatever the page", async () => {
+  const series = await api("POST", "/series", { slug: "orchard", title: "Orchard" });
+  for (let i = 1; i <= 3; i++) {
+    await api("POST", "/posts", { lang: "en", slug: `orchard-${i}`, status: "published", published_at: Date.UTC(2022, 0, i), title: `Orchard ${i}`, markdown: "Words.", series_id: series.id, series_position: i });
+  }
+  await api("PUT", "/settings/site_per_page", { value: 2 });
+  try {
+    for (const path of ["/series/orchard", "/series/orchard/page/2"]) {
+      const page = await open(path, 375);
+      try {
+        const kicker = await page.evaluate(() => document.querySelector("main > .kicker")?.textContent);
+        assert.equal(kicker, "3 parts", `${path}: the series says its size`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await api("PUT", "/settings/site_per_page", { value: 10 });
+  }
+});
