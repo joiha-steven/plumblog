@@ -1,0 +1,1 @@
+- The admin's post list (all statuses) opens at the same speed on a blog with 15,000 posts as on one with 1,700 (#656).
