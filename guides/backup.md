@@ -27,7 +27,8 @@ Copy `backups/` off this machine and keep it private (password hashes, drafts). 
 
 ## Encrypt it (opt in)
 
-Make a key pair once: `blog backup` then writes `<utc>-<database>.sql.enc`, and after `key push` the weekly plugin encrypts its copies too. Without a key, `blog backup` says its dump is plain.
+Make a key pair once: `blog backup` (and `blog deploy`'s own copy) then writes `<utc>-<database>.sql.enc`, and after `key push` the weekly plugin encrypts its copies too.
+Without a key, `blog backup` says its dump is plain.
 
 ```sh
 blog backup key new --out ~/plumblog-backup.key
@@ -35,7 +36,7 @@ blog backup key push
 ```
 
 Move the key file into a password manager and keep a second copy offline, never in `backups/` or git. **Lose it and every copy made for it is unreadable for good**; Time Travel still works. Restore
-with `--key-file <file>` (`blog guide restore`). Media files are not encrypted (the blog's public pictures). A new key leaves old copies on the old key.
+with `--key-file <file>` (`blog guide restore`). Media files are not encrypted (the blog's public pictures). A new key leaves old copies on the old key; restoring any copy keeps the site's current key.
 
 ## Schedule it
 

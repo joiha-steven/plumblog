@@ -427,15 +427,7 @@ pub(crate) fn locked(run: &mut Run, site: &Site, opts: &Options) -> Result<Strin
     let db = Database::new(client, site.db_id.clone());
     let mark = migrations::bookmark(&db, client).map_err(|e| run.api(&e))?;
     run.line(key!("cli.backup.bookmark"), &[("bookmark", mark.clone())]);
-    let to = key::configured(run)?;
     crate::dump::export(run, site, &db, &mark, &stamp, &dir, Purpose::Backup)?;
-    match to {
-        Some(k) => run.line(
-            key!("cli.backup.sealed"),
-            &[("fingerprint", k.fingerprint())],
-        ),
-        None => run.line(key!("cli.backup.plain"), &[]),
-    }
     let (tally, stopped) = if opts.no_media {
         run.line(key!("cli.backup.media_skipped"), &[]);
         (None, None)

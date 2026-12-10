@@ -127,17 +127,8 @@ pub fn new_key(out_file: &Path, cx: &Context, out: &mut dyn Write) -> Result<(),
     Ok(())
 }
 
-/// The public key `site.local.toml` names, if any (checked by [`configured`] first).
-#[must_use]
-pub(crate) fn recipient(run: &Run) -> Option<PublicKey> {
-    run.state
-        .backup_recipient
-        .as_deref()
-        .and_then(PublicKey::parse)
-}
-
-/// As [`recipient`], but a value that is not a key fails: a backup never goes out plain
-/// because a hand edit broke the key.
+/// The public key `site.local.toml` names, if any; a value that is not a key fails, so a dump
+/// (`blog backup`'s or `blog deploy`'s) never goes out plain because a hand edit broke the key.
 ///
 /// # Errors
 /// `backup.key_invalid`.

@@ -135,8 +135,8 @@ fn push_puts_the_public_key_on_the_site_and_backup_seals_the_dump() {
     let text = String::from_utf8(open(&bytes, &secret).unwrap()).unwrap();
     assert!(text.contains("\nCREATE TABLE posts (") && text.ends_with("-- end of plumblog dump\n"));
     assert!(
-        text.contains("backup_recipient"),
-        "the key travels with the copy it made"
+        !text.contains("backup_recipient"),
+        "the key belongs to the live site: a copy never carries it"
     );
     assert!(!dir.0.join("backups/20260921T141325Z-plumblog.sql").exists());
 }

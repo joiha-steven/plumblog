@@ -10,6 +10,7 @@
 //! until `complete` or `error`.
 
 pub mod media;
+mod recipient;
 mod redirects;
 mod sealed;
 pub use sealed::KEY_ENV;
@@ -47,8 +48,8 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_mins(30);
 /// The kind of the `rollbacks` record a restore writes.
 const KIND: &str = "file";
 
-/// What the owner asked for.
-#[derive(Clone, Debug, Default)]
+/// What the owner asked for. `Debug` by hand (restore/sealed.rs): it never prints `key_text`.
+#[derive(Clone, Default)]
 pub struct Options {
     /// The `.sql` file, relative to the site folder or absolute.
     pub file: PathBuf,
@@ -508,7 +509,10 @@ fn reset_settings() -> Vec<&'static str> {
 /// this exact SQL (crates/cli/tests/restore writes it to a fixture).
 #[must_use]
 pub fn credential_reset_statements(present: &[&str], now: &str) -> Vec<(String, Vec<String>)> {
-    let keys = reset_settings();
+    reset_statements(present, now, &reset_settings())
+}
+
+fn reset_statements(present: &[&str], now: &str, keys: &[&str]) -> Vec<(String, Vec<String>)> {
     CREDENTIAL_RESET
         .iter()
         .filter(|(t, _)| present.contains(t))
@@ -552,7 +556,8 @@ fn literal(v: &str) -> String {
 /// [`credential_reset_statements`] with their parameters inlined.
 #[must_use]
 pub fn import_reset_sql(present: &[&str], now_ms: i64) -> String {
-    let stmts: Vec<String> = credential_reset_statements(present, &now_ms.to_string())
+    let keys = recipient::import_reset(reset_settings());
+    let stmts: Vec<String> = reset_statements(present, &now_ms.to_string(), &keys)
         .into_iter()
         .map(|(sql, params)| {
             let mut params = params.iter();
@@ -1252,6 +1257,8 @@ fn replace(
     let mut sql = crate::generated_keys::restore_sql(db, drops, bytes)
         .map_err(|e| stopped("failed", run.api(&e)))?;
     sql.extend_from_slice(import_reset_sql(&present, run.cx.now_ms).as_bytes());
+    let keep = recipient::keep_sql(db).map_err(|e| stopped("failed", run.api(&e)))?;
+    sql.extend_from_slice(keep.as_bytes());
     let reply = match import(run, site, clock, &sql, undo) {
         Ok(r) => r,
         // The import may have run: reset anyway, which is safe if it did not (everyone

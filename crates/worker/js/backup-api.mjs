@@ -5,7 +5,10 @@
 import { KEY, PLUGIN, inProgress, stale } from "./backup-state.mjs";
 
 const READ = `SELECT (SELECT value_json FROM settings WHERE key = '${KEY}') s, (SELECT enabled FROM plugins WHERE id = '${PLUGIN}') e, (SELECT updated_at FROM plugins WHERE id = '${PLUGIN}') u`;
-/** The reasons the admin words; any other stored reason is answered as the plain failure. */
+/**
+ * The reasons the admin words; any other stored reason (`backup.key_invalid`, named in the
+ * system log) is answered as the plain failure.
+ */
 const CODES = new Set(["backup.failed", "backup.schema_changed", "backup.verify_failed", "backup.row_too_large"]);
 const int = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
 const when = (v) => Number.isSafeInteger(v) && v > 0;

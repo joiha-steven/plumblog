@@ -241,3 +241,19 @@ fn a_changed_encrypted_part_is_refused_even_with_its_hash_rewritten() {
     assert!(message(&r).contains(&name), "{}", message(&r));
     nothing_changed(&fake, n);
 }
+
+/// The private key given in the environment never shows in `{:?}` (a log line, a panic).
+#[test]
+fn options_debug_never_prints_the_private_key() {
+    let o = Options {
+        key_file: Some(PathBuf::from(KEY_FILE)),
+        key_text: Some(TEST_SECRET.into()),
+        ..Options::default()
+    };
+    let shown = format!("{o:?} {o:#?}");
+    assert!(!shown.contains(TEST_SECRET), "{shown}");
+    assert!(!shown.contains("plumblog-backup-secret"), "{shown}");
+    assert!(shown.contains("key_text: Some(\"<hidden>\")"), "{shown}");
+    assert!(shown.contains(KEY_FILE), "the rest still shows: {shown}");
+    assert!(format!("{:?}", Options::default()).contains("key_text: None"));
+}

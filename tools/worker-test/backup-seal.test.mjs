@@ -70,6 +70,7 @@ describe("weekly backup with a backup key on the site", () => {
     assert.ok(manifest.parts.reduce((a, p) => a + p.statements, 0) > 10);
     assert.equal(manifest.bytes, parts.reduce((a, p) => a + p.length, 0));
     assert.doesNotMatch(parts.map((p) => p.toString("latin1")).join(""), /INSERT INTO|plumblog database dump/);
+    assert.doesNotMatch(text, /backup_recipient/, "the key belongs to the live site, never to a copy");
     const { tables, got, want } = compare(w, { manifest, text });
     for (const t of tables) assert.deepEqual(got[t], want[t], t);
     assert.equal(state(w).last_ok.encrypted, true);
@@ -77,15 +78,22 @@ describe("weekly backup with a backup key on the site", () => {
     if (process.env.BLESS) bless(manifest, parts);
   });
 
-  test("a key on the site that is not a public key: the run is abandoned, nothing plain is left", async () => {
-    const w = await site();
-    setKey(w, "not a key");
-    await runUntil(w, START, (s) => s?.phase === "done" && s.last_error);
-    assert.equal(state(w).last_error.reason, "backup.failed");
-    assert.deepEqual(keys(w).filter((k) => /part-\d+\.sql$/.test(k)), []);
-    const logged = w.query("SELECT detail FROM system_log WHERE error_code = 'backup.failed'").map((r) => r.detail);
-    assert.match(logged.join("\n"), /backup_recipient is not a public key/);
-  });
+  // Not a public key, or not even JSON: the run is abandoned, never written plain instead.
+  for (const [what, put] of [
+    ["not a public key", (w) => setKey(w, "not a key")],
+    ["not JSON", (w) => w.exec("INSERT INTO settings (key, value_json, updated_at) VALUES ('backup_recipient', '{broken', 1)")],
+  ]) {
+    test(`a key on the site that is ${what}: the run is abandoned, nothing plain is left, the log names the key`, async () => {
+      const w = await site();
+      put(w);
+      await runUntil(w, START, (s) => s?.phase === "done" && s.last_error);
+      assert.equal(state(w).last_error.reason, "backup.key_invalid");
+      assert.equal(state(w).last_ok, null);
+      assert.deepEqual(keys(w).filter((k) => /part-\d+\.sql$/.test(k)), []);
+      const logged = w.query("SELECT detail FROM system_log WHERE error_code = 'backup.failed'").map((r) => r.detail);
+      assert.match(logged.join("\n"), /reason=backup\.key_invalid: .*backup_recipient is not a public key/);
+    });
+  }
 
   test("the key is never shown or written through the settings API", async () => {
     const w = await site();

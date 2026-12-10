@@ -78,9 +78,14 @@ export async function load(env, calls) {
   try {
     site = JSON.parse(r.id);
   } catch {}
-  try {
-    to = r.r ? JSON.parse(r.r) : null;
-  } catch {}
+  // A key row that is there but not a JSON string still means "encrypt": kept as text that
+  // recipient() refuses, so the run ends in Fatal instead of quietly writing plain parts.
+  if (r.r != null) {
+    try {
+      to = JSON.parse(r.r);
+    } catch {}
+    if (typeof to !== "string" || to === "") to = `invalid:${r.r}`;
+  }
   return { old: r.s ?? null, st: r.s ? JSON.parse(r.s) : null, on: r.e === 1, keep: keepOf(r.k), site, to };
 }
 

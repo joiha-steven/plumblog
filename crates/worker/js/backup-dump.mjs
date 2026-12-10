@@ -77,7 +77,8 @@ async function page(ctx, tables, w, cur) {
  */
 async function sealed(st, text, body, last) {
   const to = recipient(st.seal);
-  if (!to) throw new Fatal("backup.failed", "backup_recipient is not a public key");
+  // Its own reason, so the system log names the key; the admin words it as a plain failure.
+  if (!to) throw new Fatal("backup.key_invalid", "backup_recipient is not a public key");
   const sc = { counts: { ...st.scan?.counts }, reconciled: st.scan?.reconciled ?? false };
   const tally = { statements: 0 };
   if (!sc.reconciled) sc.reconciled = scan(text, sc.counts, tally);

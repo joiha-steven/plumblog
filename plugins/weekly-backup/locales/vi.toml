@@ -1,6 +1,6 @@
 [meta]
 name = "Sao lưu hằng tuần"
-description = "Mỗi tuần một lần, lưu một bản sao toàn bộ cơ sở dữ liệu (bài viết, trang, cài đặt) vào kho lưu trữ của chính trang. Ảnh không nằm trong bản sao này."
+description = "Mỗi tuần một lần, lưu một bản sao toàn bộ cơ sở dữ liệu (bài viết, trang, cài đặt) vào kho lưu trữ của chính trang. Ảnh không nằm trong bản sao này. Khi có khoá sao lưu, các bản sao được mã hoá, và mất khoá đó thì không bao giờ đọc lại được."
 
 [options]
 keep = "Số bản sao lưu giữ lại"

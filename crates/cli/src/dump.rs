@@ -1155,8 +1155,9 @@ pub(crate) fn export(
     } else {
         run.line(key!("cli.backup.exporting"), &[("dir", dir.to_string())]);
     }
-    // A backup (not deploy's own copy) is sealed when the owner made a key.
-    let to = crate::backup::key::recipient(run).filter(|_| !deploy);
+    // Sealed when the owner made a key, deploy's own copy too; a broken key stops here rather
+    // than write the file plain.
+    let to = crate::backup::key::configured(run)?;
     let rel = format!(
         "{dir}/{stamp}-{}.sql{}",
         site.db_name,
@@ -1237,6 +1238,14 @@ pub(crate) fn export(
             ("rows", counts.iter().map(|c| c.1).sum::<u64>().to_string()),
         ],
     );
+    match to {
+        Some(k) => run.line(
+            key!("cli.backup.sealed"),
+            &[("fingerprint", k.fingerprint())],
+        ),
+        None if !deploy => run.line(key!("cli.backup.plain"), &[]),
+        None => {}
+    }
     Ok(rel)
 }
 

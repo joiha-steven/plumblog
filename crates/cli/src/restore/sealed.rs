@@ -10,6 +10,23 @@ use crate::text::{Code, Text};
 use plumblog_i18n::key;
 use std::io::Read;
 
+/// The private key text (from `PLUMBLOG_BACKUP_KEY`) never reaches a log or a panic message.
+impl std::fmt::Debug for Options {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Options")
+            .field("file", &self.file)
+            .field("yes", &self.yes)
+            .field("bundle", &self.bundle)
+            .field("build", &self.build)
+            .field("release", &self.release)
+            .field("allow_other_site", &self.allow_other_site)
+            .field("from_site_backup", &self.from_site_backup)
+            .field("key_file", &self.key_file)
+            .field("key_text", &self.key_text.as_ref().map(|_| "<hidden>"))
+            .finish()
+    }
+}
+
 /// The environment variable that may hold the key itself (for a scheduled restore check).
 pub const KEY_ENV: &str = "PLUMBLOG_BACKUP_KEY";
 

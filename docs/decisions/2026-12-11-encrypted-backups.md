@@ -49,8 +49,8 @@ fixture written by the Worker and read by the CLI, and the reverse, pins the for
 
 - Every part is encrypted before it is put; names end in `.sql.enc`.
 - The Worker cannot decrypt, so its end-of-run check changes: it still verifies each part's
-  size and SHA-256 (of the ciphertext) against the manifest, and the manifest records the
-  statement and row counts measured while the plaintext was written. `verified.ok` then means
+  size and SHA-256 (of the ciphertext) against the manifest, and checks the row counts measured
+  while the plaintext was written against the dump's trailer. `verified.ok` then means
   "what we wrote is what is stored, with the counts we saw", and says so in the manifest
   (`verified.scope: "stored"`; plain backups keep `"content"`).
 - The full proof (decrypt, replay into an empty database) stays on the owner's side:
@@ -77,8 +77,16 @@ read as before; an encrypted file with no key says exactly what to pass.
   triggers and need a migration; a push moving the content version costs one cache refresh.
 - The run keeps the key it started with (`seal` in the job state). A sealed part is scanned
   and encrypted in the run that writes it, so that run reads half as much (CPU budget).
-- Each part records `statements` (counted up to the reconcile line); restore of a weekly run
-  matches the key's fingerprint against the manifest before opening any part.
+- Each part records `statements` (counted up to the reconcile line) for a person reading the
+  manifest; nothing checks it. Each part's cipher tag proves its content, and the restore's own
+  row counts check the whole. Restore of a weekly run matches the key's fingerprint against the
+  manifest before opening any part.
+- The key row belongs to the live site: no copy carries it (`SKIP_ROWS` in the CLI and the
+  Worker, like the job's own state), and a restore deletes whatever an older dump brought and
+  puts the live row back, so an old copy never swaps in a rotated key or turns encryption off.
+- `blog deploy`'s own copy (before migrations, or `--export`) is sealed too. A broken key in
+  `site.local.toml` stops `blog backup` and `blog deploy`; a broken one on the site ends the
+  weekly run as `backup.key_invalid` in the system log (the admin shows a plain failure).
 
 ## Not covered (said in the guide, not hidden)
 
