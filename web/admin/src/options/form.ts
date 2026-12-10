@@ -436,11 +436,8 @@ function buildForm(o: FormOptions, make: Record<string, Make>): HTMLFormElement 
     };
     const ctl: Control & { row?: HTMLElement } = d.type === "toggle" ? toggle(d, id, changed) : (make[d.type] as Make)(d, id, def, changed);
     entry.ctl = ctl;
-    // A renamed option (`was`) shows the old key's value until saved; saving writes the new key.
-    const old = o.stored[d.key] === undefined ? d.was?.map((k) => o.stored[k]).find((v) => v !== undefined) : undefined;
-    const from = o.stored[d.key] ?? old;
-    ctl.set(from !== undefined ? normal(d, from) : def);
-    base[d.key] = old !== undefined ? def : ctl.get();
+    ctl.set(o.stored[d.key] !== undefined ? normal(d, o.stored[d.key]) : def);
+    base[d.key] = ctl.get();
     const help = d.help ? helpPair(id, d.label, { text: d.help }) : null;
     const desc = [help ? help.panel.id : "", ...(ctl.extras?.desc ?? []), `${id}-def`].filter(Boolean).join(" ");
     for (const el of ctl.targets) el.setAttribute("aria-describedby", desc);

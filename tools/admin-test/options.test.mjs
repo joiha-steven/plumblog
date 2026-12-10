@@ -285,17 +285,25 @@ test("Appearance: neighbours of one kind pair up two by two in declared order; a
   assert.equal(field("width").nextElementSibling, field("accent"));
 });
 
-test("Appearance: a renamed option (was) shows the old key's value and saving writes the new key", async () => {
+test("Appearance: a renamed option shows what the server resolved: the carried value as its own, an invalid old value as the default", async () => {
   const renamed = DECLS("spring", [opt("size", "number", { default: 55, min: 0, max: 120, step: 5, was: ["width"] })]);
-  const s = await mount("appearance", { decls: renamed, stored: { width: 20 } });
-  assert.equal(s.$("#app-size").value, "20", "the old key's value is the current one");
-  assert.equal(s.save().disabled, false, "it counts as unsaved: saving moves it to the new key");
-  await s.submit();
-  assert.deepEqual(s.writes().map((c) => [c.path.split("/").pop(), c.body.value]), [["size", 20]]);
-  const own = await mount("appearance", { decls: renamed, stored: { width: 20, size: 35 } });
-  assert.equal(own.$("#app-size").value, "35", "its own row wins over the old key");
-  const none = await mount("appearance", { decls: renamed, stored: {} });
-  assert.equal(none.$("#app-size").value, "55");
+  // The options answer already carries the validated old value under the new key (the page's own lookup).
+  const carried = await mount("appearance", { decls: renamed, stored: { size: 20 } });
+  assert.equal(carried.$("#app-size").value, "20");
+  assert.equal(carried.save().disabled, true, "nothing to save: the page already uses it");
+  const bar = () => carried.$("form .save-bar");
+  assert.equal(bar().hidden, true, "opening with a carried value is not an edit: no Save bar, no leave prompt");
+  assert.equal(carried.$("form").dispatchEvent(new win.Event("pb-leaving", { cancelable: true })), true, "a link goes");
+  // Discard puts back the value the page uses.
+  carried.type("#app-size", "35");
+  assert.equal(bar().hidden, false);
+  const discard = [...bar().querySelectorAll("button")].find((b) => b.textContent === "Discard");
+  discard.click();
+  await tick();
+  assert.equal(carried.$("#app-size").value, "20", "Discard keeps the carried value");
+  // An old value the new declaration refuses is not returned: the form shows the default, never a value the server would refuse.
+  const invalid = await mount("appearance", { decls: renamed, stored: { width: 999 } });
+  assert.equal(invalid.$("#app-size").value, "55");
 });
 
 test("Appearance: only changed keys are sent, with typed values", async () => {

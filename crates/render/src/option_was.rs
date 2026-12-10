@@ -77,8 +77,27 @@ pub(crate) fn claimed(decls: &BTreeMap<String, OptionDecl>, stored_key: &str) ->
 }
 
 /// For each declared option with no stored row of its own, the first old key that has a row
-/// is its candidate: validated like any stored value, else the default stays and one problem
-/// is reported. Writes into `out` (the resolved values) and `problems`.
+/// is its candidate: validated like any stored value. `Ok` is the value, `Err` the reason it
+/// failed (the default stays); the option key and the old key it came from ride along.
+fn candidates<'a>(
+    decls: &'a BTreeMap<String, OptionDecl>,
+    stored: &'a [(String, String)],
+) -> impl Iterator<Item = (&'a str, &'a str, Result<Json, String>)> {
+    let row = move |k: &str| stored.iter().find(|(s, _)| s == k).map(|(_, raw)| raw);
+    decls.iter().filter_map(move |(key, d)| {
+        if row(key).is_some() {
+            return None;
+        }
+        let (old, raw) = olds(d).iter().find_map(|o| row(o).map(|r| (o, r)))?;
+        let checked = serde_json::from_str::<Json>(raw)
+            .map_err(|e| format!("not JSON: {e}"))
+            .and_then(|v| check_value(d, &v));
+        Some((key.as_str(), old.as_str(), checked))
+    })
+}
+
+/// Lends each candidate to `out` (the resolved values); a refused one reports one problem
+/// and leaves the default.
 pub(crate) fn carry(
     decls: &BTreeMap<String, OptionDecl>,
     owner: &str,
@@ -86,25 +105,26 @@ pub(crate) fn carry(
     out: &mut BTreeMap<String, Json>,
     problems: &mut Vec<String>,
 ) {
-    let row = |k: &str| stored.iter().find(|(s, _)| s == k).map(|(_, raw)| raw);
-    for (key, d) in decls {
-        if row(key).is_some() {
-            continue;
-        }
-        let Some((old, raw)) = olds(d).iter().find_map(|o| row(o).map(|r| (o, r))) else {
-            continue;
-        };
-        let checked = serde_json::from_str::<Json>(raw)
-            .map_err(|e| format!("not JSON: {e}"))
-            .and_then(|v| check_value(d, &v));
+    for (key, old, checked) in candidates(decls, stored) {
         match checked {
             Ok(v) => {
-                out.insert(key.clone(), v);
+                out.insert(key.to_owned(), v);
             }
             Err(reason) => problems.push(format!(
                 "option.invalid owner={owner} key={key} reason=carried from {old}: {reason}; using the default"
             )),
         }
+    }
+}
+
+impl crate::options::Schema {
+    /// The carried values as rows (`key`, JSON) the way they would be stored: what the admin's
+    /// options answer adds, so its form shows what the page uses. A refused value adds nothing.
+    #[must_use]
+    pub fn carried(&self, stored: &[(String, String)]) -> Vec<(String, String)> {
+        candidates(&self.decls, stored)
+            .filter_map(|(key, _, checked)| Some((key.to_owned(), checked.ok()?.to_string())))
+            .collect()
     }
 }
 
@@ -133,6 +153,19 @@ mod tests {
 
     fn rows(r: &[(&str, &str)]) -> Vec<(String, String)> {
         r.iter().map(|(k, v)| ((*k).into(), (*v).into())).collect()
+    }
+
+    #[test]
+    fn carried_rows_are_what_the_page_uses_and_nothing_else() {
+        let sc = schema(RENAMED).unwrap();
+        assert_eq!(sc.carried(&rows(&[("width", "7")])), rows(&[("size", "7")]));
+        // The admin gets the value the page uses: invalid old value, or an own row, adds nothing.
+        assert!(sc.carried(&rows(&[("width", "70")])).is_empty());
+        assert!(
+            sc.carried(&rows(&[("width", "7"), ("size", "4")]))
+                .is_empty()
+        );
+        assert!(sc.carried(&rows(&[])).is_empty());
     }
 
     #[test]

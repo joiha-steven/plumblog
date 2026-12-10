@@ -522,6 +522,24 @@ impl Theme {
         schema.check_one(key, raw)
     }
 
+    /// The values a renamed option (`was`) takes from its old key, as rows to add to the stored
+    /// ones; empty for an unknown plugin or none to carry.
+    #[must_use]
+    pub fn carried_options(
+        &self,
+        plugin: Option<&str>,
+        stored: &[(String, String)],
+    ) -> Vec<(String, String)> {
+        let schema = match plugin {
+            None => &self.shared.schema,
+            Some(name) => match self.shared.plugins.iter().find(|p| p.name == name) {
+                Some(p) => &p.schema,
+                None => return Vec::new(),
+            },
+        };
+        schema.carried(stored)
+    }
+
     /// The `format` of bundled plugin `plugin`'s option `key`, if it declares one.
     #[must_use]
     pub fn plugin_option_format(&self, plugin: &str, key: &str) -> Option<Format> {

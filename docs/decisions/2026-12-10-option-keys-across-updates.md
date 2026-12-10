@@ -13,8 +13,11 @@ supplies the value, checked against the new declaration like any stored value.
   rollback finds every value as left: the old version, which has no `was`, reads the old key.
   Nothing is copied at activation either, so no setting is written from a package the owner has
   not yet seen working.
-- **Saving.** The admin shows the old value as the field's current one. Saving stores it under
-  the new key; nothing else changes. A row under the new key always wins over the old key.
+- **Same value everywhere.** `GET /api/v1/{themes,plugins}/<name>/options` adds a row under the new
+  key for each carried value (the same lookup, so the admin, the API and AI clients see what the
+  page uses). A value the new declaration refuses adds nothing: the form shows the default. The
+  form is not dirty on opening, and Discard keeps the carried value. Saving stores it under the
+  new key; a row under the new key always wins over the old key.
 - **What still falls back.** A dropped option's value is ignored and kept. A carried value that
   fails the new type or limits gives the default and one `option.invalid` line naming the old
   key. An old key named in a `was` is not reported as `option.unknown`.
