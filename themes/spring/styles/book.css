@@ -1,4 +1,11 @@
-/* BOOK: long-form reading. A printed page: warm paper (deep ink in the dark), serif text with old-style numerals, a title page for each post, a drop cap, a roman numeral over each section title, a table of contents for a home. Loaded after style.css; its type (Source Serif 4) comes from the Book font set (`[typography.styles.style.book]`). Rhythm: one unit, u, is the body line (--ty-line). Every vertical space is a multiple of u/2, so lines of different blocks sit on one grid and a heading is nearer its section than the text above it (3u above a chapter title, 1u below; 2u above h3, .5u below). */
+/* BOOK: long-form reading. A printed page: warm paper (deep ink in the dark),
+serif text with old-style numerals, a title page for each post,
+a drop cap, a roman numeral over each section title, a table of contents for a home.
+Loaded after style.css; its type (Source Serif 4) comes from the Book font set (`[typography.styles.style.book]`).
+Rhythm: one unit, u, is the body line (--ty-line).
+Every vertical space is a multiple of u/2, so
+lines of different blocks sit on one grid and a heading is nearer its section than the text above it
+(3u above a chapter title, 1u below; 2u above h3, .5u below). */
 :root {
   --u: var(--ty-line);
   --ty-gap: var(--u);
