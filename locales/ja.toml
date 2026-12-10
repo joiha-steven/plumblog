@@ -3242,6 +3242,7 @@ update_cannot_cancel = "アップデートは今はキャンセルできませ�
 update_cannot_rollback = "ロールバックするものがありません：新しいバージョンはデプロイされていません"
 update_probe_refused = "ヘルスチェックがこのアップデートの新しいバージョンに届きませんでした"
 update_rollback_first = "先に、失敗したアップデートをロールバックしてください"
+update_admin_disabled = "操作が拒否されました：管理画面からのアップデートは 設定 > アップデート でオフになっています"
 setup_secret_weak = "セットアップシークレットが弱すぎるため、オーナーを作成できませんでした"
 
 [admin.langs]
@@ -3389,6 +3390,12 @@ unsafe_report = "GitHubで報告する"
 err_cannot_cancel = "このアップデートは、データベースの変更がすでに始まっているため、今はキャンセルできません。代わりに続行してください。"
 err_cannot_rollback = "まだロールバックするものがありません：新しいバージョンはインストールされていません。"
 err_rollback_first = "先に、失敗したアップデートをロールバックするか、表示を消してください。"
+admin_label = "管理画面からのアップデートを許可"
+admin_hint = "アップデーターは Cloudflare のトークンを使って、このブログの実行中のコードを書き換えます。オンにするまではオフのままです。ターミナルから `blog update` でいつでも更新できます。"
+admin_off = "管理画面からのアップデートはオフです。ここで更新するにはスイッチをオンにするか、ターミナルで `blog update` を実行してください。"
+admin_on_toast = "管理画面からのアップデートをオンにしました"
+admin_off_toast = "管理画面からのアップデートをオフにしました"
+err_admin_disabled = "管理画面からのアップデートはオフです。上のスイッチをオンにして、もう一度お試しください。"
 token_rollback_first = "今はトークンを変更できません。先に、失敗したアップデートをロールバックしてください。すでにロールバックした場合は、次のアップデートが完了してから変更してください。"
 
 # The typography engine: refused declarations and readability warnings (crates/typography).

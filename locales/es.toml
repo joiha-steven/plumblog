@@ -3242,6 +3242,7 @@ update_cannot_cancel = "La actualización ya no se puede cancelar: empezó a mod
 update_cannot_rollback = "No hay nada que revertir: la nueva versión nunca se desplegó"
 update_probe_refused = "La comprobación de estado no llegó a la nueva versión de esta actualización"
 update_rollback_first = "Revierte primero la actualización fallida"
+update_admin_disabled = "Se rechazó un paso: las actualizaciones desde el panel están desactivadas en Ajustes > Actualización"
 setup_secret_weak = "El secreto de configuración es demasiado débil para crear al propietario"
 
 [admin.langs]
@@ -3389,6 +3390,12 @@ unsafe_report = "Notificarlo en GitHub"
 err_cannot_cancel = "Esta actualización ya no se puede cancelar, porque empezó a modificar la base de datos. Mejor continúala."
 err_cannot_rollback = "Todavía no hay nada que revertir: la nueva versión no se ha instalado."
 err_rollback_first = "Primero revierte la actualización fallida o bórrala."
+admin_label = "Permitir actualizaciones desde el panel"
+admin_hint = "El actualizador cambia el código en ejecución de este blog con tu token de Cloudflare. Está desactivado hasta que lo actives. Siempre puedes actualizar desde una terminal con `blog update`."
+admin_off = "Las actualizaciones desde el panel están desactivadas. Activa el interruptor para actualizar aquí, o ejecuta `blog update` en una terminal."
+admin_on_toast = "Actualizaciones desde el panel activadas"
+admin_off_toast = "Actualizaciones desde el panel desactivadas"
+err_admin_disabled = "Las actualizaciones desde el panel están desactivadas. Activa el interruptor de arriba e inténtalo de nuevo."
 token_rollback_first = "Ahora no se puede cambiar el token. Primero revierte la actualización fallida. Si ya lo hiciste, cámbialo cuando termine la próxima actualización."
 
 # The typography engine: refused declarations and readability warnings (crates/typography).

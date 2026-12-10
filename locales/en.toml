@@ -3244,6 +3244,7 @@ update_cannot_cancel = "The update can't be canceled now: it has started changin
 update_cannot_rollback = "There's nothing to roll back: the new version was never deployed"
 update_probe_refused = "The health check didn't reach the new version of this update"
 update_rollback_first = "Roll back the failed update first"
+update_admin_disabled = "A step was refused: updates from the admin are switched off in Settings > Update"
 setup_secret_weak = "The setup secret is too weak to create the owner"
 
 [admin.langs]
@@ -3391,6 +3392,12 @@ unsafe_report = "Report it on GitHub"
 err_cannot_cancel = "This update can't be canceled now, because it has started changing the database. Continue it instead."
 err_cannot_rollback = "There's nothing to roll back yet: the new version hasn't been installed."
 err_rollback_first = "Roll back or clear the failed update first."
+admin_label = "Allow updates from the admin"
+admin_hint = "The updater changes this blog's running code with your Cloudflare token. It stays off until you turn it on. You can always update from a terminal with `blog update` instead."
+admin_off = "Updates from the admin are off. Turn the switch on to update here, or run `blog update` in a terminal."
+admin_on_toast = "Updates from the admin are on"
+admin_off_toast = "Updates from the admin are off"
+err_admin_disabled = "Updates from the admin are off. Turn on the switch above and try again."
 token_rollback_first = "The token can't be changed right now. Roll back the failed update first. If you already did, change it after the next update finishes."
 
 # The typography engine: refused declarations and readability warnings (crates/typography).
