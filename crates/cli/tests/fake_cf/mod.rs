@@ -929,6 +929,11 @@ fn route_d1(
                     "not authorized to use sqlite_sequence: SQLITE_AUTH",
                 );
             }
+            if joins_reserved_pragma(&req.body) {
+                // Real D1 (drill 2026-12-10): a table-valued pragma over every sqlite_master row
+                // reaches D1's own `_cf_KV` table and the whole query dies.
+                return err(400, 7500, "not authorized: SQLITE_AUTH");
+            }
             let reply = d1_query(conn, &body);
             if let Some(i) = st
                 .after_query
@@ -942,6 +947,12 @@ fn route_d1(
         }
         _ => err(404, 7003, "Could not route to this path"),
     }
+}
+
+/// A query that feeds `sqlite_master` names to a table-valued pragma without leaving out D1's
+/// reserved `_cf_*` tables, which real D1 refuses with `SQLITE_AUTH`.
+fn joins_reserved_pragma(body: &str) -> bool {
+    body.contains("pragma_foreign_key_list(m.name)") && !body.contains("_cf")
 }
 
 pub fn md5_hex(bytes: &[u8]) -> String {
