@@ -47,7 +47,7 @@ export const KIND_GROUPS = [
       "user.changed",
     ],
   },
-  { id: "content", kinds: ["content.changed", "comment.created", "comment.moderated", "media.missing_sizes"] },
+  { id: "content", kinds: ["content.changed", "comment.created", "comment.moderated", "commenter.moderated", "media.missing_sizes"] },
   { id: "settings", kinds: ["settings.changed", "theme.changed", "plugin.changed", "plugin.disabled", "package.file_missing", "theme.engine_output_missing"] },
   { id: "system", kinds: ["system.deploy", "system.migration", "job.run"] },
   { id: "webhooks", kinds: ["webhook.delivery"] },

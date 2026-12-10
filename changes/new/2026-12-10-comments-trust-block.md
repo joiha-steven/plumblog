@@ -1,0 +1,1 @@
+- Comments: you can trust or block a browser from the moderation queue, and choose to approve or mark as spam its waiting comments in the same step. The Comments switch moved to Settings > Comments.

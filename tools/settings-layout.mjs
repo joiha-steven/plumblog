@@ -223,7 +223,8 @@ async function usageHold(browser, w2) {
 /** The line under a field whose details sit behind its "?" stays one line, at the narrowest half and on a phone, in
  * the longest languages (docs/design.md, "Admin settings layout": one short line, the rest in the help). */
 const SHORT = [
-  ["/admin/settings", null, ["site_icon", "site_image", "site_timezone", "site_comments", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan", "anonymity"].map((k) => `#set-${k}-hint`)],
+  ["/admin/settings", null, ["site_icon", "site_image", "site_timezone", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan", "anonymity"].map((k) => `#set-${k}-hint`)],
+  ["/admin/settings/comments", null, ["#set-site_comments-hint"]],
   ["/admin/settings/redirects", ADD, ["#rd-from-hint"]],
 ];
 async function shortHints(browser, w2) {

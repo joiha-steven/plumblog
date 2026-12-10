@@ -5,8 +5,9 @@ use plumblog_model::{CommentId, PostId, Result};
 
 use super::{MemoryStore, invalid, next_seq, not_found};
 use crate::{
-    Comment, CommentCounts, CommentStatus, CommentStore, Commenter, CommenterId, CommenterStatus,
-    NewComment, NewCommenter, QueuedComment, THREAD_REPLIES_MAX, ThreadsPage, page_len,
+    BROWSER_BULK_MAX, Comment, CommentCounts, CommentStatus, CommentStore, Commenter, CommenterId,
+    CommenterStatus, NewComment, NewCommenter, QueuedComment, THREAD_REPLIES_MAX, ThreadsPage,
+    page_len,
 };
 
 #[expect(
@@ -344,6 +345,51 @@ impl CommentStore for MemoryStore {
                 .ok_or_else(|| not_found("commenter", id.0))?
                 .status = status;
             Ok(())
+        })
+    }
+
+    async fn commenter(&self, id: CommenterId) -> Result<Commenter> {
+        self.read(|s| {
+            s.commenters
+                .get(&id)
+                .cloned()
+                .ok_or_else(|| not_found("commenter", id.0))
+        })
+    }
+
+    async fn count_pending_of(&self, id: CommenterId) -> Result<u32> {
+        let cap = usize::try_from(BROWSER_BULK_MAX).unwrap_or(usize::MAX) + 1;
+        self.read(|s| {
+            let n = s
+                .comments
+                .values()
+                .filter(|c| c.links.commenter_id == Some(id) && c.status == CommentStatus::Pending)
+                .take(cap)
+                .count();
+            Ok(u32::try_from(n).unwrap_or(u32::MAX))
+        })
+    }
+
+    async fn move_pending_of(&self, id: CommenterId, to: CommentStatus, limit: u32) -> Result<u32> {
+        self.write(|s| {
+            let mut mine: Vec<(i64, CommentId)> = s
+                .comments
+                .values()
+                .filter(|c| c.links.commenter_id == Some(id) && c.status == CommentStatus::Pending)
+                .map(|c| (c.created_at, c.id))
+                .collect();
+            mine.sort_unstable();
+            mine.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            for (_, cid) in &mine {
+                if let Some(c) = s.comments.get_mut(cid) {
+                    c.status = to;
+                    c.edit_locked |= to == CommentStatus::Approved;
+                }
+            }
+            if to == CommentStatus::Approved && !mine.is_empty() {
+                s.bump();
+            }
+            Ok(u32::try_from(mine.len()).unwrap_or(u32::MAX))
         })
     }
 
