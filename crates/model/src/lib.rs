@@ -272,6 +272,12 @@ stable_codes! {
         // check that failed): its objects were deleted and it tries again the next day. The
         // system log entry says why (crates/worker/js/backup-run.mjs).
         BackupFailed => "backup.failed",
+        // A nightly statistics job failed (system log only): the rollup of finished days or the
+        // cleanup of old visitor salts. Today's numbers are live; the job tries again.
+        StatsJobFailed => "stats.job_failed",
+        // The daily check for theme updates failed (system log only): a database or R2 error, or
+        // a theme's update index that could not be fetched. Nothing is installed or changed.
+        PackageUpdatesFailed => "package_updates.failed",
     }
 }
 
@@ -723,6 +729,8 @@ mod tests {
         (ErrorCode::SetupSecretWeak, "setup.secret_weak"),
         (ErrorCode::SectionLimit, "section.limit_reached"),
         (ErrorCode::BackupFailed, "backup.failed"),
+        (ErrorCode::StatsJobFailed, "stats.job_failed"),
+        (ErrorCode::PackageUpdatesFailed, "package_updates.failed"),
     ];
 
     #[test]
