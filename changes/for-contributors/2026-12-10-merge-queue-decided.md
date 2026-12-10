@@ -1,0 +1,1 @@
+- The merge-queue decision is closed: the owner kept the status quo (no queue, no strict protection), and `docs/decisions/2026-12-09-merge-queue.md` now has the "main is red" playbook.

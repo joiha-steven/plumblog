@@ -1,6 +1,8 @@
 # A merge queue so only a tested tree lands on main (issue #602)
 
-Status: recommendation; the owner decides. Nothing in settings is changed by this PR.
+Status: Accepted
+
+Decided 2026-12-09 by the owner: **status quo** (option 3). No merge queue and no strict protection; settings stay as they are (`check` and `fresh` required, strict off). The options below are kept as the record, and as the way back if main breaks often.
 
 Context: `check` tests a PR merged with the main it started from; `fresh` re-runs only text and
 path rules. Two PRs green alone can break main together (#586 and #582, fixed by #591).
@@ -43,5 +45,14 @@ Settings (the owner applies them; the workflows already answer `merge_group`, ha
   "required_status_checks":[{"context":"check"},{"context":"fresh"}]}}]}`.
   Roll back: `gh api repos/ORG/plumblog/rulesets` for the id, then `gh api -X DELETE repos/ORG/plumblog/rulesets/<id>`.
   Keep the classic protection.
+
+## Playbook: main is red
+
+Two PRs green alone can break main together. Because the owner kept the status quo, the answer is a fast fix, not a gate:
+
+1. Open one PR titled `Main red: <what>` the moment a run on `main` fails, and tell the PM. It fixes only the failure.
+2. Fix the cause: trim the text, repair the test, or revert the change that tipped it. Never raise a cap or limit to get green (a size cap moves only with a `budgets/` file and a `# why:` line when the growth is wanted, not to hide a break).
+3. Every open PR goes green again by merging `main` in (never rebase or force-push); a clean merge needs no new review.
+4. If the break came from two PRs together, say which, so the next one checks for the overlap (`fresh` only re-runs text and path rules).
 
 Skills `land-pr` and `pm-review` describe both flows.
