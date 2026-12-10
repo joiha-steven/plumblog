@@ -274,6 +274,16 @@ stable_codes! {
         // The daily check for theme updates failed (system log only): a database or R2 error, or
         // a theme's update index that could not be fetched. Nothing is installed or changed.
         PackageUpdatesFailed => "package_updates.failed",
+        // An update install found no update for the version in place: the daily check has none
+        // cached, or it was found for a version that is no longer the active one. Nothing changed.
+        PackageNoUpdate => "package.no_update",
+        // An update install of a package with no pinned key: the owner must accept an unsigned
+        // update first (`accept_unsigned`). Nothing was fetched or changed.
+        PackageUpdateUnsigned => "package.update_unsigned",
+        // An update install could not download the zip from the address the daily check
+        // accepted: refused there (`reason`: a status, a redirect to a refused address, a
+        // timeout). Nothing was stored.
+        PackageDownloadFailed => "package.download_failed",
     }
 }
 
@@ -726,6 +736,9 @@ mod tests {
         (ErrorCode::SectionLimit, "section.limit_reached"),
         (ErrorCode::StatsJobFailed, "stats.job_failed"),
         (ErrorCode::PackageUpdatesFailed, "package_updates.failed"),
+        (ErrorCode::PackageNoUpdate, "package.no_update"),
+        (ErrorCode::PackageUpdateUnsigned, "package.update_unsigned"),
+        (ErrorCode::PackageDownloadFailed, "package.download_failed"),
     ];
 
     #[test]

@@ -25,6 +25,8 @@ address for the theme's update list at most once a day. The request is a plain G
 generic `User-Agent` and nothing about your blog: no cookie, `Referer` or `Origin`. Cloudflare still
 adds the same `CF-Worker` header naming your domain, so the theme's publisher can see it. Anonymity
 mode turns this check off. Nothing is installed by it; the admin only shows that an update exists.
+When you press Update in the admin, your blog downloads that update's zip from the address the list
+named, the same kind of plain GET.
 
 ## Downloading a release
 
