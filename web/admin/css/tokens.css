@@ -23,7 +23,7 @@
   --ls-display: -.018em; --ls-write-title: -.016em; --lh-read: 1.7;
   --type-story: var(--read-weight) 17px/var(--lh-read) var(--read);
   --type-story-title: var(--fw-title) 1.6em/var(--lh-tight) var(--read);
-  --type-write-title: var(--fw-title) 1.5em/1.25 var(--read);
+  --type-write-title: var(--fw-title) 1.5em/round(1.25em,1px) var(--read);
   /* Text roles: every piece of text uses one of these, never its own size. */
   --type-display: var(--fw-semibold) var(--fs-20)/var(--lh-tight) var(--ui);
   --type-page: var(--fw-semibold) var(--fs-16)/var(--lh-tight) var(--ui);
@@ -240,3 +240,4 @@
   --signal-ring: inset 0 0 0 1px var(--signal);
   --glass-ring: inset 0 0 0 1px var(--lb-rim);
 }
+@supports not (line-height: round(1em, 1px)) { :root { --type-write-title: var(--fw-title) 1.5em/1.25 var(--read); } }
