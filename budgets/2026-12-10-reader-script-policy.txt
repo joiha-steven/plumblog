@@ -1,2 +1,4 @@
-# why: reader pages get a script policy built from their own markup (`pages/script_policy.rs`): a small HTML tag scanner, a SHA-256 of each inline script, the policy string, the carrier header into the Cache API and the R2 copy, and the plugin-hosts comment in the renderer. Not dead code; no finer split because wasm-opt strips symbol names. CI measured 4,316,998 B raw (gzip 1,672,683, within its cap) on a merge with main.
-wasm-raw 16417
+# why: reader pages get a script policy built from their own markup (`pages/script_policy.rs`): a small HTML tag scanner, a SHA-256 of each inline script, the policy string, the carrier header into the Cache API and the R2 copy, the untrusted-text marks and the plugin-hosts comment in the renderer. Not dead code; no finer split because wasm-opt strips symbol names. CI run 48566235389 (head b118cfe2, merge with main) measured 4,320,991 B raw and 1,674,405 B gzip. entry.mjs: the script-policy header joins the CSP in `secure()` and rides on 304s, the R2 hit and the Cache API hit: 4,986 -> 5,092 B gzip measured locally the way scripts/check does (+106).
+wasm-gzip 7847
+wasm-raw 17973
+entry 109
