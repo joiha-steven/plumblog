@@ -65,7 +65,7 @@ export class Fatal extends Error {
   }
 }
 
-const READ =
+export const READ =
   `SELECT (SELECT value_json FROM settings WHERE key = '${KEY}') s, (SELECT enabled FROM plugins WHERE id = '${PLUGIN}') e, ` +
   `(SELECT value_json FROM extension_options WHERE owner_kind = 'plugin' AND owner_id = '${PLUGIN}' AND key = 'keep') k, ` +
   "(SELECT value_json FROM settings WHERE key = 'site_id') id";
