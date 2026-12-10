@@ -10,35 +10,35 @@ release and is never backed up. Run commands in the site's folder (`blog guide s
 - **Time Travel**: D1 can return to any minute of the last 7 days (free plan). Every
   `blog deploy` and `blog backup` records a bookmark in `site.local.toml`.
 - **SQL dumps**: `blog` reads the database page by page into `backups/<utc>-<database>.sql`
-  (mode 0600, ignored by git); Cloudflare's own export refuses a database with a search index,
-  which every blog has. The site stays up, but each row read counts against D1's daily limit
-  (5 million, free plan). The file opens with the bookmark taken just before and ends with the
-  rows per table. `blog deploy` writes one when migrations are pending, or with `--export`.
-- **`blog backup`**: a dump without deploying, plus every media file (pictures with their sizes,
-  PDF, Office, ZIP, text, video) from R2 to `backups/media/<r2 key>`, installed themes to `backups/packages/`. Long rows go in pieces under
-  D1's 100,000-byte statement limit; a row added during the copy brings the rows it points to.
+  (mode 0600, ignored by git); Cloudflare's own export refuses a database with a search index.
+  The site stays up, but each row read counts against D1's daily limit (5 million, free plan).
+  The file opens with the bookmark taken just before and ends with the rows per table.
+  `blog deploy` writes one when migrations are pending, or with `--export`.
+- **`blog backup`**: a dump without deploying, plus every media file from R2 to
+  `backups/media/<r2 key>` and installed themes to `backups/packages/`.
 
 ```sh
 blog backup
 ```
 
-`--no-media` copies only the database (no media, no themes); `--out <dir>` picks another folder. Media comes 6 files
-at a time and resumes: `backups/media/manifest.json` has each file's size and SHA-256, so a re-run
-fetches only what is missing or changed. A file that fails the size the database records, or R2's
-checksum, is not saved; the run goes on and exits 1 (`backup.incomplete`) with a list: run it
-again. A file not in R2 (`backup.object_missing`) also exits 1; if all are missing, check the
-token's R2 permission (`blog guide token`) or the bucket. Each run records itself as the site's
-`last_backup` setting (`at`, `database`, `media` counts or null, `complete`) and in
-`site.local.toml`; only `blog backup` writes it.
+`--no-media` copies only the database; `--out <dir>` picks another folder. Media resumes:
+`backups/media/manifest.json` has each file's size and SHA-256, so a re-run fetches only what is
+missing or changed. A file that fails its size or R2's checksum, or is not in R2, is not saved; the
+run exits 1 (`backup.incomplete`, `backup.object_missing`) with a list: run it again (all missing:
+check the token's R2 permission, `blog guide token`). Each run is recorded as `last_backup`.
 
-Copy `backups/` off this machine and keep it private: it holds password hashes and drafts.
-Moving to another account or domain starts with a backup: `blog guide move`.
+Copy `backups/` off this machine and keep it private (password hashes, drafts). Moving: `blog guide move`.
+
+## On the site itself
+
+Plugin `weekly-backup` (Settings > Plugins) copies the database (not media) into the site's R2 once
+a week, a bit every 10 minutes: 1 to 4 days at 15,000 posts (free plan). Each table is as of its own
+moment; rows pointing to one added later are dropped: consistent, but may miss edits made meanwhile.
 
 ## Schedule it
 
-Weekly suits most blogs; Time Travel covers the days between. Use absolute paths for the folder and
-for `blog` (the folder's own file, or `command -v blog` when built from source). Exit code 1 is an
-incomplete copy: read the log, run again. Linux, or a Mac that stays awake: `crontab -e`, then add:
+Weekly suits most blogs; Time Travel covers the days between. Use absolute paths (`command -v blog`);
+exit code 1 is an incomplete copy: run again. Linux, or a Mac that stays awake: `crontab -e`, add:
 
 ```sh
 0 3 * * 0 cd /path/to/site && /path/to/blog backup >> backups/cron.log 2>&1

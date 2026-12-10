@@ -45,7 +45,7 @@ UPDATE_JS_GZIP_BUDGET_BYTES=12240 # base; growth goes in budgets/ (key update-js
 # The guides MCP serves (guides-*.mjs, the sum): parsed only on an MCP resource call.
 GUIDES_JS_GZIP_BUDGET_BYTES=42000 # base; growth goes in budgets/ (key guides-js). History: 41,362 B measured when the guide text left the wasm (decision 2026-12-08-mcp-guides-lazy-module)
 # The weekly backup job (backup-*.mjs, the sum): parsed only by a cron run its gate names.
-BACKUP_JS_GZIP_BUDGET_BYTES=11850 # base; growth goes in budgets/ (key backup-js). History: 11,805 B measured when the job shipped (decision 2026-12-10-weekly-backup)
+BACKUP_JS_GZIP_BUDGET_BYTES=11900 # base; growth goes in budgets/ (key backup-js). History: 11,869 B measured when the job shipped (decision 2026-12-10-weekly-backup)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
