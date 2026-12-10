@@ -1658,6 +1658,9 @@ fix = "このシートの`:root`にある`--c-{fg}`または`--c-{bg}`（スタ�
 what = "スタイルの色`--c-{name}`は16進数の色でも、2色の`light-dark()`でもないため、コントラストを確認できません。"
 fix = "`:root`に`--c-{name}: light-dark(#rrggbb, #rrggbb)`と書いてください。混ぜた色や計算した色はパレットではなくルールに書きます。"
 
+[cli.finding.theme_readability]
+fix = "theme.toml の {table} にある `size`、`leading`、`measure` を、上に示した範囲内に収めてください。"
+
 [cli.finding.theme_css_size]
 what = "スタイルシートの圧縮後のサイズは{size} KBで、上限は{max} KBです。"
 fix = "使われていないルールを削除するか、ほとんどの読者に必要ないスタイルを、オプションで選ぶスタイルファイルに移してください。"
