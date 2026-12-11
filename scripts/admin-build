@@ -303,6 +303,13 @@ for f in "$out"/i18n/*.js; do
   s=$(gz "$f"); [ "$s" -le "$text_size" ] || text_size=$s
   echo "admin-build:   text core $(basename "$f") gzip = $s bytes"
 done
+# The frame's text (admin.rs AREA_KEYS "frame") is on the editor's first-paint path: one TCP window, or Lighthouse mobile
+# pays a round trip for it (#229). Every language's file is held to the cap, the largest counts.
+cap FRAME_TEXT_BUDGET frame-text 1400
+for f in "$out"/i18n/*/frame-*.js; do
+  [ -e "$f" ] || continue
+  check_size "$f" "$FRAME_TEXT_BUDGET" "frame text" frame-text "$FRAME_TEXT_BUDGET_TXT"
+done
 for f in "$out"/i18n/*/*.js; do
   [ -e "$f" ] || continue
   check_size "$f" "$CHUNK_JS_BUDGET" "text area $(basename "$(dirname "$f")")/" chunk
@@ -440,9 +447,14 @@ editor_files=$(node -e '
 editor_size=0
 for f in $editor_files; do editor_size=$((editor_size + $(gz "$f"))); done
 editor_text=0
-for f in "$out"/i18n/*/editor-*.js; do
-  [ -e "$f" ] || continue
-  s=$(gz "$f"); [ "$s" -le "$editor_text" ] || editor_text=$s
+# One language's editor text: the editor area and the frame area it still loads (the frame's keys left the editor area, #229).
+for d in "$out"/i18n/*/; do
+  s=0
+  for f in "$d"editor-*.js "$d"frame-*.js; do
+    [ -e "$f" ] || continue
+    s=$((s + $(gz "$f")))
+  done
+  [ "$s" -le "$editor_text" ] || editor_text=$s
 done
 css_size=$(gz "$out/app.css")
 load_size=$((shell_size + editor_size + css_size + editor_text))

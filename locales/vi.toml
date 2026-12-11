@@ -793,6 +793,10 @@ about = "Công cụ cho bài viết"
 rerender_about = "Dựng lại mọi bài từ Markdown của nó bằng bộ dựng của bản này, sau một lần cập nhật làm đổi cách bài hiển thị. Chỉ ghi những bài mà trang sẽ khác đi; ngày sửa, lịch sử, feed và webhook giữ nguyên. Dừng giữa chừng rồi chạy lại vẫn an toàn"
 dry_run_help = "Chỉ đếm số bài sẽ đổi, không ghi gì"
 
+[cli.rerender_hint]
+stale = "{count} trong {read} bài đã lưu được kiểm tra sẽ hiển thị khác với bản này. Chạy `blog posts rerender` để cập nhật chúng; lệnh không đổi ngày sửa."
+check_failed = "Không kiểm tra được các bài đã lưu có cần cập nhật không: {detail}. Sau khi nâng cấp, chạy `blog posts rerender --dry-run` để xem."
+
 [cli.posts_rerender]
 batch = "Đã đọc {read} bài, đợt này có {changed} bài cần cập nhật."
 dry_run = "Chạy thử: {count} trên {read} bài sẽ đổi. Chưa ghi gì."
@@ -894,6 +898,7 @@ from_help = "Thư mục sao lưu để đọc ảnh, dùng với --media (mặc 
 from_value = "THƯ_MỤC"
 from_site_backup_help = "Khôi phục từ bản sao của plugin sao lưu hằng tuần trong kho media thay vì từ tệp: lần chạy xong mới nhất, hoặc lần chạy được nêu tên (YYYYMMDDTHHMMSSZ). Bản sao được kiểm tra và lưu vào backups/ trước"
 from_site_backup_value = "LẦN_CHẠY"
+media_flags_unused = "--bundle và --build không dùng với --media: đưa ảnh và tệp về không chạy migration nào nên không có gói để đọc. Tiếp tục mà không dùng chúng."
 media_start = "Đang đối chiếu ảnh trong {dir}/media/ với cơ sở dữ liệu"
 media_plan = "Kế hoạch cho ảnh: {ready} tệp ({bytes} byte) có trong bản sao lưu và đã kiểm tra; {missing} tệp không có trong bản sao lưu; {failed} tệp lỗi."
 media_unlisted = "{count} tệp trong bản sao lưu không được cơ sở dữ liệu ghi tên; chúng được để nguyên."
@@ -921,6 +926,7 @@ plan_replace = "Khôi phục sẽ xoá mọi bảng của cơ sở dữ liệu {
 plan_pending = "Sau khi nạp, các migration này sẽ chạy lại cho khớp với mã: {list}"
 plan_no_pending = "Sau khi nạp không cần chạy migration nào."
 other_site_allowed = "Lưu ý: {path} là bản sao lưu của một blog khác (mã blog của nó là {theirs}, của blog này là {ours}). Vẫn khôi phục (--allow-other-site): bài viết, người dùng và cài đặt của nó, kể cả địa chỉ trang, sẽ thay cho của blog này."
+other_site_next = "Cơ sở dữ liệu giờ mang id và địa chỉ của trang kia. Để thư mục này và trang này khớp lại, chạy `{command}`, rồi đăng nhập lại và tạo token API mới."
 bookmark = "Mốc Time Travel ngay trước khi khôi phục: {bookmark} (đã lưu trong site.local.toml)."
 undo = "Muốn huỷ lần khôi phục này (trong vòng 7 ngày): `{command}`"
 cancels = "Khôi phục sẽ huỷ các truy vấn đang chạy trên cơ sở dữ liệu, và blog có thể báo lỗi cho tới khi xong."
@@ -1282,6 +1288,8 @@ host_twice = 'Tên miền "{host}" được liệt kê hai lần.'
 hosts_too_many = "capabilities.hosts liệt kê {count} tên miền; tối đa {max}."
 needs_bindings = "Plugin cần các liên kết Worker ({bindings}), tức là cần mã chạy trên máy chủ; hãy đưa nó vào bản dựng sẵn."
 host_undeclared = "{path}: nhắc đến tên miền {host}, nhưng tên miền này không có trong [capabilities] hosts của plugin.toml."
+inline_scripts_undeclared = "{path}: có {count} script nội tuyến; cả gói có {total} và khai báo {declared} trong [capabilities] inline_scripts."
+inline_scripts_invalid = "[capabilities] inline_scripts phải là một số nguyên, ví dụ 1."
 name_bundled = 'Tên "{name}" thuộc về một plugin dựng sẵn; hãy chọn tên khác.'
 file_missing = "Thiếu {path}."
 api_malformed = "{file}: api phải có min và max, là số nguyên từ 1; nhận được {got}."
@@ -1779,6 +1787,10 @@ fix = "Thêm nó vào [capabilities] hosts trong plugin.toml (hosts = [\"{host}\
 what = "Plugin này không thể cài dưới dạng gói: nó cần Worker binding."
 fix = "`requires` nghĩa là có mã chạy trên máy chủ, mà gói thì không bao giờ mang mã đó. Plugin vẫn có thể được đóng sẵn cùng blog."
 
+[cli.finding.package_inline_script]
+what = "{file} in {count} đoạn script nội tuyến; cả gói in {total} đoạn và khai báo {declared}."
+fix = "Trang đọc cho phép mọi script nội tuyến mà gói in ra, nên hãy khai báo số lượng: `[capabilities] inline_scripts = {total}` trong tệp khai báo. Hoặc chuyển mã sang một tệp trong `assets/`, không cần khai báo."
+
 [cli.finding.package]
 id_missing = "Thiếu `id`."
 id_type = "`id` phải là chữ dạng \"jane/spring\", đang là {got}."
@@ -1804,6 +1816,7 @@ update_url_control = "`update_url` không được chứa khoảng trắng hay k
 update_url_fragment = "`update_url` không được chứa #phần-neo: \"{got}\"."
 update_url_length = "`update_url` dài quá 512 ký tự."
 host_invalid = "`[capabilities] hosts` không hợp lệ: {detail}."
+inline_scripts_invalid = "`[capabilities] inline_scripts` phải là số nguyên từ 0, ví dụ 1; hiện là {got}."
 
 [cli.guide_token]
 title = "# API token Cloudflare"
@@ -2136,6 +2149,22 @@ remove_hint = "Phiên bản này sẽ bị xoá khỏi blog. Sau này bạn có 
 remove_yes = "Gỡ bỏ"
 removed = "Đã gỡ bỏ {id} {version}."
 in_use = "Phiên bản này đang được dùng hoặc đang giữ để quay lại nên chưa gỡ được. Tải lại trang để xem danh sách hiện tại."
+update_to = "Cập nhật lên {version}"
+update_q = "Cập nhật {id} lên {version}?"
+update_size = "Dung lượng tải về: {size}"
+update_news = "Có gì mới"
+update_news_none = "Tác giả không ghi thay đổi gì."
+update_hint = "Phiên bản bạn đang có vẫn được giữ, nên có thể quay lại chỉ với một cú bấm."
+update_unsigned = "Gói này chưa được ký, nên không có gì chứng minh bản cập nhật đến từ cùng tác giả. Chỉ cập nhật khi bạn tin nguồn của nó."
+update_yes = "Cập nhật"
+update_anyway = "Vẫn cập nhật"
+updated = "Đã cập nhật {id} lên {version}."
+update_err_none = "Phiên bản này không còn bản cập nhật nữa. Tải lại trang để xem danh sách hiện tại."
+update_err_key = "Bản cập nhật này không được ký bằng cùng khoá với phiên bản bạn đang có, nên đã bị từ chối. Chưa có gì thay đổi."
+update_err_hash = "Tệp tải về không khớp với bản tác giả đã công bố, nên đã bị từ chối. Chưa có gì thay đổi."
+update_err_size = "Tệp tải về không đúng dung lượng tác giả đã công bố, nên đã bị từ chối. Chưa có gì thay đổi."
+update_err_invalid = "Bản cập nhật không phải gói mà blog này cài được, nên đã bị từ chối. Chưa có gì thay đổi."
+update_err_download = "Không tải được bản cập nhật từ trang của tác giả. Hãy thử lại sau. Chưa có gì thay đổi."
 [admin.status]
 draft = "Bản nháp"
 scheduled = "Đã hẹn giờ"
@@ -3170,6 +3199,9 @@ package_invalid = "Đã từ chối một bản tải lên giao diện hoặc ti
 package_incomplete = "Đã từ chối một bản tải lên giao diện: còn tệp chưa được tải lên"
 package_key_changed = "Đã từ chối một bản tải lên giao diện: bản trước được ký bằng khoá khác, hoặc bản này chưa ký"
 package_in_use = "Chưa gỡ bỏ một phiên bản giao diện hoặc tiện ích: nó đang được dùng hoặc được giữ để quay lại"
+package_no_update = "Một bản cập nhật bị từ chối: không có bản cập nhật cho phiên bản đang dùng"
+package_update_unsigned = "Một bản cập nhật chờ chủ blog đồng ý: gói chưa được ký"
+package_download_failed = "Một bản cập nhật bị từ chối: không tải được tệp của nó"
 settings_languages_over_budget = "Một thay đổi ngôn ngữ của blog bị từ chối: nó sẽ vượt giới hạn ghi trong ngày của một token hay tài khoản"
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của blog bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
 settings_languages_over_save = "Một thay đổi ngôn ngữ của blog bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"

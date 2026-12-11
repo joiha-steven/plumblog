@@ -68,9 +68,12 @@ export function failed(err: ApiError, retry: () => void): HTMLElement {
   );
 }
 
+/** One console line for an error nobody sees on screen, in the shell so the editor frame (one TCP window) does not repeat the call's text. */
+export const logError = (what: string, e: unknown): void => console.error(`admin: ${what}`, e);
+
 /** A lazy chunk that did not load (offline, or a deploy renamed it). Logged; online, a retry reloads the page, since the old name is gone for good. */
 export function chunkFailed(what: string, e: unknown, retry: () => void, offline: () => boolean): HTMLElement {
-  console.error(`admin: ${what} failed to load`, e);
+  logError(`${what} failed to load`, e);
   return failed({ code: "network", status: 0 }, offline() ? retry : () => location.reload());
 }
 

@@ -1,0 +1,2 @@
+# why: one sentence in guides/restore.md (--bundle and --build accepted with --media); CI measured 45611 against cap 45585 (+26 B) on a merge with main dbdf933c.
+guides-js 29

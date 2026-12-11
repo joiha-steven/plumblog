@@ -1,0 +1,346 @@
+//! `POST /api/v1/packages/update`: installs the update the daily check found for a package
+//! (decision 2026-12-10-package-update-install). The body names only the package (`kind`, `id`,
+//! `accept_unsigned`): the zip's address, SHA-256 and size come from the check's cache, and the
+//! zip goes through the same path as an uploaded one (`zip_open`: offer, signature and key pin;
+//! [`super::packages::checked`]: the load; `zip_post`: the row), so nothing is written before
+//! every check passes. Its body is streamed from the publisher to the packages module unread
+//! by the wasm. The installed version then replaces the one it updates (`update_finish`), which
+//! becomes `previous`: a rollback is one click.
+
+use plumblog_model::api::ANONYMITY_SETTING;
+use plumblog_model::package::Version;
+use plumblog_model::package_index::{Offer, RawOffer, check};
+use plumblog_model::package_store::{MAX_FILE_BYTES, PackageKind};
+use plumblog_model::{Error, ErrorCode, Permission, Result};
+use plumblog_render::THEME_API;
+use plumblog_store::{SettingsStore, anonymity};
+use worker::js_sys::{Object, Uint8Array};
+use worker::wasm_bindgen::JsValue;
+
+use super::Input;
+use super::packages::{checked, module, set};
+use crate::api::{Ctx, Principal, Reply};
+use crate::d1::ThemeRow;
+use crate::lazy_js;
+use crate::package_updates::fetch::{Budget, FetchError, MAX_REDIRECTS, Wire, open_capped};
+use crate::package_updates::plan;
+
+/// What the module's `update_plan` answered, checked here.
+struct Plan {
+    from: String,
+    offer: Offer,
+    pinned: bool,
+}
+
+fn no_update(detail: impl Into<String>) -> Error {
+    Error::new(ErrorCode::PackageNoUpdate, detail)
+}
+
+fn with_reason(code: ErrorCode, detail: &str, reason: &str) -> Error {
+    Error::new(code, detail).with_extra("reason", serde_json::Value::from(reason).to_string())
+}
+
+fn text(out: &JsValue, name: &str) -> Option<String> {
+    lazy_js::field(out, name).as_string()
+}
+
+fn number(out: &JsValue, name: &str) -> Option<f64> {
+    lazy_js::field(out, name).as_f64()
+}
+
+/// The version an update replaces, from the id's rows as the daily check picks it: the active
+/// version, else the newest installed one.
+fn in_place(id: &str, rows: &JsValue) -> Option<String> {
+    let rows: Vec<ThemeRow> = worker::js_sys::Array::from(rows)
+        .iter()
+        .filter_map(|r| {
+            Some((
+                id.to_owned(),
+                text(&r, "version")?,
+                text(&r, "hash")?,
+                text(&r, "status")?,
+            ))
+        })
+        .collect();
+    plan::heads(&rows).into_iter().next().map(|h| h.version)
+}
+
+/// The cached offer, held to the rules the daily check applied: found for the version in place
+/// (`now`), strictly newer than it (a stale cache can never downgrade), at an address
+/// `check_update_url` accepts, with a sha256 and a size under the cap.
+fn offer_for(id: &str, from: &str, now: Option<&str>, raw: &RawOffer) -> Result<Offer> {
+    if now != Some(from) {
+        return Err(no_update(format!(
+            "{id}: the update was found for {from}, and {} is in place now; nothing changed",
+            now.unwrap_or_default()
+        )));
+    }
+    let active = Version::parse(from).map_err(|_| no_update(format!("{id}@{from}: not semver")))?;
+    check(raw, &active, THEME_API)
+        .map_err(|why| no_update(format!("{id}: the cached offer fails `{}`", why.code())))
+}
+
+/// The module's plan for `id`, checked by [`offer_for`].
+fn plan_of(id: &str, out: &JsValue) -> Result<Plan> {
+    let from = text(out, "from").unwrap_or_default();
+    let now = in_place(id, &lazy_js::field(out, "rows"));
+    let u = lazy_js::field(out, "update");
+    let size = number(&u, "size").filter(|n| n.fract() == 0.0 && *n > 0.0);
+    let raw = RawOffer {
+        version: text(&u, "version").unwrap_or_default(),
+        url: text(&u, "url").unwrap_or_default(),
+        sha256: text(&u, "sha256").unwrap_or_default(),
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a positive whole number, checked above"
+        )]
+        size: size.map_or(0, |n| n as u64),
+        // The api range and `min_from` were held to this core when the offer was cached; the
+        // cache does not keep them.
+        api_min: THEME_API,
+        api_max: THEME_API,
+        min_from: None,
+        changelog: String::new(),
+    };
+    let offer = offer_for(id, &from, now.as_deref(), &raw)?;
+    Ok(Plan {
+        from,
+        offer,
+        pinned: lazy_js::field(out, "pinned").as_bool() == Some(true),
+    })
+}
+
+/// A failed download as the API's error: a size the offer does not state is the zip's fault
+/// (`package.invalid`), anything else the publisher's (`package.download_failed`).
+fn download_error(e: FetchError) -> Error {
+    match e {
+        FetchError::TooBig => with_reason(
+            ErrorCode::PackageInvalid,
+            "the download is over the package size cap; nothing was stored",
+            "size",
+        ),
+        e => with_reason(
+            ErrorCode::PackageDownloadFailed,
+            &format!("the update could not be downloaded: {}", e.code()),
+            &e.code(),
+        ),
+    }
+}
+
+/// The document's `id` and `version` must be the requested id and the offered version: an
+/// update never turns into another package. The module checked the zip's own fields already;
+/// this holds the document that is installed.
+fn same_package(document: &str, id: &str, version: &str) -> Result<()> {
+    let doc: serde_json::Value = serde_json::from_str(document)
+        .map_err(|_| with_reason(ErrorCode::PackageInvalid, "the document is not JSON", "id"))?;
+    let field = |k: &str| {
+        doc.get(k)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+    };
+    if field("id") != id {
+        return Err(with_reason(
+            ErrorCode::PackageInvalid,
+            &format!(
+                "the update is {:?}, not {id}; nothing was stored",
+                field("id")
+            ),
+            "id",
+        ));
+    }
+    if field("version") != version {
+        return Err(with_reason(
+            ErrorCode::PackageInvalid,
+            &format!(
+                "the update is version {:?}, not {version}",
+                field("version")
+            ),
+            "version",
+        ));
+    }
+    Ok(())
+}
+
+fn call(route: &str, json: &Object) -> Object {
+    let o = Object::new();
+    set(&o, "route", &route.into());
+    set(&o, "json", json);
+    o
+}
+
+/// `POST /api/v1/packages/update` (the route table checked the session, `theme.manage`, CSRF
+/// and the body's fields).
+///
+/// # Errors
+/// `package.no_update`, `package.update_unsigned`, `package.download_failed` (with `reason`),
+/// `package.invalid` (with `reason`: `size`, `hash`, `id`, `version`, or a zip rule),
+/// `package.key_changed`, `auth.forbidden` for a plugin without `plugin.manage`, or what the
+/// module and the install answer.
+pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    let kind = input
+        .str("kind")
+        .and_then(PackageKind::parse)
+        .ok_or_else(|| Error::new(ErrorCode::InvalidInput, "kind: theme or plugin").at("kind"))?;
+    if kind == PackageKind::Plugin {
+        p.require(Permission::ManagePlugins)?;
+        // The daily check caches themes only. When plugins join it, an update that declares more
+        // hosts than the active version must ask the owner first (issue #456 item 4); until then
+        // nothing here may switch a plugin on by itself.
+        return Err(no_update("plugin updates are not checked yet"));
+    }
+    // The zip is fetched from the publisher's own host: that call would tell it this site exists,
+    // which anonymity mode never allows (the daily check is off then too).
+    let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;
+    if anonymity::is_on(anonymous.as_deref()) {
+        return Err(Error::new(
+            ErrorCode::AnonymityOn,
+            "updates of installed packages are fetched from their publisher: off in anonymity mode",
+        ));
+    }
+    let id = input.str("id").unwrap_or_default();
+    let ask = Object::new();
+    set(&ask, "kind", &kind.as_str().into());
+    set(&ask, "id", &id.into());
+    let out = module(ctx, &call("update_plan", &ask), None).await?;
+    if lazy_js::field(&out, "error").is_string() {
+        return lazy_js::answer(ctx, p, &out, 200, &[]).await;
+    }
+    let plan = plan_of(id, &out)?;
+    if !plan.pinned && input.bool("accept_unsigned") != Some(true) {
+        return Err(Error::new(
+            ErrorCode::PackageUpdateUnsigned,
+            format!("{id}: no author key is pinned to it; send accept_unsigned to update anyway"),
+        ));
+    }
+    let wire = Wire::new(|n| {
+        ctx.env
+            .var(n)
+            .ok()
+            .map(|v| v.to_string())
+            .filter(|s| !s.is_empty())
+    });
+    // The first address and each redirect: nothing else is fetched here.
+    let hops = u32::try_from(MAX_REDIRECTS + 1).unwrap_or(u32::MAX);
+    let mut budget = Budget::new(hops, 0);
+    let (stream, length) = open_capped(&wire, &plan.offer.url, MAX_FILE_BYTES, &mut budget)
+        .await
+        .map_err(download_error)?;
+    if u64::try_from(length).ok() != Some(plan.offer.size) {
+        let _ = stream.cancel();
+        return Err(with_reason(
+            ErrorCode::PackageInvalid,
+            &format!(
+                "the download says {length} bytes, the update offer {}; nothing was stored",
+                plan.offer.size
+            ),
+            "size",
+        ));
+    }
+    let expect = Object::new();
+    set(&expect, "kind", &kind.as_str().into());
+    set(&expect, "id", &id.into());
+    set(&expect, "version", &plan.offer.version_text.as_str().into());
+    set(&expect, "sha256", &plan.offer.sha256.as_str().into());
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "at most 25 MiB, exact in an f64"
+    )]
+    set(&expect, "size", &(plan.offer.size as f64).into());
+    let json = Object::new();
+    set(&json, "expect", &expect);
+    let out = module(ctx, &call("zip_open", &json), Some(stream)).await?;
+    if lazy_js::field(&out, "error").is_string() {
+        return lazy_js::answer(ctx, p, &out, 200, &[]).await;
+    }
+    let document = text(&out, "document")
+        .ok_or_else(|| Error::new(ErrorCode::Internal, "packages module: no document"))?;
+    same_package(&document, id, &plan.offer.version_text)?;
+    checked(ctx, document.as_bytes(), kind).await?;
+    let post = Object::new();
+    set(&post, "signer", &lazy_js::field(&out, "signer"));
+    set(&post, "kind", &kind.as_str().into());
+    let post = call("zip_post", &post);
+    set(&post, "body", &Uint8Array::from(document.as_bytes()).into());
+    let out = module(ctx, &post, None).await?;
+    if lazy_js::field(&out, "error").is_string() {
+        return lazy_js::answer(ctx, p, &out, 200, &[]).await;
+    }
+    let finish = Object::new();
+    for (k, v) in [
+        ("kind", kind.as_str()),
+        ("id", id),
+        ("version", plan.offer.version_text.as_str()),
+        ("from", plan.from.as_str()),
+    ] {
+        set(&finish, k, &v.into());
+    }
+    let out = module(ctx, &call("update_finish", &finish), None).await?;
+    lazy_js::answer(ctx, p, &out, 200, &[]).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_document_must_keep_the_id_and_the_offered_version() {
+        let doc = r#"{"id":"a/b","version":"2.0.0","files":{}}"#;
+        assert!(same_package(doc, "a/b", "2.0.0").is_ok());
+        let other = same_package(doc, "a/c", "2.0.0").unwrap_err();
+        assert_eq!(other.code, ErrorCode::PackageInvalid);
+        let older = same_package(doc, "a/b", "2.0.1").unwrap_err();
+        assert_eq!(older.code, ErrorCode::PackageInvalid);
+        assert!(same_package("[]", "a/b", "2.0.0").is_err());
+    }
+
+    fn raw(version: &str, url: &str) -> RawOffer {
+        RawOffer {
+            version: version.to_owned(),
+            url: url.to_owned(),
+            sha256: "a".repeat(64),
+            size: 10,
+            api_min: THEME_API,
+            api_max: THEME_API,
+            min_from: None,
+            changelog: String::new(),
+        }
+    }
+
+    #[test]
+    fn only_a_strictly_newer_offer_for_the_version_in_place_is_taken() {
+        let url = "https://a.example/b-2.0.0.zip";
+        let ok = offer_for("a/b", "1.0.0", Some("1.0.0"), &raw("2.0.0", url)).unwrap();
+        assert_eq!(ok.version_text, "2.0.0");
+        for (from, now, version) in [
+            // The cache was written for 1.0.0, and 1.5.0 is in place now.
+            ("1.0.0", Some("1.5.0"), "2.0.0"),
+            ("1.0.0", None, "2.0.0"),
+            // A stale or wrong cache never downgrades or reinstalls.
+            ("2.0.0", Some("2.0.0"), "1.0.0"),
+            ("2.0.0", Some("2.0.0"), "2.0.0"),
+            ("1.0.0", Some("1.0.0"), "2.0.0-beta.1"),
+        ] {
+            let e = offer_for("a/b", from, now, &raw(version, url)).unwrap_err();
+            assert_eq!(
+                e.code,
+                ErrorCode::PackageNoUpdate,
+                "{from} {now:?} {version}"
+            );
+        }
+        for bad in ["https://127.0.0.1/z.zip", "http://a.example/z.zip"] {
+            let e = offer_for("a/b", "1.0.0", Some("1.0.0"), &raw("2.0.0", bad)).unwrap_err();
+            assert_eq!(e.code, ErrorCode::PackageNoUpdate, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_failed_download_names_its_reason() {
+        let e = download_error(FetchError::Url(plumblog_model::package::Reason::NotPublic));
+        assert_eq!(e.code, ErrorCode::PackageDownloadFailed);
+        assert_eq!(
+            download_error(FetchError::TooBig).code,
+            ErrorCode::PackageInvalid
+        );
+    }
+}

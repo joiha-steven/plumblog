@@ -15,6 +15,7 @@ import type { Api, ApiError } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
+import { type Offer, updateButton } from "./update";
 
 interface Row {
   kind: string;
@@ -26,6 +27,8 @@ interface Row {
   stopped?: boolean;
   /** Outside hosts a plugin says it talks to; the upload answer has it, the list may not. */
   hosts?: string[];
+  /** The update the daily check found for this version (update.ts), on the list's row only. */
+  update?: Offer | null;
 }
 
 export type PackageKind = "theme" | "plugin";
@@ -35,7 +38,7 @@ const versionPath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -193,6 +196,13 @@ function loadPackages(box: HTMLElement, api: Api, section: HTMLElement, set: (ro
   });
 }
 
+/** A row's button: it names its row (the state line) for a screen reader. */
+function actionButton(label: string, describedby: string, run: (b: HTMLButtonElement) => void, cls: string): HTMLButtonElement {
+  const b = h("button", { class: cls, type: "button", "aria-describedby": describedby }, label);
+  b.addEventListener("click", () => run(b));
+  return b;
+}
+
 export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
   const kind = o.kind;
   const ACTIVE = activePath(kind);
@@ -238,11 +248,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   function rowOf(r: Row, i: number): HTMLElement {
     const meta = stateOf(kind, r);
-    const act = (label: string, run: (b: HTMLButtonElement) => void, cls = "btn"): HTMLButtonElement => {
-      const b = h("button", { class: cls, type: "button", "aria-describedby": `pkg-${i}` }, label);
-      b.addEventListener("click", () => run(b));
-      return b;
-    };
+    const act = (label: string, run: (b: HTMLButtonElement) => void, cls = "btn"): HTMLButtonElement => actionButton(label, `pkg-${i}`, run, cls);
     // One short action per row, so a long id keeps its room on a phone; the state is on the line below.
     const end =
       r.status === "active"
@@ -250,7 +256,10 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
         : act(r.status === "previous" ? t("admin.packages.rollback") : r.stopped ? t("admin.packages.plugin_use_again") : t("admin.packages.use"), (b) => use(r, b));
     // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px.
     // Not the stopped plugin version: the server keeps it for Use again (409).
-    const extra = r.status === "installed" && !r.stopped ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => remove(r, b), "btn quiet flush")) : null;
+    const removeRow = r.status === "installed" && !r.stopped ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => remove(r, b), "btn quiet flush")) : null;
+    // Update to X sits there too: the row keeps one primary action at 375 px.
+    const upd = updateButton<Row>(r, `pkg-${i}`, updates);
+    const extra = upd && removeRow ? h("div", {}, upd, removeRow) : (upd ?? removeRow);
     const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra, end });
     row.dataset.pkg = `${r.id}@${r.version}`;
     return row;
@@ -284,6 +293,10 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
       o.changed(focus);
     }, end.caught).finally(end.done);
   }
+
+  /** Update to X: one write at a time like the others; the answer is the list, drawn again, focus on the new version. */
+  const lock = (): (() => void) => (setBusy(true), () => setBusy(false));
+  const updates = { api, offline: o.offline, busy: () => busy, lock, done: (list: Row[], at: string) => ((rows = list), draw(), focusOn(at), o.changed(at)) };
 
   function use(r: Row, anchor: HTMLElement): void {
     const body = { id: r.id, version: r.version };
