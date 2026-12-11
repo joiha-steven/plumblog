@@ -32,13 +32,14 @@ const MAX_PART: u64 = 16 * 1024 * 1024;
 const LIST_PAGE: u32 = 1000;
 
 #[derive(Deserialize)]
-struct Manifest {
+pub(crate) struct Manifest {
     format: u64,
     run: String,
     bytes: u64,
     parts: Vec<Part>,
+    /// Rows per table, as the dump's own `-- rows` lines say.
     #[serde(default)]
-    rows: BTreeMap<String, u64>,
+    pub(crate) rows: BTreeMap<String, u64>,
     #[serde(default)]
     sequences: BTreeMap<String, i64>,
     verified: Verified,
@@ -382,6 +383,26 @@ fn fetch(run: &mut Run, site: &Site, opts: &Options) -> Result<Option<Options>, 
     let Some(wanted) = &opts.from_site_backup else {
         return Ok(None);
     };
+    let (id, _, all) = download(run, site, wanted)?;
+    let file = save(run, site, &id, &all)?;
+    Ok(Some(Options {
+        file,
+        from_site_backup: None,
+        ..opts.clone()
+    }))
+}
+
+/// The run asked for (`""`: the newest finished one), read from R2 and checked as above:
+/// its id, manifest and the whole dump. Writes nothing, here or on the site; `blog backup
+/// check` uses it as it is.
+///
+/// # Errors
+/// As [`fetch`], minus the save.
+pub(crate) fn download(
+    run: &mut Run,
+    site: &Site,
+    wanted: &str,
+) -> Result<(String, Manifest, Vec<u8>), Failure> {
     let id = pick(run, site, wanted)?;
     let check = Check { run, id: &id };
     let m = check.manifest(site)?;
@@ -399,12 +420,7 @@ fn fetch(run: &mut Run, site: &Site, opts: &Options) -> Result<Option<Options>, 
         return Err(check.totals(all.len() as u64, m.bytes));
     }
     check.rows(&all, &m)?;
-    let file = save(run, site, &id, &all)?;
-    Ok(Some(Options {
-        file,
-        from_site_backup: None,
-        ..opts.clone()
-    }))
+    Ok((id, m, all))
 }
 
 #[cfg(test)]

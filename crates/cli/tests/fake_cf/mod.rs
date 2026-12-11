@@ -840,6 +840,17 @@ fn route(st: &mut State, req: &Recorded) -> (u16, Value) {
     }
 }
 
+/// Deletes a database with its SQLite file, as `DELETE .../d1/database/{id}` does.
+fn d1_delete(st: &mut State, id: &str) -> (u16, Value) {
+    st.sqlite.remove(id);
+    let before = st.d1.len();
+    st.d1.retain(|d| d["uuid"] != id);
+    if st.d1.len() == before {
+        return err(404, 7404, "database not found");
+    }
+    ok(&json!({}))
+}
+
 /// D1: databases, query (real SQLite), Time Travel bookmarks.
 fn route_d1(
     st: &mut State,
@@ -904,6 +915,7 @@ fn route_d1(
             let at = st.locations.get(*id).map_or("WNAM", String::as_str);
             ok(&json!({"uuid": id, "running_in_region": at}))
         }
+        ("DELETE", ["accounts", _, "d1", "database", id]) => d1_delete(st, id),
         ("POST", ["accounts", _, "d1", "database", id, "import"]) => d1_import(st, req, id),
         (
             "POST",

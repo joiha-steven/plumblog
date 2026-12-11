@@ -830,9 +830,9 @@ fn upload(url: &str, body: &[u8], local: bool) -> Result<Option<String>, UploadF
 }
 
 /// How an import step ended badly; `outcome` goes to the record.
-struct Stopped {
+pub(crate) struct Stopped {
     outcome: &'static str,
-    failure: Failure,
+    pub(crate) failure: Failure,
 }
 
 fn stopped(outcome: &'static str, failure: Failure) -> Stopped {
@@ -860,7 +860,7 @@ fn uncertain(run: &Run, undo: &str, detail: String) -> Stopped {
     )
 }
 
-fn import(
+pub(crate) fn import(
     run: &mut Run,
     site: &Site,
     clock: &dyn Clock,

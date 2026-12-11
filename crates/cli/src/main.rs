@@ -18,6 +18,7 @@ mod posts_cli;
 mod setup_cli;
 use setup_cli::{setup_help, setup_site};
 
+mod backup_cmd;
 mod media_cmd;
 use media_cmd::MediaAction;
 
@@ -91,11 +92,14 @@ enum Command {
         #[arg(long)]
         theme_default: bool,
     },
+    #[command(args_conflicts_with_subcommands = true)]
     Backup {
         #[arg(long)]
         no_media: bool,
         #[arg(long)]
         out: Option<std::path::PathBuf>,
+        #[command(subcommand)]
+        action: Option<backup_cmd::BackupAction>,
     },
     Restore {
         #[arg(required_unless_present_any = ["reset_credentials", "media", "from_site_backup"])]
@@ -505,6 +509,7 @@ fn command(text: &Text) -> clap::Command {
                     a.help(t(key!("cli.backup.out_help")))
                         .value_name(leak(t(key!("cli.backup.out_value"))))
                 })
+                .mut_subcommand("check", |c| backup_cmd::check_help(c, text))
         })
         .mut_subcommand("restore", |c| restore_help(c, text))
         .mut_subcommand("update", |c| {
@@ -904,6 +909,18 @@ fn token_command(text: &Text, action: TokenAction) -> Result<String, (Code, Stri
 }
 
 /// `blog backup`: progress to stdout as each step finishes.
+/// `blog backup` and its `check` subcommand.
+fn backup_command(text: &Text, command: Command) -> Result<String, (Code, String)> {
+    match command {
+        Command::Backup {
+            action: Some(action),
+            ..
+        } => backup_cmd::run(text, action),
+        Command::Backup { no_media, out, .. } => backup(text, &backup::Options { no_media, out }),
+        _ => Ok(String::new()),
+    }
+}
+
 fn backup(text: &Text, opts: &backup::Options) -> Result<String, (Code, String)> {
     let creds =
         Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
@@ -1180,7 +1197,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
             },
         ),
         Some(c @ Command::Deploy { .. }) => deploy_command(text, c),
-        Some(Command::Backup { no_media, out }) => backup(text, &backup::Options { no_media, out }),
+        Some(c @ Command::Backup { .. }) => backup_command(text, c),
         Some(c @ Command::Restore { .. }) => restore_command(text, c),
         Some(Command::Update {
             verify: Some(dir), ..

@@ -2,6 +2,7 @@
 //! bookmark saved before the first change, the import replacing the database for real
 //! (SQLite), pending migrations re-applied, and failed uploads and imports.
 
+mod backup_check;
 mod keys;
 mod site_backup;
 mod tag_order;
