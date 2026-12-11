@@ -57,6 +57,7 @@ pub enum PluginInstall {
     Install(InstallArgs),
     Use(UseArgs),
     Installed,
+    Update(super::update::PluginUpdateArgs),
 }
 
 impl PluginInstall {
@@ -65,11 +66,15 @@ impl PluginInstall {
     /// # Errors
     /// The failure's code and plain message.
     pub fn run(&self, text: &Text) -> std::result::Result<String, (Code, String)> {
+        if let Self::Update(a) = self {
+            return super::update::run(text, PackageKind::Plugin, &a.base, &a.accept_hosts);
+        }
         let (site, env) = (Path::new("."), Env::from_process());
         finish(|out| match self {
             Self::Install(a) => install_to(text, site, &env, a, out),
             Self::Use(a) => use_to(text, site, &env, a, out),
             Self::Installed => installed_to(text, site, &env, out),
+            Self::Update(_) => Ok(()),
         })
     }
 }
@@ -104,6 +109,11 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.plugin.installed.about")))
+    })
+    .mut_subcommand("update", |c| {
+        super::update::help(c, text, key!("cli.plugin.update.about")).mut_arg("accept_hosts", |a| {
+            a.help(t(key!("cli.plugin.use.accept_hosts_help")))
+        })
     })
 }
 
@@ -210,7 +220,7 @@ fn use_body(id: &str, version: &str, accept: &[String]) -> Value {
     body
 }
 
-fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
+pub(super) fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
     let plain = |k: Key| Failure::new(Code::SiteApi, text, k, &[]);
     api.put(ACTIVE, Some(body)).map(drop).map_err(|e| match e {
         // The version declares outside hosts the one in place did not (decision

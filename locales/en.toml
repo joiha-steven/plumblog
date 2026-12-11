@@ -1757,6 +1757,34 @@ not_plugin = "{path} is a theme, not a plugin. Use `blog theme pack`."
 zip_not_theme = "{path} is a plugin package. Install it with `blog plugin install`."
 zip_not_plugin = "{path} is a theme package. Install it with `blog theme install`."
 
+[cli.theme.update]
+about = "Install the update your site found for a theme, downloaded and checked here first"
+
+[cli.plugin.update]
+about = "Install the update your site found for a plugin, downloaded and checked here first"
+
+[cli.package.update]
+reason_address = "the address is not a public https address."
+reason_status = "the site answered {status}"
+reason_redirects = "too many redirects"
+id_help = "The package, as author/name (see `blog theme installed` or `blog plugin installed`)"
+yes_help = "Go ahead without asking"
+unsigned_help = "Allow an update that is not signed"
+found = "{id}: {from} can be updated to {version} ({size} KB)."
+news = "The publisher says:\n{changelog}"
+ask = "Download it, check it and install it? [y/N] "
+declined = "Nothing changed."
+need_yes = "There is no one to ask here. Add --yes to go ahead."
+err_not_installed = "{id} is not installed on the site."
+err_no_update = "The site knows of no update for {id}. It looks once a day; Settings > Update shows what it found."
+err_no_address = "The site found an update for {id} but did not say where to get it (its check is older than this blog). Try again after its next daily check."
+err_download = "Could not download the update from {host}: {reason}. Nothing was changed."
+err_checksum = "The downloaded file is not the one the site was told about (its {what} differs). Nothing was installed."
+err_wrong = "The download holds {found}, not {want}. Nothing was installed."
+err_unsigned = "This update is not signed, so nothing proves who made it. If you trust its publisher, run the command again with --accept-unsigned. Nothing was installed."
+done = "Updated {id} to {version}."
+not_in_use = "{id} {version} is installed, but it was not the version in use, so nothing was switched."
+
 [cli.finding]
 error = "error"
 warning = "warning"

@@ -46,7 +46,7 @@ export function withUpdates(rows, cache) {
   return rows.map((r) => {
     if (r.status !== "active" && active.has(`${r.kind} ${r.id}`)) return r;
     const o = offerFor(cache[cacheKey(r.kind, r.id)], r.version);
-    return o ? { ...r, update: { version: o.version, size: o.size, changelog: o.changelog } } : r;
+    return o ? { ...r, update: { version: o.version, size: o.size, changelog: o.changelog, url: o.url, sha256: o.sha256 } } : r;
   });
 }
 
@@ -62,6 +62,21 @@ export async function readAuto(DB) {
   } catch (e) {
     console.warn(`package.auto_update_unreadable detail=${e?.message ?? e}`);
     return new Set();
+  }
+}
+
+/**
+ * Whether anonymity mode is on (crates/store anonymity `is_on`: only `true`). A stored update
+ * result from before it was switched on is not listed: the mode promises no update traffic, and
+ * an update could not be installed anyway.
+ */
+export async function readAnonymous(DB) {
+  try {
+    const row = await DB.prepare("SELECT value_json FROM settings WHERE key = 'anonymity'").first();
+    return row?.value_json === "true";
+  } catch (e) {
+    console.warn(`package.anonymity_unreadable detail=${e?.message ?? e}`);
+    return false;
   }
 }
 

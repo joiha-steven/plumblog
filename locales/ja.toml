@@ -1756,6 +1756,34 @@ not_plugin = "{path}はプラグインではなくテーマです。`blog theme 
 zip_not_theme = "{path} はプラグインのパッケージです。`blog plugin install` でインストールしてください。"
 zip_not_plugin = "{path} はテーマのパッケージです。`blog theme install` でインストールしてください。"
 
+[cli.theme.update]
+about = "サイトが見つけたテーマの更新を、ここでダウンロードして確認してからインストールします"
+
+[cli.plugin.update]
+about = "サイトが見つけたプラグインの更新を、ここでダウンロードして確認してからインストールします"
+
+[cli.package.update]
+reason_address = "公開された https のアドレスではありません。"
+reason_status = "サイトの応答は {status} でした"
+reason_redirects = "リダイレクトが多すぎます"
+id_help = "パッケージ（作者/名前の形。`blog theme installed` か `blog plugin installed` で確認）"
+yes_help = "確認せずに進める"
+unsigned_help = "署名のない更新を許可する"
+found = "{id}：{from} から {version} に更新できます（{size} KB）。"
+news = "公開元のコメント：\n{changelog}"
+ask = "ダウンロードして確認し、インストールしますか？ [y/N] "
+declined = "何も変更していません。"
+need_yes = "ここには確認できる人がいません。進めるには --yes を付けてください。"
+err_not_installed = "{id} はサイトにインストールされていません。"
+err_no_update = "サイトには {id} の更新が見つかっていません。確認は1日1回です。設定 > アップデートで見つかった内容を確認できます。"
+err_no_address = "サイトは {id} の更新を見つけましたが、入手先を伝えていません（確認がこのブログより古いためです）。次の毎日の確認のあとで、もう一度お試しください。"
+err_download = "{host} から更新をダウンロードできませんでした：{reason}。何も変更していません。"
+err_checksum = "ダウンロードしたファイルは、サイトが伝えられたものと違います（{what}が異なります）。何もインストールしていません。"
+err_wrong = "ダウンロードの中身は {found} で、{want} ではありません。何もインストールしていません。"
+err_unsigned = "この更新には署名がないため、誰が作ったかを確かめられません。公開元を信頼できるなら、--accept-unsigned を付けてもう一度実行してください。何もインストールしていません。"
+done = "{id} を {version} に更新しました。"
+not_in_use = "{id} {version} をインストールしましたが、使用中のバージョンではなかったため、切り替えていません。"
+
 [cli.finding]
 error = "エラー"
 warning = "警告"

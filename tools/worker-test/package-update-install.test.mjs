@@ -186,7 +186,7 @@ test("happy path: v1.1.0 signed by the pinned key, through a redirect to another
   await s.publish(offer("1.1.0", bytes));
   const listed = await call(s.w, "GET", "/packages");
   const v1 = listed.json.packages.find((p) => p.version === "1.0.0");
-  assert.deepEqual(v1.update, { version: "1.1.0", size: bytes.length, changelog: "Notes for 1.1.0." });
+  assert.deepEqual(v1.update, { version: "1.1.0", size: bytes.length, changelog: "Notes for 1.1.0.", url: "https://themes.example.com/paper/1.1.0.zip", sha256: sha(bytes) });
   const before = contentVersion(s.w);
   const r = await s.update();
   assert.equal(r.status, 200, r.text);

@@ -772,6 +772,8 @@ export interface PackageUpdate {
   version: string;
   size: number;
   changelog: string;
+  url: string;
+  sha256: string;
 }
 export interface PackageList {
   packages: Package[];
@@ -1462,6 +1464,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "version": "string",
     "size": "integer",
     "changelog": "string",
+    "url": "string",
+    "sha256": "string",
   },
   "package_list": {
     "packages": "shape:package[]",

@@ -1737,6 +1737,34 @@ not_plugin = "{path} là giao diện, không phải plugin. Hãy dùng `blog the
 zip_not_theme = "{path} là gói plugin. Cài nó bằng `blog plugin install`."
 zip_not_plugin = "{path} là gói giao diện. Cài nó bằng `blog theme install`."
 
+[cli.theme.update]
+about = "Cài bản cập nhật mà trang của bạn đã tìm thấy cho một giao diện, tải về và kiểm tra ngay tại máy này"
+
+[cli.plugin.update]
+about = "Cài bản cập nhật mà trang của bạn đã tìm thấy cho một plugin, tải về và kiểm tra ngay tại máy này"
+
+[cli.package.update]
+reason_address = "địa chỉ không phải địa chỉ https công khai."
+reason_status = "trang trả lời mã {status}"
+reason_redirects = "chuyển hướng quá nhiều lần"
+id_help = "Gói cần cập nhật, dạng tác-giả/tên (xem `blog theme installed` hoặc `blog plugin installed`)"
+yes_help = "Cứ làm, không hỏi lại"
+unsigned_help = "Cho phép bản cập nhật không có chữ ký"
+found = "{id}: có thể cập nhật từ {from} lên {version} ({size} KB)."
+news = "Nhà phát hành ghi:\n{changelog}"
+ask = "Tải về, kiểm tra và cài bản này? [y/N] "
+declined = "Không có gì thay đổi."
+need_yes = "Ở đây không có ai để hỏi. Thêm --yes để cứ làm."
+err_not_installed = "{id} chưa được cài trên trang."
+err_no_update = "Trang chưa thấy bản cập nhật nào cho {id}. Trang kiểm tra mỗi ngày một lần; Cài đặt > Cập nhật cho biết nó đã thấy gì."
+err_no_address = "Trang đã thấy bản cập nhật cho {id} nhưng không cho biết lấy ở đâu (lần kiểm tra của nó cũ hơn bản blog này). Thử lại sau lần kiểm tra hằng ngày kế tiếp."
+err_download = "Không tải được bản cập nhật từ {host}: {reason}. Chưa có gì thay đổi."
+err_checksum = "Tệp tải về không phải tệp mà trang đã được báo ({what} khác nhau). Chưa cài gì."
+err_wrong = "Tệp tải về chứa {found}, không phải {want}. Chưa cài gì."
+err_unsigned = "Bản cập nhật này không có chữ ký nên không có gì chứng minh ai làm ra nó. Nếu tin nhà phát hành, chạy lại lệnh với --accept-unsigned. Chưa cài gì."
+done = "Đã cập nhật {id} lên {version}."
+not_in_use = "{id} {version} đã được cài, nhưng đó không phải bản đang dùng nên chưa chuyển sang."
+
 [cli.finding]
 error = "lỗi"
 warning = "cảnh báo"
