@@ -1,0 +1,11 @@
+# why: the owner's comment digest builds and sends mail from the Worker (crates/mail message building, the claim and send job); CI measured wasm gzip 1,700,237 B against a 1,694,991 cap on a merge with current main (job 149491826262, head 4dd112ef).
+wasm-gzip 11436
+# why (wasm-raw): the mail digest's message building and send job in the Worker; CI job 149575754558 measured worker.wasm raw 4409506 against 4380730 on a merge with current main.
+wasm-raw 28779
+# why (appjs): the comment digest settings in the admin shell; CI job 149611051320 measured app.js gzip 21301 against 21300 on a merge with current main.
+appjs 4
+# why (wasm-gzip +2128): CI job 149620756857 measured 1709314 against 1707189 on a merge with current main.
+# why (entry): the mail digest gate in the entry script; CI job 149634545940 measured 5374 against 5311 on a merge with current main.
+entry 66
+# why (guides-js): the comments guide gains the mail digest section; CI measured 46268 against 45838 on a merge with current main.
+guides-js 515

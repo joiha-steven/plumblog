@@ -12,6 +12,7 @@ mod keys;
 mod lazy_js;
 mod limit_key;
 mod limits;
+mod mail;
 mod mark;
 mod media;
 mod package_updates;

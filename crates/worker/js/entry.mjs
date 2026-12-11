@@ -293,6 +293,11 @@ async function due(t, env, c) {
       // A pending comment above an enabled `comment.pending` webhook's cursor (webhooks::notice_job; its plan twin is in comments/plan_tests.rs).
       "EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1 AND (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.pending,%' " +
       "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > w.comment_cursor)) " +
+      // Or the owner's mail digest is on and due (mail::mail_job; its plan twin is in comments/plan_tests.rs).
+      "OR EXISTS (SELECT 1 FROM mail_state m WHERE m.next_at_ms <= ?1 AND (SELECT value_json FROM settings WHERE key = 'mail_comments') = 'true' " +
+      // Both addresses stored (a write checks them; a clear deletes the key), so a missing one never wakes the wasm.
+      "AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_to') AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_from') " +
+      "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > m.comment_cursor)) " +
       // Or the outbox of comment events has a row (webhooks::events_job; a trigger fills it only while a webhook listens).
       "OR EXISTS (SELECT 1 FROM comment_events) n, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
   ).bind(Date.now()).first();
