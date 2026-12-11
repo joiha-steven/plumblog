@@ -45,6 +45,17 @@ marker_failed = "プラグインのオン・オフをすべての場所に反映
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "設定ではプラグインがオフですが、しばらく動き続ける可能性があります。データベース外のスイッチをまだ削除できていません。後でもう一度オフにするか、blog deployを実行してください。"
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { other = "[{site}] 承認待ちのコメントが{count}件あります" }
+intro = { other = "{site}に、承認待ちの新しいコメントが{count}件あります。" }
+# {name} wrote on the post titled {post}.
+item = "{name}さん、「{post}」へ："
+more = { other = "…ほか{count}件。" }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "承認待ちは全部で{waiting}件です。こちらで確認できます：{url}"
+footer = "設定 > コメントでメール通知がオンになっているため、このメールが届いています。止めるにはそこでオフにしてください。送信は1時間に1通までです。"
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[非表示]"
@@ -359,9 +370,26 @@ err_reply_forbidden = "このコメントには返信できません。"
 err_reply_target = "このコメントには今は返信できません。"
 reply_opened = "返信欄を開きました"
 notify_title = "通知とメール"
-notify_hint = "新しいコメントをメールで受け取るには、Cloudflare Email の送信ドメインが必要です。まだ使えません。使えるようになったらここで設定します。"
+notify_hint = "Webhook の代わりにメールで受け取るには、下のメールの項目を使います。"
 notify_webhook = "承認待ちのコメントを知るには、Webhook を追加して「承認待ちのコメント」を選びます。通知はまとめて、10分に1回までです。"
 notify_webhook_open = "Webhook を設定する"
+mail_title = "メール"
+mail_intro = "承認待ちのコメントがあるとき、メールを1通受け取ります。オンにするまでオフです。"
+mail_on = "承認待ちのコメントをメールで知らせる"
+mail_to = "送信先"
+mail_to_hint = "あなた自身のアドレス。Cloudflare は確認済みのアドレスにしか届けません。"
+mail_from = "送信元"
+mail_from_hint = "Cloudflare Email 用に設定したドメインのアドレス。"
+mail_help = "1時間に1通まで。承認待ちの新しいコメントと確認用のリンクが入ります。コメントした人のアドレスは入りません。"
+mail_bad = "name@example.com のように、メールアドレスを1つだけ入力してください。"
+mail_err_anonymity = "匿名モードがオンのため、メールは送られません。先にモードをオフにしてください。"
+mail_state_off = "メールはオフです。"
+mail_state_on = "メールはオンです。承認待ちのコメントがあると次の1通が届きます。"
+mail_state_address = "メールはオンですが、アドレスが未設定か正しくありません。何も送られません。"
+mail_state_binding = "メールはオンですが、このサイトにはまだ Cloudflare Email のバインディングがないため送れません。追加方法はメールのガイドにあります。"
+mail_state_failing = "直近のメールを送れませんでした。ブログは後でもう一度試します。アドレスと Cloudflare Email の設定を確認してください。"
+mail_state_anonymity = "匿名モードがオンの間、メールはオフのままです。"
+mail_guide = "メールの設定方法"
 browser = "ブラウザ"
 browser_named = "{name} のブラウザを信頼またはブロック"
 browser_title = "このコメント者のブラウザ"

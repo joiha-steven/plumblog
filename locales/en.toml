@@ -45,6 +45,17 @@ marker_failed = "The plugin could not be switched everywhere. Try again in a mom
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "The plugin is off in settings, but it may keep working for a while: its switch outside the database could not be removed yet. Switch it off again later, or run blog deploy."
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { one = "[{site}] A comment is waiting for your review", other = "[{site}] {count} comments are waiting for your review" }
+intro = { one = "A new comment is waiting for your review on {site}.", other = "{count} new comments are waiting for your review on {site}." }
+# {name} wrote on the post titled {post}.
+item = "{name} on “{post}”:"
+more = { one = "…and {count} more.", other = "…and {count} more." }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "{waiting} waiting in all. Review them here: {url}"
+footer = "You get this email because email notices are on in Settings > Comments. Turn them off there. You get at most one an hour."
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[hidden]"
@@ -359,9 +370,26 @@ err_reply_forbidden = "You can't reply to this comment."
 err_reply_target = "That comment can't be replied to now."
 reply_opened = "Reply box opened"
 notify_title = "Notifications and email"
-notify_hint = "Emailing you about new comments needs a sending domain on Cloudflare Email. It is not available yet; once it is, it will be set here."
+notify_hint = "To get an email instead, use the Email section below."
 notify_webhook = "To hear about comments waiting for you, add a webhook and pick “New comment waiting”. It sends one summary at most every 10 minutes."
 notify_webhook_open = "Set up a webhook"
+mail_title = "Email"
+mail_intro = "Get one email when comments are waiting for your review. It stays off until you turn it on."
+mail_on = "Email me about waiting comments"
+mail_to = "Send to"
+mail_to_hint = "Your own address. Cloudflare only delivers to addresses you have verified."
+mail_from = "Sent from"
+mail_from_hint = "An address on a domain you set up for Cloudflare Email."
+mail_help = "At most one email an hour, with the newest waiting comments and a link to review them. It never includes a commenter’s address."
+mail_bad = "Enter one plain email address, like name@example.com."
+mail_err_anonymity = "Anonymity mode is on, so no email is sent. Turn the mode off first."
+mail_state_off = "Email is off."
+mail_state_on = "Email is on. The next one goes out when a comment is waiting."
+mail_state_address = "Email is on, but an address is missing or not valid. Nothing is sent."
+mail_state_binding = "Email is on, but this site has no Cloudflare Email binding yet, so nothing is sent. The email guide shows how to add one."
+mail_state_failing = "The last email could not be sent. The blog tries again later. Check the addresses and the Cloudflare Email setup."
+mail_state_anonymity = "Email stays off while anonymity mode is on."
+mail_guide = "How to set up email"
 browser = "Browser"
 browser_named = "Trust or block the browser of {name}"
 browser_title = "This commenter's browser"
