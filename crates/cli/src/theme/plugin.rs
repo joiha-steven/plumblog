@@ -26,6 +26,13 @@ pub struct InstallArgs {
     pub zip: PathBuf,
     #[arg(long)]
     pub no_activate: bool,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "HOSTS",
+        conflicts_with = "no_activate"
+    )]
+    pub accept_hosts: Vec<String>,
 }
 
 // `blog plugin use <id>@<version>` or `--off <id>`.
@@ -35,6 +42,13 @@ pub struct UseArgs {
     pub target: Option<String>,
     #[arg(long)]
     pub off: Option<String>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "HOSTS",
+        conflicts_with = "off"
+    )]
+    pub accept_hosts: Vec<String>,
 }
 
 // `blog plugin install | use | installed`, flattened into `blog plugin`.
@@ -70,6 +84,9 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
             .mut_arg("no_activate", |a| {
                 a.help(t(key!("cli.plugin.install.no_activate_help")))
             })
+            .mut_arg("accept_hosts", |a| {
+                a.help(t(key!("cli.plugin.use.accept_hosts_help")))
+            })
     })
     .mut_subcommand("use", |c| {
         c.about(t(key!("cli.plugin.use.about")))
@@ -80,6 +97,9 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
             .mut_arg("off", |a| {
                 a.help(t(key!("cli.plugin.use.off_help")))
                     .value_name(leak(t(key!("cli.plugin.use.off_value"))))
+            })
+            .mut_arg("accept_hosts", |a| {
+                a.help(t(key!("cli.plugin.use.accept_hosts_help")))
             })
     })
     .mut_subcommand("installed", |c| {
@@ -133,7 +153,11 @@ pub fn install_to(
         say(out, text, key!("cli.plugin.install.not_active"), &name);
         return Ok(());
     }
-    activate(&api, text, &json!({"id": name[0].1, "version": name[1].1}))?;
+    activate(
+        &api,
+        text,
+        &use_body(&name[0].1, &name[1].1, &a.accept_hosts),
+    )?;
     say(out, text, key!("cli.plugin.install.active"), &[]);
     Ok(())
 }
@@ -158,7 +182,7 @@ pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Wr
             vec![("id", crate::setup::printable(id))],
         ),
         (None, Some(Some((id, version)))) if !id.is_empty() && !version.is_empty() => (
-            json!({"id": id, "version": version}),
+            use_body(id, version, &a.accept_hosts),
             key!("cli.plugin.install.active"),
             vec![],
         ),
@@ -177,9 +201,38 @@ pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Wr
     Ok(())
 }
 
+/// `{id, version}`, with `accept_hosts` when the owner named the outside hosts it may add.
+fn use_body(id: &str, version: &str, accept: &[String]) -> Value {
+    let mut body = json!({"id": id, "version": version});
+    if !accept.is_empty() {
+        body["accept_hosts"] = json!(accept);
+    }
+    body
+}
+
 fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
     let plain = |k: Key| Failure::new(Code::SiteApi, text, k, &[]);
     api.put(ACTIVE, Some(body)).map(drop).map_err(|e| match e {
+        // The version declares outside hosts the one in place did not (decision
+        // 2026-12-10-plugin-use-hosts): said with the exact command that accepts them.
+        SiteError::HostsAdded { hosts } => {
+            let hosts: Vec<String> = hosts.iter().map(|h| crate::setup::printable(h)).collect();
+            let at = format!(
+                "{}@{}",
+                body["id"].as_str().unwrap_or_default(),
+                body["version"].as_str().unwrap_or_default()
+            );
+            Failure::new(
+                Code::SiteApi,
+                text,
+                key!("cli.plugin.use.err_hosts"),
+                &[
+                    ("target", crate::setup::printable(&at)),
+                    ("hosts", hosts.join(", ")),
+                    ("list", hosts.join(",")),
+                ],
+            )
+        }
         SiteError::Refused { status: 404, .. } => plain(key!("cli.plugin.use.err_not_installed")),
         SiteError::Refused { status: 409, .. } => plain(key!("cli.plugin.use.err_conflict")),
         SiteError::Refused {

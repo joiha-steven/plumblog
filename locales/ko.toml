@@ -1647,6 +1647,8 @@ off = "{id} 사용을 멈췄습니다. `blog plugin use`로 다시 쓸 수 있�
 err_target = "\"{target}\"은(는) id@version 형식이 아닙니다. you/my-plugin@1.2.0처럼 쓰세요."
 err_not_installed = "그 플러그인 버전은 사이트에 설치되어 있지 않습니다. `blog plugin installed`를 보세요."
 err_conflict = "활성화할 수 없습니다. 같은 이름의 다른 플러그인이 활성화되어 있거나, 이미 플러그인 16개가 활성화되어 있습니다. `blog plugin use --off <id>`로 하나의 사용을 멈추세요 (`blog plugin installed` 참고)."
+accept_hosts_help = "이 버전이 추가하는 외부 사이트를 허용해요 (쉼표로 구분, 사이트가 알려 준 그대로)"
+err_hosts = "{target}은(는) 지금 쓰는 버전이 쓰지 않는 외부 사이트와 통신해요: {hosts}. 아무것도 바꾸지 않았어요. 믿을 수 있다면 `blog plugin use {target} --accept-hosts {list}`를 실행하세요."
 
 [cli.plugin.installed]
 about = "사이트에 설치된 플러그인 목록을 보여 줍니다"
@@ -2230,6 +2232,8 @@ update_err_download = "작성자의 사이트에서 업데이트를 내려받지
 update_hosts_q = "{id} {version}이(가) 새 사이트와 통신하도록 허용할까요?"
 update_hosts_hint = "이 업데이트는 지금 버전이 쓰지 않는 외부 사이트와 통신해요. 사용하기 시작하면 블로그 페이지가 이 사이트들에서 내용을 불러오고 데이터를 보내요. 로그인해 있을 때도 마찬가지예요. 믿을 수 있을 때만 업데이트하세요."
 update_hosts_yes = "허용하고 업데이트"
+use_hosts_hint = "이 버전은 지금 쓰는 버전이 쓰지 않는 외부 사이트와 통신해요. 사용하기 시작하면 블로그 페이지가 이 사이트들에서 내용을 불러오고 데이터를 보내요. 로그인해 있을 때도 마찬가지예요. 믿을 수 있을 때만 바꾸세요."
+use_hosts_yes = "허용하고 사용"
 
 [admin.status]
 draft = "초안"
@@ -2400,7 +2404,7 @@ err_input = "블로그가 입력한 정보를 받아들이지 않았어요. 내�
 
 [admin.webhooks]
 title = "웹훅"
-intro = "웹훅은 글이 발행되거나, 수정되거나, 삭제될 때, 또는 승인을 기다리는 댓글이 있을 때 다른 서비스에 알려 줘요. 뉴스레터, 채팅방, 빌드가 이에 맞춰 동작할 수 있어요. 모든 호출에는 서명이 붙어서, 받는 쪽에서 이 블로그가 보낸 것인지 확인할 수 있어요."
+intro = "웹훅은 글이 발행되거나, 수정되거나, 삭제될 때, 승인을 기다리는 댓글이 있을 때, 또는 댓글(답글도)이 게시될 때 다른 서비스에 알려 줘요. 뉴스레터, 채팅방, 빌드가 이에 맞춰 동작할 수 있어요. 모든 호출에는 서명이 붙어서, 받는 쪽에서 이 블로그가 보낸 것인지 확인할 수 있어요."
 offline = "오프라인 상태라서 다시 연결되기 전에는 웹훅을 바꿀 수 없어요."
 empty = "아직 웹훅이 없어요"
 empty_hint = "다른 서비스가 내 글 소식을 받아야 할 때 추가해 주세요."
@@ -2413,11 +2417,13 @@ url_placeholder = "https://example.com/hooks/blog"
 events = "이벤트"
 events_hint = "하나 이상 선택해 주세요."
 help_url = "받은 내용을 보여 주는 서비스로 먼저 시험해 보세요. 모든 호출에는 서명이 붙어서, 받는 쪽에서 이 블로그가 보낸 것인지 확인할 수 있어요."
-help_events = "호출을 일으킬 경우를 고르세요. 글 발행, 글 수정, 글 삭제, 또는 승인을 기다리는 댓글(요약은 10분에 한 번까지)이 있어요. 하나 이상 선택해 주세요."
+help_events = "호출을 일으킬 경우를 고르세요. 글 발행, 글 수정, 글 삭제, 또는 승인을 기다리는 댓글(요약은 10분에 한 번까지), 또는 게시된 댓글(답글도)이 있어요. 하나 이상 선택해 주세요."
 event_published = "글 발행됨"
 event_updated = "글 수정됨"
 event_deleted = "글 삭제됨"
 event_comment_pending = "승인 대기 중인 댓글"
+event_comment_approved = "댓글이 승인됨"
+event_comment_replied = "답글이 승인됨"
 created = "{date} 추가"
 state_on = "켜짐"
 state_off = "일시 중지"
@@ -3504,6 +3510,7 @@ font_at_level1 = "`font`는 엔진을 쓰지 않는 테마용입니다. `engine`
 level0_unversioned = "`font`, `size`, `leading`, `measure`에는 `level0 = 1`을 함께 적어야 코어가 테마가 따르는 규약을 알 수 있습니다."
 level0_field = "레벨 0에서는 `{field}`을(를) 읽지 않습니다. 레벨 0은 `font`, `size`, `leading`, `measure`만 받습니다."
 bad_size = "`size` 또는 `size_ramp`를 그릴 수 없습니다. 크기와 너비는 첫 번째 숫자에서 두 번째 숫자로 커져야 합니다."
+bad_element = "`{field}`이(가) 범위를 벗어났거나 엔진이 모르는 값입니다."
 style_not_offered = "`[typography.styles]`에 `{style}` 표가 있지만 이 테마의 어떤 옵션에도 없는 선택입니다. 옵션과 값 이름을 확인하세요."
 styles_need_engine = "`[typography.styles]`는 테마 자체의 `[typography]`에 `engine = 1`이 있어야 합니다. 스타일은 엔진이 정하는 값만 바꿀 수 있습니다."
 one_style_option = "스타일 글꼴은 옵션 하나에만 둘 수 있습니다. `[typography.styles.<옵션>.<값>]` 표를 한 옵션 아래에 모으세요."

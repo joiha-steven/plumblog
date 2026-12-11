@@ -1,0 +1,1 @@
+- Webhooks can now listen for `comment.approved` and `comment.replied`: one signed message when a comment goes live, and for a reply the comment it answers. Nothing about a commenter beyond the name is sent.

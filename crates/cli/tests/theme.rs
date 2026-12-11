@@ -288,7 +288,7 @@ fn check_flags_a_style_palette_below_aa() {
         })
         .unwrap_or_else(|| panic!("{f:?}"));
     assert_eq!(hit.file, "styles/book.css");
-    assert_eq!(hit.line, Some(15));
+    assert_eq!(hit.line, Some(14));
     assert!(hit.args.contains(&("mode", "light".to_owned())), "{hit:?}");
     assert!(
         !f.iter()
@@ -1211,6 +1211,8 @@ fn a_style_s_font_files_must_exist() {
             "[typography.styles.style.magazine]\nfont_set = \"writer\"",
             1,
         )
+        // Writer has no label face, so Magazine's label-font caption becomes a text-font one.
+        .replacen("caption_font = \"label\"", "caption_font = \"text\"", 1)
     });
     assert!(
         !findings(&dir)

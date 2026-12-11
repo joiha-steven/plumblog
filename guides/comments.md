@@ -26,6 +26,13 @@ editing it sends nothing. A webhook starts from now: comments that already wait 
 A receiver that is down gets the usual retries (+10 min, +1 h, +6 h), then the delivery is marked
 failed in Settings > Webhooks.
 
+Comments that go live: a webhook can also listen for `comment.approved` (any comment becoming visible,
+whether you approved it or a trusted browser posted it) and `comment.replied` (the same, for a
+reply: it also names the comment it answers). Each is one signed `POST` per comment, queued by the
+same 10-minute check: `data.comment` has `id`, `author`, `excerpt`, `url` (its place on the page),
+`approved_at` and, for a reply, `reply_to` (`comment_id`, `author`); `data.post` has `title` and `url`.
+Nothing is sent for comments that were already live when you added the webhook.
+
 Telegram, Discord and Slack do not accept a signed JSON body as it is: they need a small relay in
 between (a service that turns this body into their own message format). The blog does not ship one.
 ## Email (off by default)

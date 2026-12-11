@@ -92,7 +92,23 @@ fn the_text_sheet_styles_what_the_renderer_writes() {
 fn the_text_sheet_stays_small() {
     let added = css("core_css = [\"text\"]").unwrap().len() - css("").unwrap().len();
     println!("text sheet inlined: {added} bytes");
-    assert!(added < 5600, "{added}");
+    // 5249 B on main; the element tokens (h3 look, quote, caption font) add their defaults and the rules that read them: 5849 B, +600 B.
+    assert!(added < 5860, "{added}");
+}
+
+/// A theme that opts into the text sheet and styles `h3` itself keeps its look: the sheet sets the
+/// h3 family and style at no specificity, so a bare `h3 { font-style: italic }` wins.
+#[test]
+fn a_themes_own_h3_family_and_style_beat_the_text_sheet() {
+    let out = css("core_css = [\"text\"]").unwrap();
+    assert!(
+        out.contains(
+            ":where(.prose h3){font-family:var(--ty-h3-font);font-style:var(--ty-h3-style)}"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains(".prose h3{font-family"), "{out}");
+    assert!(!out.contains(".prose h3{font-style"), "{out}");
 }
 
 /// The classes the renderer writes for room beyond the column (`figure.wide|full`, `.code.wide`,
