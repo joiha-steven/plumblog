@@ -414,6 +414,33 @@ fn another_sites_backup_needs_allow_other_site() {
     );
 }
 
+/// Restoring another site's backup ends by naming the one command that makes the folder and
+/// the database agree again; a restore of this site's own backup says nothing of the kind.
+#[test]
+fn restoring_another_sites_backup_names_the_setup_change_origin_command() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let ours = setting(&fake, "site_id").unwrap();
+    let text = save_backup(&fake, &dir);
+    let own = restore_with(&fake, &dir, &opts(&bundle, true));
+    ok(&own);
+    assert!(!own.out.contains("--change-origin"), "{}", own.out);
+
+    write_file(
+        &dir,
+        &text.replace(&ours, "\"0123456789abcdef0123456789abcdef\""),
+    );
+    let o = Options {
+        allow_other_site: true,
+        ..opts(&bundle, true)
+    };
+    let r = restore_with(&fake, &dir, &o);
+    ok(&r);
+    assert!(r.out.contains("`blog setup --change-origin`"), "{}", r.out);
+    // After the restore line, so it is the last thing the owner reads.
+    let done = r.out.find("finished").unwrap();
+    assert!(r.out.rfind("--change-origin").unwrap() > done, "{}", r.out);
+}
+
 /// `blog stats connect` with a read token Cloudflare accepts for analytics.
 fn stats_connect(fake: &Fake, dir: &TempDir) -> Ran {
     let read = "tok_READ_drill_0123456789abcdef";

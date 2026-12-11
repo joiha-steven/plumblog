@@ -952,6 +952,7 @@ plan_replace = "Restoring deletes every table of the database {database} and loa
 plan_pending = "After the import these migrations run again, to match the code: {list}"
 plan_no_pending = "No migration needs to run after the import."
 other_site_allowed = "Warning: {path} is a backup of another site (its site id {theirs}, this site {ours}). Restoring it anyway (--allow-other-site): its posts, users and settings, origin included, replace this site's."
+other_site_next = "The database now carries the other site's id and address. To make this folder and this site agree again, run `{command}`, then sign in again and make new API tokens."
 bookmark = "Time Travel bookmark from before the restore: {bookmark} (saved in site.local.toml)."
 undo = "To undo the restore (within 7 days): `{command}`"
 cancels = "The restore cancels queries running on the database now, and the site may answer errors until it finishes."

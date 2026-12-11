@@ -951,6 +951,7 @@ plan_replace = "恢复会删除数据库 {database} 的所有表，并改为载�
 plan_pending = "导入后会再次运行这些迁移，使其与代码一致：{list}"
 plan_no_pending = "导入后没有需要运行的迁移。"
 other_site_allowed = "警告：{path} 是另一个站点的备份（它的站点 ID 为 {theirs}，本站为 {ours}）。仍按 --allow-other-site 恢复：它的文章、用户和设置（包括来源地址）将替换本站的。"
+other_site_next = "数据库现在带着另一个站点的 ID 和地址。要让这个文件夹和本站点重新一致，请运行 `{command}`，然后重新登录并创建新的 API 令牌。"
 bookmark = "恢复前的 Time Travel 书签：{bookmark}（已保存在 site.local.toml）。"
 undo = "要撤销这次恢复（7 天内）：`{command}`"
 cancels = "恢复会取消数据库上正在运行的查询，在完成之前站点可能返回错误。"

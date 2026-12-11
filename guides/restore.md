@@ -24,7 +24,7 @@ are dropped at its end: fewer rows in those child tables only warn (`cli.restore
 
 The first two overwrite the whole database and cancel running queries; ask the owner first,
 and keep the undo command they print. Without `--yes`, `blog restore` only checks and prints
-its plan. It refuses a file that is not a blog backup, another site's (`--allow-other-site`),
+its plan. It refuses a file that is not a blog backup, another site's (`--allow-other-site`; the run then ends by printing `blog setup --change-origin`, which the folder needs before tokens or deploys work again),
 one from newer code (`restore.backup_newer`: update `blog` first) or a cut one (no row
 counts). It saves a bookmark, imports (ids used since the backup are never handed out again),
 reruns missing migrations and moves the cache version past every value used before. Fewer
