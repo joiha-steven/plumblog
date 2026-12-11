@@ -2,10 +2,12 @@
 //! and the scratch database gone again whatever happened. The live database is never asked
 //! anything. The dump is the hand-made one of `site_backup`.
 
+use super::sealed::{KEY_FILE, upload_sealed_run};
 use super::site_backup::{ORPHAN, RUN, plugin_dump, put_object, saved_files, seed, upload};
 use super::{DB, NOW, TempDir, en, set_up};
 use crate::deploy::FakeClock;
 use crate::fake_cf::{Failure, Fake, Recorded};
+use crate::seal::TEST_SECRET;
 use crate::{GOOD, client};
 use plumblog_cli::backup::check;
 use plumblog_cli::migrations;
@@ -20,6 +22,10 @@ struct Ran {
 }
 
 fn check_run(fake: &Fake, dir: &TempDir, wanted: &str) -> Ran {
+    check_run_with(fake, dir, wanted, check::Key::default())
+}
+
+fn check_run_with(fake: &Fake, dir: &TempDir, wanted: &str, key: check::Key) -> Ran {
     let mut c = client(fake, GOOD);
     let migs = migrations::bundled();
     let text = en();
@@ -31,7 +37,15 @@ fn check_run(fake: &Fake, dir: &TempDir, wanted: &str) -> Ran {
     };
     let n = fake.requests().len();
     let mut buf = Vec::new();
-    let result = check::run(&mut c, None, wanted, &cx, &FakeClock::default(), &mut buf);
+    let result = check::run(
+        &mut c,
+        None,
+        wanted,
+        key,
+        &cx,
+        &FakeClock::default(),
+        &mut buf,
+    );
     Ran {
         result,
         out: String::from_utf8(buf).unwrap(),
@@ -205,4 +219,36 @@ fn a_login_that_may_not_make_a_database_is_told_plainly_and_nothing_is_left() {
         "nothing to delete when none was made"
     );
     live_untouched(&r, &dir);
+}
+
+#[test]
+fn an_encrypted_copy_needs_its_key_and_is_opened_in_memory_with_it() {
+    let (fake, dir, _) = set_up(&migrations::bundled());
+    let (run, _) = upload_sealed_run(&fake);
+    let before = databases(&fake);
+    let with = |file: Option<&str>| check::Key {
+        file: file.map(std::path::PathBuf::from),
+        text: None,
+    };
+    // No key: said plainly, before any database is made.
+    let r = check_run_with(&fake, &dir, &run, with(None));
+    assert_eq!(code(&r), Code::RestoreKeyNeeded, "{}", r.out);
+    assert!(!made(&r));
+    // Another key.
+    let other = plumblog_cli::seal::SecretKey::generate().unwrap();
+    std::fs::write(dir.0.join("other.key"), other.text()).unwrap();
+    let r = check_run_with(&fake, &dir, &run, with(Some("other.key")));
+    assert_eq!(code(&r), Code::RestoreWrongKey, "{}", r.out);
+    assert!(!made(&r));
+    // Its own key: the copy restores cleanly into the scratch database, which goes again.
+    std::fs::write(dir.0.join(KEY_FILE), TEST_SECRET).unwrap();
+    let r = check_run_with(&fake, &dir, &run, with(Some(KEY_FILE)));
+    assert!(r.result.is_ok(), "{}\n{:?}", r.out, r.result.as_ref().err());
+    assert!(r.out.contains("restores cleanly"), "{}", r.out);
+    assert_eq!(databases(&fake), before);
+    live_untouched(&r, &dir);
+    assert!(
+        !dir.0.join("backups").exists(),
+        "nothing decrypted is saved"
+    );
 }

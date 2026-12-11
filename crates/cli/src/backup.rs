@@ -26,6 +26,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub mod check;
+pub mod key;
 /// Media rows read per D1 query.
 mod media;
 pub(crate) use media::{MISSING_SHOWN, problem, stops_run};

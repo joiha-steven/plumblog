@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
+use std::path::PathBuf;
 
 /// Tables counted per query, as restore does.
 const CHUNK: usize = 50;
@@ -254,7 +255,17 @@ fn delete(run: &mut Run, id: &str, name: &str) -> Result<(), Failure> {
     }
 }
 
-/// `blog backup check`. `wanted`: a run id, or `""` for the newest finished one.
+/// The owner's private key for an encrypted copy, as `blog restore` takes it: the file given
+/// (`--key-file`), else the key itself from the environment. Held in memory, never saved.
+#[derive(Default)]
+pub struct Key {
+    pub file: Option<PathBuf>,
+    pub text: Option<String>,
+}
+
+/// `blog backup check`. `wanted`: a run id, or `""` for the newest finished one. An encrypted
+/// copy is opened with `key` (`restore.key_needed` / `restore.wrong_key` before any database is
+/// made).
 ///
 /// # Errors
 /// [`Failure`] with a stable code; `restore.site_backup_missing` / `..._corrupt` before any
@@ -265,6 +276,7 @@ pub fn run(
     client: &mut Client,
     account_id: Option<&str>,
     wanted: &str,
+    key: Key,
     cx: &Context,
     clock: &dyn Clock,
     out: &mut dyn Write,
@@ -279,7 +291,16 @@ pub fn run(
         state: st,
         secrets: Vec::new(),
     };
-    let (id, manifest, bytes) = site_backup::download(&mut run, &site, wanted)?;
+    let (id, manifest, bytes) = site_backup::download(
+        &mut run,
+        &site,
+        wanted,
+        &restore::Options {
+            key_file: key.file,
+            key_text: key.text,
+            ..restore::Options::default()
+        },
+    )?;
     // D1 names are lower case.
     let name = format!("plumblog-check-{}", utc(cx.now_ms).1.to_ascii_lowercase());
     let made: Created = client

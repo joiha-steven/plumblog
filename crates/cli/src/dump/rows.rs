@@ -17,8 +17,13 @@ pub(crate) const NO_ROWS: &[&str] = &[
 /// Rows a dump leaves out of a table it otherwise carries, as `(table, condition kept)`. The
 /// weekly backup job's state (`settings.weekly_backup`): restored, it would point the job at an
 /// old run, whose finished parts it would write over (docs/decisions/2026-12-10-weekly-backup.md).
-/// The site's own copy (crates/worker/js/backup-sql.mjs) skips the same row.
-const SKIP_ROWS: &[(&str, &str)] = &[("settings", "key <> 'weekly_backup'")];
+/// And the backup key (`settings.backup_recipient`): it belongs to the live site, so a copy never
+/// swaps or removes it (restore/recipient.rs keeps the live one). The site's own copy
+/// (crates/worker/js/backup-sql.mjs) skips the same rows.
+const SKIP_ROWS: &[(&str, &str)] = &[(
+    "settings",
+    "key NOT IN ('weekly_backup', 'backup_recipient')",
+)];
 
 /// The `WHERE` of a page of `table` read after `cursor` (the last key read, as literals; `None`
 /// for the first page), keyed by `keys`: empty when nothing is filtered.

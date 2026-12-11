@@ -94,7 +94,7 @@ describe("GET /api/v1/backup", () => {
     state({ ...run, phase: "dump", part_no: 2, parts: [part(1), part(2)] });
     const dump = await status();
     assert.deepEqual(dump.in_progress, { phase: "dump", parts: 2, checked: 0, started_at: S - 3600 });
-    assert.deepEqual(dump.last_ok, { at: OK.last_ok_at, ...OK.last_ok });
+    assert.deepEqual(dump.last_ok, { at: OK.last_ok_at, ...OK.last_ok, encrypted: false });
     state({ ...run, phase: "verify", part_no: 3, parts: [part(1), part(2), part(3)], verify: { i: 1, counts: {} } });
     assert.deepEqual((await status()).in_progress, { phase: "verify", parts: 3, checked: 1, started_at: S - 3600 });
   });
@@ -103,8 +103,11 @@ describe("GET /api/v1/backup", () => {
     plugin(true, T - 60 * DAY);
     state({ run: "20261208T032000Z", phase: "done", started_at: S - 2 * 86_400 - 9000, attempts: 0, ...OK });
     const r = await status();
-    assert.deepEqual(r, { enabled: true, in_progress: null, last_ok: { at: OK.last_ok_at, run: "20261208T032000Z", bytes: 532_000, parts: 3 }, last_error: null, stale: false });
+    assert.deepEqual(r, { enabled: true, in_progress: null, last_ok: { at: OK.last_ok_at, run: "20261208T032000Z", bytes: 532_000, parts: 3, encrypted: false }, last_error: null, stale: false });
     assert.doesNotMatch(JSON.stringify(r), /sha256|cursor|table_idx|attempts/);
+    // A copy the job encrypted for the owner's key says so (decision 2026-12-11-encrypted-backups).
+    state({ run: "20261208T032000Z", phase: "done", started_at: S - 2 * 86_400 - 9000, attempts: 0, ...OK, last_ok: { ...OK.last_ok, encrypted: true } });
+    assert.equal((await status()).last_ok.encrypted, true);
   });
 
   test("failed: the time and a known code only; an unknown reason reads backup.failed", async () => {

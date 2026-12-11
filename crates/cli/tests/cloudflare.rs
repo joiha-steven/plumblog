@@ -15,6 +15,7 @@ mod packages_backup;
 mod rerender;
 mod restore;
 mod restore_media;
+mod seal;
 mod setup;
 mod stats;
 mod tag_keys;

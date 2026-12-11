@@ -47,6 +47,8 @@ toml = { workspace = true, features = ["display", "serde"] }
 ring.workspace = true
 miniz_oxide.workspace = true
 md-5.workspace = true
+# Encrypted backups: the owner's key pair (X25519); the cipher and HKDF are ring's.
+x25519-dalek.workspace = true
 
 [dev-dependencies]
 rusqlite.workspace = true

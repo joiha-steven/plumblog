@@ -1,6 +1,5 @@
 //! `blog backup check`: its arguments, help texts and the call into the library.
 
-use clap::Subcommand;
 use plumblog_cli::backup::check;
 use plumblog_cli::cloudflare::{Client, Credentials};
 use plumblog_cli::deploy::RealClock;
@@ -11,14 +10,6 @@ use std::path::Path;
 
 use super::{leak, now_ms};
 
-#[derive(Subcommand)]
-pub enum BackupAction {
-    Check {
-        // The weekly run to check; the newest finished one when left out.
-        run: Option<String>,
-    },
-}
-
 pub fn check_help(c: clap::Command, text: &Text) -> clap::Command {
     let t = |k: Key| text.t(k, &[]);
     c.about(t(key!("cli.backup_check.about")))
@@ -26,11 +17,18 @@ pub fn check_help(c: clap::Command, text: &Text) -> clap::Command {
             a.help(t(key!("cli.backup_check.run_help")))
                 .value_name(leak(t(key!("cli.backup_check.run_value"))))
         })
+        .mut_arg("key_file", |a| {
+            a.help(t(key!("cli.restore.key_file_help")))
+                .value_name(leak(t(key!("cli.restore.key_file_value"))))
+        })
 }
 
 /// Progress to stdout as each step finishes.
-pub fn run(text: &Text, action: BackupAction) -> Result<String, (Code, String)> {
-    let BackupAction::Check { run } = action;
+pub fn run(
+    text: &Text,
+    run: Option<&str>,
+    key_file: Option<std::path::PathBuf>,
+) -> Result<String, (Code, String)> {
     let creds =
         Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
     let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
@@ -45,7 +43,14 @@ pub fn run(text: &Text, action: BackupAction) -> Result<String, (Code, String)> 
     check::run(
         &mut client,
         creds.account_id.as_deref(),
-        run.as_deref().unwrap_or(""),
+        run.unwrap_or(""),
+        check::Key {
+            file: key_file,
+            // The key itself, for a scheduled check; never printed or saved.
+            text: std::env::var(plumblog_cli::restore::KEY_ENV)
+                .ok()
+                .filter(|v| !v.trim().is_empty()),
+        },
         &cx,
         &RealClock::new(),
         &mut out,

@@ -40,7 +40,7 @@ const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFile
 m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
 
 const NOW = Math.floor(Date.now() / 1000);
-const OK = { at: NOW - 2 * 86_400, run: "20261208T032000Z", bytes: 54_300_000, parts: 102 };
+const OK = { at: NOW - 2 * 86_400, run: "20261208T032000Z", bytes: 54_300_000, parts: 102, encrypted: false };
 const ON = { enabled: true, in_progress: null, last_ok: OK, last_error: null, stale: false };
 const FAILED = { ...ON, last_error: { at: NOW - 3600, code: "backup.verify_failed" } };
 const STATES = {
@@ -104,6 +104,11 @@ test("healthy: the last good copy's time and size, no warning", async () => {
   assert.match(line.textContent, /^Last backup: .+, 52\sMB\.$/);
   assert.equal(line.querySelectorAll("span").length, 1);
   assert.equal((await banner(ok("healthy"))).hidden, true);
+});
+
+test("encrypted: the last good copy says it is encrypted", async () => {
+  const line = await note(api({ ok: true, value: { ...ON, last_ok: { ...OK, encrypted: true } } }));
+  assert.match(line.textContent, /^Last backup: .+, 52\sMB, encrypted\.$/);
 });
 
 test("failed: a plain warning on Posts with what to do, and the reason on the row", async () => {
