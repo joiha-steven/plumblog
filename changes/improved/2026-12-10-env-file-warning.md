@@ -1,1 +1,0 @@
-- `blog` now warns when the `.env` file holding your Cloudflare token can be read by other users of your computer, or sits in a git repository that does not ignore it. `blog guide token` says to keep it `chmod 600`.

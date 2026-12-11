@@ -1,1 +1,0 @@
-- Spring got four new options. A "Powered by plumblog" line closes the footer, and you can change its words or turn it off. Two switches hide the description on the home page and the byline on posts (#454).

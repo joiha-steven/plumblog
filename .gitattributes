@@ -1,3 +1,13 @@
-# Tests compare these fixtures byte for byte with what the code writes (LF); a Windows checkout
-# with core.autocrlf would turn them into CRLF and fail the release workflow's Windows CLI tests.
-tools/worker-test/fixtures/*.json text eol=lf
+# Tests read and measure these files byte for byte (LF): a Windows checkout must not turn them into CRLF.
+* text=auto eol=lf
+*.wasm binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.woff2 binary
+*.zip binary
+*.ico binary
+*.gif binary
+# These hold CRLF on purpose (a test of CRLF handling, a fuzz seed).
+crates/release/fixtures/sig/crlf.minisig -text
+fuzz/seeds/** -text

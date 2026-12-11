@@ -1,1 +1,0 @@
-- Spring's Magazine style now shows "Page 2 of 5" between the newer and older links of a paged list, flags the lead story of the newest home page as Latest, and tells how many parts a series has. Themes get `page_number` and `page_count` on home, tag, author and archive pages, and `parts` on a series page.

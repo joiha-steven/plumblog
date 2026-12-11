@@ -1,1 +1,0 @@
-- Leave the year off this year's posts. A new Spring option, "Hide the year for this year's posts", shows "Apr 18" instead of "Apr 18, 2026" while older posts keep their year. It's off by default. For a few days around New Year every date shows its year, so nobody in any time zone reads a date in the wrong year.

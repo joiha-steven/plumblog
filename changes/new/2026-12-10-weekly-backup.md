@@ -1,1 +1,0 @@
-- New plugin: Weekly backup. Switch it on in Settings > Plugins and your site saves a copy of its whole database in its own storage once a week, keeping the last 4 (you can pick 1 to 52). Each copy is read back and checked before it counts. Photos are not in it, and restoring a copy needs the `blog` command, coming in a later release.

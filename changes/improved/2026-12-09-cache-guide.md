@@ -1,1 +1,0 @@
-- Plumblog now explains its cache in one place, with a short guide for the AI that runs a blog (`blog guide cache`): there is nothing to clear, and a stale-looking page can be checked in three headers.

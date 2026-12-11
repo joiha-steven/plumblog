@@ -1,1 +1,0 @@
-- Spring has a "Use system fonts" switch in Look: any style then uses the reader's own fonts, with nothing to download and the style's sizes kept.

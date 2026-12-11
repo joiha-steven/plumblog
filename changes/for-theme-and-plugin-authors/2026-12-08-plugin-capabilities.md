@@ -1,1 +1,0 @@
-- Plugins can declare the outside hosts they load from or send to: `[capabilities] hosts = ["api.example.com"]` in `plugin.toml`. `blog plugin check` refuses a host the plugin names but did not declare, and warns that a plugin with `requires` (server code) cannot be installed as a package (#456).

@@ -1,1 +1,0 @@
-- A comment that a trusted visitor posted straight to the page is now announced to webhooks once, even if it is later trashed and approved again. Before, that sent a second `comment.approved`.

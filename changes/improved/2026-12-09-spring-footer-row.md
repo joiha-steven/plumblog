@@ -1,1 +1,0 @@
-- Spring's footer is one row: "Published with plumblog" on the left, your footer menu on the right. The site name is no longer repeated down there, since the header already has it.

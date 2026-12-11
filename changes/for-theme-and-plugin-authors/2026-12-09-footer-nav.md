@@ -1,1 +1,0 @@
-- Themes get the footer menu as `site.footer_nav`, the same items as `site.nav`, labels ready. Menu items can now be `kind` `index` (a list page or the feed). Print no `<nav>` when a list is empty.

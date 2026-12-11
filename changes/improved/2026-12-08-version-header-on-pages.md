@@ -1,1 +1,0 @@
-- Every page the blog serves now says which version answered it, in the `x-plumblog-version` header, so you can tell during an update whether a page came from the old or the new one (#505).

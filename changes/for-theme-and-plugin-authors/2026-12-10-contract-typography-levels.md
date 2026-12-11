@@ -1,1 +1,0 @@
-- `blog guide contract` now says how to declare a theme's type: the engine with a font set, or level 0 with four values.

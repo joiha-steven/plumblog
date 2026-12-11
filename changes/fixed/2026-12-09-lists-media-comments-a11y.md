@@ -1,1 +1,0 @@
-- Screen readers hear the same thing you see in the posts list and around it. The "+3" key for a post's other languages now starts its spoken name with "+3", the Posts heading stays for screen readers while the phone search field covers it, and deleting a picture or a comment asks in the same size and style as every other question in the admin.

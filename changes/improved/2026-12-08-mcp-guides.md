@@ -1,1 +1,0 @@
-- AI clients connected over MCP now get every guide that `blog guide` prints, the API, theme contract, option and token references included, and are told where to start and to ask you before publishing or deleting anything (#468).

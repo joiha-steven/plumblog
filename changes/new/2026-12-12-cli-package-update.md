@@ -1,1 +1,0 @@
-- `blog theme update <id>` and `blog plugin update <id>` install the update your blog found for a theme or plugin, from your computer. They show what changed and ask first, check the download the way an install does, and never switch on a plugin that wants new outside sites unless you name them.

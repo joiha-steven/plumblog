@@ -1,1 +1,0 @@
-- A theme update that can't show your site's pages goes back to the version you had by itself, and Settings > Appearance tells you so, with the details in the system log (#456)

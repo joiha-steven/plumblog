@@ -1,1 +1,0 @@
-- Rename an option with `was = "old_key"` (or a list) on the new key, and owners keep the value they set: it is read from the old key until they save, and a dropped option's value is ignored but kept (#456).

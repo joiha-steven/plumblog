@@ -1,1 +1,0 @@
-- Comments now work in place: Reply opens the form under the comment, a Preview button shows how the comment will look, your own waiting comment appears on the page with a note, and for 15 minutes you can edit or delete it. Everything still works without JavaScript, and posts with comments closed load no comment script.

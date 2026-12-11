@@ -1,1 +1,0 @@
-- Both `example.com` and `www.example.com` can reach your blog. `blog setup --domain example.com --alias www.example.com` attaches both, and the extra address sends visitors to the main one with a permanent redirect. The `workers.dev` address does the same once your domain is live (#479).

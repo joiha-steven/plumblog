@@ -1,1 +1,0 @@
-- The admin page shell is now marked private as well as revalidate-always, so no shared cache can keep it.

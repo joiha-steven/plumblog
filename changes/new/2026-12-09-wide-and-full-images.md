@@ -1,1 +1,0 @@
-- A picture can use more room than the text column. End its address with `#wide` for a little more, or `#full` for the whole width of the screen: `![A harbour](/media/12/harbour.webp#full "Low tide")`. Wide tables and long lines of code now use the space beside the text before they scroll (themes that opt in, Spring does).

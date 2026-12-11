@@ -1,1 +1,0 @@
-- The README, the install page and the update guide now say it plainly: turn on "Allow updates from the admin" only if the blog has a Cloudflare account of its own, because the token you give it reaches every Worker in that account. The README also says exactly which update checks anonymity mode stops: the theme and plugin ones, not the daily release check.

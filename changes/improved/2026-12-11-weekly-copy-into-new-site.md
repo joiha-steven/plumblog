@@ -1,1 +1,0 @@
-- The restore guide now says how to bring a weekly backup into a brand-new site: copy the run into the new site's bucket first, and run `blog backup key push` again afterwards.

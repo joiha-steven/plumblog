@@ -1,1 +1,0 @@
-- The editor now follows the Spring system-fonts switch: with it on, the writing column uses system fonts at the picked style's sizes.

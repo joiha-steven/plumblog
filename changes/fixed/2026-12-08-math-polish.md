@@ -1,1 +1,0 @@
-- In a numbered list, the number now lines up with its formula. Chrome on a Mac left a gap after a square root. Tall formulas in a sentence no longer run into the next line (#534).

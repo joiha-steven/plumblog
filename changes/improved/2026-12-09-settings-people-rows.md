@@ -1,1 +1,0 @@
-- Settings > People fits on a phone. Each person is one short row with a role badge and a single "..." button for Change role, Disable and Delete. Delete asks first and names the person. Your own row just says your role and "you", with no buttons that do nothing.

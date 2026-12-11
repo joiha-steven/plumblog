@@ -1,1 +1,0 @@
-- `docs/threat-model.md` lists what plumblog protects and from whom, with the control and the test for each way in (reader pages, admin, API tokens, MCP, comments, webhooks, uploads, themes and plugins, updates), and the open gaps as issues. `scripts/deps-audit` now says when `Cargo.lock` is out of date instead of blaming the network, and names a missing Python 3.11 once.

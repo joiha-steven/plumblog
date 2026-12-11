@@ -1,1 +1,0 @@
-- On wide screens, the section list in Settings no longer jumps down a moment after General opens: its list of General's groups is there from the start.

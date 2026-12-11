@@ -1,1 +1,0 @@
-- Images are now kept at the edge, so a repeat view no longer reads storage or starts the engine. Unpublishing a post or deleting an image still takes effect on the very next request.

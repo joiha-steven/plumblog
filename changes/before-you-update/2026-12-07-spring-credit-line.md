@@ -1,1 +1,0 @@
-- Spring now ends its footer with "Published with plumblog". If you would rather not show it, turn off "Show \"Published with plumblog\"" in the theme settings after you update (#454).

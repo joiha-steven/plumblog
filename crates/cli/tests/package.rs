@@ -457,7 +457,11 @@ fn file_fixtures() -> Vec<Fixture> {
             std::fs::write(d.join("NOTES.md"), "x").unwrap();
         }),
         (Kind::FileSymlink, Target::Theme, |d| {
+            #[cfg(unix)]
             std::os::unix::fs::symlink("/etc/hosts", d.join("assets/link")).unwrap();
+            #[cfg(windows)]
+            std::os::windows::fs::symlink_file("C:\\Windows\\win.ini", d.join("assets/link"))
+                .unwrap();
         }),
         (Kind::FileAdmin, Target::Theme, |d| {
             std::fs::write(d.join("assets/admin.js"), "x").unwrap();

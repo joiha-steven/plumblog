@@ -1,1 +1,0 @@
-- Admin pages download about 1 KB less text on first load (#506).

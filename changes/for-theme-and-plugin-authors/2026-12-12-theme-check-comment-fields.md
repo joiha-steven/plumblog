@@ -1,1 +1,0 @@
-- `blog theme check` now rejects a template that reads a field the comments data does not have (for example `comments.itms` or `c.autor`). The message names the file, the line and the field, and suggests the nearest real one.

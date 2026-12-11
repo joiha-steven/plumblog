@@ -1,1 +1,0 @@
-- `blog media clean --orphans` lists files in your media storage that no post or library item uses and are over a day old. It deletes nothing. Add `--yes` and it copies each file to `backups/` first, then deletes it (#500).

@@ -1,1 +1,0 @@
-- After an upgrade or a restore, `blog deploy` and `blog restore` now tell you when your saved posts would look different with this release, and name `blog posts rerender` to bring them up to date. Before, old posts kept the old look and nothing said why.

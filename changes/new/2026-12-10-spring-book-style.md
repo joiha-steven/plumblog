@@ -1,1 +1,0 @@
-- Spring has a new Book style: a printed page with warm paper (deep ink in the dark), Source Serif 4, a title page for each post, a drop cap, roman chapter numbers and a home that reads as a table of contents. Pick it in Settings > Look > Style.

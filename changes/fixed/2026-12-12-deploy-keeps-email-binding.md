@@ -1,1 +1,0 @@
-- `blog deploy` no longer drops the Email binding you added by hand for comment emails. Before, the next deploy removed it and mail quietly stopped.

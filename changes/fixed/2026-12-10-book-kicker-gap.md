@@ -1,1 +1,0 @@
-- In the Spring theme's Book style, a post's section name now sits close above the title, as it does in the post lists. It floated about 30 px away before.

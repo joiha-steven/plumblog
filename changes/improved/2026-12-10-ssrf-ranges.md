@@ -1,1 +1,0 @@
-- Webhook and package update addresses: two more IPv6 ranges that are never public (`2001::/23`, `3fff::/20`) are refused.

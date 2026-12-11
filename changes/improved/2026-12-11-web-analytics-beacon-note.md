@@ -1,1 +1,0 @@
-- If your Cloudflare zone has Web Analytics set up automatically, its beacon is blocked on reader pages, so it sends no data and the browser console shows one error per page. `blog guide analytics` now says so and how to turn the automatic setup off.

@@ -1,1 +1,0 @@
-- Post lists no longer scroll sideways on phones when a title or excerpt holds a very long word, like a pasted link. Before, one such post pushed every row past the edge of the screen.

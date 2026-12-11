@@ -1,1 +1,0 @@
-- CI now checks dependencies: licenses and sources on every PR, known security advisories when a PR changes a lockfile, and every night on main (`scripts/deps-audit`). serde_json was bumped to 1.0.157 for three advisories it found.

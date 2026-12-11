@@ -1,1 +1,0 @@
-- If your blog is older than your `blog` command, `blog theme install`, `theme use`, `plugin use` and `setup owner` now say so and tell you to run `blog deploy`, instead of "not installed" or a size error. Nothing is changed on the site.

@@ -1,1 +1,0 @@
-- On a wide phone screen (an open foldable, a phone turned sideways) hint text and list text in the admin no longer render larger than the rest. Every size now follows one scale.

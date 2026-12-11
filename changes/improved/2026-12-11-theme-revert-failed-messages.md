@@ -1,1 +1,0 @@
-- When a theme could not show your site and switching back failed too, `blog theme use` and `blog theme install` now say the broken theme is still live and how to pick a theme by hand. The admin says the same if it can't reload the list afterward, and the system log line names Use and Roll back as well as updates.

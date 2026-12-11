@@ -1,1 +1,0 @@
-- Settings > Plugins now has an Uploaded plugins section. Upload a zip made by `blog plugin pack`, see each version with the outside sites it says it talks to and whether it's signed, then use it, roll back, or stop using it in one click. An unsigned plugin asks before it runs. Turn a plugin on with its switch, as before (#456).

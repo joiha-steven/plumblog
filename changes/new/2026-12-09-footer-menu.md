@@ -1,1 +1,0 @@
-- You can edit the footer menu now, the same way as the main menu (Settings > Appearance > Options > Footer menu): tags, pages, links, the list pages and the RSS feed, up to 8. Until you change it, the footer shows what it always did.
