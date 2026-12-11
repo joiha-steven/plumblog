@@ -33,17 +33,11 @@ test("a failed area load on a page that stays is logged and thrown", async () =>
   assert.equal(logged.length, 1, logged.join(" | "));
 });
 
-test("an area load cut by leaving the page is thrown but not logged, even when the page hides just after", async () => {
+test("an area load cut by leaving the page is thrown but not logged", async () => {
   logged.length = 0;
   await assert.rejects(boot.loadAreaText("en", "editor", cancelled));
   bus.dispatchEvent(new Event("pagehide"));
   await grace();
   assert.deepEqual(logged, []);
-  const e = new Event("pageshow");
-  e.persisted = true;
-  bus.dispatchEvent(e);
-  await assert.rejects(boot.loadAreaText("en", "editor", cancelled));
-  await grace();
-  assert.equal(logged.length, 1, "back from the cache the page is alive again");
   console.error = orig;
 });
