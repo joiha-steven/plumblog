@@ -28,6 +28,7 @@ fn page(rows: Vec<Comment>) -> crate::Comments {
         action_url: "/p/comments".into(),
         rows,
         more: false,
+        page: 1,
     })
     .unwrap()
 }
@@ -101,6 +102,7 @@ fn closed_with_nothing_approved_has_no_section() {
             action_url: String::new(),
             rows: vec![],
             more: false,
+            page: 1,
         })
         .is_none()
     );
@@ -115,6 +117,7 @@ fn the_reply_box_shows_only_on_an_open_form() {
         action_url: "/p/comments".into(),
         rows: vec![],
         more: false,
+        page: 1,
     };
     assert!(view(input("key", true)).unwrap().subscribe);
     assert!(!view(input("key", false)).unwrap().subscribe);

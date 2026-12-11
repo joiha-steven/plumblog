@@ -309,6 +309,9 @@ fn no_two_elements_share_an_id_even_with_headings_named_like_the_page() {
         name_max_length: 60,
         max_links: 30,
         more: false,
+        page: 1,
+        older_url: String::new(),
+        newer_url: String::new(),
     };
     let html = theme()
         .render(
@@ -389,6 +392,9 @@ fn the_notice_page_dates_and_labels_follow_the_chrome_language() {
         name_max_length: 60,
         max_links: 30,
         more: false,
+        page: 1,
+        older_url: String::new(),
+        newer_url: String::new(),
     };
     let html = theme()
         .render(

@@ -935,6 +935,9 @@ fn comments_section() {
         name_max_length: 60,
         max_links: 30,
         more: false,
+        page: 1,
+        older_url: String::new(),
+        newer_url: String::new(),
     };
     let html = show(Some(&c));
     assert!(html.contains("<li class=\"comment\" id=\"c7\">"), "{html}");
@@ -955,9 +958,36 @@ fn comments_section() {
     assert!(html.contains("Write a comment of 1 to 5000 characters."));
     assert!(html.contains("maxlength=\"60\" autocomplete=\"name\""));
     assert!(html.contains("<p data-code=\"error\">Your comment was not sent."));
-    assert!(!html.contains("Only the newest"));
+    assert!(!html.contains("class=\"comments-pages\""));
+    // Older comments are a plain link to the next page; a later page also links back, and the
+    // links are the page's own, so the cached page needs no script for them.
     c.more = true;
-    assert!(show(Some(&c)).contains("Only the newest 1 comments are shown."));
+    c.older_url = "/x/comments/2".into();
+    let first = show(Some(&c));
+    assert!(
+        first.contains("<a rel=\"next\" href=\"/x/comments/2\">Older comments</a>"),
+        "{first}"
+    );
+    assert!(!first.contains("Newer comments"));
+    c.page = 2;
+    c.newer_url = "/x".into();
+    let second = show(Some(&c));
+    assert!(
+        second.contains("<a rel=\"prev\" href=\"/x\">Newer comments</a>"),
+        "{second}"
+    );
+    assert!(second.contains("Older comments"));
+    c.more = false;
+    c.older_url.clear();
+    let last = show(Some(&c));
+    assert!(
+        last.contains("Newer comments") && !last.contains("Older comments"),
+        "{last}"
+    );
+    c.more = true;
+    c.older_url = "/x/comments/2".into();
+    c.page = 1;
+    c.newer_url.clear();
     c.open = false;
     let closed = show(Some(&c));
     assert!(!closed.contains("<form class=\"comment-form\""));
@@ -1022,6 +1052,9 @@ fn comment_threads() {
         name_max_length: 60,
         max_links: 30,
         more: false,
+        page: 1,
+        older_url: String::new(),
+        newer_url: String::new(),
     };
     let html = show(&c);
     // Order: the root, then its replies inside it, oldest first.
@@ -1113,6 +1146,9 @@ fn comment_avatars() {
         name_max_length: 60,
         max_links: 30,
         more: false,
+        page: 1,
+        older_url: String::new(),
+        newer_url: String::new(),
     };
     let html = theme
         .render(
@@ -1168,6 +1204,9 @@ fn comment_script_hooks() {
         name_max_length: 60,
         max_links: 30,
         more: false,
+        page: 1,
+        older_url: String::new(),
+        newer_url: String::new(),
     };
     let show = |c: &Comments| {
         let body = Body::Post {

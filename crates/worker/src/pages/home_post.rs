@@ -99,6 +99,17 @@ impl<S: ReaderSource> Pages<'_, S> {
     }
 
     pub(super) async fn post(&self, lang: &str, slug: &str, ext: &impl ExtSource) -> PageResult {
+        self.post_at(lang, slug, ext, 1).await
+    }
+
+    /// The post with its `page`th page of comments (1: the post's own page).
+    pub(super) async fn post_at(
+        &self,
+        lang: &str,
+        slug: &str,
+        ext: &impl ExtSource,
+        page: usize,
+    ) -> PageResult {
         let s = self.settings;
         // One language: the page is the group's representative, in the site's language chrome
         // (an original written elsewhere keeps the `lang` of its own text).
@@ -110,12 +121,12 @@ impl<S: ReaderSource> Pages<'_, S> {
             let Some(n) = self.src.post_rep(lang, slug, true).await.map_err(err)? else {
                 return Ok(None);
             };
-            return self.post_page(n, lang, ext, None).await;
+            return self.post_page(n, lang, ext, None, page).await;
         }
         let Some(n) = self.src.post(lang, slug).await.map_err(err)? else {
             return Ok(None);
         };
-        self.post_page(n, lang, ext, None).await
+        self.post_page(n, lang, ext, None, page).await
     }
 
     /// A feed, or the 404 of a language that has none.
@@ -165,7 +176,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         let Some(n) = self.src.post_away(main, lang, slug).await.map_err(err)? else {
             return self.missing(path).await;
         };
-        match self.post_page(n, main, ext, Some(&rep)).await? {
+        match self.post_page(n, main, ext, Some(&rep), 1).await? {
             Some(html) => {
                 let mut out = doc(HTML, html);
                 if let Outcome::Page { cacheable, .. } = &mut out {
@@ -290,6 +301,7 @@ impl<S: ReaderSource> Pages<'_, S> {
         page_lang: &str,
         ext: &impl ExtSource,
         away: Option<&(String, String)>,
+        page: usize,
     ) -> PageResult {
         let slug = n.post.slug.as_str();
         let mut post = self.to_render(&n.post);
@@ -316,9 +328,16 @@ impl<S: ReaderSource> Pages<'_, S> {
         let comments = if n.post.is_page || away.is_some() {
             None
         } else {
-            match ext.comments(&n.post, &self.settings.lang).await {
+            match ext.comments(&n.post, &self.settings.lang, page).await {
                 // The form posts where the post is served: `/<slug>` while off.
                 Ok(c) => c.map(|mut c| {
+                    let post_url = self.settings.post_url(&n.post.lang, &n.post.slug);
+                    if c.more {
+                        c.older_url = routes::comments_page(&post_url, page + 1);
+                    }
+                    if page > 1 {
+                        c.newer_url = routes::comments_page(&post_url, page - 1);
+                    }
                     if self.settings.one_language() {
                         c.action_url = format!(
                             "{}/comments",
@@ -327,6 +346,8 @@ impl<S: ReaderSource> Pages<'_, S> {
                     }
                     c
                 }),
+                // A page of comments past the reachable range is a 404, not a failed read.
+                Err(_) if page > 1 => return Ok(None),
                 Err(e) => {
                     warn(&format!("comments.read_failed slug={slug} detail={e}"));
                     self.complete.set(false);
@@ -334,6 +355,10 @@ impl<S: ReaderSource> Pages<'_, S> {
                 }
             }
         };
+        // A page of older comments with none on it is no page.
+        if page > 1 && comments.as_ref().is_none_or(|c| c.items.is_empty()) {
+            return Ok(None);
+        }
         post.related = n
             .related
             .iter()

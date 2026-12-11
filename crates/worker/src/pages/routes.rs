@@ -49,6 +49,13 @@ pub enum Route {
         lang: Option<String>,
         slug: String,
     },
+    /// `/<slug>/comments/N` and `/<lang>/<slug>/comments/N`: the post with its Nth page of older
+    /// comments (`/comments/1` is the post itself, a redirect).
+    CommentPage {
+        lang: Option<String>,
+        slug: String,
+        page: usize,
+    },
     /// `/tag/<slug>` (`lang` `None`: the default language) and `/<lang>/tag/<slug>`, with
     /// `/page/N`. Whether `lang` is a site language, and not the default (whose pages are at
     /// the root), only the page knows.
@@ -306,6 +313,25 @@ fn segments(parts: &[&str]) -> Route {
             lang: Some((*lang).to_owned()),
             slug: (*slug).to_owned(),
         },
+        [slug, "comments", n] if is_slug(slug) && !is_owned(slug) && page_number(n).is_some() => {
+            Route::CommentPage {
+                lang: None,
+                slug: (*slug).to_owned(),
+                page: page_number(n).unwrap_or(1),
+            }
+        }
+        [lang, slug, "comments", n]
+            if is_lang(lang)
+                && !RESERVED.contains(lang)
+                && is_slug(slug)
+                && page_number(n).is_some() =>
+        {
+            Route::CommentPage {
+                lang: Some((*lang).to_owned()),
+                slug: (*slug).to_owned(),
+                page: page_number(n).unwrap_or(1),
+            }
+        }
         _ => Route::NotFound,
     }
 }
@@ -336,6 +362,15 @@ pub fn comment_form(path: &str) -> Option<(Option<String>, String)> {
         Some(l) => is_lang(l) && !RESERVED.contains(&l) && is_slug(&slug),
     };
     ok.then(|| (lang.map(str::to_owned), slug))
+}
+
+/// The post's `n`th page of comments: the post itself for 1, else `/<post>/comments/N`.
+pub fn comments_page(post_url: &str, n: usize) -> String {
+    if n <= 1 {
+        post_url.to_owned()
+    } else {
+        format!("{post_url}/comments/{n}")
+    }
 }
 
 /// Where a post's comment form posts.

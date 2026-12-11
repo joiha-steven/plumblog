@@ -301,6 +301,9 @@ fn sample_comments() -> Comments {
         name_max_length: 60,
         max_links: 2,
         more: false,
+        page: 1,
+        older_url: String::new(),
+        newer_url: String::new(),
     }
 }
 

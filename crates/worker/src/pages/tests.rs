@@ -906,7 +906,7 @@ fn comment_without_stored_html_is_rendered_from_markdown() {
         .post;
     shown.id = post.id;
     shown.comments_enabled = true;
-    let c = run(Db(&db).comments(&shown, "en")).unwrap().unwrap();
+    let c = run(Db(&db).comments(&shown, "en", 1)).unwrap().unwrap();
     let html: Vec<&str> = c.items.iter().map(|i| i.html.as_str()).collect();
     assert_eq!(
         html,
@@ -942,7 +942,7 @@ fn form_needs_the_switches_and_turnstile_and_approved_comments_stay() {
         .post;
     shown.id = post.id;
     shown.comments_enabled = true;
-    let read_post = |db: &MemoryStore, p: &_| run(Db(db).comments(p, "en")).unwrap().unwrap();
+    let read_post = |db: &MemoryStore, p: &_| run(Db(db).comments(p, "en", 1)).unwrap().unwrap();
     let read = |db: &MemoryStore| read_post(db, &shown);
     let none = read(&db);
     assert!(
@@ -982,7 +982,7 @@ fn closed_post_without_comments_gets_no_section() {
         .post;
     shown.id = post.id;
     shown.comments_enabled = false;
-    let read = |db: &MemoryStore, p: &_| run(Db(db).comments(p, "en")).unwrap();
+    let read = |db: &MemoryStore, p: &_| run(Db(db).comments(p, "en", 1)).unwrap();
     assert!(
         read(&db, &shown).is_none(),
         "post switch off, none approved"

@@ -1816,7 +1816,7 @@ pub async fn comment_submit_and_latest<S: Store>(db: &S) -> Check {
                 .await,
         )?);
     }
-    let latest = |limit| db.latest_comments(pid, CommentStatus::Approved, limit);
+    let latest = |limit| db.latest_comments(pid, CommentStatus::Approved, limit, 0);
     let (rows, more) = ok("latest_comments 3", latest(3).await)?;
     eq!(
         "newest 3, oldest first, more left",
@@ -1827,11 +1827,31 @@ pub async fn comment_submit_and_latest<S: Store>(db: &S) -> Check {
     eq!("all 5, none left", (rows.len(), more), (5, false))?;
     let (rows, more) = ok(
         "latest_comments pending",
-        db.latest_comments(pid, CommentStatus::Pending, 10).await,
+        db.latest_comments(pid, CommentStatus::Pending, 10, 0).await,
     )?;
     eq!(
         "one status only",
         (rows.iter().map(|c| c.id).collect::<Vec<_>>(), more),
         (vec![cid], false),
+    )?;
+    // Older pages: skipping the newest 3 leaves the 2 before them, and the newest page's 3 are
+    // never repeated.
+    let (rows, more) = ok(
+        "latest_comments skip 3",
+        db.latest_comments(pid, CommentStatus::Approved, 3, 3).await,
+    )?;
+    eq!(
+        "older page: the 2 before the newest 3, none left",
+        (rows.iter().map(|c| c.id).collect::<Vec<_>>(), more),
+        (ids[..2].to_vec(), false),
+    )?;
+    let (rows, more) = ok(
+        "latest_comments skip 1 of 2",
+        db.latest_comments(pid, CommentStatus::Approved, 2, 1).await,
+    )?;
+    eq!(
+        "skipping 1 then 2: ids 2 and 3, older left",
+        (rows.iter().map(|c| c.id).collect::<Vec<_>>(), more),
+        (ids[2..4].to_vec(), true),
     )
 }

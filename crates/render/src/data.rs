@@ -398,6 +398,9 @@ pub(crate) struct CommentsData<'a> {
     pub name_max_length: usize,
     pub max_links: usize,
     pub more: bool,
+    pub page: usize,
+    pub older_url: &'a str,
+    pub newer_url: &'a str,
 }
 
 #[derive(Serialize)]

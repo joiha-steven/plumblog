@@ -55,3 +55,4 @@
 .comment-edit .field { width: 100%; }
 .comment-draft { margin: 0 0 var(--ty-line); padding-inline-start: calc(var(--ty-size) * 1.25); border-inline-start: 1px solid var(--c-rule); }
 .form-foot .link { margin-inline-start: 1.2em; }
+.comments-pages{display:flex;flex-wrap:wrap;gap:.5em 1.5em;justify-content:space-between}

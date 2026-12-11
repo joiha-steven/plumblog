@@ -107,18 +107,20 @@ impl CommentStore for D1Store {
         post: PostId,
         status: CommentStatus,
         limit_n: u32,
+        skip: u32,
     ) -> Result<(Vec<Comment>, bool)> {
         let keep = plumblog_store::page_len(limit_n);
         let s = self.stmt(
             "latest_comments",
             &format!(
                 "SELECT {COMMENT_COLS} FROM comments WHERE post_id = ? AND status = ? \
-                 ORDER BY created_at DESC, id DESC LIMIT ?"
+                 ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?"
             ),
             &[
                 bound(post.0),
                 text(status.as_str()),
                 bound(i64::try_from(keep).unwrap_or(0) + 1),
+                bound(i64::from(skip)),
             ],
         )?;
         let mut rows = self

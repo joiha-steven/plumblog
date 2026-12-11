@@ -27,6 +27,24 @@ impl<S: ReaderSource> Pages<'_, S> {
                 let l = lang.as_deref().unwrap_or(&s.lang);
                 return Ok(Step::Page(self.post(l, &slug, ext).await?));
             }
+            Route::CommentPage { lang, slug, page } => {
+                let l = lang.as_deref().unwrap_or(&s.lang);
+                // One language: only the root form exists. `/<main>/<slug>/comments/N` is the
+                // root's own URL; page 1 is the post.
+                if s.one_language() && l != s.lang {
+                    return Ok(Step::Page(None));
+                }
+                if lang.is_some() && l == s.lang {
+                    return Ok(Step::Root(routes::comments_page(
+                        &routes::post(&slug),
+                        page,
+                    )));
+                }
+                if page == 1 {
+                    return Ok(Step::Redirect(routes::post_in(l, &s.lang, &slug)));
+                }
+                return Ok(Step::Page(self.post_at(l, &slug, ext, page).await?));
+            }
             _ => return Ok(Step::Page(None)),
         };
         let url = |l: &str, n| match kind {
