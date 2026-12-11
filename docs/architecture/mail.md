@@ -57,7 +57,9 @@ The mail (`plumblog_mail::build_confirmation`) carries both links and the header
 **Reply notices** (migration 0048, `comments/reply_mail.rs`, `mail/reply.rs`, job `mail.replies`). A reply is a comment with a `parent_id`; the comment it answers is `COALESCE(reply_to_id, parent_id)`.
 When a reply becomes visible (inserted approved, or its first approval; the `edit_locked` rule of `comment_events`) and that comment has an `active` subscription at that instant, and `mail_replies` is true, triggers `comment_reply_mail_insert` and `comment_reply_mail_update` leave one row in `comment_reply_mail` in the same statement, so no write path can forget it.
 The table is hidden in `version_rules`. Nothing else is queued: a pending subscription, a waiting reply or the switch off writes nothing.
-`due` in `entry.mjs` wakes the wasm when the outbox has a row. The job runs after the confirmations, behind the same gate. Its first read (`STATE_SQL`) takes the gate's settings, the site's language and title and whether the outbox has a row; idle that is all it costs.
+
+`due` in `entry.mjs` wakes the wasm when the outbox has a row. The job runs after the confirmations, behind the same gate.
+It runs only on the gate's "yes" (`webhooks::gate_says_yes`; both jobs wait for a failed or unknown gate, which keeps the pre-render's share: `r2cron-budget.test.mjs`). Its first read (`STATE_SQL`) takes the gate's settings, the site's language and title and whether the outbox has a row; idle that is all it costs.
 With the gate shut (`replies_word` is not `on`: switch off, anonymity, free plan, no sender, no binding) every row is deleted unsent, so a mail is never sent late for an old reply.
 Else the oldest [`BATCH`] = 3 rows are read in one query (`ROWS_SQL`) with their recipient: the active subscription on the answered comment.
 The row is only dropped, nothing mailed, when the reply is no longer approved on a published post, the answered comment is gone or hidden, the subscription is gone or no longer active, the reply came from the same browser (`commenter_id`) as the answered comment, or the reply's own subscription is for the same address.
