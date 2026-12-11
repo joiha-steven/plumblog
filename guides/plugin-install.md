@@ -11,11 +11,16 @@ blog plugin install badge.zip
 blog plugin use you/badge@1.2.0
 blog plugin use --off you/badge
 blog plugin installed
+blog plugin update you/badge
 ```
 
 `pack` makes the zip (unsigned without `--key`); `install` checks it, sends it and makes that
 version active (`--no-activate`: install only); `use` switches versions or rolls back to the
-previous one; `--off` stops using it (its versions stay installed); `installed` lists them all.
+previous one; `--off` stops using it (its versions stay installed); `installed` lists them all;
+`update` takes the update the site's daily check found: it shows the version and the publisher's
+notes, asks (`--yes` skips only the question), downloads the zip here, holds it to the listed size
+and checksum, then installs it like `install`, same pinned key and `--accept-hosts` rule. An unsigned
+update needs `--accept-unsigned`; a version not in use is installed but not switched on.
 
 `install` says the outside hosts the plugin declares and who signed it, and warns when it is
 unsigned: tell the owner both. A signed plugin pins its key: a later zip of that id signed by

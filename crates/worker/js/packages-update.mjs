@@ -46,7 +46,7 @@ export function withUpdates(rows, cache) {
   return rows.map((r) => {
     if (r.status !== "active" && active.has(`${r.kind} ${r.id}`)) return r;
     const o = offerFor(cache[cacheKey(r.kind, r.id)], r.version);
-    return o ? { ...r, update: { version: o.version, size: o.size, changelog: o.changelog } } : r;
+    return o ? { ...r, update: { version: o.version, size: o.size, changelog: o.changelog, url: o.url, sha256: o.sha256 } } : r;
   });
 }
 

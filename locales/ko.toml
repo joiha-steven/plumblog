@@ -1756,6 +1756,31 @@ not_plugin = "{path}은(는) 플러그인이 아니라 테마입니다. `blog th
 zip_not_theme = "{path}은(는) 플러그인 패키지입니다. `blog plugin install`로 설치하세요."
 zip_not_plugin = "{path}은(는) 테마 패키지입니다. `blog theme install`로 설치하세요."
 
+[cli.theme.update]
+about = "사이트가 찾은 테마 업데이트를 여기서 먼저 내려받아 확인한 뒤 설치해요"
+
+[cli.plugin.update]
+about = "사이트가 찾은 플러그인 업데이트를 여기서 먼저 내려받아 확인한 뒤 설치해요"
+
+[cli.package.update]
+id_help = "패키지 (작성자/이름 형태, `blog theme installed` 또는 `blog plugin installed`로 확인)"
+yes_help = "묻지 않고 진행해요"
+unsigned_help = "서명이 없는 업데이트를 허용해요"
+found = "{id}: {from}에서 {version}(으)로 업데이트할 수 있어요 ({size} KB)."
+news = "배포자의 설명:\n{changelog}"
+ask = "내려받아 확인하고 설치할까요? [y/N] "
+declined = "바뀐 것이 없어요."
+need_yes = "여기에는 물어볼 사람이 없어요. 진행하려면 --yes를 붙이세요."
+err_not_installed = "{id}은(는) 사이트에 설치되어 있지 않아요."
+err_no_update = "사이트는 {id}의 업데이트를 알지 못해요. 하루에 한 번 확인하며, 설정 > 업데이트에서 찾은 내용을 볼 수 있어요."
+err_no_address = "사이트가 {id}의 업데이트를 찾았지만 받을 곳을 알려 주지 않았어요 (확인이 이 블로그보다 오래됐어요). 다음 일일 확인 뒤에 다시 시도하세요."
+err_download = "{host}에서 업데이트를 내려받지 못했어요: {reason}. 바뀐 것이 없어요."
+err_checksum = "내려받은 파일이 사이트가 전달받은 파일과 달라요 ({what} 불일치). 아무것도 설치하지 않았어요."
+err_wrong = "내려받은 파일은 {found}이며 {want}이(가) 아니에요. 아무것도 설치하지 않았어요."
+err_unsigned = "이 업데이트는 서명이 없어 누가 만들었는지 확인할 수 없어요. 배포자를 믿는다면 --accept-unsigned를 붙여 다시 실행하세요. 아무것도 설치하지 않았어요."
+done = "{id}을(를) {version}(으)로 업데이트했어요."
+not_in_use = "{id} {version}은(는) 설치했지만 사용 중인 버전이 아니어서 전환하지 않았어요."
+
 [cli.finding]
 error = "오류"
 warning = "경고"

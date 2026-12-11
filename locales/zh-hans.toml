@@ -1756,6 +1756,31 @@ not_plugin = "{path} 是主题，不是插件。请用 `blog theme pack`。"
 zip_not_theme = "{path} 是插件包。请用 `blog plugin install` 安装。"
 zip_not_plugin = "{path} 是主题包。请用 `blog theme install` 安装。"
 
+[cli.theme.update]
+about = "安装网站发现的主题更新，先在这里下载并检查"
+
+[cli.plugin.update]
+about = "安装网站发现的插件更新，先在这里下载并检查"
+
+[cli.package.update]
+id_help = "软件包，格式为 作者/名称（用 `blog theme installed` 或 `blog plugin installed` 查看）"
+yes_help = "不再询问，直接进行"
+unsigned_help = "允许没有签名的更新"
+found = "{id}：可以从 {from} 更新到 {version}（{size} KB）。"
+news = "发布者说明：\n{changelog}"
+ask = "下载、检查并安装吗？[y/N] "
+declined = "没有任何改动。"
+need_yes = "这里没有人可以询问。加上 --yes 才会继续。"
+err_not_installed = "{id} 没有安装在网站上。"
+err_no_update = "网站不知道 {id} 有更新。它每天检查一次；设置 > 更新里能看到它发现了什么。"
+err_no_address = "网站发现了 {id} 的更新，却没有说明从哪里获取（它的检查早于这个博客版本）。请在它下一次每日检查之后再试。"
+err_download = "无法从 {host} 下载更新：{reason}。没有任何改动。"
+err_checksum = "下载的文件与网站被告知的不一致（{what}不同）。没有安装任何东西。"
+err_wrong = "下载的内容是 {found}，不是 {want}。没有安装任何东西。"
+err_unsigned = "这个更新没有签名，无法证明是谁制作的。如果信任它的发布者，请加上 --accept-unsigned 再运行一次。没有安装任何东西。"
+done = "已将 {id} 更新到 {version}。"
+not_in_use = "{id} {version} 已安装，但它不是正在使用的版本，所以没有切换。"
+
 [cli.finding]
 error = "错误"
 warning = "警告"

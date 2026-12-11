@@ -1756,6 +1756,31 @@ not_plugin = "{path} es un tema, no un plugin. Usa `blog theme pack`."
 zip_not_theme = "{path} es un paquete de plugin. Instálalo con `blog plugin install`."
 zip_not_plugin = "{path} es un paquete de tema. Instálalo con `blog theme install`."
 
+[cli.theme.update]
+about = "Instala la actualización que tu sitio encontró para un tema, descargada y revisada aquí primero"
+
+[cli.plugin.update]
+about = "Instala la actualización que tu sitio encontró para un plugin, descargada y revisada aquí primero"
+
+[cli.package.update]
+id_help = "El paquete, como autor/nombre (mira `blog theme installed` o `blog plugin installed`)"
+yes_help = "Seguir sin preguntar"
+unsigned_help = "Permitir una actualización sin firmar"
+found = "{id}: se puede actualizar de {from} a {version} ({size} KB)."
+news = "El autor dice:\n{changelog}"
+ask = "¿Descargarla, revisarla e instalarla? [y/N] "
+declined = "No cambió nada."
+need_yes = "Aquí no hay a quién preguntar. Añade --yes para seguir."
+err_not_installed = "{id} no está instalado en el sitio."
+err_no_update = "El sitio no conoce ninguna actualización de {id}. Mira una vez al día; Ajustes > Actualizar muestra lo que encontró."
+err_no_address = "El sitio encontró una actualización de {id} pero no dijo dónde conseguirla (su revisión es anterior a este blog). Inténtalo de nuevo tras su próxima revisión diaria."
+err_download = "No se pudo descargar la actualización de {host}: {reason}. No cambió nada."
+err_checksum = "El archivo descargado no es el que se le dijo al sitio ({what} distinto). No se instaló nada."
+err_wrong = "La descarga contiene {found}, no {want}. No se instaló nada."
+err_unsigned = "Esta actualización no está firmada, así que nada prueba quién la hizo. Si confías en su autor, ejecuta el comando otra vez con --accept-unsigned. No se instaló nada."
+done = "{id} actualizado a {version}."
+not_in_use = "{id} {version} está instalado, pero no era la versión en uso, así que no se cambió nada."
+
 [cli.finding]
 error = "error"
 warning = "aviso"

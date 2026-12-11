@@ -1756,6 +1756,31 @@ not_plugin = "{path} 是主題，不是外掛。請用 `blog theme pack`。"
 zip_not_theme = "{path} 是外掛套件。請用 `blog plugin install` 安裝。"
 zip_not_plugin = "{path} 是主題套件。請用 `blog theme install` 安裝。"
 
+[cli.theme.update]
+about = "安裝網站發現的佈景主題更新，先在這裡下載並檢查"
+
+[cli.plugin.update]
+about = "安裝網站發現的外掛更新，先在這裡下載並檢查"
+
+[cli.package.update]
+id_help = "套件，格式為 作者/名稱（用 `blog theme installed` 或 `blog plugin installed` 查看）"
+yes_help = "不再詢問，直接進行"
+unsigned_help = "允許沒有簽章的更新"
+found = "{id}：可以從 {from} 更新到 {version}（{size} KB）。"
+news = "發布者說明：\n{changelog}"
+ask = "要下載、檢查並安裝嗎？[y/N] "
+declined = "沒有任何變更。"
+need_yes = "這裡沒有人可以詢問。加上 --yes 才會繼續。"
+err_not_installed = "{id} 沒有安裝在網站上。"
+err_no_update = "網站不知道 {id} 有更新。它每天檢查一次；設定 > 更新裡可以看到它發現了什麼。"
+err_no_address = "網站發現了 {id} 的更新，卻沒有說明從哪裡取得（它的檢查早於這個部落格版本）。請在它下一次每日檢查之後再試。"
+err_download = "無法從 {host} 下載更新：{reason}。沒有任何變更。"
+err_checksum = "下載的檔案與網站被告知的不一致（{what}不同）。沒有安裝任何東西。"
+err_wrong = "下載的內容是 {found}，不是 {want}。沒有安裝任何東西。"
+err_unsigned = "這個更新沒有簽章，無法證明是誰製作的。如果信任它的發布者，請加上 --accept-unsigned 再執行一次。沒有安裝任何東西。"
+done = "已將 {id} 更新到 {version}。"
+not_in_use = "{id} {version} 已安裝，但它不是正在使用的版本，所以沒有切換。"
+
 [cli.finding]
 error = "錯誤"
 warning = "警告"

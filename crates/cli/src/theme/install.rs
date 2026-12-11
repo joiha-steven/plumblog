@@ -79,6 +79,7 @@ pub enum PackageAction {
     Install(InstallArgs),
     Use(UseArgs),
     Installed,
+    Update(super::update::UpdateArgs),
     Pack(pack::PackArgs),
     Keygen(pack::KeygenArgs),
     Verify(pack::VerifyArgs),
@@ -94,6 +95,7 @@ impl PackageAction {
             Self::Install(a) => install(text, a),
             Self::Use(a) => use_theme(text, a),
             Self::Installed => installed(text),
+            Self::Update(a) => super::update::run(text, PackageKind::Theme, a, &[]),
             Self::Pack(a) => finish(|out| pack::pack_to(text, a, out).map(drop)),
             Self::Keygen(a) => finish(|out| pack::keygen_to(text, a, out)),
             Self::Verify(a) => finish(|out| pack::verify_to(text, a, out)),
@@ -125,6 +127,9 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.theme.installed.about")))
+    })
+    .mut_subcommand("update", |c| {
+        super::update::help(c, text, key!("cli.theme.update.about"))
     })
     .mut_subcommand("pack", |c| pack::help(c, text))
     .mut_subcommand("keygen", |c| {

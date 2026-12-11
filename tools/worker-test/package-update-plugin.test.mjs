@@ -133,7 +133,7 @@ test("the daily check caches a plugin's offer under plugin:<id>, held to the plu
   assert.equal(cache.packages[ID], undefined, "a plugin never takes a theme's bare-id key");
   const list = await call(w, "GET", "/packages");
   const v1 = list.json.packages.find((p) => p.kind === "plugin" && p.version === "1.0.0");
-  assert.deepEqual(v1.update, { version: "1.1.0", size: bytes.length, changelog: "Notes for 1.1.0." });
+  assert.deepEqual(v1.update, { version: "1.1.0", size: bytes.length, changelog: "Notes for 1.1.0.", url: "https://plugins.example.com/lightbox/1.1.0.zip", sha256: sha(bytes) });
 });
 
 test("a writer may not update a plugin: 403, nothing written", async () => {

@@ -19,11 +19,16 @@ const PACKAGE_PROPS: &[Prop] = &[
 ];
 
 /// An update `POST /api/v1/packages/update` can install: its version, the zip's size in bytes
-/// and the publisher's changelog (plain text, at most 4,000 characters).
+/// and the publisher's changelog (plain text, at most 4,000 characters). `url` and `sha256`: the
+/// zip's address and checksum the daily check accepted, so `blog theme update` can fetch it on
+/// the owner's computer and hold it to the same checksum; absent on a row cached before they were
+/// listed, never null on the wire.
 const UPDATE_PROPS: &[Prop] = &[
     p("version", Ty::Str),
     p("size", Ty::Int),
     p("changelog", Ty::Str),
+    nullable("url", Ty::Str),
+    nullable("sha256", Ty::Str),
 ];
 
 const LIST_PROPS: &[Prop] = &[list("packages", Ty::Shape("package"))];
