@@ -228,19 +228,25 @@ fn add_database(fake: &Fake, name: &str) {
 #[test]
 fn scratch_databases_an_earlier_check_left_are_deleted_first_and_only_those() {
     let (fake, dir, _) = site_with_run();
-    add_database(&fake, "plumblog-check-20261101t030000z");
-    add_database(&fake, "plumblog-check-20261108t030000z");
+    add_database(&fake, "plumblog-check-20260801t030000z");
+    add_database(&fake, "plumblog-check-20260808t030000z");
+    // Another check, started 5 minutes ago (the fake clock is 14:13:20), may be using it.
+    add_database(&fake, "plumblog-check-20260921t140820z");
     // Not made by this command: kept.
     add_database(&fake, "plumblog-check-notes");
     add_database(&fake, "plumblog-checkpoint");
-    add_database(&fake, "my-plumblog-check-20261101t030000z");
+    add_database(&fake, "my-plumblog-check-20260801t030000z");
     let before = databases(&fake);
     let r = check_run(&fake, &dir, RUN);
     assert!(r.result.is_ok(), "{}\n{:?}", r.out, r.result.as_ref().err());
     assert!(r.out.contains("left 2 scratch database"), "{}", r.out);
     let after = databases(&fake);
     assert_eq!(after.len(), before.len() - 2, "{after:?}");
-    for kept in ["plumblog-check-notes", "plumblog-checkpoint"] {
+    for kept in [
+        "plumblog-check-notes",
+        "plumblog-checkpoint",
+        "plumblog-check-20260921t140820z",
+    ] {
         assert!(
             after.iter().any(|n| n.contains(kept)),
             "{kept} in {after:?}"
@@ -252,13 +258,13 @@ fn scratch_databases_an_earlier_check_left_are_deleted_first_and_only_those() {
 #[test]
 fn a_leftover_that_cannot_be_deleted_is_shown_and_the_check_goes_on() {
     let (fake, dir, _) = site_with_run();
-    add_database(&fake, "plumblog-check-20261101t030000z");
+    add_database(&fake, "plumblog-check-20260801t030000z");
     // The first delete (the leftover) fails; the check's own scratch database goes after.
     fake.fail_on("DELETE /accounts", Failure::Status(500));
     let r = check_run(&fake, &dir, RUN);
     assert!(r.out.contains("restores cleanly"), "{}", r.out);
     assert!(
-        r.out.contains("plumblog-check-20261101t030000z") && r.out.contains("wrangler d1 delete"),
+        r.out.contains("plumblog-check-20260801t030000z") && r.out.contains("wrangler d1 delete"),
         "{}",
         r.out
     );
@@ -349,4 +355,44 @@ fn an_encrypted_copy_needs_its_key_and_is_opened_in_memory_with_it() {
         !dir.0.join("backups").exists(),
         "nothing decrypted is saved"
     );
+}
+
+/// Nothing in an upload failure points at the live site or at `blog restore`.
+fn no_restore_advice(r: &Ran) {
+    let m = message(r);
+    for words in [
+        "blog restore",
+        "restore again",
+        "reset-credentials",
+        "rollback",
+    ] {
+        assert!(!m.contains(words), "{words}: {m}");
+    }
+}
+
+#[test]
+fn a_copy_that_cannot_be_uploaded_is_told_without_restore_advice() {
+    let (fake, dir, _) = site_with_run();
+    let before = databases(&fake);
+    fake.state().upload_status = Some(500);
+    let r = check_run(&fake, &dir, RUN);
+    assert_eq!(code(&r), Code::BackupCheckImport, "{}", r.out);
+    no_restore_advice(&r);
+    assert!(message(&r).contains("cannot be trusted"), "{}", message(&r));
+    assert!(r.out.contains("Deleted the scratch database"), "{}", r.out);
+    assert_eq!(databases(&fake), before);
+    live_untouched(&r, &dir);
+}
+
+#[test]
+fn a_copy_that_arrives_damaged_is_told_without_restore_advice() {
+    let (fake, dir, _) = site_with_run();
+    let before = databases(&fake);
+    fake.state().upload_etag = Some("0123456789abcdef0123456789abcdef".into());
+    let r = check_run(&fake, &dir, RUN);
+    assert_eq!(code(&r), Code::BackupCheckImport, "{}", r.out);
+    no_restore_advice(&r);
+    assert!(message(&r).contains("checksum"), "{}", message(&r));
+    assert_eq!(databases(&fake), before);
+    live_untouched(&r, &dir);
 }

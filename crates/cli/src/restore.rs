@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
-use stopped::{Stopped, import_failed, stopped, uncertain};
+use stopped::{Stopped, import_failed, stopped, uncertain, upload_failed, upload_mismatch};
 
 /// How long the import may take before `blog` stops watching it (wrangler polls forever).
 const IMPORT_BUDGET: Duration = Duration::from_mins(30);
@@ -680,32 +680,14 @@ pub(crate) fn import(
         );
         let got = upload(url, sql, run.client.is_local()).map_err(|failure| {
             let reason = failure.render(run);
-            stopped(
-                "upload_failed",
-                fail(
-                    run,
-                    Code::RestoreUploadFailed,
-                    key!("cli.error.restore_upload_failed"),
-                    &[("reason", reason)],
-                ),
-            )
+            upload_failed(run, reason)
         })?;
         if !got
             .as_deref()
             .is_some_and(|g| g.eq_ignore_ascii_case(&etag))
         {
-            return Err(stopped(
-                "upload_failed",
-                fail(
-                    run,
-                    Code::RestoreUploadMismatch,
-                    key!("cli.error.restore_upload_mismatch"),
-                    &[
-                        ("got", printable(got.as_deref().unwrap_or("-"))),
-                        ("want", etag.clone()),
-                    ],
-                ),
-            ));
+            let shown = printable(got.as_deref().unwrap_or("-"));
+            return Err(upload_mismatch(run, &shown, &etag));
         }
         run.line(key!("cli.restore.importing"), &[]);
         // From here the import may be running: every failure is "may have been applied".

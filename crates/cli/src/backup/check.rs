@@ -39,18 +39,40 @@ struct Listed {
     name: String,
 }
 
-/// A database this command made: the prefix and `yyyymmddThhmmssz` in lower case, nothing
-/// else, so no database of the owner's own is ever taken for one.
-fn is_scratch(name: &str) -> bool {
-    name.strip_prefix(PREFIX).is_some_and(|rest| {
-        let b = rest.as_bytes();
-        b.len() == 16
-            && b.iter().enumerate().all(|(i, c)| match i {
-                8 => *c == b't',
-                15 => *c == b'z',
-                _ => c.is_ascii_digit(),
-            })
-    })
+/// When a scratch database was made, in ms since 1970, from its name: the prefix and
+/// `yyyymmddThhmmssz` in lower case, nothing else, so no database of the owner's own is ever
+/// taken for one.
+fn made_at(name: &str) -> Option<i64> {
+    let rest = name.strip_prefix(PREFIX)?;
+    let bytes = rest.as_bytes();
+    let shaped = bytes.len() == 16
+        && bytes.iter().enumerate().all(|(i, c)| match i {
+            8 => *c == b't',
+            15 => *c == b'z',
+            _ => c.is_ascii_digit(),
+        });
+    if !shaped {
+        return None;
+    }
+    let field = |at: std::ops::Range<usize>| rest[at].parse::<i64>().ok();
+    let (year, month, day) = (field(0..4)?, field(4..6)?, field(6..8)?);
+    let (hour, minute, second) = (field(9..11)?, field(11..13)?, field(13..15)?);
+    // Howard Hinnant's days_from_civil.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year - era * 400;
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 24 + hour) * 60 + minute) * 60_000 + second * 1000)
+}
+
+/// A scratch database that no running check can still be using: made longer ago than an
+/// import may take (restore's 30 minutes) plus 10, so a check running in another folder or on
+/// another machine is never pulled from under itself.
+fn is_abandoned(name: &str, now_ms: i64) -> bool {
+    const IDLE_MS: i64 = 40 * 60 * 1000;
+    made_at(name).is_some_and(|at| now_ms - at > IDLE_MS)
 }
 
 /// What the scratch database holds that the manifest does not say.
@@ -204,7 +226,7 @@ fn verify(
     // is told in this command's words from its `detail`, and the undo is never shown.
     restore::import(run, &target, clock, bytes, "").map_err(|s| {
         let uncertain = s.failure.code == Code::RestoreImportUncertain;
-        let detail = s.detail.unwrap_or(s.failure.message);
+        let detail = s.detail.trim_end_matches('.').to_string();
         let k = if uncertain {
             key!("cli.error.backup_check_import_uncertain")
         } else {
@@ -305,7 +327,7 @@ fn clear_leftovers(run: &mut Run, site: &Site) -> Result<(), Failure> {
         .map_err(|e| run.api(&e))?;
     let left: Vec<&Listed> = all
         .iter()
-        .filter(|d| is_scratch(&d.name) && d.name != site.db_name)
+        .filter(|d| is_abandoned(&d.name, run.cx.now_ms) && d.name != site.db_name)
         .collect();
     if left.is_empty() {
         return Ok(());
@@ -451,7 +473,21 @@ mod tests {
 
     #[test]
     fn only_names_this_command_makes_are_scratch_databases() {
-        assert!(is_scratch("plumblog-check-20261206t030000z"));
+        assert!(made_at("plumblog-check-20261206t030000z").is_some());
+        // 2026-09-21T14:13:20Z, as `deploy::utc(1_790_000_000_000)`.
+        assert_eq!(
+            made_at("plumblog-check-20260921t141320z"),
+            Some(1_790_000_000_000)
+        );
+        let at = 1_790_000_000_000;
+        assert!(!is_abandoned(
+            "plumblog-check-20260921t141320z",
+            at + 39 * 60_000
+        ));
+        assert!(is_abandoned(
+            "plumblog-check-20260921t141320z",
+            at + 41 * 60_000
+        ));
         for no in [
             "plumblog-check-",
             "plumblog-check-Notes",
@@ -459,7 +495,7 @@ mod tests {
             "x-plumblog-check-1",
             "plumblog",
         ] {
-            assert!(!is_scratch(no), "{no}");
+            assert!(made_at(no).is_none(), "{no}");
         }
     }
 
