@@ -981,6 +981,8 @@ pub const SHAPES: &[Shape] = &[
     packages::PACKAGE,
     packages::UPDATE,
     packages::LIST,
+    packages::UPDATED,
+    packages::REVERTED,
 ];
 
 #[must_use]
