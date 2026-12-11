@@ -6,7 +6,7 @@
 //! dump brought (counted by its reset log row, so the count check expects it gone) and puts the
 //! live row back exactly as it was, or none when the site had none.
 
-use super::literal;
+use super::reset::literal;
 use crate::cloudflare::ApiError;
 use crate::d1::Database;
 use plumblog_store::BACKUP_RECIPIENT_KEY;

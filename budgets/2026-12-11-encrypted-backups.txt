@@ -6,3 +6,5 @@ appjs 52
 wasm-raw 270
 # why: guides/backup.md gains the "Encrypt it" section and guides/restore.md the .sql.enc lines (#676); measured 45938 > cap 45681 by CI (run 48668817511, job 149589048464, on the merge 5803609 of 53574017 into e084caf4); CI's printed line is 260
 guides-js 260
+# why: the CLI's new key and restore messages (cli.backup.key_*, cli.restore.*, 7 locales) live in the same locale files the wasm embeds; measured 1704402 > cap 1697881 by CI (run 48674546183, job 149609216125, on the merge 8af3c09 of 508f5e2b into 8df26ab5); CI's printed line is 6527
+wasm-gzip 6527
