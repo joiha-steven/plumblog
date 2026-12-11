@@ -1,1 +1,0 @@
-- Settings keeps Save in reach. On General and on a theme's options, the Save button and its message stay at the bottom of the screen while you scroll a long form. Leaving with unsaved changes now asks first, also when you click another admin page, not only when you close the tab. The number fields (posts per page, upload limit, largest file) are short, like the theme's.

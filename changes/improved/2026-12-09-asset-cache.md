@@ -1,1 +1,0 @@
-- The theme's fonts and script and the bundled plugins' files are now cached by browsers for a year instead of being re-checked on every page view. A changed file gets a new link, so updates still arrive at once.

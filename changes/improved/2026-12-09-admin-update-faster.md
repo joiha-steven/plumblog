@@ -1,1 +1,0 @@
-- Settings > Update opens faster on phones: it loads alongside the account check instead of one step after another.

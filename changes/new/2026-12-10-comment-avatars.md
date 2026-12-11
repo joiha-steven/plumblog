@@ -1,1 +1,0 @@
-- Each comment now has a round avatar with its author's first letter, in one of six soft colors that stay the same for a name. Nothing is fetched from another site, so readers are not tracked.

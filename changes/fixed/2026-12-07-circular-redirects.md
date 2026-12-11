@@ -1,1 +1,0 @@
-- An exact redirect and a folder redirect could send visitors around in a circle, like `/c` to `/a/x` next to `/a/*` to `/c`. Each was checked only against its own kind. Now Settings, the API and MCP refuse the one that would close the circle, in either order (#502).

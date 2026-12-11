@@ -1,1 +1,0 @@
-- The Account page in the admin opens faster on phones: it no longer waits for the sign-in screens' code or the API tokens section before drawing.

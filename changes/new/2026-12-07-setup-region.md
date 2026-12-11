@@ -1,1 +1,0 @@
-- Choose where a new site lives. `blog setup --region` takes `auto`, `asia`, `oceania`, `europe-west`, `europe-east`, `america-east` or `america-west` for the database and the file storage. In a terminal it asks, and Enter keeps `auto`. An existing site is reported, never moved (#446).

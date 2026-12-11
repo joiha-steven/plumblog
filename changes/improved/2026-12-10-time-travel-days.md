@@ -1,1 +1,0 @@
-- The backup and restore guides now say how far back Time Travel reaches: 7 days on the free plan, 30 days on Workers Paid.

@@ -1,1 +1,0 @@
-- System log: if a file of your active theme or a plugin goes missing from storage, the log now says which one, once, with the fix (upload that zip again). Before, only the Worker console knew.

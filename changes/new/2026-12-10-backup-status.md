@@ -1,1 +1,0 @@
-- Weekly backup now tells you how it is doing: its row in Settings > Plugins shows the last good copy (when and how big) or the copy under way, and Posts shows a warning, with what to do, when the last copy failed or none finished in 9 days. Nothing shows while the plugin is off.

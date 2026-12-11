@@ -1,1 +1,0 @@
-- `blog theme check` now measures the palette a style sheet sets for itself (`--c-*` in `styles/*.css`): text, secondary text and links must reach 4.5:1 on the page and on surfaces, light and dark. Secondary text and links are now also checked on `surface` in `theme.toml` (#689).

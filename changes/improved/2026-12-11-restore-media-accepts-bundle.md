@@ -1,1 +1,0 @@
-- `blog restore --media` now accepts `--bundle` and `--build` like the database restore. It says once that it does not use them (putting media back runs no migrations), instead of refusing the command.

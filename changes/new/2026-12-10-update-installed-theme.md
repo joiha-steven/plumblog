@@ -1,1 +1,0 @@
-- An installed theme with an update now shows Update to X in Settings > Appearance, with the author's notes. One click downloads it, checks it against the author's key and the published checksum, and switches to it, and Roll back goes back to the version you had (#456)

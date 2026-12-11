@@ -1,1 +1,0 @@
-- On iPhone, Safari's floating address bar no longer sits on the bottom edge of the editor's toolbar while the keyboard is up (#405).

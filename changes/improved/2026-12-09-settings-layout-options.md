@@ -1,1 +1,0 @@
-- Appearance, the menus and Plugins now use the Settings layout: they take the full settings column, and short theme options (two choices, a number and a choice, two switches) sit side by side on a wide screen.

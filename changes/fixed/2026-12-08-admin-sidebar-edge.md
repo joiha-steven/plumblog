@@ -1,1 +1,0 @@
-- The admin sidebar now keeps the same 24 pixel left edge as the rest of the admin on tablets and desktops. The account button and the icons no longer sit closer to the edge than the page title (#524).

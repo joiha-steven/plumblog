@@ -1,1 +1,0 @@
-- If you set your own site icon, open Settings once after the update so its home screen icons are drawn again (#459).

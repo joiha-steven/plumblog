@@ -1,1 +1,0 @@
-- A long formula made the whole page scroll sideways on a phone. It now scrolls on its own line (#521).

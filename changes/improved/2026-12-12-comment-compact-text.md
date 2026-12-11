@@ -1,1 +1,0 @@
-- Comment text is set one step smaller by the typography engine, so its line height and paragraph gaps scale with it.

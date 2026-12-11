@@ -1,1 +1,0 @@
-- Remove theme and plugin versions you no longer use. Each installed version that isn't active or kept for rollback has a Remove button in Appearance and in Settings > Plugins. Its files go too, unless another version still uses them.

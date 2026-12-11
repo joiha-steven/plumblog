@@ -1,1 +1,0 @@
-- Once a day your blog reads the `update_url` of each installed theme and remembers whether a newer version is offered. It sends nothing about the blog, follows at most 3 redirects (each address is checked), reads at most 64 KiB, and never offers an older or equal version or one outside the theme api or `min_from`. Nothing is installed by this check yet (#456).

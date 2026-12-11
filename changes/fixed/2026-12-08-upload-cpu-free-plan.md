@@ -1,1 +1,0 @@
-- On the free plan, an upload that ran out of processing time could leave part of your blog answering errors for several minutes. It now recovers on the next request. When a large upload does fail, the admin says why and what size works (#347).

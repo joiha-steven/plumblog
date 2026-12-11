@@ -1,1 +1,0 @@
-- The admin's first script is smaller again, so the editor and the other screens keep their fast phone load.

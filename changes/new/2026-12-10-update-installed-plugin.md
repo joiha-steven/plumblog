@@ -1,1 +1,0 @@
-- Uploaded plugins now get the same daily update check and Update to X button in Settings > Plugins. An update that wants to talk to outside sites the version you have doesn't is never installed until you see those sites listed and say yes (#456)

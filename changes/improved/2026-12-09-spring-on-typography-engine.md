@@ -1,1 +1,0 @@
-- Spring's fonts now come from the new typography engine, so text looks exactly as before and the same engine can later serve every theme. The only visible difference is the arrow in "Older posts", which now uses your device's own arrow.

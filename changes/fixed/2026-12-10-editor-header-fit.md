@@ -1,1 +1,0 @@
-- The post editor now shows the save status on tablets and narrow windows, and its header fits a phone in every language: the Write and Preview keys show only their icons below 480 px (#643, #644).

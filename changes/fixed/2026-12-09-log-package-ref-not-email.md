@@ -1,1 +1,0 @@
-- System log: theme and plugin changes show which package changed again, instead of `{redacted}`. The log mistook names like `acme/theme@1.2.0` for email addresses. Entries written before this update stay hidden: the log never kept the original text.

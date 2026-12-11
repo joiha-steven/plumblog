@@ -1,1 +1,0 @@
-- New guides for the AI that runs your blog: where to start, what to do when the site is down, how to set up your domain, and how to move to another account or domain. The update steps are fixed (#465).

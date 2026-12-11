@@ -1,1 +1,0 @@
-- The Anonymity mode help now says PDF, Office and video files can't be added while it is on, because their name and location can't be removed.

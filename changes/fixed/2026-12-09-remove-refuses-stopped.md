@@ -1,1 +1,0 @@
-- Plugins: Remove no longer deletes the version you just stopped. That version is the one Use again brings back, so it stays until you use another one and it drops out.

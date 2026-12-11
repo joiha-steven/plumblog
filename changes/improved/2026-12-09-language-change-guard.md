@@ -1,1 +1,0 @@
-- Changing the site's languages is checked by a simpler rule: the blog works out the most database writes the change could need and refuses it, before anything is saved, when that is more than today has left. On the Free plan, adding a language to a site with more than about 5,200 posts in it is refused, so move to Workers Paid first. Smaller sites see no difference.

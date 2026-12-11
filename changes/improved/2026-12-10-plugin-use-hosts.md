@@ -1,1 +1,0 @@
-- Switching a plugin to another uploaded version or rolling it back now asks first when that version talks to outside sites the one in use doesn't, listing those sites in the admin and in `blog plugin use` (#456)

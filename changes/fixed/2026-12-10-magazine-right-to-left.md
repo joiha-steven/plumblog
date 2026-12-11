@@ -1,1 +1,0 @@
-- Magazine, Book and Writer now mirror fully on right-to-left pages: the quote rule, the contents list and sidenotes sit on the reading-start side.

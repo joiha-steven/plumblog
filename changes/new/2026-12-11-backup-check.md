@@ -1,1 +1,0 @@
-- `blog backup check` proves your newest weekly backup really restores: it loads the copy into a throwaway database in your own Cloudflare account, compares every table with what the backup says it holds, deletes the database again and tells you plainly whether it restores cleanly. Your live site is never touched. Run it about once a month.

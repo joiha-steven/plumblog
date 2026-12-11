@@ -1,1 +1,0 @@
-- New core sheet `text`. Add it to `core_css` and set `--ty-*` values. `blog theme check` then refuses a theme that sets text sizes, leading, tracking or underlines on the same elements (#521).

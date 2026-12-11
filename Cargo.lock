@@ -635,18 +635,18 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plumblog-auth"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-model",
 ]
 
 [[package]]
 name = "plumblog-cache"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "plumblog-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "clap",
  "getrandom",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-comments"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-markdown",
  "plumblog-model",
@@ -684,7 +684,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-i18n"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-i18n",
  "plumblog-model",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-mail"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-i18n",
  "plumblog-model",
@@ -702,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-markdown"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-model",
  "pulldown-cmark",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-model"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-release"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-auth",
  "serde",
@@ -733,7 +733,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-render"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "minijinja",
  "plumblog-comments",
@@ -749,7 +749,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-comments",
  "plumblog-markdown",
@@ -760,14 +760,14 @@ dependencies = [
 
 [[package]]
 name = "plumblog-strip-wasm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-model",
 ]
 
 [[package]]
 name = "plumblog-syslog"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-i18n",
  "plumblog-model",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-typography"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-i18n",
  "serde",
@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-webhook"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "plumblog-comments",
  "plumblog-model",
@@ -796,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "plumblog-worker"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "futures-core",
  "idna_adapter",

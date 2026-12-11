@@ -1,1 +1,0 @@
-- A reader's browser is now remembered after the first comment you approve: their next comments show at once. Readers can answer a comment (one level deep), fix or take back their own comment for 15 minutes, and forget their browser. Blocked browsers are quietly held as spam. The reader page and the owner's block/trust screen come in the next steps.

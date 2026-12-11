@@ -1,1 +1,0 @@
-- Reader pages now only run the scripts the page itself prints (your theme's, your plugins', your own custom code and the comment form's Turnstile), so a stray script injected from somewhere else is blocked. An inline event handler in custom code no longer runs, so use a script instead.

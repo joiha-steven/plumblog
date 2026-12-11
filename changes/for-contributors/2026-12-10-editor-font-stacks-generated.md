@@ -1,1 +1,0 @@
-- The admin editor's default font stacks (Inter, Inter Display, JetBrains Mono with their fallbacks) now come from the typography engine through a generated file, not from a hand copy in the admin stylesheet.

@@ -1,1 +1,0 @@
-- `blog restore --from-site-backup` puts back the weekly backup plugin's copy of your database, straight from your media bucket. It picks the newest finished backup, or one you name, checks every piece against the backup's own list before it touches anything, and saves a copy in `backups/` first.

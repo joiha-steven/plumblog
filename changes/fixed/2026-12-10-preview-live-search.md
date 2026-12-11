@@ -1,1 +1,0 @@
-- In the editor's preview, Spring's live search now shows results (the preview frame was not allowed to read them).

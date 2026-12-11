@@ -1,1 +1,0 @@
-- Plugins: after you stop using a plugin, its row offers Use again and the version before it still offers Roll back. Using another version later makes the stopped one the Roll back.
