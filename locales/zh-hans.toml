@@ -1763,6 +1763,9 @@ about = "安装网站发现的主题更新，先在这里下载并检查"
 about = "安装网站发现的插件更新，先在这里下载并检查"
 
 [cli.package.update]
+reason_address = "这不是公开的 https 地址。"
+reason_status = "网站返回了 {status}"
+reason_redirects = "重定向次数过多"
 id_help = "软件包，格式为 作者/名称（用 `blog theme installed` 或 `blog plugin installed` 查看）"
 yes_help = "不再询问，直接进行"
 unsigned_help = "允许没有签名的更新"

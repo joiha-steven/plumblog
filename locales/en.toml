@@ -1764,6 +1764,9 @@ about = "Install the update your site found for a theme, downloaded and checked 
 about = "Install the update your site found for a plugin, downloaded and checked here first"
 
 [cli.package.update]
+reason_address = "the address is not a public https address."
+reason_status = "the site answered {status}"
+reason_redirects = "too many redirects"
 id_help = "The package, as author/name (see `blog theme installed` or `blog plugin installed`)"
 yes_help = "Go ahead without asking"
 unsigned_help = "Allow an update that is not signed"

@@ -12,6 +12,7 @@ use crate::release::sha256_hex;
 use crate::setup::{Failure, printable};
 use crate::text::{Code, Text};
 use plumblog_i18n::{Key, key};
+use plumblog_model::package::check_update_url;
 use plumblog_model::package_store::PackageKind;
 use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
@@ -298,12 +299,16 @@ fn download(text: &Text, env: &Env, offer: &Offer) -> Result<Vec<u8>> {
         config = config.proxy(None);
     }
     let agent: ureq::Agent = config.build().into();
+    let words = |k: Key, args: &[(&str, String)]| text.t(k, args);
     let mut url = offer.url.clone();
     for _ in 0..=MAX_HOPS {
-        let allowed = url.starts_with("https://")
-            || (local && base_override_ok(url.split(['?', '#']).next().unwrap_or("")));
+        // Every address, the listed one and each redirect, passes the Worker's rules for an
+        // update address before a request goes to it; a test site may be a loopback address.
+        let allowed = (local && base_override_ok(url.split(['?', '#']).next().unwrap_or("")))
+            || check_update_url(&url).is_ok();
         if !allowed {
-            return Err(refused(&url, "not an https address".into()));
+            let why = words(key!("cli.package.update.reason_address"), &[]);
+            return Err(refused(&url, why));
         }
         let resp = agent
             .get(&url)
@@ -316,13 +321,16 @@ fn download(text: &Text, env: &Env, offer: &Offer) -> Result<Vec<u8>> {
                 .headers()
                 .get("location")
                 .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_string();
-            url = to;
+                .unwrap_or("");
+            url = resolve(&url, to);
             continue;
         }
         if status != 200 {
-            return Err(refused(&url, format!("answered {status}")));
+            let why = words(
+                key!("cli.package.update.reason_status"),
+                &[("status", status.to_string())],
+            );
+            return Err(refused(&url, why));
         }
         let mut bytes = Vec::new();
         resp.into_body()
@@ -332,7 +340,27 @@ fn download(text: &Text, env: &Env, offer: &Offer) -> Result<Vec<u8>> {
             .map_err(|e| refused(&url, e.to_string()))?;
         return checked(text, offer, bytes);
     }
-    Err(refused(&url, "too many redirects".into()))
+    let why = words(key!("cli.package.update.reason_redirects"), &[]);
+    Err(refused(&url, why))
+}
+
+/// `location` resolved against the address it came from: whole, scheme-relative, from the root
+/// or from the folder of `base`.
+fn resolve(base: &str, location: &str) -> String {
+    if location.contains("://") {
+        return location.to_string();
+    }
+    let (scheme, rest) = base.split_once("://").unwrap_or(("https", base));
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if let Some(r) = location.strip_prefix("//") {
+        return format!("{scheme}://{r}");
+    }
+    if location.starts_with('/') {
+        return format!("{scheme}://{host}{location}");
+    }
+    let path = rest[host.len()..].split(['?', '#']).next().unwrap_or("");
+    let dir = path.rfind('/').map_or("/", |i| &path[..=i]);
+    format!("{scheme}://{host}{dir}{location}")
 }
 
 fn checked(text: &Text, offer: &Offer, bytes: Vec<u8>) -> Result<Vec<u8>> {

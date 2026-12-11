@@ -1763,6 +1763,9 @@ about = "安裝網站發現的佈景主題更新，先在這裡下載並檢查"
 about = "安裝網站發現的外掛更新，先在這裡下載並檢查"
 
 [cli.package.update]
+reason_address = "這不是公開的 https 位址。"
+reason_status = "網站回傳了 {status}"
+reason_redirects = "重新導向次數過多"
 id_help = "套件，格式為 作者/名稱（用 `blog theme installed` 或 `blog plugin installed` 查看）"
 yes_help = "不再詢問，直接進行"
 unsigned_help = "允許沒有簽章的更新"

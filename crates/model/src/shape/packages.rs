@@ -27,8 +27,8 @@ const UPDATE_PROPS: &[Prop] = &[
     p("version", Ty::Str),
     p("size", Ty::Int),
     p("changelog", Ty::Str),
-    nullable("url", Ty::Str),
-    nullable("sha256", Ty::Str),
+    p("url", Ty::Str),
+    p("sha256", Ty::Str),
 ];
 
 const LIST_PROPS: &[Prop] = &[list("packages", Ty::Shape("package"))];

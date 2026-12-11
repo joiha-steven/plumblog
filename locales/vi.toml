@@ -1744,6 +1744,9 @@ about = "Cài bản cập nhật mà trang của bạn đã tìm thấy cho mộ
 about = "Cài bản cập nhật mà trang của bạn đã tìm thấy cho một plugin, tải về và kiểm tra ngay tại máy này"
 
 [cli.package.update]
+reason_address = "địa chỉ không phải địa chỉ https công khai."
+reason_status = "trang trả lời mã {status}"
+reason_redirects = "chuyển hướng quá nhiều lần"
 id_help = "Gói cần cập nhật, dạng tác-giả/tên (xem `blog theme installed` hoặc `blog plugin installed`)"
 yes_help = "Cứ làm, không hỏi lại"
 unsigned_help = "Cho phép bản cập nhật không có chữ ký"

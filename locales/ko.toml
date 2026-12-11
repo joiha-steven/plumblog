@@ -1763,6 +1763,9 @@ about = "사이트가 찾은 테마 업데이트를 여기서 먼저 내려받�
 about = "사이트가 찾은 플러그인 업데이트를 여기서 먼저 내려받아 확인한 뒤 설치해요"
 
 [cli.package.update]
+reason_address = "공개된 https 주소가 아니에요."
+reason_status = "사이트가 {status}(으)로 응답했어요"
+reason_redirects = "리디렉션이 너무 많아요"
 id_help = "패키지 (작성자/이름 형태, `blog theme installed` 또는 `blog plugin installed`로 확인)"
 yes_help = "묻지 않고 진행해요"
 unsigned_help = "서명이 없는 업데이트를 허용해요"

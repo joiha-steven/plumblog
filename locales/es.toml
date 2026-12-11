@@ -1763,6 +1763,9 @@ about = "Instala la actualización que tu sitio encontró para un tema, descarga
 about = "Instala la actualización que tu sitio encontró para un plugin, descargada y revisada aquí primero"
 
 [cli.package.update]
+reason_address = "la dirección no es una dirección https pública."
+reason_status = "el sitio respondió {status}"
+reason_redirects = "demasiadas redirecciones"
 id_help = "El paquete, como autor/nombre (mira `blog theme installed` o `blog plugin installed`)"
 yes_help = "Seguir sin preguntar"
 unsigned_help = "Permitir una actualización sin firmar"

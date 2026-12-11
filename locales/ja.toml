@@ -1763,6 +1763,9 @@ about = "サイトが見つけたテーマの更新を、ここでダウンロ�
 about = "サイトが見つけたプラグインの更新を、ここでダウンロードして確認してからインストールします"
 
 [cli.package.update]
+reason_address = "公開された https のアドレスではありません。"
+reason_status = "サイトの応答は {status} でした"
+reason_redirects = "リダイレクトが多すぎます"
 id_help = "パッケージ（作者/名前の形。`blog theme installed` か `blog plugin installed` で確認）"
 yes_help = "確認せずに進める"
 unsigned_help = "署名のない更新を許可する"
