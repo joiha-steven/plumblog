@@ -26,6 +26,35 @@ editing it sends nothing. A webhook starts from now: comments that already wait 
 A receiver that is down gets the usual retries (+10 min, +1 h, +6 h), then the delivery is marked
 failed in Settings > Webhooks.
 
+Comments that go live: a webhook can also listen for `comment.approved` (any comment becoming visible,
+whether you approved it or a trusted browser posted it) and `comment.replied` (the same, for a
+reply: it also names the comment it answers). Each is one signed `POST` per comment, queued by the
+same 10-minute check: `data.comment` has `id`, `author`, `excerpt`, `url` (its place on the page),
+`approved_at` and, for a reply, `reply_to` (`comment_id`, `author`); `data.post` has `title` and `url`.
+Nothing is sent for comments that were already live when you added the webhook.
+
 Telegram, Discord and Slack do not accept a signed JSON body as it is: they need a small relay in
 between (a service that turns this body into their own message format). The blog does not ship one.
-The way to be told with no setup at all is email, which comes with the mail feature (not built yet).
+## Email (off by default)
+
+One plain-text email when comments wait for you, through Cloudflare Email. Only the owner can set it
+(a signed-in session; API tokens are refused, so a leaked token cannot redirect the mail).
+
+1. In Cloudflare, onboard a sending domain for Cloudflare Email and verify your own address.
+2. Add an Email binding named `EMAIL` to this Worker (dashboard: Workers > this Worker > Settings >
+   Bindings). Known gap: `blog deploy` does not carry it over yet, so re-add it after a deploy.
+3. Settings > Comments > Email: set `Send to` (your address), `Sent from` (an address on the
+   domain), then switch it on. The panel says what is missing.
+
+```sh
+blog guide setup
+```
+
+- Starts from now: comments already waiting are not mailed.
+- A digest, not one mail per comment: up to 5 comments by name and the rest counted, with the
+  link to the queue; at most one mail an hour. A comment is mailed once.
+- Contents: the commenter's name, an excerpt (140 characters, plain text), the post's title and
+  link. Never a commenter's address or browser key. The words come from the site's language.
+- A refused send (address not verified, no binding) leaves the comments for the next try, after
+  10 minutes, then 20, doubling up to 6 hours. The panel says the last send failed.
+- Anonymity mode keeps email off: switching it on turns the digest off and forgets both addresses.

@@ -91,6 +91,10 @@ pub const TABLES: &[(&str, Class)] = &[
     ("api_tokens", Class::Hidden(SIGN_IN)),
     ("auth_challenges", Class::Hidden(SIGN_IN)),
     (
+        "comment_events",
+        Class::Hidden("an outbox of approved comments for the next webhook run; never on a page"),
+    ),
+    (
         "commenters",
         Class::Hidden("a browser's key hash and trust; never on a page"),
     ),
@@ -141,6 +145,10 @@ pub const TABLES: &[(&str, Class)] = &[
     ("listing_frozen_since", Class::Hidden(DERIVED)),
     ("log_claims", Class::Hidden(LOGS)),
     ("login_failures", Class::Hidden(SIGN_IN)),
+    (
+        "mail_state",
+        Class::Hidden("the owner digest's claim and last-sent time; admin only"),
+    ),
     (
         "media",
         Class::Reader(Rule {

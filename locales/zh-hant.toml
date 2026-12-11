@@ -45,6 +45,17 @@ marker_failed = "無法在所有位置切換這個外掛程式，請稍後再試
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "這個外掛程式已在設定中關閉，但可能還會持續運作一段時間：它在資料庫以外的開關尚未移除。請稍後再關閉一次，或執行 blog deploy。"
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { other = "[{site}] 有 {count} 則留言等待你審核" }
+intro = { other = "{site} 上有 {count} 則新留言等待你審核。" }
+# {name} wrote on the post titled {post}.
+item = "{name} 在「{post}」下留言："
+more = { other = "…另有 {count} 則。" }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "共有 {waiting} 則等待審核。點此查看：{url}"
+footer = "你收到這封郵件，是因為在「設定 > 留言」中開啟了郵件通知。想停止，請在那裡關閉。每小時最多一封。"
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[已隱藏]"
@@ -359,9 +370,26 @@ err_reply_forbidden = "你不能回覆此留言。"
 err_reply_target = "目前無法回覆此留言。"
 reply_opened = "已開啟回覆框"
 notify_title = "通知與電子郵件"
-notify_hint = "以電子郵件通知你新留言需要 Cloudflare Email 上的寄信網域。目前尚不可用，可用後會在這裡設定。"
+notify_hint = "想用郵件取代 Webhook，請使用下方的郵件區塊。"
 notify_webhook = "想知道有留言等待審核，可以新增一個 webhook 並選擇「有留言等待審核」。最多每 10 分鐘傳送一次彙總。"
 notify_webhook_open = "設定 webhook"
+mail_title = "郵件"
+mail_intro = "有留言等待審核時，寄一封郵件給你。在你開啟之前維持關閉。"
+mail_on = "有留言待審核時寄郵件通知我"
+mail_to = "寄送到"
+mail_to_hint = "你自己的地址。Cloudflare 只會寄到你已驗證的地址。"
+mail_from = "寄件地址"
+mail_from_hint = "你為 Cloudflare Email 設定的網域下的地址。"
+mail_help = "每小時最多一封，內含最新的待審核留言和審核連結。絕不會包含留言者的地址。"
+mail_bad = "請只輸入一個一般的電子郵件地址，例如 name@example.com。"
+mail_err_anonymity = "匿名模式已開啟，所以不會寄出郵件。請先關閉該模式。"
+mail_state_off = "郵件已關閉。"
+mail_state_on = "郵件已開啟。有留言等待審核時會寄出下一封。"
+mail_state_address = "郵件已開啟，但地址缺少或無效。不會寄出任何內容。"
+mail_state_binding = "郵件已開啟，但本站還沒有 Cloudflare Email 綁定，所以無法寄出。郵件指南說明了如何新增。"
+mail_state_failing = "上一封郵件沒有寄出成功。部落格稍後會重試。請檢查地址和 Cloudflare Email 的設定。"
+mail_state_anonymity = "匿名模式開啟期間，郵件維持關閉。"
+mail_guide = "如何設定郵件"
 browser = "瀏覽器"
 browser_named = "信任或封鎖 {name} 的瀏覽器"
 browser_title = "該留言者的瀏覽器"
@@ -2378,7 +2406,7 @@ err_input = "部落格無法接受這些資料。請檢查後再試一次。"
 
 [admin.webhooks]
 title = "Webhook"
-intro = "文章發布、更新或移除，或有留言等待審核時，Webhook 會通知其他服務，讓電子報、聊天室或建置流程能隨之處理。每次呼叫都有簽章，接收端可以確認它來自這個部落格。"
+intro = "文章發布、更新或移除，有留言等待審核或留言上線（回覆也算）時，Webhook 會通知其他服務，讓電子報、聊天室或建置流程能隨之處理。每次呼叫都有簽章，接收端可以確認它來自這個部落格。"
 offline = "你目前離線，恢復連線前無法變更 Webhook。"
 empty = "尚無 Webhook"
 empty_hint = "當其他服務需要得知你的文章動態時，再新增一個。"
@@ -2391,11 +2419,13 @@ url_placeholder = "https://example.com/hooks/blog"
 events = "事件"
 events_hint = "請至少選擇一項。"
 help_url = "建議先用能顯示接收內容的服務測試。每次呼叫都有簽章，接收端可以確認它來自這個部落格。"
-help_events = "選擇哪些情況會觸發呼叫：文章發布、更新或移除，或有留言等待審核（最多每 10 分鐘一則彙總）。請至少選擇一項。"
+help_events = "選擇哪些情況會觸發呼叫：文章發布、更新或移除，有留言等待審核（最多每 10 分鐘一則彙總），或留言上線（回覆也算）。請至少選擇一項。"
 event_published = "文章已發布"
 event_updated = "文章已更新"
 event_deleted = "文章已移除"
 event_comment_pending = "有留言等待審核"
+event_comment_approved = "留言已通過審核"
+event_comment_replied = "回覆已通過審核"
 created = "新增於 {date}"
 state_on = "開啟"
 state_off = "已暫停"
@@ -3484,6 +3514,7 @@ font_at_level1 = "`font` 用於不使用引擎的佈景主題。使用 `engine` 
 level0_unversioned = "`font`、`size`、`leading` 和 `measure` 需要和 `level0 = 1` 一起宣告，核心才知道佈景主題遵循哪一版約定。"
 level0_field = "層級 0 不讀取 `{field}`。層級 0 只接受 `font`、`size`、`leading` 和 `measure`。"
 bad_size = "無法繪製 `size` 或 `size_ramp`：字級和寬度必須從第一個數增大到第二個數。"
+bad_element = "`{field}` 超出範圍，或不是引擎認識的值。"
 style_not_offered = "`[typography.styles]` 中有 `{style}` 的表，但它不是此主題任何選項的取值。請檢查選項與取值名稱。"
 styles_need_engine = "`[typography.styles]` 需要主題自己的 `[typography]` 中有 `engine = 1`：樣式只能改動引擎所設的內容。"
 one_style_option = "只有一個選項可以帶樣式字型。請把 `[typography.styles.<選項>.<取值>]` 表放在同一個選項下。"

@@ -14,6 +14,8 @@ pub const WEBHOOK_EVENTS: &[&str] = &[
     "post.updated",
     "post.deleted",
     "comment.pending",
+    "comment.approved",
+    "comment.replied",
 ];
 /// `DeliveryState` in `crates/store`.
 pub const DELIVERY_STATES: &[&str] = &["waiting", "retrying", "delivered", "failed"];

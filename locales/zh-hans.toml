@@ -45,6 +45,17 @@ marker_failed = "无法在所有位置切换这个插件，请稍后再试。"
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "这个插件在设置中已关闭，但可能还会运行一段时间：它在数据库之外的开关暂时无法移除。请稍后再关闭一次，或运行 blog deploy。"
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { other = "[{site}] 有 {count} 条评论等待你审核" }
+intro = { other = "{site} 上有 {count} 条新评论等待你审核。" }
+# {name} wrote on the post titled {post}.
+item = "{name} 在“{post}”下留言："
+more = { other = "…另有 {count} 条。" }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "共有 {waiting} 条等待审核。点此查看：{url}"
+footer = "你收到这封邮件，是因为在“设置 > 评论”中开启了邮件通知。想停止，请在那里关闭。每小时最多一封。"
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[已隐藏]"
@@ -359,9 +370,26 @@ err_reply_forbidden = "你不能回复此评论。"
 err_reply_target = "目前无法回复此评论。"
 reply_opened = "已打开回复框"
 notify_title = "通知与邮件"
-notify_hint = "通过邮件通知你新评论需要 Cloudflare Email 上的发信域名。目前还不可用，可用后会在这里设置。"
+notify_hint = "想用邮件代替 Webhook，请使用下面的邮件部分。"
 notify_webhook = "想知道有评论等待审核，可以添加一个 Webhook 并选择“有评论等待审核”。最多每 10 分钟发送一次汇总。"
 notify_webhook_open = "设置 Webhook"
+mail_title = "邮件"
+mail_intro = "有评论等待审核时，给你发一封邮件。在你开启之前保持关闭。"
+mail_on = "有评论待审核时邮件通知我"
+mail_to = "发送到"
+mail_to_hint = "你自己的地址。Cloudflare 只会发送到你已验证的地址。"
+mail_from = "发件地址"
+mail_from_hint = "你为 Cloudflare Email 设置的域名下的地址。"
+mail_help = "每小时最多一封，包含最新的待审核评论和审核链接。绝不会包含评论者的地址。"
+mail_bad = "请只输入一个普通邮箱地址，例如 name@example.com。"
+mail_err_anonymity = "匿名模式已开启，所以不会发送邮件。请先关闭该模式。"
+mail_state_off = "邮件已关闭。"
+mail_state_on = "邮件已开启。有评论等待审核时会发出下一封。"
+mail_state_address = "邮件已开启，但地址缺失或无效。不会发送任何内容。"
+mail_state_binding = "邮件已开启，但本站还没有 Cloudflare Email 绑定，所以无法发送。邮件指南说明了如何添加。"
+mail_state_failing = "上一封邮件没有发送成功。博客稍后会重试。请检查地址和 Cloudflare Email 的设置。"
+mail_state_anonymity = "匿名模式开启期间，邮件保持关闭。"
+mail_guide = "如何设置邮件"
 browser = "浏览器"
 browser_named = "信任或屏蔽 {name} 的浏览器"
 browser_title = "该评论者的浏览器"
@@ -2378,7 +2406,7 @@ err_input = "博客无法接受这些信息。请检查后重试。"
 
 [admin.webhooks]
 title = "Webhook"
-intro = "Webhook 会在文章发布、更新或删除，或有评论等待审核时通知其他服务，让邮件通讯、聊天室或构建流程随之响应。每次调用都带有签名，接收方可以据此确认它来自这个博客。"
+intro = "Webhook 会在文章发布、更新或删除，有评论等待审核或评论上线（回复也算）时通知其他服务，让邮件通讯、聊天室或构建流程随之响应。每次调用都带有签名，接收方可以据此确认它来自这个博客。"
 offline = "你已离线，恢复网络前无法修改 Webhook。"
 empty = "还没有 Webhook"
 empty_hint = "当其他服务需要获知你的文章动态时，再来添加。"
@@ -2391,11 +2419,13 @@ url_placeholder = "https://example.com/hooks/blog"
 events = "事件"
 events_hint = "至少选择一个。"
 help_url = "建议先用能显示所收内容的服务来测试。每次调用都带有签名，接收方可以确认它来自这个博客。"
-help_events = "选择触发调用的时机：文章发布、更新或删除，或有评论等待审核（最多每 10 分钟一条汇总）。至少选择一个。"
+help_events = "选择触发调用的时机：文章发布、更新或删除，有评论等待审核（最多每 10 分钟一条汇总），或评论上线（回复也算）。至少选择一个。"
 event_published = "文章已发布"
 event_updated = "文章已更新"
 event_deleted = "文章已删除"
 event_comment_pending = "有评论等待审核"
+event_comment_approved = "评论已通过审核"
+event_comment_replied = "回复已通过审核"
 created = "添加于 {date}"
 state_on = "已开启"
 state_off = "已暂停"
@@ -3484,6 +3514,7 @@ font_at_level1 = "`font` 用于不使用引擎的主题。使用 `engine` 时由
 level0_unversioned = "`font`、`size`、`leading` 和 `measure` 需要和 `level0 = 1` 一起声明，内核才知道主题遵循哪一版约定。"
 level0_field = "级别 0 不读取 `{field}`。级别 0 只接受 `font`、`size`、`leading` 和 `measure`。"
 bad_size = "无法绘制 `size` 或 `size_ramp`：字号和宽度必须从第一个数增大到第二个数。"
+bad_element = "`{field}` 超出范围，或不是引擎认识的值。"
 style_not_offered = "`[typography.styles]` 中有 `{style}` 的表，但它不是此主题任何选项的取值。请检查选项和取值名称。"
 styles_need_engine = "`[typography.styles]` 需要主题自己的 `[typography]` 中有 `engine = 1`：样式只能改动引擎所设的内容。"
 one_style_option = "只有一个选项可以带样式字体。请把 `[typography.styles.<选项>.<取值>]` 表放在同一个选项下。"

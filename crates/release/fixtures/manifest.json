@@ -4300,6 +4300,28 @@
     },
     {
       "expect": {
+        "count": 1,
+        "sha256": "05376fadf2a1bb48531978234f11c77f91f6b2d0a1ad024479656fa2c8894017"
+      },
+      "input": {
+        "migration": "0045_mail_state.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0045_mail_state.sql"
+    },
+    {
+      "expect": {
+        "count": 3,
+        "sha256": "1930abeca217dd565a1b79b2613e3b33a81991e0084d0873c956b250ae00722b"
+      },
+      "input": {
+        "migration": "0046_comment_events.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0046_comment_events.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

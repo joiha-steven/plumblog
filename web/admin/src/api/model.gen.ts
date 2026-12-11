@@ -182,6 +182,8 @@ export const WEBHOOK_EVENTS = [
   "post.updated",
   "post.deleted",
   "comment.pending",
+  "comment.approved",
+  "comment.replied",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
@@ -403,6 +405,8 @@ export interface CommentQueuePage {
 }
 export interface CommentSetup {
   turnstile: string;
+  mail: string;
+  mail_last_sent: number;
   edit_minutes: number;
   rate_count: number;
   rate_minutes: number;
@@ -1040,6 +1044,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "comment_setup": {
     "turnstile": "string",
+    "mail": "string",
+    "mail_last_sent": "integer",
     "edit_minutes": "integer",
     "rate_count": "integer",
     "rate_minutes": "integer",

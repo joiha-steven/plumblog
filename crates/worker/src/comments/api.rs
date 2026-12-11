@@ -273,10 +273,19 @@ pub async fn setup(ctx: &Ctx, _p: &Principal, _input: &Input) -> Result<Reply> {
         (_, _, false) => "origin",
         _ => "ready",
     };
+    let mail = match ctx.store.mail_row().await? {
+        Some(r) => (
+            crate::mail::state_word(&r, crate::mail::has_binding(&ctx.env)),
+            r.last_sent_ms,
+        ),
+        None => ("off", 0),
+    };
     Ok(Reply::json(
         200,
         object(&[
             ("turnstile", Out::Str(state.to_owned())),
+            ("mail", Out::Str(mail.0.to_owned())),
+            ("mail_last_sent", Out::Int(mail.1)),
             ("edit_minutes", Out::Int(EDIT_WINDOW_MS / 60_000)),
             ("rate_count", Out::Int(COMMENTS_PER_WINDOW)),
             ("rate_minutes", Out::Int(COMMENTS_WINDOW_MS / 60_000)),

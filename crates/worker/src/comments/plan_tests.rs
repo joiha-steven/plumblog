@@ -324,6 +324,30 @@ fn the_gates_pending_check_reads_only_the_pending_index() {
     }
 }
 
+/// The gate's mail half (`entry.mjs`, `due`): the digest is due when it is on, both addresses are
+/// stored, it is past its spacing, and a pending comment is above its cursor. Same partial index, one row at most.
+#[test]
+fn the_gates_mail_check_reads_only_the_pending_index() {
+    let c = db();
+    let sql = "SELECT EXISTS (SELECT 1 FROM mail_state m WHERE m.next_at_ms <= 1 \
+               AND (SELECT value_json FROM settings WHERE key = 'mail_comments') = 'true' \
+               AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_to') \
+               AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_from') \
+               AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id \
+               WHERE c.status = 'pending' AND c.id > m.comment_cursor))";
+    let lines = plan(&c, sql);
+    assert!(
+        lines.iter().any(|l| l.contains("comments_pending_id")),
+        "{lines:?}"
+    );
+    for l in &lines {
+        assert!(
+            !l.contains("comments_status") && !l.contains("comments_post"),
+            "walks a whole-table index: {l}"
+        );
+    }
+}
+
 /// Where a webhook that starts listening begins (`newest_pending`): the last entry of the
 /// partial index, not a scan of the table.
 #[test]
@@ -340,4 +364,86 @@ fn the_newest_pending_id_reads_the_pending_index_end() {
             .all(|l| !l.starts_with("SCAN comments") || l.contains("comments_pending_id")),
         "{lines:?}"
     );
+}
+
+/// The cron's outbox read (migration 0046, `events::EVENT_ROWS_SQL`): the outbox is scanned in id
+/// order (it holds only what waits for the next run), every join is a primary-key SEARCH, never a
+/// scan of `comments` or `posts`.
+#[test]
+fn the_comment_events_read_joins_by_primary_key() {
+    let c = db();
+    let lines = plan(&c, super::events::EVENT_ROWS_SQL);
+    for l in &lines {
+        assert!(
+            !(l.starts_with("SCAN comments")
+                || l.starts_with("SCAN posts")
+                || l.starts_with("SCAN a")
+                || l.starts_with("SCAN c")
+                || l.starts_with("SCAN p")),
+            "scans a content table: {l}"
+        );
+    }
+    assert!(lines.iter().any(|l| l.contains("SCAN e")), "{lines:?}");
+    assert!(
+        lines.iter().filter(|l| l.contains("SEARCH")).count() >= 3,
+        "{lines:?}"
+    );
+}
+
+/// The triggers' only read besides the outbox insert: whether any enabled webhook listens.
+/// `webhooks` is a few rows by design (the admin caps it), so a scan of it is the plan.
+#[test]
+fn the_comment_events_trigger_reads_only_the_webhooks_table() {
+    let c = db();
+    c.execute_batch(
+        "INSERT INTO users (id, login, slug, display_name, role, password_hash, created_at, updated_at) VALUES (1, 'o', 'o', 'O', 'owner', 'x', 0, 0);\
+         INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) VALUES (1, 'post', 1, 'en', 'p', 'published', 0, 1, 'P', 'x', '<p>x</p>', 0, 0);",
+    )
+    .unwrap();
+    // No webhook: an approved comment writes no outbox row.
+    c.execute_batch("INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES (1, 1, 'A', 'b', 'approved', 0)")
+        .unwrap();
+    let rows = |c: &Connection| -> i64 {
+        c.query_row("SELECT count(*) FROM comment_events", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(rows(&c), 0);
+    c.execute_batch("INSERT INTO webhooks (id, url, events, secret, enabled, created_at) VALUES (1, 'https://x.example/h', 'post.published, comment.replied', '', 1, 0)")
+        .unwrap();
+    c.execute_batch("INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES (2, 1, 'A', 'b', 'pending', 0)")
+        .unwrap();
+    assert_eq!(rows(&c), 0, "pending is not an event");
+    c.execute_batch("UPDATE comments SET status = 'approved' WHERE id = 2")
+        .unwrap();
+    assert_eq!(rows(&c), 1, "approval, with a listening webhook");
+    c.execute_batch("UPDATE comments SET body = 'edited' WHERE id = 2; UPDATE comments SET status = 'approved' WHERE id = 2")
+        .unwrap();
+    assert_eq!(
+        rows(&c),
+        1,
+        "an edit, or approved to approved, is not a new event"
+    );
+    // The Worker's own status statement locks editing at the first approval: a second approval
+    // after trash or spam is not announced again.
+    let set = "UPDATE comments SET status = ?1, edit_locked = CASE WHEN status != 'approved' AND ?1 = 'approved' THEN 1 ELSE edit_locked END WHERE id = ?2";
+    c.execute_batch("INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES (5, 1, 'A', 'b', 'pending', 0), (4, 1, 'A', 'b', 'spam', 0)")
+        .unwrap();
+    c.execute(set, rusqlite::params!["approved", 5]).unwrap();
+    assert_eq!(rows(&c), 2, "first approval");
+    c.execute(set, rusqlite::params!["trashed", 5]).unwrap();
+    c.execute(set, rusqlite::params!["approved", 5]).unwrap();
+    assert_eq!(
+        rows(&c),
+        2,
+        "approved, trashed, approved is still one event"
+    );
+    c.execute(set, rusqlite::params!["approved", 4]).unwrap();
+    assert_eq!(
+        rows(&c),
+        3,
+        "spam to approved, a comment never announced, is"
+    );
+    c.execute_batch("UPDATE webhooks SET enabled = 0; INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES (3, 1, 'A', 'b', 'approved', 0)")
+        .unwrap();
+    assert_eq!(rows(&c), 3, "a paused webhook does not listen");
 }

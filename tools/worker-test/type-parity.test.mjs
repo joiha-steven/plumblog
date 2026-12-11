@@ -27,6 +27,7 @@ const KINDS = [
   ["h1", ".prose h1", ".cm-line.cm-h1", "A first-level heading inside the text", false, true],
   ["h2", ".prose h2", ".cm-line.cm-h2", "Why the measure matters"],
   ["h3", ".prose h3", ".cm-line.cm-h3", "What a heading must do"],
+  ["h4", ".prose h4", ".cm-line.cm-h4", "A small heading"],
   ["blockquote", ".prose blockquote:not([data-kind])", ".cm-line.cm-quote", "A book is a machine to think with."],
   ["li", ".prose li", ".cm-line", "Plain items, one line each"],
   ["code", ".prose p code", ".cm-ic", null],
@@ -34,19 +35,6 @@ const KINDS = [
   ["figcaption", ".prose figure figcaption", ".cm-cap", null],
 ];
 
-/**
- * What a style's own reader CSS does beyond the engine's tokens, which the editor cannot read (it takes
- * only the engine's variables, never theme CSS). Each entry is a known gap, not an accepted one: it may
- * only shrink, and goes away when the engine carries that treatment as tokens.
- */
-const BEYOND_ENGINE = {
-  book: { h2: ["size"], h3: ["weight"] }, // chapter titles at 1.45em (book.css --ty-lg); h3 in medium italic
-  magazine: {
-    h3: ["family"], // headline cut for h3 (magazine.css)
-    blockquote: ["family", "weight", "size", "lh"], // the pull quote
-    figcaption: ["family"], // captions in the label font
-  },
-};
 let worker, browser, postId;
 before(async () => {
   worker = await startWorker({
@@ -92,6 +80,7 @@ const measure = ([sel, text, wide]) => {
     size: parseFloat(cs.fontSize),
     lh: cs.lineHeight === "normal" ? NaN : parseFloat(cs.lineHeight),
     weight: cs.fontWeight,
+    style: cs.fontStyle,
     width: wide ? el.getBoundingClientRect().width : null,
   };
 };
@@ -118,7 +107,6 @@ for (const style of STYLES) {
     test(`the editor computes the reader's type: ${style}, system fonts ${system ? "on" : "off"}`, async () => {
       const id = postId;
       const diffs = [];
-      const used = new Set();
       option("style", JSON.stringify(style));
       option("system_fonts", String(system));
       for (const width of WIDTHS) {
@@ -141,30 +129,17 @@ for (const style of STYLES) {
               diffs.push(`${where} ${name}: not found (${r ? "" : "reader "}${e ? "" : "editor"})`);
               continue;
             }
-            const skip = BEYOND_ENGINE[style]?.[name] ?? [];
-            const found = {
-              family: r.family !== e.family,
-              weight: r.weight !== e.weight,
-              size: !faceOnly && Math.abs(r.size - e.size) > TOL.size,
-              lh: !faceOnly && !(Math.abs(r.lh - e.lh) <= TOL.lh),
-            };
-            for (const k of skip) if (found[k]) used.add(`${name}.${k}`);
             const bad = [];
-            if (found.family && !skip.includes("family")) bad.push(`family reader "${r.family}" editor "${e.family}"`);
-            if (found.weight && !skip.includes("weight")) bad.push(`weight ${r.weight}/${e.weight}`);
-            if (found.size && !skip.includes("size")) bad.push(`size ${r.size}/${e.size}`);
-            if (found.lh && !skip.includes("lh")) bad.push(`line height ${r.lh}/${e.lh}`);
+            if (r.family !== e.family) bad.push(`family reader "${r.family}" editor "${e.family}"`);
+            if (r.style !== e.style) bad.push(`style ${r.style}/${e.style}`);
+            if (r.weight !== e.weight) bad.push(`weight ${r.weight}/${e.weight}`);
+            if (!faceOnly && Math.abs(r.size - e.size) > TOL.size) bad.push(`size ${r.size}/${e.size}`);
+            if (!faceOnly && !(Math.abs(r.lh - e.lh) <= TOL.lh)) bad.push(`line height ${r.lh}/${e.lh}`);
             if (wide && Math.abs(r.width - e.width) > TOL.width) bad.push(`measure ${r.width}/${e.width}`);
             if (bad.length) diffs.push(`${where} ${name}: ${bad.join("; ")}`);
           }
         } finally {
           await ctx.close();
-        }
-      }
-      for (const [name, props] of Object.entries(BEYOND_ENGINE[style] ?? {})) {
-        for (const k of props) {
-          const stale = !used.has(`${name}.${k}`) && !(system && k === "family"); // the system set is one family everywhere
-          if (stale) diffs.push(`${style} ${name}.${k}: listed in BEYOND_ENGINE but no longer differs: remove it`);
         }
       }
       assert.deepEqual(diffs, [], `the editor differs from the reader:\n${diffs.join("\n")}`);
