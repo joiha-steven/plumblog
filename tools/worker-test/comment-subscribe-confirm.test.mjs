@@ -228,6 +228,30 @@ test("a second subscription while the first waits: no second mail, the one confi
   sql("DELETE FROM comment_subscriptions WHERE email = 'twice@example.com'");
 });
 
+test("a row covered by an earlier mail is mailed again when the row that sent it goes (trash, expiry)", async () => {
+  for (const how of ["trash", "expiry"]) {
+    const email = `covered-${how}@example.com`;
+    const a = await subscribe(email);
+    await fire();
+    const mails = box.got.length;
+    const b = await subscribe(email);
+    await fire();
+    assert.equal(box.got.length, mails, "B is covered by A's mail");
+    assert.equal(row(b).confirm_sent_at, row(a).confirm_sent_at);
+    if (how === "trash") sql(`UPDATE comments SET status = 'trashed' WHERE id = ${row(a).comment_id}`);
+    else sql(`UPDATE comment_subscriptions SET created_at = ${Date.now() - 8 * DAY} WHERE id = ${a}`);
+    await fire();
+    await fire();
+    assert.equal(row(a), undefined, `${how}: A's row is gone`);
+    assert.equal(box.got.length, mails + 1, `${how}: B gets a mail of its own`);
+    const m = box.got.at(-1);
+    assert.equal(m.to, email);
+    assert.equal((await press(links(m).confirm)).status, 200);
+    assert.equal(row(b).status, "active", `${how}: its link works`);
+    sql(`DELETE FROM comment_subscriptions WHERE email = '${email}'`);
+  }
+});
+
 test("unsubscribe deletes every row of the address, from the page or by one-click; then the link is neutral", async () => {
   const other = await subscribe("bystander@example.com");
   const res = await press(links(mail).stop);

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 /// As `blog backup` names it: the fingerprint of the key it was made for before `.sql.enc`.
 const SEALED: &str = "backups/20261101T080000Z-plumblog.aaa8fff703b50b22.sql.enc";
 const TEST_FINGERPRINT: &str = "aaa8fff703b50b22";
-const KEY_FILE: &str = "owner.key";
+pub(super) const KEY_FILE: &str = "owner.key";
 
 /// The live database's dump, sealed for the test key at [`SEALED`]; the plain one removed.
 fn sealed_backup(fake: &Fake, dir: &crate::TempDir) -> Vec<u8> {
@@ -156,7 +156,7 @@ fn put_bytes(fake: &Fake, key: &str, body: Vec<u8>) {
 }
 
 /// The Worker's sealed run, put in R2 as the job left it; returns its id.
-fn upload_sealed_run(fake: &Fake) -> (String, Value) {
+pub(super) fn upload_sealed_run(fake: &Fake) -> (String, Value) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/worker-test/fixtures/site-backup-sealed");
     let manifest: Value =

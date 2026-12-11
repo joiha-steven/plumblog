@@ -35,13 +35,14 @@ const MAX_PART: u64 = 16 * 1024 * 1024;
 const LIST_PAGE: u32 = 1000;
 
 #[derive(Deserialize)]
-struct Manifest {
+pub(crate) struct Manifest {
     format: u64,
     run: String,
     bytes: u64,
     parts: Vec<Part>,
+    /// Rows per table, as the dump's own `-- rows` lines say.
     #[serde(default)]
-    rows: BTreeMap<String, u64>,
+    pub(crate) rows: BTreeMap<String, u64>,
     #[serde(default)]
     sequences: BTreeMap<String, i64>,
     verified: Verified,
@@ -403,25 +404,7 @@ fn fetch(run: &mut Run, site: &Site, opts: &Options) -> Result<Option<Fetched>, 
     let Some(wanted) = &opts.from_site_backup else {
         return Ok(None);
     };
-    let id = pick(run, site, wanted)?;
-    let check = Check { run, id: &id };
-    let m = check.manifest(site)?;
-    run.line(
-        key!("cli.restore.site_backup_fetching"),
-        &[
-            ("run", id.clone()),
-            ("parts", m.parts.len().to_string()),
-            ("bytes", m.bytes.to_string()),
-        ],
-    );
-    let key = sealed_key(run, opts, &id, &m)?;
-    let check = Check { run, id: &id };
-    let all = check.parts(site, &m, key.as_ref())?;
-    // Sealed, the manifest's total counts ciphertext: each part's size and hash were checked.
-    if !m.encrypted && all.len() as u64 != m.bytes {
-        return Err(check.totals(all.len() as u64, m.bytes));
-    }
-    check.rows(&all, &m)?;
+    let (id, m, all) = download(run, site, wanted, opts)?;
     let (file, opened) = if m.encrypted {
         let fp = ("fingerprint", m.recipient.clone());
         run.line(
@@ -441,6 +424,40 @@ fn fetch(run: &mut Run, site: &Site, opts: &Options) -> Result<Option<Fetched>, 
         ..opts.clone()
     };
     Ok(Some((opts, opened)))
+}
+
+/// The run asked for (`""`: the newest finished one), read from R2 and checked as above:
+/// its id, manifest and the whole dump (a sealed run opened in memory with the owner's key
+/// from `opts`). Writes nothing, here or on the site; `blog backup check` uses it as it is.
+///
+/// # Errors
+/// As [`fetch`], minus the save; `restore.key_needed` / `restore.wrong_key` for a sealed run.
+pub(crate) fn download(
+    run: &mut Run,
+    site: &Site,
+    wanted: &str,
+    opts: &Options,
+) -> Result<(String, Manifest, Vec<u8>), Failure> {
+    let id = pick(run, site, wanted)?;
+    let check = Check { run, id: &id };
+    let m = check.manifest(site)?;
+    run.line(
+        key!("cli.restore.site_backup_fetching"),
+        &[
+            ("run", id.clone()),
+            ("parts", m.parts.len().to_string()),
+            ("bytes", m.bytes.to_string()),
+        ],
+    );
+    let key = sealed_key(run, opts, &id, &m)?;
+    let check = Check { run, id: &id };
+    let all = check.parts(site, &m, key.as_ref())?;
+    // Sealed, the manifest's total counts ciphertext: each part's size and hash were checked.
+    if !m.encrypted && all.len() as u64 != m.bytes {
+        return Err(check.totals(all.len() as u64, m.bytes));
+    }
+    check.rows(&all, &m)?;
+    Ok((id, m, all))
 }
 
 /// The owner's key for a sealed run (`None` for a plain one): given, and the one it was made for.

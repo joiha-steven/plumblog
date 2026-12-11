@@ -68,24 +68,36 @@ pub async fn handle(req: &Request, env: &Env, kind: Kind) -> Result<Response> {
         .find(|(k, _)| k == "t")
         .map(|(_, v)| v.into_owned())
         .unwrap_or_default();
-    let failed = |what: &str, code: &str| {
+    // The failure page speaks the reader's language: the site's when D1 answers (one read), else
+    // the browser's `Accept-Language`, else English.
+    let accept = req.headers().get("accept-language")?;
+    let failed = async |what: &str, code: &str, store: Option<&D1Store>| {
         console_error!("[{}] subscription.{what} failed: {code}", rid.as_str());
-        Response::error(core_text("en", keys::PAGE_FAILED), 503)
+        let site = match store {
+            Some(s) => plumblog_store::SettingsStore::get_setting(s, "site_lang")
+                .await
+                .ok()
+                .flatten()
+                .and_then(|j| serde_json::from_str::<String>(&j).ok()),
+            None => None,
+        };
+        let lang = site.unwrap_or_else(|| crate::pages::refusal_lang(None, accept.as_deref()));
+        Response::error(core_text(&lang, keys::PAGE_FAILED), 503)
     };
     let store = match env.d1("DB") {
         Ok(d) => D1Store::new(d),
-        Err(_) => return failed("d1", "no binding"),
+        Err(_) => return failed("d1", "no binding", None).await,
     };
     let shown = match act(&store, env, kind, &t, post, rid.as_str()).await {
         Ok(s) => s,
-        Err((what, code)) => return failed(what, &code),
+        Err((what, code)) => return failed(what, &code, Some(&store)).await,
     };
     if one_click {
         return private(Response::empty()?);
     }
     match subscription_page(env, &store, url.path(), &words(kind, shown, &t)).await {
         Ok(res) => private(res),
-        Err(detail) => failed("render", &detail),
+        Err(detail) => failed("render", &detail, Some(&store)).await,
     }
 }
 

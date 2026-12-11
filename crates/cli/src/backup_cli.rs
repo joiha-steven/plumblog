@@ -15,6 +15,12 @@ pub(crate) enum Action {
         #[command(subcommand)]
         action: KeyAction,
     },
+    Check {
+        // The weekly run to check; the newest finished one when left out.
+        run: Option<String>,
+        #[arg(long)]
+        key_file: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Subcommand)]
@@ -42,7 +48,12 @@ pub(crate) fn help(c: clap::Command, text: &Text) -> clap::Command {
 
 /// `blog backup key new|push`: progress to stdout.
 pub(crate) fn command(text: &Text, action: Action) -> Result<String, (Code, String)> {
-    let Action::Key { action } = action;
+    let action = match action {
+        Action::Key { action } => action,
+        Action::Check { run, key_file } => {
+            return crate::backup_cmd::run(text, run.as_deref(), key_file);
+        }
+    };
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),

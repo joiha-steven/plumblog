@@ -5,17 +5,17 @@
  "started_at": 1795840920,
  "finished_at": 1795846320,
  "keep_applied": 4,
- "bytes": 141262,
+ "bytes": 141574,
  "parts": [
   {
    "name": "part-00001.sql",
    "bytes": 20438,
-   "sha256": "907133ac35c74b20a09b5be3999267321b246933c38d220bbb2875c02dad8bf4"
+   "sha256": "d24a0982f36eae3b4ea9b42bdff04bc07933c67067d6abf17a5638acca35dd39"
   },
   {
    "name": "part-00002.sql",
    "bytes": 25049,
-   "sha256": "486de1aa2eb17bd08adf7705b239fcee25748d7c8e8f9d5f6fbc67811973c088"
+   "sha256": "194300ae185e482b344746b5f4984d08e6466c15d728b67cfb498a637b33ce6f"
   },
   {
    "name": "part-00003.sql",
@@ -24,8 +24,8 @@
   },
   {
    "name": "part-00004.sql",
-   "bytes": 94202,
-   "sha256": "42f1b6f1c56ba9bcb4dc1c02553c5c2d2d02a787afb0de9a6f3db7281824cda9"
+   "bytes": 94514,
+   "sha256": "b11c291cb6b20b1ccdd6c0b32c9d2e7a465cd176317ba05ac747e17606a2eeff"
   }
  ],
  "rows": {
@@ -51,6 +51,7 @@
  },
  "verified": {
   "at": 1795846320,
-  "ok": true
+  "ok": true,
+  "scope": "content"
  }
 }
