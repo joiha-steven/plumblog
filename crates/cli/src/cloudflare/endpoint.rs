@@ -167,6 +167,10 @@ endpoints! {
         "https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/create/";
     // `result.running_in_region` says where it is; the reference does not list the field
     // (wrangler 4.160.0 `d1 info` reads it).
+    // Only `blog backup check` deletes one, and only the scratch database it made.
+    D1Delete => Delete "/accounts/{account_id}/d1/database/{database_id}", Some(D1Edit),
+        ApiToken, key!("cli.call.d1_delete"),
+        "https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/delete/";
     D1Get => Get "/accounts/{account_id}/d1/database/{database_id}", Some(D1Edit), ApiToken,
         key!("cli.call.d1_get"),
         "https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/get/";

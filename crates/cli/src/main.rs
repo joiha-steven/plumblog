@@ -19,6 +19,7 @@ mod posts_cli;
 mod setup_cli;
 use setup_cli::{setup_help, setup_site};
 
+mod backup_cmd;
 mod media_cmd;
 use media_cmd::MediaAction;
 
@@ -92,6 +93,7 @@ enum Command {
         #[arg(long)]
         theme_default: bool,
     },
+    #[command(args_conflicts_with_subcommands = true)]
     Backup {
         #[command(subcommand)]
         action: Option<backup_cli::Action>,
@@ -515,6 +517,7 @@ fn command(text: &Text) -> clap::Command {
                         .value_name(leak(t(key!("cli.backup.out_value"))))
                 })
                 .mut_subcommand("key", |c| backup_cli::help(c, text))
+                .mut_subcommand("check", |c| backup_cmd::check_help(c, text))
         })
         .mut_subcommand("restore", |c| restore_help(c, text))
         .mut_subcommand("update", |c| {
