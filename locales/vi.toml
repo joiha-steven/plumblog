@@ -922,6 +922,7 @@ plan_replace = "Khôi phục sẽ xoá mọi bảng của cơ sở dữ liệu {
 plan_pending = "Sau khi nạp, các migration này sẽ chạy lại cho khớp với mã: {list}"
 plan_no_pending = "Sau khi nạp không cần chạy migration nào."
 other_site_allowed = "Lưu ý: {path} là bản sao lưu của một blog khác (mã blog của nó là {theirs}, của blog này là {ours}). Vẫn khôi phục (--allow-other-site): bài viết, người dùng và cài đặt của nó, kể cả địa chỉ trang, sẽ thay cho của blog này."
+other_site_next = "Cơ sở dữ liệu giờ mang id và địa chỉ của trang kia. Để thư mục này và trang này khớp lại, chạy `{command}`, rồi đăng nhập lại và tạo token API mới."
 bookmark = "Mốc Time Travel ngay trước khi khôi phục: {bookmark} (đã lưu trong site.local.toml)."
 undo = "Muốn huỷ lần khôi phục này (trong vòng 7 ngày): `{command}`"
 cancels = "Khôi phục sẽ huỷ các truy vấn đang chạy trên cơ sở dữ liệu, và blog có thể báo lỗi cho tới khi xong."
