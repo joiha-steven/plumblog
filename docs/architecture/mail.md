@@ -86,7 +86,7 @@ The words are core keys (`subscription.*`) passed in as text, so every theme say
 
 ## Setting it up (the owner's steps)
 
-Onboard a sending domain for Cloudflare Email, verify the owner's address, add an Email binding named `EMAIL` to the Worker. **Known gap:** `blog deploy` sends only the secrets it inherits (`KEEP_BINDINGS`), so a hand-added binding is dropped by the next deploy; carrying it over needs a drill on a throwaway site and is a follow-up. The guide is `guides/comments.md`.
+Onboard a sending domain for Cloudflare Email, verify the owner's address, add an Email binding named `EMAIL` to the Worker. `blog deploy` keeps a hand-added `EMAIL` binding: `keep_bindings` names `send_email` beside the secrets, so a site without one gets none (`KEEP_BINDINGS`, `crates/cli/src/deploy.rs`). The guide is `guides/comments.md`.
 
 ## Testing
 
