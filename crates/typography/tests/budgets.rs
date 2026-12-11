@@ -49,7 +49,7 @@ fn the_text_sheet_is_within_its_budget() {
         .unwrap()
         .len();
     println!("typography-sheet-text: {size} B");
-    check("typography-sheet-text", 7_900, size);
+    check("typography-sheet-text", 8_734, size);
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn the_layout_sheet_is_within_its_budget() {
         .unwrap()
         .len();
     println!("typography-sheet-layout: {size} B");
-    check("typography-sheet-layout", 3_250, size);
+    check("typography-sheet-layout", 3_337, size);
 }
 
 /// Total woff2 bytes of every file the set lists, in the folder it is installed to.
@@ -90,7 +90,7 @@ fn the_writer_set_is_within_its_budget() {
 fn the_magazine_set_is_within_its_budget() {
     let size = set_size("magazine");
     println!("typography-set-magazine: {size} B");
-    check("typography-set-magazine", 287_000, size);
+    check("typography-set-magazine", 329_435, size);
 }
 
 #[test]

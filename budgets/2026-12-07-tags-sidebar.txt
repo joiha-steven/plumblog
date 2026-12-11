@@ -1,4 +1,0 @@
-# why: Tags and Series as sidebar items (tag filter field with icon and reserved height, Tags/Series content column, 24 px chip key, wider chip allowance and a date that never wraps in grouped rows), net of the removed sidebar tag list; measured against main b69262f6: shell 24051 -> 24064, editor load 183720 -> 183838, css 21893 -> 21993. After main gained the first-run checklist (#425), the two together measured shell 24517 and editor load 184498 on CI, 16 and 12 bytes over the sum of both files (shared code bundles differently), so this file carries that too.
-css 100
-shell 29
-editor-load 130

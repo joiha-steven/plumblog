@@ -1,2 +1,0 @@
-# why: Remove refuses the stopped plugin version (migration 0040, Use again): the list reads `stopped`, the guard and the 409's reason name it. Measured as scripts/check does (worker-entry strip, Python zlib 9) on main 3bf7938c plus this change: packages-api.mjs 7,143 B against a cap of 7,084 (+59).
-packages 60

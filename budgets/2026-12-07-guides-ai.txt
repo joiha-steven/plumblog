@@ -1,2 +1,0 @@
-# why: the guides an owner's AI needs to run a blog end to end (troubleshoot, domain, move, media, restore, limits, redirects, owner-reset, plus longer setup/backup/import/write), embedded in the Worker so `blog guide` and MCP serve them offline. Measured with scripts/worker-build --release and Python zlib level 9 at ea88cd64: 1,579,294 B gzip with this branch's guides vs 1,573,250 B with main's guides, +6,044 B; rounded up to 256. CI measured 1,579,550 B against the 1,573,888 cap.
-wasm-gzip 6144

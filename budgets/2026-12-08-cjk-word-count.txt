@@ -1,2 +1,0 @@
-# why: the frame keeps its own copy of the word counter (frame-count.ts; admin-build refuses a module shared with the editor, and the shell stays small); the counter has the CJK blocks, Thai-like characters, combining marks and edge-only Markdown stripping. Frame measured 4089 B gzip against a 3794 cap (+295); +3 slack = 298, under the 4130 first-round-trip limit. Lowered to 193 in #229: the CJK ranges moved to a chunk the frame loads only for such text, so the frame now has to stay under one TCP window, 4020 B total with the lines above.
-frame 193

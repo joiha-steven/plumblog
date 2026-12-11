@@ -1,2 +1,0 @@
-# why: the package list marks the row a plugin stop left (`stopped: true`, migration 0040) so the admin labels it Use again. Measured as scripts/check does (worker-entry strip, Python zlib 9) on main 19e1bf7c plus this change: packages-api.mjs 7,099 B against a cap of 7,084 (+15).
-packages 20

@@ -1,2 +1,0 @@
-# why: Book's post-page kicker rules (three short rules in book.css; the theme's CSS ships inside the worker wasm); measured 4288195 by CI (check shard 1/8, run 48475691918, 46c65229 merged with main).
-wasm-raw 419

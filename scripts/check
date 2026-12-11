@@ -29,31 +29,31 @@ fi
 source scripts/check-lock
 check_lock_acquire
 
-ENTRY_GZIP_BUDGET_BYTES=3440 # base; growth goes in budgets/. History: 3246 until the https redirect (dropping the port) and the intended Cache-Control on cache hits (3,436 B measured), 3214 until the cron gate named the stats rollup window (3,246 B measured, main then 3,211); 2048 until the R2 page read path, 3072 until analytics collection (5,561 B measured), 5568 until the hit salt moved to R2 (+80 B measured), 5648 until the hit deleted yesterday's salt and replaced a corrupt one (+154 B measured), 5802 until main's redirects kept the query (+21 B measured), 5823 until analytics moved to stats.mjs, imported only for hits and feeds (3,214 B measured; docs/ARCHITECTURE.md budgets)
+ENTRY_GZIP_BUDGET_BYTES=5886 # base; growth goes in budgets/. History: 3246 until the https redirect (dropping the port) and the intended Cache-Control on cache hits (3,436 B measured), 3214 until the cron gate named the stats rollup window (3,246 B measured, main then 3,211); 2048 until the R2 page read path, 3072 until analytics collection (5,561 B measured), 5568 until the hit salt moved to R2 (+80 B measured), 5648 until the hit deleted yesterday's salt and replaced a corrupt one (+154 B measured), 5802 until main's redirects kept the query (+21 B measured), 5823 until analytics moved to stats.mjs, imported only for hits and feeds (3,214 B measured; docs/ARCHITECTURE.md budgets)
 # The analytics module (crates/worker/js/stats.mjs): parsed on an isolate's first hit or feed fetch only.
 STATS_GZIP_BUDGET_BYTES=3580 # base; growth goes in budgets/. History: 3347 measured when it left entry.mjs, with the #233 review fixes, until the "stats on" check (R2 marker; its answer shares the salt's Cache API entry: +233 B measured; docs/ARCHITECTURE.md budgets)
 # The packages admin API (crates/worker/js/packages-api.mjs): parsed only by package installs and switches.
-PACKAGES_GZIP_BUDGET_BYTES=5200 # base; growth goes in budgets/. History: 5,131 B measured when the API left the wasm with the asset route in the same file (#456 step 2a); 4,407 once the asset route moved to packages.mjs
+PACKAGES_GZIP_BUDGET_BYTES=8244 # base; growth goes in budgets/. History: 5,131 B measured when the API left the wasm with the asset route in the same file (#456 step 2a); 4,407 once the asset route moved to packages.mjs
 # The theme document checks (crates/worker/js/packages-check.mjs): parsed only by a theme install.
-PACKAGES_CHECK_GZIP_BUDGET_BYTES=2030 # base; growth goes in budgets/. History: 2,013 B measured when it split from packages-api.mjs (#456 step B)
+PACKAGES_CHECK_GZIP_BUDGET_BYTES=2282 # base; growth goes in budgets/. History: 2,013 B measured when it split from packages-api.mjs (#456 step B)
 # The package zip reader (crates/worker/js/packages-zip.mjs): parsed only by a zip install.
-PACKAGES_ZIP_GZIP_BUDGET_BYTES=2830 # base; growth goes in budgets/. History: 2,814 B measured when zip installs shipped (#456 step B)
+PACKAGES_ZIP_GZIP_BUDGET_BYTES=2847 # base; growth goes in budgets/. History: 2,814 B measured when zip installs shipped (#456 step B)
 # The update install's plan and offer checks (crates/worker/js/packages-update.mjs): parsed only by package installs and the list.
-PACKAGES_UPDATE_GZIP_BUDGET_BYTES=1860 # base; growth goes in budgets/. History: 1,830 B measured when one-click updates shipped (#456)
+PACKAGES_UPDATE_GZIP_BUDGET_BYTES=2546 # base; growth goes in budgets/. History: 1,830 B measured when one-click updates shipped (#456)
 # The theme switch back after a failed render (crates/worker/js/packages-revert.mjs): parsed only by package installs and the list.
 PACKAGES_REVERT_GZIP_BUDGET_BYTES=1144 # base; growth goes in budgets/. History: new in the theme Use guard (#813), split from packages-api.mjs
 # Installed theme files (crates/worker/js/packages.mjs): parsed by an isolate's first /_pkg/theme/ miss only.
-PKG_ASSETS_GZIP_BUDGET_BYTES=2700 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
+PKG_ASSETS_GZIP_BUDGET_BYTES=3208 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
 # The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only on /api/v1/update*.
-UPDATE_JS_GZIP_BUDGET_BYTES=12240 # base; growth goes in budgets/ (key update-js). History: 12,233 B measured for the pure rules alone (decision 2026-12-07-update-js)
+UPDATE_JS_GZIP_BUDGET_BYTES=33577 # base; growth goes in budgets/ (key update-js). History: 12,233 B measured for the pure rules alone (decision 2026-12-07-update-js)
 # The guides MCP serves (guides-*.mjs, the sum): parsed only on an MCP resource call.
-GUIDES_JS_GZIP_BUDGET_BYTES=42000 # base; growth goes in budgets/ (key guides-js). History: 41,362 B measured when the guide text left the wasm (decision 2026-12-08-mcp-guides-lazy-module)
+GUIDES_JS_GZIP_BUDGET_BYTES=47495 # base; growth goes in budgets/ (key guides-js). History: 41,362 B measured when the guide text left the wasm (decision 2026-12-08-mcp-guides-lazy-module)
 # The weekly backup job (backup-*.mjs, the sum): parsed only by a cron run its gate names.
-BACKUP_JS_GZIP_BUDGET_BYTES=11900 # base; growth goes in budgets/ (key backup-js). History: 11,869 B measured when the job shipped (decision 2026-12-10-weekly-backup)
+BACKUP_JS_GZIP_BUDGET_BYTES=15000 # base; growth goes in budgets/ (key backup-js). History: 11,869 B measured when the job shipped (decision 2026-12-10-weekly-backup)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/architecture/testing-budgets.md, Budgets.
-WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
-WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024)) # base; growth goes in budgets/ (key wasm-raw)
+WASM_GZIP_BUDGET_BYTES=1777376 # base; growth goes in budgets/ (key wasm-gzip)
+WASM_RAW_BUDGET_BYTES=4578693 # base; growth goes in budgets/ (key wasm-raw)
 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }

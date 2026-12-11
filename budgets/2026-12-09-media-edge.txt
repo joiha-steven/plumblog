@@ -1,2 +1,0 @@
-# why: public images are served from the edge cache by entry.mjs without loading wasm or reading R2: a content-version read, a Cache API match keyed by it (so unpublishing or deleting an image makes the old copy unreachable), a 304 from the copy, and the store after a wasm answer; the page-hit code is shared (fromCache). Measured (python zlib -9, whole-line comments stripped): 4346 -> 4621 (+275, includes the weak-ETag match of the hit path), rounded up to 300.
-entry 300

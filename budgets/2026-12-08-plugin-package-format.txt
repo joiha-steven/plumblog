@@ -1,4 +1,0 @@
-# why: plugin packages share the theme package paths (#456 step D, format layer). packages.mjs serves /_pkg/plugin/ like /_pkg/theme/ and keeps a kind in every reference (pkg-assets 2,700 -> 2,736 B gzip, +36); packages-zip.mjs reads the document's kind (2,830 -> 2,847 B, +17); entry.mjs routes the second prefix (4,018 -> 4,020 B, +2). Measured as scripts/check does: stripped by scripts/worker-entry, Python zlib level 9.
-entry 2
-pkg-assets 36
-packages-zip 17

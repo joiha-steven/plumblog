@@ -1,2 +1,0 @@
-# why: options/form.ts (in the shell) names the failed color row and marks that input. Measured against main 651c33b6: shell 26970 -> 26971 gzip (+1; main was at its cap), editor load 189005 -> 189027 (cap 189043), css covered by 2026-12-09-invalid-field-border.txt. +3 over the growth.
-shell 4

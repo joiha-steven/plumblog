@@ -1,4 +1,0 @@
-# why: Comments starts its first queue page and counts beside `me` (a boot branch in main.ts) so its rows come one request hop earlier (mobile LCP 1.85 s to 1.69 s): app.js measured 21325 B against the 21300 cap (+25), well under the ~21451 B cliff; CI's number replaces this.
-appjs 40
-# why (wasm-raw): the Worker embeds the admin shell; CI job 149664568599 measured worker.wasm raw 4413785 against 4413782 on a merge with current main.
-wasm-raw 6

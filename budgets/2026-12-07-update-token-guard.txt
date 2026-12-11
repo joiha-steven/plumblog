@@ -1,2 +1,0 @@
-# why: the remember-token switch reads the script's versions and deployments before a secret change, since Cloudflare refuses a secret change (10215) while the newest upload (a rolled back canary) is not the deployed version, and the owner gets a plain refusal instead; plus the update.rollback_first refusals. Measured stripped gzip of update-*.mjs: 29958 at 6d4393e0, 30406 with this change (+448).
-update-js 450

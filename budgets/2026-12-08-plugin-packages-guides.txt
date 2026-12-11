@@ -1,2 +1,0 @@
-# why: the plugin guide documents `[capabilities] hosts`, `requires` and zip packaging (plugin packages, #456 step D). Measured as scripts/check does (Python zlib 9, guides-*.mjs summed) on this branch merged with main: 42,529 B against main's 42,265 B cap (base 42,000 + #558's 265).
-guides-js 264

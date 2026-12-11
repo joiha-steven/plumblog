@@ -1,4 +1,0 @@
-# why: the editable footer menu (index items, the second menu's read and labels, the S1 presence re-read). CI on 713c1f60 measured worker.wasm gzip 1641341 against 1640274 (+1067, +3 margin = 1070); after merging main 87a62d20, CI on b0bc0d74 measured 1644301 against 1644244 and printed `wasm-gzip 60` (+57, +3 margin): 1070 + 60 = 1130.
-wasm-gzip 1130
-# why: guides/site.md documents `site_footer_menu` and index items, and the theme contract lists `site.footer_nav`. CI on 943074fb measured guides-*.mjs 44306 against 43965 (+341) and printed `guides-js 344` (+3 margin).
-guides-js 344

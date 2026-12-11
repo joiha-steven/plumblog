@@ -1,2 +1,0 @@
-# why: #502 the exact-row loop check also follows folder rules (one walk, refuse_loop), so an exact row and a folder rule cannot send a visitor round. A separate walk measured +2.9 KB on CI; folded into the existing check it is +1,156 B gzip measured as scripts/check does (worker-build --release, Python zlib 9): 1,601,384 against 1,600,228 for main at 5f6dc0d3. Rounded to 1200.
-wasm-gzip 1200

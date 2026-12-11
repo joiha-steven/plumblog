@@ -1,3 +1,0 @@
-# why: reading typography and contrast pass (decision 2026-12-07-spring-typography): line-based post spacing, heading rhythm, CJK rules, phone list indent; spring then inlines ~39.9 KB raw plus ~1 KB for the demo-bar plugin (extensions.rs holds the pair), ~8.5 KB gzip of the 15 KB reader budget. The worker embeds the default theme, so its wasm grows too: CI measured 1,573,387 B gzip at 885d6b58 against the 1,572,864 base, which main already filled to 1,572,863 (336b4717); +1024 covers this pass's 524 B with room for rounding.
-theme-css 1000
-wasm-gzip 1024

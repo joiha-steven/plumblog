@@ -1,3 +1,0 @@
-# why: the Worker embeds Spring, and Book's palette now sets its own code-comment colour (#689, 4.34 -> 4.54:1 on its surface); measured 4287904 raw, 1660839 gzip by CI on a merge with main 537fc2c1 (growth against main +128 B raw, +47 B gzip).
-wasm-gzip 50
-wasm-raw 131

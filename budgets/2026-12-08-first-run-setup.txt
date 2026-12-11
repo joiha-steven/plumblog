@@ -1,2 +1,0 @@
-# why: first-run setup (decision 2026-12-08-first-run-setup) adds the setup.secret_weak error label to the admin shell (syslog labels) and the setup screen: editor load measures 187826 B against 187821 B for main d600df71 without it (+5 B; main sits exactly at its cap). The worker wasm needs no raise: 1599962 B gzip after merging main, under the 1616018 cap.
-editor-load 8
