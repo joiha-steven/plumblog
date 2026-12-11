@@ -318,7 +318,15 @@ test("a writer with nothing of their own to do sees the count but no button; the
 test("leaving the screen mid-run stops it cleanly; coming back shows what is left", async () => {
   await w.exec("DELETE FROM media");
   const gate = gateOriginal(2);
-  const { context, page, problems, requests } = await open({ setup: gate.setup });
+  // A slow Posts list keeps the old screen up for REVEAL_WAIT_MS while the new page is already in the DOM.
+  const slowPosts = async (context) => {
+    await gate.setup(context);
+    await context.route("**/api/v1/posts?*", async (route) => {
+      await new Promise((r) => setTimeout(r, 3000));
+      await route.continue().catch(() => {});
+    });
+  };
+  const { context, page, problems, requests } = await open({ setup: slowPosts });
   try {
     for (const [i, n] of ["l-one.jpg", "l-two.jpg", "l-three.jpg"].entries()) await seed(page, OWNER, n, { n: i + 40 });
     await page.reload();
@@ -327,6 +335,9 @@ test("leaving the screen mid-run stops it cleanly; coming back shows what is lef
     await running(page, 2, 3).waitFor();
     await page.locator("nav.side a", { hasText: tx("admin.nav.posts") }).click();
     await page.locator("h1", { hasText: tx("admin.nav.posts") }).waitFor();
+    // The new page's title is in the DOM while the old screen is still up (see `reveal`); the run
+    // only ends once the Media screen itself is gone, so that is what to wait for.
+    await page.locator(".media-layout").waitFor({ state: "detached" });
     gate.release();
     await page.waitForTimeout(1500);
     assert.equal(originals(requests).length, 2, "no third picture was started");
