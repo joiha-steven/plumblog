@@ -159,6 +159,22 @@ describe("comment events", () => {
     assert.equal(events("comment.approved").filter((m) => m.data.comment.id === id).length, 1);
   });
 
+  test("a comment stored already approved (a trusted browser) is announced once: trash and approve again adds nothing", async () => {
+    await settle();
+    seq++;
+    w.exec(`INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) VALUES (${post.id}, 'Trusted', 'posted straight to the page', '<p>x</p>', 'approved', ${Date.now() + seq})`);
+    const id = w.query("SELECT max(id) id FROM comments")[0].id;
+    assert.deepEqual(outbox(), [id], "the insert queued it");
+    await fire();
+    const before = events("comment.approved").length;
+    assert.deepEqual(outbox(), []);
+    setStatus("trashed", id);
+    approve(id);
+    assert.deepEqual(outbox(), [], "no second row for the same comment");
+    await fire();
+    assert.equal(events("comment.approved").length, before, "no second event");
+  });
+
   test("a burst of 25 approvals is queued ten per run, each once, within the budget", async () => {
     await settle();
     const before = events("comment.approved").length;

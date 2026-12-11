@@ -60,6 +60,7 @@ DELETE FROM "comments" WHERE "parent_id" IS NOT NULL AND "parent_id" NOT IN (SEL
 DELETE FROM "comments" WHERE "post_id" IS NOT NULL AND "post_id" NOT IN (SELECT "id" FROM "posts");
 DELETE FROM "comment_subscriptions" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
 DELETE FROM "comment_reply_mail" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
+DELETE FROM "comment_events_seen" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
 CREATE INDEX sessions_user ON sessions (user_id);
 CREATE INDEX sessions_expiry ON sessions (expires_at);
 CREATE INDEX passkeys_user ON passkeys (user_id);
@@ -1376,25 +1377,6 @@ BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
-CREATE TRIGGER comment_events_insert AFTER INSERT ON comments
-  WHEN NEW.status = 'approved'
-    AND EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1
-      AND ((',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.approved,%'
-        OR (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.replied,%'))
-BEGIN
-  INSERT INTO comment_events (comment_id, created_at)
-    VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
-END;
-CREATE TRIGGER comment_events_update AFTER UPDATE OF status ON comments
-  WHEN NEW.status = 'approved' AND OLD.status IS NOT 'approved'
-    AND OLD.edit_locked = 0
-    AND EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1
-      AND ((',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.approved,%'
-        OR (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.replied,%'))
-BEGIN
-  INSERT INTO comment_events (comment_id, created_at)
-    VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
-END;
 CREATE TRIGGER comment_subscriptions_hidden AFTER UPDATE OF status ON comments
   WHEN NEW.status IN ('spam', 'trashed') AND OLD.status IS NOT NEW.status
 BEGIN
@@ -1424,11 +1406,33 @@ BEGIN
   INSERT OR IGNORE INTO comment_reply_mail (comment_id, created_at)
     VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 END;
--- sequence "d1_migrations" 46
+CREATE TRIGGER comment_events_insert AFTER INSERT ON comments
+  WHEN NEW.status = 'approved'
+    AND EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1
+      AND ((',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.approved,%'
+        OR (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.replied,%'))
+BEGIN
+  INSERT OR IGNORE INTO comment_events_seen (comment_id) VALUES (NEW.id);
+  INSERT INTO comment_events (comment_id, created_at)
+    VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+END;
+CREATE TRIGGER comment_events_update AFTER UPDATE OF status ON comments
+  WHEN NEW.status = 'approved' AND OLD.status IS NOT 'approved'
+    AND OLD.edit_locked = 0
+    AND NOT EXISTS (SELECT 1 FROM comment_events_seen WHERE comment_id = NEW.id)
+    AND EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1
+      AND ((',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.approved,%'
+        OR (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.replied,%'))
+BEGIN
+  INSERT OR IGNORE INTO comment_events_seen (comment_id) VALUES (NEW.id);
+  INSERT INTO comment_events (comment_id, created_at)
+    VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+END;
+-- sequence "d1_migrations" 47
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 46
+-- rows "d1_migrations" 47
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0
@@ -1477,5 +1481,6 @@ END;
 -- rows "comment_events" 0
 -- rows "comment_subscriptions" 0
 -- rows "comment_reply_mail" 0
+-- rows "comment_events_seen" 0
 -- rows "posts_fts" 10
 -- end of plumblog dump

@@ -96,6 +96,10 @@ pub const TABLES: &[(&str, Class)] = &[
         Class::Hidden("an outbox of approved comments for the next webhook run; never on a page"),
     ),
     (
+        "comment_events_seen",
+        Class::Hidden("which comments a webhook event was queued for; never on a page"),
+    ),
+    (
         "comment_reply_mail",
         Class::Hidden("an outbox of replies to mail to subscribers; never on a page"),
     ),
