@@ -15,6 +15,15 @@ use crate::{
     ReaderYearCount, year_bounds_in, year_of_in,
 };
 
+/// The author of `p` as the post page and listings read it (`users` by primary key).
+pub(super) fn author_of(s: &State, p: &Post) -> Option<ReaderAuthor> {
+    s.users.get(&p.author_id).map(|u| ReaderAuthor {
+        id: u.id,
+        slug: u.slug.clone(),
+        display_name: u.display_name.clone(),
+    })
+}
+
 /// The cover of `p` as the post page and listings read it (`media` by primary key).
 fn cover_of(s: &State, p: &Post) -> Option<ReaderCover> {
     let m = s.media.get(&p.cover_media_id?)?;
@@ -135,11 +144,7 @@ impl State {
         ReaderPost {
             post: p.clone(),
             tags: s.reader_tags_of(p),
-            author: s.users.get(&p.author_id).map(|u| ReaderAuthor {
-                id: u.id,
-                slug: u.slug.clone(),
-                display_name: u.display_name.clone(),
-            }),
+            author: author_of(s, p),
             series: p
                 .series_id
                 .and_then(|id| s.series.get(&id))

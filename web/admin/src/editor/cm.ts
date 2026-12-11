@@ -89,7 +89,7 @@ function decorate(state: EditorState, missingAlt: string): DecorationSet {
       const l1 = state.doc.lineAt(node.from).number;
       const l2 = state.doc.lineAt(node.to).number;
       const h = /^ATXHeading([1-6])$/.exec(node.name);
-      if (h) add(l1, `cm-h${Math.min(3, Number(h[1]))}`);
+      if (h) add(l1, `cm-h${Math.min(4, Number(h[1]))}`);
       else if (node.name === "Blockquote") {
         const callout = /^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(state.doc.line(l1).text);
         for (let i = l1; i <= l2; i++) add(i, callout ? "cm-callout" : "cm-quote");

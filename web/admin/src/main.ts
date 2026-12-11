@@ -6,8 +6,7 @@ import { loadText, readBoot } from "./boot";
 import { followSiteTitle } from "./settings-title";
 import { helpPair } from "./help";
 import { browserZone } from "./zone-clock";
-import { canModerate } from "./comments/logic";
-import { clearAppBadge, refreshPending } from "./comments/pending";
+import { canModerate, havePending, queuePath } from "./comments/logic";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
 import { dropEarly, earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
@@ -105,6 +104,7 @@ function editor(route: Route): void {
   // At once, not after the frame chunk. The editor chunk waits for the frame's paint (frame.ts).
   askPost(id);
   void import("./editor/type").then((m) => m.startEditorType(false, live)).catch(() => undefined);
+  let siteRead: Promise<{ lang: string; multilang: boolean } | undefined> | undefined;
   const c: Ctx = {
     root,
     api,
@@ -112,8 +112,11 @@ function editor(route: Route): void {
     user: me?.ok ? me.value.id : 0,
     upload: me?.ok === true && PERMISSION_ROLES["media.upload"].includes(me.value.role),
     lang: boot.lang,
-    // A new post takes its language from it, every post its address form; one small read, asked now.
-    site: Promise.race([siteLang(api), new Promise<undefined>((r) => setTimeout(r, 1500))]),
+    // A new post takes its language from it, every post its address form; one small read, asked when first used: a new post's
+    // frame needs it at once, an existing post's editor only after the frame has painted (a read before that sat on the LCP path, #229).
+    get site() {
+      return (siteRead ??= Promise.race([siteLang(api), new Promise<undefined>((r) => setTimeout(r, 1500))]));
+    },
     nonce: boot.nonce,
     offline,
     live,
@@ -121,8 +124,10 @@ function editor(route: Route): void {
     fail: (el) => void (live() && shell(root, "posts", boot.site, me?.ok ? me.value : undefined, signOut).append(el)),
     retry: () => editor(route),
   };
+  // A new post's frame needs the site's language to draw: ask now, in parallel with the post-less wait, not after the font wait.
+  if (id === undefined) void c.site;
   const alone = (): Promise<unknown> =>
-    Promise.all([import("./editor/index"), loadArea("editor"), loadArea("tags")]).then(
+    Promise.all([import("./editor/index"), loadArea("frame"), loadArea("editor"), loadArea("tags")]).then(
       ([m]) => m.openDirect(c),
       // A post that cannot be read gets its own screen (404, 403, offline), as on the frame path.
       async (e: unknown) => {
@@ -140,7 +145,7 @@ function editor(route: Route): void {
       });
     went = true;
   };
-  Promise.all([import("./editor/frame"), loadArea("editor")]).then(([m]) => go(() => m.openEditor(c)), () => go(alone));
+  Promise.all([import("./editor/frame"), loadArea("frame")]).then(([m]) => go(() => m.openEditor(c)), () => go(alone));
   setTimeout(() => go(alone), 3000);
 }
 
@@ -168,7 +173,7 @@ function render(): void {
   else if (!me.ok) main.append(titled(), failed(me.error, () => void load()));
   else {
     main.append(...screen(name, me.value, api, route.section, route.id).filter((c): c is HTMLElement => c instanceof HTMLElement));
-    if (canModerate(me.value.role) && name !== "comments") afterPaint(() => void refreshPending(api));
+    if (canModerate(me.value.role) && name !== "comments") afterPaint(() => void import("./comments/pending").then((p) => (havePending(p), p.paint(), p.refreshPending(api))).catch((e: unknown) => console.error("admin: the comments count failed to load", e)));
   }
   // Focus moves once the page is on screen (a hidden title cannot take it), and only from where the
   // route change left it: never from a control the user went on to while the page was loading.
@@ -198,7 +203,8 @@ async function load(): Promise<void> {
 /** Sign-in, setup, invite and owner reset load their own chunk and never ask `me()` first. */
 async function signedOut(kind: "signin" | "setup" | "invite" | "reset"): Promise<void> {
   rememberRole(null);
-  clearAppBadge();
+  // After the sign-in page has painted: the installed app's icon badge is a hint, never on the first paint's path.
+  afterPaint(() => void import("./comments/pending").then((p) => p.clearAppBadge()).catch((e: unknown) => console.error("admin: clearing the app badge failed", e)));
   try {
     const [{ mountAuth }] = await Promise.all([import("./auth/screens"), loadArea("auth")]);
     mountAuth({ root, api, kind, site: boot.site, query: params });
@@ -240,7 +246,15 @@ if (isAuth(first)) {
     askPost(current().id);
     void import("./editor/type").then((m) => m.startEditorType(true)).catch(() => undefined);
     warm(import("./editor/frame"));
-    warm(loadArea("editor"));
+    warm(loadArea("frame"));
+  } else if (first === "comments") {
+    // Comments: the chunks alongside `me`, and the first queue page and the counts as soon as `me` says this user moderates, not
+    // after the chunk has run (the rows were the third hop). Only the default tab (no query): another tab or the threads view reads at open.
+    warm(import("./comments/screen"));
+    warm(import("./comments/pending"));
+    warm(loadArea("comments"));
+    meCall = api.me();
+    warm(meCall.then((r) => r.ok && canModerate(r.value.role) && !location.search && startEarly(api, ["/api/v1/comments/counts", queuePath("pending", null)])));
   } else if (first === "posts") prefetch(api, "post", location.search);
   else if (first === "pages") prefetch(api, "page", location.search);
   else if (first === "account") {

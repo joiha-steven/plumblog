@@ -11,7 +11,7 @@
 import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
-import { checkHosts, checkIdentity, documentHostsIn, expectIn, readAuto, readCache, readOffer, updatePlan, withAuto, withUpdates } from "./packages-update.mjs";
+import { addedHosts, checkHosts, checkIdentity, documentHostsIn, expectIn, hostList, readAuto, readCache, readOffer, requireAccepted, updatePlan, withAuto, withUpdates } from "./packages-update.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -443,8 +443,31 @@ async function pluginActivate({ json: j }, { DB, MEDIA }) {
     await d1("activate_plugin", () => DB.batch(PLUGIN_OFF.map((sql) => bind(sql, [id]))));
     return { body: await listJson(DB, MEDIA), logs: logged("deactivate", id, "plugin") };
   }
+  const accept = j?.accept_hosts ?? null;
+  if (accept !== null && !hostList(accept)) throw invalid("accept_hosts", "a list of hostnames");
+  // Before any activation statement: a refused switch changes nothing.
+  await checkActivationHosts(DB, MEDIA, id, version, accept);
   const subject = await activatePlugin(DB, id, version);
   return { body: await listJson(DB, MEDIA), logs: logged("activate", subject, "plugin") };
+}
+
+/**
+ * A version switched on by hand never talks to an outside host its baseline did not declare
+ * without `accept` naming exactly those (decision 2026-12-10-plugin-use-hosts, the update path's
+ * rule). Baseline: the id's active version, else the stopped one, else `previous`; none is a
+ * first activation, which the admin's trust question covers. An unreadable baseline counts as
+ * no hosts; an unreadable target cannot be weighed and is refused.
+ */
+async function checkActivationHosts(DB, MEDIA, id, version, accept) {
+  const sql = `SELECT ${COLUMNS} FROM packages WHERE kind = 'plugin' AND id = ?1 AND (status IN ('active', 'previous') OR stopped = 1 OR version = ?2)`;
+  const rows = await d1("packages", async () => (await DB.prepare(sql).bind(id, version).all()).results);
+  const row = rows.find((r) => r.version === version);
+  if (!row) throw new Fail("store.not_found", `plugin ${id}@${version} is not installed`);
+  const base = rows.find((r) => r.status === "active") ?? rows.find((r) => r.stopped === 1) ?? rows.find((r) => r.status === "previous");
+  if (!base || base.version === version) return;
+  const next = await documentHosts(MEDIA, row);
+  if (next === null) throw new Fail("package.invalid", `the plugin document of ${id}@${version} cannot be read; nothing was activated`, undefined, { reason: "document" });
+  requireAccepted(addedHosts(next, (await documentHosts(MEDIA, base)) ?? []), accept, `${id}@${version}`, "activated");
 }
 
 /** Installed plugin `id`@`version` becomes active, its active version `previous`; answers its reference. */
@@ -475,31 +498,44 @@ async function updateFinish({ json: j }, { DB, MEDIA }) {
   const r = row && packageRef(kind, row.id, row.version, row.hash);
   if (!r) throw storage("package", `${kind} ${id}@${version} missing after its install`);
   const wasActive = (await packageRow(DB, kind, id, from))?.status === "active";
+  // The theme in the rollback slot before this update pushes it out: `update_revert` puts it back.
+  const pushed = wasActive && kind === "theme" ? await DB.prepare("SELECT id, version FROM packages WHERE kind = 'theme' AND status = 'previous'").first() : null;
   if (wasActive) await (kind === "theme" ? activateTheme(DB, id, version) : activatePlugin(DB, id, version));
-  // `activated`: the wasm tries a theme it made active on the site's pages (package_smoke.rs).
-  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind), ...(wasActive ? { activated: r.value } : {}) };
+  // `activated`: the wasm tries a theme it made active on the site's pages (package_smoke.rs); `pushed_*` is what to hand back to `update_revert`.
+  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind), ...(wasActive ? { activated: r.value } : {}), ...(pushed ? { pushed_id: pushed.id, pushed_version: pushed.version } : {}) };
 }
 
-// Back to `from` (?2 of theme ?1) after the update failed to render (decision
-// 2026-12-10-update-auto-revert): ACTIVATE's moves, each held to the site row still naming the
-// update (?3), so an owner's switch in between is never undone. The site row moves last, as
-// the others read it; it binds (?1 the update, ?2 `from`'s reference).
-const REVERT_GUARD = "EXISTS (SELECT 1 FROM site WHERE id = 1 AND theme_package = ?3)";
+// Back to `from` after the update failed to render (decision 2026-12-10-update-auto-revert): the
+// state before the update comes back, each move held to the site row still naming the update
+// (`failing`), so an owner's switch in between is never undone. The update goes back to plain
+// `installed`, `from` is active again, and the version the update pushed out of the rollback
+// slot returns to it, so a Roll back still leads where it did and the broken one can be removed.
+// The site row moves last, as the others read it, and says whether the batch took effect. Each
+// takes only the bindings it uses (D1 refuses more).
+const NAMES = (n) => `EXISTS (SELECT 1 FROM site WHERE id = 1 AND theme_package = ?${n})`;
+// [sql, bindings(id, from, failing, pushed)]: `pushed` is [id, version] or null.
 const REVERT = [
-  ...ACTIVATE.slice(1).map((sql) => `${sql} AND ${REVERT_GUARD}`),
-  "UPDATE site SET theme_package = ?2, content_version = content_version + 1 WHERE id = 1 AND theme_package = ?1",
+  [`UPDATE packages SET status = 'installed' WHERE kind = 'theme' AND id = ?1 AND status = 'active' AND ${NAMES(2)}`, (id, _from, failing) => [id, failing]],
+  [`UPDATE packages SET status = 'active' WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND status = 'previous' AND ${NAMES(3)}`, (id, from, failing) => [id, from, failing]],
 ];
+const REVERT_PUSHED = [
+  `UPDATE packages SET status = 'previous' WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND status = 'installed' AND ${NAMES(3)} AND EXISTS (SELECT 1 FROM packages WHERE kind = 'theme' AND id = ?4 AND version = ?5 AND status = 'active')`,
+  (id, from, failing, pushed) => [...pushed, failing, id, from],
+];
+const REVERT_SITE = ["UPDATE site SET theme_package = ?2, content_version = content_version + 1 WHERE id = 1 AND theme_package = ?1", (_id, _from, failing, _pushed, ref) => [failing, ref]];
 
-/** `update_revert` `{id, from, failing}`: answers the list and whether `from` is active again. */
+/** `update_revert` `{id, from, failing, pushed_id?, pushed_version?}`: answers the list and whether `from` is active again. */
 async function updateRevert({ json: j }, { DB, MEDIA }) {
   const [id, from, failing] = [j?.id, j?.from, j?.failing];
   if (![id, from, failing].every((v) => typeof v === "string")) throw new Fail("internal", "packages: update_revert needs id, from and failing");
   const row = await packageRow(DB, "theme", id, from);
   const r = row && packageRef("theme", row.id, row.version, row.hash);
   if (!r) throw new Fail("package.revert_failed", `theme ${id}@${from} is not installed`);
+  const pushed = typeof j.pushed_id === "string" && typeof j.pushed_version === "string" ? [j.pushed_id, j.pushed_version] : null;
+  const stmts = [...REVERT, ...(pushed ? [REVERT_PUSHED] : []), REVERT_SITE].map(([sql, bind]) => DB.prepare(sql).bind(...bind(id, from, failing, pushed, r.value)));
   let out;
   try {
-    out = await DB.batch(REVERT.map((sql, i) => DB.prepare(sql).bind(...(i === REVERT.length - 1 ? [failing, r.value] : [id, from, failing]))));
+    out = await DB.batch(stmts);
   } catch (e) {
     throw new Fail("package.revert_failed", `switching back to ${id}@${from}: ${e?.message ?? e}`);
   }

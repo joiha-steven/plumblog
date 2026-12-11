@@ -19,6 +19,7 @@ mod images;
 mod json;
 mod keys;
 mod option_sheet;
+mod option_was;
 pub mod options;
 mod plugin;
 pub mod problem;
@@ -34,10 +35,12 @@ pub use core_css::core_css_names;
 pub use core_js::core_js_len;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
-    Link, NavItem, PageInfo, Post, PrimaryTag, RelatedPost, SectionLink, SeriesRef, Site,
+    Link, NavItem, PageInfo, Paging, Post, PrimaryTag, RelatedPost, SectionLink, SeriesRef, Site,
     SiteIndexes, SiteLanguage, UNSET_ORIGIN, YearItem,
 };
+mod inline_scripts;
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
+pub use inline_scripts::{inline_scripts, theme_problems as theme_inline_problems};
 /// Labels of a menu's index items (the Worker fills them in, so a theme prints one list).
 pub use keys::{BROWSE_ARCHIVE, BROWSE_SERIES, BROWSE_TAGS, NAV_FEED};
 pub use plugin::{MAX_HOSTS, Plugin, check_host, check_hosts, package_problems, undeclared_hosts};

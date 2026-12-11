@@ -119,7 +119,10 @@ pub(super) const PACKAGE_THEME_ACTIVATE_ROUTE: Route = route(
 /// `{id, version}` of an installed plugin: that version becomes the plugin's active one (its
 /// active version becomes `previous`; activate that again to roll back), or `{id, "off": true}`:
 /// the active version becomes `previous`. Several plugins can be active at once, never two of
-/// one name (409). Activating does not enable it: Settings > Plugins does.
+/// one name (409). Activating does not enable it: Settings > Plugins does. A version that declares
+/// outside hosts the id's active version (else its stopped one, else its `previous` one) did not
+/// is 409 `package.hosts_added` (`extra.hosts`, sorted) until `accept_hosts` names exactly those;
+/// a first activation is not asked.
 pub(super) const PACKAGE_PLUGIN_ACTIVATE_ROUTE: Route = route(
     RouteId::PackagePluginActivate,
     Method::Put,
@@ -129,6 +132,7 @@ pub(super) const PACKAGE_PLUGIN_ACTIVATE_ROUTE: Route = route(
         opt("id", Type::Str),
         opt("version", Type::Str),
         opt("off", Type::Bool),
+        opt("accept_hosts", Type::Json),
     ],
     200,
     "package_list",

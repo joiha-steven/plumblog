@@ -164,6 +164,9 @@ pub(crate) struct TagData<'a> {
     pub posts: Vec<EntryData<'a>>,
     pub older_url: Option<&'a str>,
     pub newer_url: Option<&'a str>,
+    /// This page of the list and how many there are; 0 and 0 when the page is not one of a run.
+    pub page_number: u32,
+    pub page_count: u32,
 }
 
 /// Links to the tag, series and archive index pages (`/tag`, `/series`, `/archive`).
@@ -277,8 +280,16 @@ pub struct Post {
     pub series: Option<SeriesRef>,
     /// Set on the post page only: posts sharing a tag, best first.
     pub related: Vec<RelatedPost>,
-    /// Set on the post page only; `None` for a static page. Feeds and lists leave it out.
+    /// `None` for a static page. Set on the post page and on list rows (read with the row);
+    /// feeds leave it out.
     pub author: Option<AuthorRef>,
+}
+
+/// Which page of a paged list a page is: `number` of `count`, both counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paging {
+    pub number: u32,
+    pub count: u32,
 }
 
 /// What a page shows; picks the template.
@@ -287,6 +298,8 @@ pub enum Body<'a> {
         posts: &'a [&'a Post],
         older_url: Option<String>,
         newer_url: Option<String>,
+        /// Which page of the list this is; `None` for a page that is not one of a run.
+        paging: Option<Paging>,
     },
     Post {
         post: &'a Post,
@@ -300,6 +313,8 @@ pub enum Body<'a> {
         posts: &'a [&'a Post],
         older_url: Option<String>,
         newer_url: Option<String>,
+        /// Which page of the list this is; `None` for a page that is not one of a run.
+        paging: Option<Paging>,
     },
     /// An author page: `author.name` is the display name, `author.url` its first page.
     Author {
@@ -307,6 +322,8 @@ pub enum Body<'a> {
         posts: &'a [&'a Post],
         older_url: Option<String>,
         newer_url: Option<String>,
+        /// Which page of the list this is; `None` for a page that is not one of a run.
+        paging: Option<Paging>,
     },
     /// A series page: `series.url` is its first page; `description` may be empty.
     Series {
@@ -316,6 +333,8 @@ pub enum Body<'a> {
         /// Reading order: the page before and the page after.
         prev_url: Option<String>,
         next_url: Option<String>,
+        /// How many posts the series has in all (the page shows one page of them); `None` when unknown.
+        parts: Option<usize>,
     },
     Archive {
         year: i32,
@@ -323,6 +342,8 @@ pub enum Body<'a> {
         years: Vec<Link>,
         older_url: Option<String>,
         newer_url: Option<String>,
+        /// Which page of the list this is; `None` for a page that is not one of a run.
+        paging: Option<Paging>,
     },
     /// `/tag`: every tag of the page's language, in the order given.
     TagIndex {
@@ -368,6 +389,10 @@ pub(crate) struct CommentItemData<'a> {
     pub id: i64,
     pub author: &'a str,
     pub owner: bool,
+    /// The author's first letter or digit, upper-cased (see [`initial`]); empty when the name has none.
+    pub initial: String,
+    /// 0..=5, the same for one name everywhere: picks the avatar's hue (never a tracker, no image).
+    pub tone: u8,
     pub date_iso: String,
     pub date_display: String,
     pub html: String,
@@ -398,6 +423,9 @@ pub(crate) struct EntryData<'a> {
     /// The languages the post is written in, itself included, by code; empty unless it has a
     /// translation. A row or a post page shows them as links (`lang_labels` in `entry.html`).
     pub versions: Vec<LangLabel>,
+    /// The post's author, `null` when the list read none; a row is one link, so it prints the
+    /// name only.
+    pub author: Option<&'a AuthorRef>,
 }
 
 /// One language of a post, for its label.
@@ -536,9 +564,23 @@ pub(crate) fn initial(title: &str) -> String {
         .unwrap_or_default()
 }
 
+/// A hue slot (0..=5) for a comment author's avatar: a plain sum over the lower-cased name's
+/// letters, so a name keeps its color on every page and in every build.
+pub(crate) fn tone(name: &str) -> u8 {
+    let sum: u32 = name.to_lowercase().chars().map(|c| c as u32).sum();
+    (sum % 6) as u8
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{civil, cut_words, initial, toc_tree};
+    use super::{civil, cut_words, initial, toc_tree, tone};
+
+    #[test]
+    fn tone_is_stable_and_ignores_case() {
+        assert_eq!(tone("Ann"), tone("ann"));
+        assert!(tone("Zo\u{eb}") < 6);
+        assert_eq!(tone(""), 0);
+    }
 
     #[test]
     fn initial_is_the_first_letter_past_quotes_emoji_and_flags() {

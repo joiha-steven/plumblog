@@ -18,6 +18,9 @@
  * `hash` / `size` (`package.invalid` with that reason), `download` (`package.download_failed`), `hosts` (a plugin only:
  * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them), `reverted` (a theme only: installed, then
  * switched back as after a failed smoke render, with `reverted`).
+ * PUT `/packages/plugins/active` asks as the server does: a version declaring hosts the id's active (else stopped, else previous)
+ * version did not is `package.hosts_added` until `accept_hosts` is exactly them. `?use=hosts`: acme/lightbox 1.0.0 (previous)
+ * declares those two long hosts, so Roll back asks.
  * `?role=writer`: 403 on every route.
  */
 
@@ -59,6 +62,13 @@ const PLUGIN_UPDATE = { version: "1.2.0", size: 48_000, changelog: "New: swipe b
 const ADDED_HOSTS = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
 const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
+/** As the server: `body.value` is the list of `kind:id` entries; every row of those packages carries `auto_update` from then on. */
+function withAutoOn<R extends { kind: string; id: string }>(rows: R[], body?: JsonBody | Blob): R[] {
+  const value = (body as JsonBody | undefined)?.["value"];
+  const on = new Set(Array.isArray(value) ? (value as string[]) : []);
+  return rows.map(({ auto_update: _, ...r }: R & { auto_update?: boolean }) => (on.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r) as R);
+}
+
 export function packagesMock(params: URLSearchParams) {
   const flag = params.get("packages");
   let rows: Row[] =
@@ -72,7 +82,7 @@ export function packagesMock(params: URLSearchParams) {
       ? []
       : [
           { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), ...(flag === "active" ? { update: PLUGIN_UPDATE } : {}) },
-          plugin("acme/lightbox", "1.0.0", "previous", 12, true, []),
+          plugin("acme/lightbox", "1.0.0", "previous", 12, true, params.get("use") === "hosts" ? ["cdn.acme.example", ...ADDED_HOSTS] : []),
           plugin("studio/analytics-and-very-long-plugin-identifier-for-wrapping", "2.0.0-beta.1", "installed", 20, false, LONG),
           plugin("acme/seo", "0.4.0", "installed", 30),
           plugin("other/lightbox", "1.0.0", "installed", 40),
@@ -86,13 +96,8 @@ export function packagesMock(params: URLSearchParams) {
     if (!path.startsWith("/api/v1/packages") && !auto) return undefined;
     await new Promise((r) => setTimeout(r, method === "POST" && flag === "slow" ? 20_000 : 300));
     if (params.get("role") === "writer") return fail("auth.forbidden", 403);
-    if (auto) {
-      // As the server: the list of `kind:id` entries; every row of those packages carries `auto_update` from then on.
-      const on = new Set(Array.isArray((body as JsonBody | undefined)?.["value"]) ? ((body as JsonBody)["value"] as string[]) : []);
-      if (params.get("auto") === "error") return fail("internal", 500);
-      rows = rows.map(({ auto_update: _, ...r }) => (on.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r));
-      return done<T>(undefined);
-    }
+    if (auto && params.get("auto") === "error") return fail("internal", 500);
+    if (auto) return done<T>((rows = withAutoOn(rows, body), undefined));
     if (method === "GET" && path === "/api/v1/packages") return flag === "error" ? fail("internal", 500) : list<T>();
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);
@@ -136,7 +141,7 @@ export function packagesMock(params: URLSearchParams) {
     }
     const hosts = from.kind === "plugin" ? [...(from.hosts ?? []), ...added] : undefined;
     rows = [...rows.map((r) => (r === from ? old : r)), row(from.id, offer.version, "installed", 0, from.signed, from.kind, hosts)];
-    return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version });
+    return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version, accept_hosts: added });
   }
 
   function upload<T>(file: Blob): Result<T> {
@@ -180,6 +185,8 @@ export function packagesMock(params: URLSearchParams) {
       const name = (x: string): string => x.split("/")[1] ?? x;
       if (rows.some((r) => r.kind === "plugin" && r.status === "active" && r.id !== id && name(r.id) === name(to.id))) return fail("store.conflict", 409);
       if (to.status === "active") return list<T>();
+      const added = addedHosts(to, body?.["accept_hosts"]);
+      if (added) return fail("package.hosts_added", 409, { hosts: added });
     }
     // As the server (0040): a stop marks the active row stopped and keeps the previous one; the next use makes the version
     // that ran last (active, or the stopped one) previous, and the old previous gives way to it.
@@ -197,5 +204,16 @@ export function packagesMock(params: URLSearchParams) {
       return r;
     });
     return list<T>();
+  }
+
+  /** The hosts `to` adds to its id's baseline when `accept` is not exactly them (sorted), else null; no baseline asks nothing. */
+  function addedHosts(to: Row, accept: unknown): string[] | null {
+    const mine = rows.filter((r) => r.kind === "plugin" && r.id === to.id);
+    const base = mine.find((r) => r.status === "active") ?? mine.find((r) => r.stopped === true) ?? mine.find((r) => r.status === "previous");
+    if (!base || base === to) return null;
+    const added = [...new Set((to.hosts ?? []).filter((host) => !(base.hosts ?? []).includes(host)))].sort();
+    const got = Array.isArray(accept) ? [...new Set(accept)].sort() : null;
+    const same = got !== null && got.length === added.length && added.every((host, i) => got[i] === host);
+    return added.length && !same ? added : null;
   }
 }

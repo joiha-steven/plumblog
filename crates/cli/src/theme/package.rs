@@ -132,9 +132,9 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
     ),
     (
         "capabilities",
-        Use::No,
         Use::Optional,
-        "`[capabilities] hosts = [\"api.example.com\"]`: the outside hosts the plugin loads from or sends to; a host named in its files but not listed is refused.",
+        Use::Optional,
+        "`[capabilities] inline_scripts = N`: how many inline `<script>` elements its templates print; more than declared is refused. A plugin also lists `hosts = [\"api.example.com\"]`, the outside hosts it loads from or sends to; a host named in its files but not listed is refused.",
     ),
     (
         "groups",
@@ -264,6 +264,11 @@ pub fn check_theme(files: &dyn ThemeFiles) -> Vec<Finding> {
     files.read("theme.toml").map_or_else(Vec::new, |src| {
         let mut out = check("theme.toml", src, API);
         out.extend(super::text::check(files, src));
+        out.extend(inline_script_findings(
+            files,
+            ("theme.toml", src),
+            "templates",
+        ));
         out
     })
 }
@@ -289,6 +294,11 @@ pub fn check_plugin(files: &dyn ThemeFiles) -> Vec<Finding> {
     files.read("plugin.toml").map_or_else(Vec::new, |src| {
         let mut out = check("plugin.toml", src, API);
         out.extend(capability_findings(files, src));
+        out.extend(inline_script_findings(
+            files,
+            ("plugin.toml", src),
+            "partials",
+        ));
         out
     })
 }
@@ -339,6 +349,61 @@ fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
         ));
     }
     out
+}
+
+/// `[capabilities] inline_scripts` against the `<script>` tags the package's `dir` (`templates`
+/// for a theme, `partials` for a plugin) writes: one error per file when it has more than the
+/// manifest declares, and one when the declaration is not a whole number. The declaration is a
+/// number the author chose, not a list to keep in step. The Worker holds a new install to the
+/// same rule (`plumblog_render::inline_scripts`).
+fn inline_script_findings(
+    files: &dyn ThemeFiles,
+    (manifest, src): (&str, &str),
+    dir: &str,
+) -> Vec<Finding> {
+    let found = plumblog_render::inline_scripts(files, &[dir]);
+    let total: usize = found.iter().map(|(_, n)| n).sum();
+    let table = toml::from_str::<toml::Table>(src).unwrap_or_default();
+    let declared = match table
+        .get("capabilities")
+        .and_then(|c| c.get("inline_scripts"))
+    {
+        None => Ok(0),
+        Some(toml::Value::Integer(n)) => u32::try_from(*n)
+            .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
+            .map_err(|_| n.to_string()),
+        Some(other) => Err(other.to_string()),
+    };
+    let declared = match declared {
+        Ok(n) => n,
+        Err(got) => {
+            return vec![
+                Finding::new(
+                    Level::Error,
+                    Kind::PackageInlineScript,
+                    manifest,
+                    line_of(src, "inline_scripts"),
+                )
+                .what(key!("cli.finding.package.inline_scripts_invalid"))
+                .arg("got", got)
+                .arg("total", total.to_string())
+                .arg("declared", "-".to_owned()),
+            ];
+        }
+    };
+    if total <= declared {
+        return Vec::new();
+    }
+    found
+        .into_iter()
+        .map(|(path, n)| {
+            Finding::new(Level::Error, Kind::PackageInlineScript, &path, None)
+                .arg("file", path.clone())
+                .arg("count", n.to_string())
+                .arg("total", total.to_string())
+                .arg("declared", declared.to_string())
+        })
+        .collect()
 }
 
 /// Findings for the four package fields of the manifest `src` (`file` is its name).

@@ -73,6 +73,12 @@ async function publish(version, bytes) {
   await subrequests(w, ++runs);
 }
 const statuses = (packages) => Object.fromEntries(packages.map((p) => [p.version, p.status]));
+/** Binding calls (D1, R2, fetch) of the last update request, smoke and switch back included. */
+const updateCalls = () => {
+  const start = Number([...w.log().matchAll(/package\.update_calls start=(\d+)/g)].at(-1)[1]);
+  const end = Number([...w.log().matchAll(/package\.update_calls end=(\d+)/g)].at(-1)[1]);
+  return end - start;
+};
 const smokeLines = () => w.log().split("\n").filter((l) => l.includes("theme.update_smoke"));
 
 test("an update that fails on the newest post is switched back: 200 with reverted, the old version active, logged", async () => {
@@ -85,7 +91,11 @@ test("an update that fails on the newest post is switched back: 200 with reverte
   assert.equal(r.json.reverted.from, "1.1.0");
   assert.match(r.json.reverted.reason, /^\/real-post: /);
   assert.deepEqual(Object.keys(r.json), ["packages", "reverted"]);
-  assert.deepEqual(statuses(r.json.packages), { "1.0.0": "active", "1.1.0": "previous" });
+  // Nothing was in the rollback slot before the update: the broken one is plain `installed`, not a Roll back target.
+  assert.deepEqual(statuses(r.json.packages), { "1.0.0": "active", "1.1.0": "installed" });
+  // The revert path is held to the same subrequest budget as the passing one.
+  console.log(`reverted update request binding calls: ${updateCalls()}`);
+  assert.ok(updateCalls() <= 45, `${updateCalls()} calls on the revert path`);
   const site = w.query("SELECT theme_package FROM site WHERE id = 1")[0].theme_package;
   assert.match(site, /^test\/paper@1\.0\.0#/);
   assert.equal(contentVersion(w), before + 2, "the update and the switch back each roll pages over");
@@ -125,11 +135,26 @@ test("a healthy update stays: no reverted, every page tried, its time logged", a
   const times = w.log().split("\n").filter((l) => l.includes("theme.update_smoke_times")).at(-1) ?? "";
   console.log(`smoke cost: ${line.replace(/^.*theme\.update_smoke /, "")}; ${times.replace(/^.*theme\.update_smoke_times /, "")}; whole update ${wall} ms`);
   // Every binding call (D1, R2, fetch) of the whole update request, smoke included: well under the free plan's 50.
-  const start = Number([...w.log().matchAll(/package\.update_calls start=(\d+)/g)].at(-1)[1]);
-  const end = Number([...w.log().matchAll(/package\.update_calls end=(\d+)/g)].at(-1)[1]);
-  console.log(`update request binding calls: ${end - start}`);
-  assert.ok(end - start <= 35, `${end - start} calls`);
+  console.log(`update request binding calls: ${updateCalls()}`);
+  assert.ok(updateCalls() <= 35, `${updateCalls()} calls`);
   const res = await fetch(`${w.url}/real-post`);
   assert.equal(res.status, 200);
   assert.match(w.query("SELECT theme_package FROM site WHERE id = 1")[0].theme_package, new RegExp(`#${res.headers.get("x-plumblog-package")}$`));
+});
+
+test("a failed update after a good one: the rollback slot goes back to what it held, the broken one is removable", async () => {
+  // After the healthy 1.2.0 above: 1.2.0 active, 1.0.0 previous (the Roll back target).
+  assert.deepEqual(Object.entries(statuses((await call(w, "GET", "/packages")).json.packages)).filter(([, st]) => st !== "installed").sort(), [["1.0.0", "previous"], ["1.2.0", "active"]]);
+  const bad = zip("1.3.0", brokenPost);
+  await publish("1.3.0", bad);
+  const r = await call(w, "POST", "/packages/update", { kind: "theme", id: "test/paper" });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.reverted.version, "1.2.0");
+  const st = statuses(r.json.packages);
+  assert.equal(st["1.2.0"], "active");
+  assert.equal(st["1.0.0"], "previous", "Roll back still leads to the version it did before the update");
+  assert.equal(st["1.3.0"], "installed", "the broken version is not anyone's rollback target");
+  assert.ok(updateCalls() <= 45, `${updateCalls()} calls on the revert path`);
+  const rm = await call(w, "DELETE", "/packages/themes/test/paper/1.3.0");
+  assert.equal(rm.status, 200, rm.text);
 });

@@ -57,4 +57,4 @@ you add `--allow-older`. A `release.*` or `update.*` error about a hash or signa
 official file: follow the message, never work around it. Guides ship inside `blog`: read them again after. Built from
 source: `git pull`, `cargo install --path crates/cli --locked`, `blog deploy --build`; never edit tracked files. Release
 notes say the renderer changed? After the deploy run `blog posts rerender` (`--dry-run` first), or saved posts keep the
-old look. A run stops at half the day's D1 writes; rerun it the next day.
+old look; deploy and restore print this line themselves when a sample of posts would change. A run stops at half the day's D1 writes; rerun it the next day.

@@ -58,6 +58,20 @@ fn read_cover(r: &mut Row) -> Result<Option<ReaderCover>> {
     }))
 }
 
+/// The author columns of a listing row (`sql::AUTHOR_COLS`); NULL without a user.
+fn read_row_author(r: &mut Row) -> Result<Option<ReaderAuthor>> {
+    let Some(id) = r.opt_int()? else {
+        r.opt_text()?;
+        r.opt_text()?;
+        return Ok(None);
+    };
+    Ok(Some(ReaderAuthor {
+        id: UserId(id),
+        slug: r.text()?,
+        display_name: r.text()?,
+    }))
+}
+
 fn read_link(r: &mut Row) -> Result<ReaderLink> {
     Ok(ReaderLink {
         lang: r.text()?,
@@ -213,6 +227,7 @@ impl ReaderStore for D1Store {
                     post: read_summary(r)?,
                     tags: read_tags("reader_posts", r)?,
                     cover: read_cover(r)?,
+                    author: read_row_author(r)?,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

@@ -78,6 +78,12 @@ cap() {
 # -> 24008 by the app icon badge (#415): measured 24005 with Python zlib against 23836 on main (+169: the installed-app check, the Badging calls and the guards that keep a missing matchMedia or a throwing browser from breaking a screen, the clear on the sign-in screens), +3.
 # -> 24054 by the iOS Home Screen card (#414): measured 24051 with Python zlib against 23996 on main (+55: the new "install" text area's entry in the core text and its list, and ui-extra.ts's one check that asks for the card; the card itself is a lazy chunk), +3.
 cap SHELL_JS_BUDGET shell 24054
+# app.js after the merge (the one script every page loads), gzip -9. A cliff, not a budget: in mobile Lighthouse the
+# simulated network finishes the shell one round trip later (+150 ms of LCP, 99 instead of 100 on the editor) once
+# app.js is over about 21451 B gzip (21900 B transferred) with the preloaded faces and app.css beside it (#229). Main sat
+# at 21588 B and the editor scored 99; trimmed to ~21200 B. The cap keeps ~100 B of that room for the next change: a PR
+# that crosses it goes red here instead of silently costing a round trip. Raise it only after moving something else out.
+cap APPJS_BUDGET appjs 21300
 cap CHUNK_JS_BUDGET chunk $((110 * 1024))
 # 20480 -> 20540 by post search (#322): css 20517 against 20362 on main (the field, its clear key, the phone key).
 # 20540 -> 20579 by the actions and speed pass (#330): css 20576 against 20526 on main (the toast's width and
@@ -297,6 +303,13 @@ for f in "$out"/i18n/*.js; do
   s=$(gz "$f"); [ "$s" -le "$text_size" ] || text_size=$s
   echo "admin-build:   text core $(basename "$f") gzip = $s bytes"
 done
+# The frame's text (admin.rs AREA_KEYS "frame") is on the editor's first-paint path: one TCP window, or Lighthouse mobile
+# pays a round trip for it (#229). Every language's file is held to the cap, the largest counts.
+cap FRAME_TEXT_BUDGET frame-text 1400
+for f in "$out"/i18n/*/frame-*.js; do
+  [ -e "$f" ] || continue
+  check_size "$f" "$FRAME_TEXT_BUDGET" "frame text" frame-text "$FRAME_TEXT_BUDGET_TXT"
+done
 for f in "$out"/i18n/*/*.js; do
   [ -e "$f" ] || continue
   check_size "$f" "$CHUNK_JS_BUDGET" "text area $(basename "$(dirname "$f")")/" chunk
@@ -434,9 +447,14 @@ editor_files=$(node -e '
 editor_size=0
 for f in $editor_files; do editor_size=$((editor_size + $(gz "$f"))); done
 editor_text=0
-for f in "$out"/i18n/*/editor-*.js; do
-  [ -e "$f" ] || continue
-  s=$(gz "$f"); [ "$s" -le "$editor_text" ] || editor_text=$s
+# One language's editor text: the editor area and the frame area it still loads (the frame's keys left the editor area, #229).
+for d in "$out"/i18n/*/; do
+  s=0
+  for f in "$d"editor-*.js "$d"frame-*.js; do
+    [ -e "$f" ] || continue
+    s=$((s + $(gz "$f")))
+  done
+  [ "$s" -le "$editor_text" ] || editor_text=$s
 done
 css_size=$(gz "$out/app.css")
 load_size=$((shell_size + editor_size + css_size + editor_text))
@@ -466,6 +484,13 @@ fi
 # them apart (its top-level await import would wait on app.js).
 if ! $mock; then
   node tools/admin-merge.mjs "$out" "$meta" "$preload" || fail "merging the shell chunks into app.js"
-  echo "admin-build: shell after the merge: app.js gzip = $(gz "$out/app.js") bytes"
+  appjs_size=$(gz "$out/app.js")
+  echo "admin-build: shell after the merge: app.js gzip = $appjs_size bytes (cap $APPJS_BUDGET_TXT)"
+  rec appjs "$appjs_size"
+  if [ "$appjs_size" -gt "$APPJS_BUDGET" ]; then
+    echo "  app.js is the first script of every admin page. Past ~21451 B gzip, mobile Lighthouse finishes the shell one round trip later (+150 ms LCP, editor 99 not 100), so this cap is set below it. Move code out of the shell (a lazy chunk) before raising it." >&2
+    scripts/budget --over appjs "$appjs_size" "$APPJS_BUDGET" >&2
+    fail "app.js over its cap: $appjs_size > $APPJS_BUDGET"
+  fi
   make_sw
 fi

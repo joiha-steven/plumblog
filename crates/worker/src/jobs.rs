@@ -20,11 +20,12 @@ use worker::{Env, console_error, console_log, js_sys};
 
 use crate::api::v1::media_upload::UPLOADS_JOB;
 use crate::d1::D1Store;
+use crate::mail::MAIL_JOB;
 use crate::package_updates::PACKAGE_UPDATES_JOB;
 use crate::package_updates::auto::AUTO_JOB;
 use crate::pages::PRERENDER_JOB;
 use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
-use crate::webhooks::{self, NOTICE_JOB, PUBLISH_JOB};
+use crate::webhooks::{self, EVENTS_JOB, NOTICE_JOB, PUBLISH_JOB};
 
 /// A cron run has no `cf-ray`, so its request id is generated. It only links log lines to
 /// the admin entry, so `Math.random` is enough.
@@ -68,6 +69,24 @@ pub(crate) async fn record_failure(
         |event, (key, value)| event.field(key, value),
     );
     plumblog_syslog::record(store, event, |m| console_error!("{m}")).await;
+}
+
+/// The comment-driven jobs of a non-daily run: the owner's notices, the mail digest and the
+/// comment events, in what the run has left. Returns the calls they counted.
+async fn comment_jobs(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
+    let mut used = 0;
+    let noticed = webhooks::notice_job(store, scope).await;
+    crate::subrequests::lap(NOTICE_JOB, noticed);
+    used += noticed;
+    // The owner's mail digest, in the same slot and gate: off by default, one D1 read when off.
+    let mailed = crate::mail::mail_job(env, store, scope).await;
+    crate::subrequests::lap(MAIL_JOB, mailed);
+    used += mailed;
+    // Comment events (approved, replied) from the outbox a trigger fills; same gate flag.
+    let events = webhooks::events_job(store, scope).await;
+    crate::subrequests::lap(EVENTS_JOB, events);
+    used += events;
+    used
 }
 
 /// The automatic package updates' step (`package_updates::auto`), in what `used` left.
@@ -130,9 +149,7 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     // Owner notices for waiting comments, before deliveries so a notice goes out in this run.
     // Not on the daily slot: its budget is the daily jobs'; those comments go in the next run.
     if !daily && !webhooks::gate_says_none() {
-        let noticed = webhooks::notice_job(&store, &scope).await;
-        crate::subrequests::lap(NOTICE_JOB, noticed);
-        used += noticed;
+        used += comment_jobs(env, &store, &scope).await;
     }
     if daily {
         used += daily_jobs(&store, &scope).await;

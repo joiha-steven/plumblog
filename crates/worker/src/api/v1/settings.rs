@@ -46,8 +46,12 @@ fn values_json(ctx: &Ctx, wrap: &str, rows: &[(String, String)]) -> String {
 }
 
 /// `GET /api/v1/settings`: every setting but the internal ones.
-pub async fn list(ctx: &Ctx) -> Result<Reply> {
-    let rows = public_settings(ctx.store.all_settings().await?);
+pub async fn list(ctx: &Ctx, p: &Principal) -> Result<Reply> {
+    let mut rows = public_settings(ctx.store.all_settings().await?);
+    // The owner's mail addresses go to the owner's session only, not to a read token or a lower role.
+    if p.session_user().is_err() || p.require(Permission::ManageSettings).is_err() {
+        rows.retain(|(k, _)| k != api::MAIL_TO_SETTING && k != api::MAIL_FROM_SETTING);
+    }
     // The limits table beside the values, so the admin shows what each plan changes from the
     // one source (`plumblog_model::plan`).
     let mut body = values_json(ctx, "settings", &rows);
@@ -197,6 +201,7 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
         return Err(invalid("value", "true or false"));
     }
+    super::mail_settings::check(ctx, key, &value).await?;
     // Last check before the write: a language change that does not fit today writes nothing.
     super::lang_guard::check(ctx, p, key, Some(&value)).await?;
     ctx.store
@@ -214,7 +219,9 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             }
         })?;
     changed(ctx, p, "setting.put", key).await;
+    super::mail_settings::after(ctx, key, &value).await?;
     if key == api::ANONYMITY_SETTING && value == "true" {
+        super::mail_settings::forget(ctx).await?;
         // Turning on clears what was stored while off. The switch is already saved; a failed
         // sweep is reported (the daily run repeats it), never undone.
         let now_ms = u64::try_from(ctx.now).unwrap_or(0);
@@ -303,6 +310,7 @@ pub async fn options(ctx: &Ctx, p: &Principal, owner: OptionOwner, input: &Input
     };
     let n = read_name(ctx, owner, input).await?;
     let rows = ctx.store.options(owner, &n).await?;
+    let rows = super::option_carry::with_carried(ctx, owner, &n, rows).await;
     Ok(Reply::json(200, values_json(ctx, "options", &rows)))
 }
 

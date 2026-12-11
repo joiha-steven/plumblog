@@ -229,3 +229,35 @@ test("faces: offline (the new link fails) keeps the working one, and a style wit
   faces();
   assert.equal(faceLinks().length, 0);
 });
+
+test("the sheet the Worker's page already requested is adopted at the boot: no second link, turned on, one open", async () => {
+  for (const l of links()) l.remove();
+  // What the shell page holds: media="not all" until the editor takes it.
+  const pre = fake.createElement();
+  pre.attrs["data-editor-type"] = "";
+  pre.href = "/admin/editor-type.css";
+  pre.media = "not all";
+  head.push(pre);
+  startEditorType(true);
+  assert.equal(links().length, 1, "no second link for the same sheet");
+  assert.equal(links()[0], pre);
+  assert.equal(pre.media, "all");
+  const ready = editorTypeReady();
+  settle(pre, "onload");
+  await ready;
+  assert.equal(links().length, 1);
+});
+
+test("a sheet that finished before the editor ran counts as loaded", async () => {
+  for (const l of links()) l.remove();
+  const pre = fake.createElement();
+  pre.attrs["data-editor-type"] = "";
+  pre.media = "not all";
+  pre.sheet = {}; // its load event is gone, the sheet is there
+  head.push(pre);
+  globalThis.Event ??= class {};
+  startEditorType(true);
+  assert.equal(await Promise.race([editorTypeReady().then(() => "ready"), pause(500).then(() => "waited")]), "ready", "no wait for an event that already happened");
+  assert.equal(links().length, 1, "the sheet stays: it loaded");
+  assert.equal(pre.media, "all");
+});

@@ -56,8 +56,8 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 | job | runs | typical |
 |---|---|---|
-| `check shard 1/8` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
-| `check shard 2/8` to `8/8` | each builds and runs a seventh of the Worker test files, balanced on measured time | ~10 min |
+| `check shard 1/9` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
+| `check shard 2/9` to `9/9` | each builds and runs an eighth of the Worker test files, balanced on measured time | ~10 min |
 | `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
 | `dependency audit` | `scripts/deps-audit pr`: licenses, bans, sources; advisories when a manifest or lockfile changed | ~30 s |
 | `check` | the required status; passes only if every shard, the WebKit job and the dependency audit passed | seconds |
@@ -96,16 +96,16 @@ not a speed gate.
    - One file much slower -> that file or your change made it slow. Fix it.
    - Everything slower -> the runner was slow. Rerun the failed jobs once.
 3. If the suite really outgrew the cap:
-   - rebalance from a green run's timing tables: `node tools/worker-test/rebalance.mjs --run <id>` (rewrites `shards.json`; shard 1 none), or
+   - rebalance from a green run's timing tables: `node tools/worker-test/rebalance.mjs --run <id>` (the only writer of `shards.json`, the PM's job; shard 1 none), or
    - speed the slow files up (issue #168).
 
-   Never raise the cap without the timing table in the PR.
+   Never raise the cap without the timing table in the PR. A new `*.test.mjs` needs no `shards.json` entry (it runs on the lightest test shard); feature PRs never edit it.
 ## 6b. Size caps: line = growth against main
 CI's "Growth against main" step (shard 1) prints each key that grew (main, this PR, growth), then one
 block of lines. Put it in this PR's one `budgets/<YYYY-MM-DD>-<slug>.txt` under its `# why:` line
 (growth + 3), cap room or not: room hides growth the next PR pays for (#632). Never edit the base.
 "main unknown" means only the cap gates; `chunk`, `theme-css` show only the largest.
-- A cap failure prints its own line too (`scripts/budget --over`); use the larger. Main moved: merge
+- A cap failure prints its own line too (`scripts/budget --over`); use the larger. One run prints every key over its cap (`scripts/budget --gate`), so add all the lines in one push. Main moved: merge
   main, push, read the new block (CI's numbers, never a local build's).
 
 ## 7. After merge: clean up

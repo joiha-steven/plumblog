@@ -45,6 +45,17 @@ marker_failed = "No se pudo cambiar el estado del plugin en todas partes. Intén
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "El plugin está desactivado en los ajustes, pero puede seguir funcionando un tiempo: aún no se pudo quitar su interruptor fuera de la base de datos. Vuelve a desactivarlo más tarde o ejecuta blog deploy."
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { one = "[{site}] Un comentario espera tu revisión", many = "[{site}] {count} de comentarios esperan tu revisión", other = "[{site}] {count} comentarios esperan tu revisión" }
+intro = { one = "Un comentario nuevo espera tu revisión en {site}.", many = "{count} de comentarios nuevos esperan tu revisión en {site}.", other = "{count} comentarios nuevos esperan tu revisión en {site}." }
+# {name} wrote on the post titled {post}.
+item = "{name} en “{post}”:"
+more = { one = "…y {count} más.", many = "…y {count} más.", other = "…y {count} más." }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "En total hay {waiting} en espera. Revísalos aquí: {url}"
+footer = "Recibes este correo porque los avisos por correo están activados en Ajustes > Comentarios. Desactívalos allí. Recibirás como máximo uno por hora."
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[oculto]"
@@ -359,9 +370,26 @@ err_reply_forbidden = "No puedes responder a este comentario."
 err_reply_target = "Ahora no se puede responder a este comentario."
 reply_opened = "Cuadro de respuesta abierto"
 notify_title = "Avisos y correo"
-notify_hint = "Enviarte un correo por cada comentario nuevo requiere un dominio de envío en Cloudflare Email. Aún no está disponible; cuando lo esté, se configurará aquí."
+notify_hint = "Para recibir un correo en lugar de un webhook, usa la sección Correo de abajo."
 notify_webhook = "Para enterarte de los comentarios que esperan tu revisión, añade un webhook y elige «Comentario nuevo en espera». Se envía un resumen como máximo cada 10 minutos."
 notify_webhook_open = "Configurar un webhook"
+mail_title = "Correo"
+mail_intro = "Recibe un correo cuando haya comentarios esperando tu revisión. Está desactivado hasta que lo actives."
+mail_on = "Avisarme por correo de los comentarios en espera"
+mail_to = "Enviar a"
+mail_to_hint = "Tu propia dirección. Cloudflare solo entrega a direcciones que hayas verificado."
+mail_from = "Enviado desde"
+mail_from_hint = "Una dirección de un dominio que configuraste para Cloudflare Email."
+mail_help = "Como máximo un correo por hora, con los comentarios en espera más recientes y un enlace para revisarlos. Nunca incluye la dirección de quien comenta."
+mail_bad = "Escribe una sola dirección de correo, como nombre@example.com."
+mail_err_anonymity = "El modo anónimo está activado, así que no se envía correo. Desactiva primero el modo."
+mail_state_off = "El correo está desactivado."
+mail_state_on = "El correo está activado. El próximo saldrá cuando haya un comentario en espera."
+mail_state_address = "El correo está activado, pero falta una dirección o no es válida. No se envía nada."
+mail_state_binding = "El correo está activado, pero este sitio aún no tiene el enlace de Cloudflare Email, así que no se envía nada. La guía de correo explica cómo añadirlo."
+mail_state_failing = "No se pudo enviar el último correo. El blog lo reintentará más tarde. Revisa las direcciones y la configuración de Cloudflare Email."
+mail_state_anonymity = "El correo sigue desactivado mientras el modo anónimo esté activado."
+mail_guide = "Cómo configurar el correo"
 browser = "Navegador"
 browser_named = "Confiar o bloquear el navegador de {name}"
 browser_title = "El navegador de este comentarista"
@@ -806,6 +834,10 @@ about = "Herramientas para entradas"
 rerender_about = "Vuelve a generar cada entrada desde su Markdown con el renderizador de esta versión, tras una actualización que cambió el aspecto de las entradas. Solo escribe las entradas cuya página cambiaría; las fechas de edición, el historial, los feeds y los webhooks quedan como están. Puedes detenerlo y volver a ejecutarlo sin riesgo"
 dry_run_help = "Cuenta las entradas que cambiarían, sin escribir nada"
 
+[cli.rerender_hint]
+stale = "{count} de las {read} entradas guardadas revisadas se verían distintas con esta versión. Ejecuta `blog posts rerender` para actualizarlas; no cambia las fechas de edición."
+check_failed = "No se pudo comprobar si las entradas guardadas necesitan actualizarse: {detail}. Tras una actualización, ejecuta `blog posts rerender --dry-run` para verlo."
+
 [cli.posts_rerender]
 batch = "{read} entradas leídas; en este lote se actualizan {changed}."
 dry_run = "Simulación: cambiarían {count} de {read} entradas. No se escribió nada."
@@ -907,6 +939,7 @@ from_help = "Carpeta de copia de seguridad de la que leer los medios, con --medi
 from_value = "DIR"
 from_site_backup_help = "Restaurar desde la copia del plugin de copia semanal en el bucket de medios en lugar de un archivo: la ejecución terminada más reciente, o la indicada (YYYYMMDDTHHMMSSZ). Primero se comprueba y se guarda en backups/"
 from_site_backup_value = "EJECUCIÓN"
+media_flags_unused = "--bundle y --build no se usan con --media: devolver los archivos no ejecuta migraciones, así que no hay paquete que leer. Sigo sin ellos."
 media_start = "Comprobando los medios de {dir}/media/ con la base de datos"
 media_plan = "Plan de medios: {ready} archivos ({bytes} bytes) están en la copia y verificados; {missing} faltan en la copia; {failed} fallaron."
 media_unlisted = "{count} archivos de la copia no figuran en la base de datos; no se tocan."
@@ -934,6 +967,7 @@ plan_replace = "Al restaurar se elimina cada tabla de la base de datos {database
 plan_pending = "Tras la importación, estas migraciones se ejecutan de nuevo para coincidir con el código: {list}"
 plan_no_pending = "Ninguna migración necesita ejecutarse tras la importación."
 other_site_allowed = "Aviso: {path} es una copia de otro sitio (su id de sitio es {theirs}, el de este sitio es {ours}). Se restaura de todos modos (--allow-other-site): sus entradas, usuarios y ajustes, incluido el origen, reemplazan los de este sitio."
+other_site_next = "La base de datos ahora lleva el id y la dirección del otro sitio. Para que esta carpeta y este sitio vuelvan a coincidir, ejecuta `{command}`, vuelve a iniciar sesión y crea nuevos tokens de API."
 bookmark = "Marcador de Time Travel anterior a la restauración: {bookmark} (guardado en site.local.toml)."
 undo = "Para deshacer la restauración (en un plazo de 7 días): `{command}`"
 cancels = "La restauración cancela las consultas que se ejecutan ahora en la base de datos, y el sitio puede responder con errores hasta que termine."
@@ -1301,6 +1335,8 @@ host_twice = 'El host "{host}" aparece dos veces.'
 hosts_too_many = "capabilities.hosts lista {count} hosts; el máximo es {max}."
 needs_bindings = "Necesita bindings de Worker ({bindings}), es decir, código de servidor; inclúyelo ya integrado."
 host_undeclared = "{path}: nombra el host {host}, que no está en [capabilities] hosts de plugin.toml."
+inline_scripts_undeclared = "{path}: tiene {count} script(s) en línea; el paquete tiene {total} en total y declara {declared} en [capabilities] inline_scripts."
+inline_scripts_invalid = "[capabilities] inline_scripts debe ser un número entero, como 1."
 name_bundled = 'El nombre "{name}" pertenece a un plugin integrado; elige otro nombre.'
 file_missing = "Falta {path}."
 api_malformed = "{file}: api debe tener min y max, números enteros desde 1; se recibió {got}."
@@ -1611,6 +1647,8 @@ off = "Ya no se usa {id}. Vuelve a usarlo con `blog plugin use`."
 err_target = "\"{target}\" no es id@versión. Escríbelo como tu/mi-plugin@1.2.0."
 err_not_installed = "Esa versión del plugin no está instalada en el sitio. Mira `blog plugin installed`."
 err_conflict = "El sitio no puede activarlo: otro plugin activo tiene el mismo nombre, o ya hay 16 plugins activos. Deja de usar uno con `blog plugin use --off <id>` (mira `blog plugin installed`)."
+accept_hosts_help = "Permite los sitios externos que añade esta versión (separados por comas, tal como los listó el sitio)"
+err_hosts = "{target} se conecta a sitios externos que la versión que usas ahora no usa: {hosts}. No se cambió nada. Si confías en ellos, ejecuta `blog plugin use {target} --accept-hosts {list}`."
 
 [cli.plugin.installed]
 about = "Lista los plugins instalados en el sitio"
@@ -1798,6 +1836,10 @@ fix = "Añádelo a [capabilities] hosts en plugin.toml (hosts = [\"{host}\"]) o 
 what = "Este plugin no se puede instalar como paquete: necesita bindings del Worker."
 fix = "`requires` implica código de servidor, que un paquete nunca incluye. El plugin aún puede ir incluido con el blog."
 
+[cli.finding.package_inline_script]
+what = "{file} imprime {count} script(s) en línea; el paquete imprime {total} en total y declara {declared}."
+fix = "La página de lectura permite todos los scripts en línea que imprime un paquete, así que declara cuántos hay: `[capabilities] inline_scripts = {total}` en el manifiesto. O mueve el código a un archivo en `assets/`, que no necesita declaración."
+
 [cli.finding.package]
 id_missing = "Falta `id`."
 id_type = "`id` debe ser texto como \"jane/spring\", pero es {got}."
@@ -1823,6 +1865,7 @@ update_url_control = "`update_url` no debe contener espacios ni caracteres de co
 update_url_fragment = "`update_url` no debe contener un #fragmento: \"{got}\"."
 update_url_length = "`update_url` tiene más de 512 caracteres."
 host_invalid = "`[capabilities] hosts` no es válido: {detail}."
+inline_scripts_invalid = "`[capabilities] inline_scripts` debe ser un número entero desde 0, como 1; es {got}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
@@ -2191,6 +2234,8 @@ update_err_download = "No se pudo descargar la actualización del sitio del auto
 update_hosts_q = "¿Dejar que {id} {version} se conecte a sitios nuevos?"
 update_hosts_hint = "Esta actualización se conecta a sitios externos que tu versión actual no usa. Cuando esté en uso, las páginas de tu blog cargarán contenido de ellos y les enviarán datos, también mientras tienes la sesión iniciada. Actualiza solo si confías en ellos."
 update_hosts_yes = "Permitir y actualizar"
+use_hosts_hint = "Esta versión se conecta a sitios externos que la versión que usas ahora no usa. Cuando esté en uso, las páginas de tu blog cargarán contenido de ellos y les enviarán datos, también mientras tienes la sesión iniciada. Cambia solo si confías en ellos."
+use_hosts_yes = "Permitir y usar"
 auto_label = "Actualizar versiones de parche automáticamente"
 auto_hint = "Instala por sí solo las correcciones pequeñas (solo cambia el último número, como de 1.2.3 a 1.2.4), una vez al día, cuando vienen del mismo autor y no añaden sitios externos nuevos. Las actualizaciones mayores esperan a que las pulses. Si tu sitio deja de mostrarse, vuelve la versión anterior. Cada paso queda en el registro del sistema."
 auto_on_toast = "{id} instalará las correcciones pequeñas por sí solo."
@@ -2366,7 +2411,7 @@ err_input = "El blog no aceptó estos datos. Revísalos e inténtalo de nuevo."
 
 [admin.webhooks]
 title = "Webhooks"
-intro = "Un webhook avisa a otro servicio cuando se publica, actualiza o elimina una entrada, o hay comentarios esperando tu revisión, para que un boletín, un chat o una compilación puedan reaccionar. Cada llamada va firmada, así el receptor puede comprobar que viene de este blog."
+intro = "Un webhook avisa a otro servicio cuando se publica, actualiza o elimina una entrada, o hay un comentario esperando tu revisión o que ya se publica (una respuesta también), para que un boletín, un chat o una compilación puedan reaccionar. Cada llamada va firmada, así el receptor puede comprobar que viene de este blog."
 offline = "Sin conexión no se pueden cambiar los webhooks. Podrás hacerlo cuando vuelvas a conectarte."
 empty = "Aún no hay webhooks"
 empty_hint = "Añade uno cuando otro servicio deba enterarse de tus entradas."
@@ -2379,11 +2424,13 @@ url_placeholder = "https://example.com/hooks/blog"
 events = "Eventos"
 events_hint = "Elige al menos uno."
 help_url = "Pruébalo primero con un servicio que muestre lo que recibe. Cada llamada va firmada, así tu receptor puede comprobar que viene de este blog."
-help_events = "Elige qué debe provocar una llamada: que se publique, actualice o elimine una entrada, o que haya comentarios esperando tu revisión (un resumen como máximo cada 10 minutos). Elige al menos uno."
+help_events = "Elige qué debe provocar una llamada: que se publique, actualice o elimine una entrada, o que haya comentarios esperando tu revisión (un resumen como máximo cada 10 minutos), o que un comentario se publique, una respuesta también. Elige al menos uno."
 event_published = "Entrada publicada"
 event_updated = "Entrada actualizada"
 event_deleted = "Entrada eliminada"
 event_comment_pending = "Comentario nuevo en espera"
+event_comment_approved = "Comentario aprobado"
+event_comment_replied = "Respuesta aprobada"
 created = "Añadido el {date}"
 state_on = "Activo"
 state_off = "En pausa"
@@ -3472,6 +3519,7 @@ font_at_level1 = "`font` es para temas sin el motor. Con `engine` el conjunto el
 level0_unversioned = "`font`, `size`, `leading` y `measure` necesitan `level0 = 1` a su lado, para que el núcleo sepa qué contrato sigue el tema."
 level0_field = "El nivel 0 no lee `{field}`. El nivel 0 admite `font`, `size`, `leading` y `measure`."
 bad_size = "No se puede dibujar `size` o `size_ramp`: los tamaños y los anchos deben crecer del primer número al segundo."
+bad_element = "`{field}` está fuera de rango o no es una palabra que el motor conozca."
 style_not_offered = "`[typography.styles]` tiene una tabla para `{style}`, que no es una opción de ningún ajuste de este tema. Revisa los nombres de la opción y del valor."
 styles_need_engine = "`[typography.styles]` necesita `engine = 1` en el `[typography]` del propio tema: un estilo solo puede cambiar lo que fija el motor."
 one_style_option = "Solo una opción puede llevar tipografía de estilo. Deja las tablas `[typography.styles.<opción>.<valor>]` bajo una sola opción."

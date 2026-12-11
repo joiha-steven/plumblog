@@ -57,6 +57,15 @@ pub(super) async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result
             hash_matches(ctx, &doc.hash, &doc.hash_input()).await?;
             crate::theme_runtime::load_theme(&pid.name, &doc, &r.assets_url())
                 .map_err(package_invalid)?;
+            // A new install must declare its inline scripts; a theme already installed is not
+            // checked again when it loads.
+            let said: Vec<String> = plumblog_render::theme_inline_problems(&doc)
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            if !said.is_empty() {
+                return Err(package_invalid(said.join("; ")));
+            }
         }
         PackageKind::Plugin => {
             let doc = PushedPlugin::parse(text, &pid.name).map_err(package_invalid)?;
@@ -89,7 +98,7 @@ async fn hash_matches(ctx: &Ctx, hash: &str, input: &[u8]) -> Result<()> {
 ///
 /// # Errors
 /// The module's refusal as its code (`package.invalid`, `package.incomplete` with `missing`,
-/// `package.in_use`, `store.conflict`, `store.not_found`, `input.invalid`, `store.failed`), an install the theme
+/// `package.in_use`, `package.hosts_added` with `hosts`, `store.conflict`, `store.not_found`, `input.invalid`, `store.failed`), an install the theme
 /// engine refuses, or `internal` when the module cannot be reached.
 pub async fn handle(
     ctx: &Ctx,
@@ -132,6 +141,15 @@ pub async fn handle(
         if let Some(v) = input.json(name).and_then(|j| JSON::parse(&j).ok()) {
             set(&json, name, &v);
         }
+    }
+    // A plugin version switched on by hand may add outside hosts: the owner's yes, checked as the
+    // update route checks it (decision 2026-12-10-plugin-use-hosts).
+    if id == RouteId::PackagePluginActivate {
+        set(
+            &json,
+            "accept_hosts",
+            &super::package_update::accepted_hosts(input)?,
+        );
     }
     let handed = Object::new();
     set(&handed, "route", &route.into());

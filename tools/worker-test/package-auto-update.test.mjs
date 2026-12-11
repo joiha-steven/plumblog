@@ -183,7 +183,7 @@ test("a patch that cannot render the site is switched back by itself and says so
   await release({ paper: { version: "1.0.4", options: { alter: brokenPost } } });
   await auto();
   assert.match(site().theme_package, /^test\/paper@1\.0\.1#/, "the version in place before is active again");
-  assert.equal(rows()["theme 1.0.4"], "previous");
+  assert.equal(rows()["theme 1.0.4"], "installed", "the broken one is plain installed, not a rollback target");
   const last = autoLogs().at(-1);
   assert.equal(last.error_code, null);
   assert.match(String(last.detail), /1\.0\.1 -> 1\.0\.4, reverted/);

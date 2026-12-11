@@ -212,6 +212,9 @@ test("refusals change nothing: same name from another author, wrong kind, server
   for (const [what, doc] of [
     ["server code", pluginDoc("test/bound", "1.0.0", "b", { manifest: { requires: ["DB"] } })],
     ["undeclared host", pluginDoc("test/leaky", "1.0.0", "l", { partial: '<img src="https://tracker.example/p.gif">' })],
+    ["undeclared inline script", pluginDoc("test/inline", "1.0.0", "i", { partial: "<script>go()</script>" })],
+    ["inline scripts declared as text", pluginDoc("test/inlinetext", "1.0.0", "it", { manifest: { capabilities: { inline_scripts: "1" } }, partial: "<script>go()</script>" })],
+    ["more inline scripts than declared", pluginDoc("test/inlinetwo", "1.0.0", "i2", { manifest: { capabilities: { inline_scripts: 1 } }, partial: "<script>a()</script>{% if x %}<script>b()</script>{% endif %}" })],
     ["bundled name", pluginDoc("test/back-to-top", "1.0.0", "t")],
     ["api range", pluginDoc("test/future", "1.0.0", "f", { manifest: { api: { min: 9, max: 9 } } })],
   ]) {
@@ -222,7 +225,10 @@ test("refusals change nothing: same name from another author, wrong kind, server
   const ok = await post(pluginDoc("test/maps", "1.0.0", "m", { manifest: { capabilities: { hosts: ["tiles.example.org"] } }, partial: '<img src="https://tiles.example.org/a.png" alt="">' }));
   assert.equal(ok.status, 201, ok.text);
   assert.deepEqual(ok.json.hosts, ["tiles.example.org"]);
-  assert.deepEqual(w.query("SELECT id FROM packages WHERE id IN ('test/bound', 'test/leaky', 'test/back-to-top', 'test/future', 'test/kind')"), []);
+  // Inline scripts the manifest declares install; a script with a src or JSON-LD needs no declaration.
+  const inline = await post(pluginDoc("test/ticker", "1.0.0", "tk", { manifest: { capabilities: { inline_scripts: 1 } }, partial: '<script>go()</script><script src="/a.js"></script><script type="application/ld+json">{}</script>' }));
+  assert.equal(inline.status, 201, inline.text);
+  assert.deepEqual(w.query("SELECT id FROM packages WHERE id IN ('test/bound', 'test/leaky', 'test/back-to-top', 'test/future', 'test/kind', 'test/inline', 'test/inlinetext', 'test/inlinetwo')"), []);
 
   for (const [body, status, error] of [
     [{ id: "test/badge" }, 400, "input.invalid"],
@@ -233,7 +239,7 @@ test("refusals change nothing: same name from another author, wrong kind, server
     const r = await use(body);
     assert.deepEqual([r.status, r.json.error], [status, error], `${JSON.stringify(body)}: ${r.text}`);
   }
-  assert.deepEqual([site(), statuses()], [before[0], { ...before[1], "test/maps@1.0.0": "installed" }]);
+  assert.deepEqual([site(), statuses()], [before[0], { ...before[1], "test/maps@1.0.0": "installed", "test/ticker@1.0.0": "installed" }]);
 });
 
 test("only the owner: a writer gets 403, no token 401", async () => {

@@ -45,6 +45,17 @@ marker_failed = "无法在所有位置切换这个插件，请稍后再试。"
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "这个插件在设置中已关闭，但可能还会运行一段时间：它在数据库之外的开关暂时无法移除。请稍后再关闭一次，或运行 blog deploy。"
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { other = "[{site}] 有 {count} 条评论等待你审核" }
+intro = { other = "{site} 上有 {count} 条新评论等待你审核。" }
+# {name} wrote on the post titled {post}.
+item = "{name} 在“{post}”下留言："
+more = { other = "…另有 {count} 条。" }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "共有 {waiting} 条等待审核。点此查看：{url}"
+footer = "你收到这封邮件，是因为在“设置 > 评论”中开启了邮件通知。想停止，请在那里关闭。每小时最多一封。"
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[已隐藏]"
@@ -359,9 +370,26 @@ err_reply_forbidden = "你不能回复此评论。"
 err_reply_target = "目前无法回复此评论。"
 reply_opened = "已打开回复框"
 notify_title = "通知与邮件"
-notify_hint = "通过邮件通知你新评论需要 Cloudflare Email 上的发信域名。目前还不可用，可用后会在这里设置。"
+notify_hint = "想用邮件代替 Webhook，请使用下面的邮件部分。"
 notify_webhook = "想知道有评论等待审核，可以添加一个 Webhook 并选择“有评论等待审核”。最多每 10 分钟发送一次汇总。"
 notify_webhook_open = "设置 Webhook"
+mail_title = "邮件"
+mail_intro = "有评论等待审核时，给你发一封邮件。在你开启之前保持关闭。"
+mail_on = "有评论待审核时邮件通知我"
+mail_to = "发送到"
+mail_to_hint = "你自己的地址。Cloudflare 只会发送到你已验证的地址。"
+mail_from = "发件地址"
+mail_from_hint = "你为 Cloudflare Email 设置的域名下的地址。"
+mail_help = "每小时最多一封，包含最新的待审核评论和审核链接。绝不会包含评论者的地址。"
+mail_bad = "请只输入一个普通邮箱地址，例如 name@example.com。"
+mail_err_anonymity = "匿名模式已开启，所以不会发送邮件。请先关闭该模式。"
+mail_state_off = "邮件已关闭。"
+mail_state_on = "邮件已开启。有评论等待审核时会发出下一封。"
+mail_state_address = "邮件已开启，但地址缺失或无效。不会发送任何内容。"
+mail_state_binding = "邮件已开启，但本站还没有 Cloudflare Email 绑定，所以无法发送。邮件指南说明了如何添加。"
+mail_state_failing = "上一封邮件没有发送成功。博客稍后会重试。请检查地址和 Cloudflare Email 的设置。"
+mail_state_anonymity = "匿名模式开启期间，邮件保持关闭。"
+mail_guide = "如何设置邮件"
 browser = "浏览器"
 browser_named = "信任或屏蔽 {name} 的浏览器"
 browser_title = "该评论者的浏览器"
@@ -806,6 +834,10 @@ about = "文章工具"
 rerender_about = "更新改变了文章的显示效果后，用这个版本的渲染器从 Markdown 重新渲染每篇文章。只写入页面会变化的文章；编辑时间、历史记录、订阅源和 Webhook 都保持不变。可以随时中止，之后再运行也没问题"
 dry_run_help = "只统计会变化的文章数，不写入任何内容"
 
+[cli.rerender_hint]
+stale = "检查的 {read} 篇已保存文章中，有 {count} 篇在这个版本下会显示得不一样。运行 `blog posts rerender` 即可更新，不会改动编辑日期。"
+check_failed = "无法检查已保存的文章是否需要更新：{detail}。升级后请运行 `blog posts rerender --dry-run` 查看。"
+
 [cli.posts_rerender]
 batch = "已读取 {read} 篇文章，本批更新 {changed} 篇。"
 dry_run = "试运行：{read} 篇文章中有 {count} 篇会变化。没有写入任何内容。"
@@ -907,6 +939,7 @@ from_help = "配合 --media，读取媒体的备份文件夹（默认：当前�
 from_value = "DIR"
 from_site_backup_help = "从媒体存储桶中每周备份插件的副本恢复，而不是从文件恢复：最新一次完成的运行，或指定的运行（YYYYMMDDTHHMMSSZ）。会先校验并保存到 backups/"
 from_site_backup_value = "RUN"
+media_flags_unused = "--media 不使用 --bundle 和 --build：放回媒体文件不会运行迁移，所以没有要读取的安装包。忽略它们并继续。"
 media_start = "正在对照数据库检查 {dir}/media/ 中的媒体"
 media_plan = "媒体计划：备份中有 {ready} 个文件（{bytes} 字节）且已校验；备份中缺少 {missing} 个；{failed} 个失败。"
 media_unlisted = "备份中有 {count} 个文件数据库没有列出；它们不会被改动。"
@@ -934,6 +967,7 @@ plan_replace = "恢复会删除数据库 {database} 的所有表，并改为载�
 plan_pending = "导入后会再次运行这些迁移，使其与代码一致：{list}"
 plan_no_pending = "导入后没有需要运行的迁移。"
 other_site_allowed = "警告：{path} 是另一个站点的备份（它的站点 ID 为 {theirs}，本站为 {ours}）。仍按 --allow-other-site 恢复：它的文章、用户和设置（包括来源地址）将替换本站的。"
+other_site_next = "数据库现在带着另一个站点的 ID 和地址。要让这个文件夹和本站点重新一致，请运行 `{command}`，然后重新登录并创建新的 API 令牌。"
 bookmark = "恢复前的 Time Travel 书签：{bookmark}（已保存在 site.local.toml）。"
 undo = "要撤销这次恢复（7 天内）：`{command}`"
 cancels = "恢复会取消数据库上正在运行的查询，在完成之前站点可能返回错误。"
@@ -1301,6 +1335,8 @@ host_twice = "主机“{host}”重复列出了两次。"
 hosts_too_many = "capabilities.hosts 列出了 {count} 个主机，最多允许 {max} 个。"
 needs_bindings = "它需要 Worker 绑定（{bindings}），也就是需要服务器端代码；请改为内置提供。"
 host_undeclared = "{path}：用到了主机 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
+inline_scripts_undeclared = "{path}：有 {count} 个内联脚本；整个包共有 {total} 个，[capabilities] inline_scripts 中声明了 {declared} 个。"
+inline_scripts_invalid = "[capabilities] inline_scripts 必须是整数，例如 1。"
 name_bundled = "名称“{name}”属于一个内置插件，请换一个名称。"
 file_missing = "缺少 {path}。"
 api_malformed = "{file}：api 必须包含 min 和 max，且是从 1 开始的整数；当前是 {got}。"
@@ -1611,6 +1647,8 @@ off = "已停用 {id}。用 `blog plugin use` 可以重新启用。"
 err_target = "\"{target}\" 不是 id@version 格式。请写成 you/my-plugin@1.2.0 这样。"
 err_not_installed = "站点上没有安装这个插件版本。见 `blog plugin installed`。"
 err_conflict = "无法启用:另一个已启用的插件同名,或者已经启用了 16 个插件。用 `blog plugin use --off <id>` 停用一个(见 `blog plugin installed`)。"
+accept_hosts_help = "允许这个版本新增的外部网站（用逗号分隔，与网站列出的完全一致）"
+err_hosts = "{target} 会连接你现在用的版本没有用到的外部网站：{hosts}。没有切换任何东西。如果你信任它们，请运行 `blog plugin use {target} --accept-hosts {list}`。"
 
 [cli.plugin.installed]
 about = "列出站点上已安装的插件"
@@ -1798,6 +1836,10 @@ fix = "请把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 what = "此插件不能作为包安装：它需要 Worker 绑定。"
 fix = "`requires` 意味着服务器代码，而包不会携带服务器代码。该插件仍可随博客一起内置发布。"
 
+[cli.finding.package_inline_script]
+what = "{file} 输出了 {count} 个内联脚本；整个包共输出 {total} 个，声明了 {declared} 个。"
+fix = "阅读页面会允许包输出的每个内联脚本，所以请声明数量：在清单中写 `[capabilities] inline_scripts = {total}`。或者把代码移到 `assets/` 中的文件，这样不需要声明。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必须是类似 \"jane/spring\" 的文本，但得到的是 {got}。"
@@ -1823,6 +1865,7 @@ update_url_control = "`update_url` 不能包含空格或控制字符：“{got}�
 update_url_fragment = "`update_url` 不能包含 #片段：“{got}”。"
 update_url_length = "`update_url` 超过了 512 个字符。"
 host_invalid = "`[capabilities] hosts` 无效：{detail}。"
+inline_scripts_invalid = "`[capabilities] inline_scripts` 必须是从 0 开始的整数，例如 1；当前为 {got}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
@@ -2191,6 +2234,8 @@ update_err_download = "无法从作者的网站下载更新。请稍后再试。
 update_hosts_q = "允许 {id} {version} 连接新的网站吗？"
 update_hosts_hint = "这个更新会连接你现在的版本没有用到的外部网站。启用后，博客页面会从这些网站加载内容并向它们发送数据，你登录时也一样。只有信任它们时才更新。"
 update_hosts_yes = "允许并更新"
+use_hosts_hint = "这个版本会连接你现在用的版本没有用到的外部网站。启用后，博客页面会从这些网站加载内容并向它们发送数据，你登录时也一样。只有信任它们时才切换。"
+use_hosts_yes = "允许并使用"
 auto_label = "自动更新补丁版本"
 auto_hint = "同一作者发布的小修复（只有最后一位数字变化，例如 1.2.3 到 1.2.4），在不新增外部站点时，每天自动安装一次。更大的更新仍等你点击。如果站点无法渲染，会恢复旧版本。每一步都记录在系统日志里。"
 auto_on_toast = "{id} 将自动安装小修复。"
@@ -2366,7 +2411,7 @@ err_input = "博客无法接受这些信息。请检查后重试。"
 
 [admin.webhooks]
 title = "Webhook"
-intro = "Webhook 会在文章发布、更新或删除，或有评论等待审核时通知其他服务，让邮件通讯、聊天室或构建流程随之响应。每次调用都带有签名，接收方可以据此确认它来自这个博客。"
+intro = "Webhook 会在文章发布、更新或删除，有评论等待审核或评论上线（回复也算）时通知其他服务，让邮件通讯、聊天室或构建流程随之响应。每次调用都带有签名，接收方可以据此确认它来自这个博客。"
 offline = "你已离线，恢复网络前无法修改 Webhook。"
 empty = "还没有 Webhook"
 empty_hint = "当其他服务需要获知你的文章动态时，再来添加。"
@@ -2379,11 +2424,13 @@ url_placeholder = "https://example.com/hooks/blog"
 events = "事件"
 events_hint = "至少选择一个。"
 help_url = "建议先用能显示所收内容的服务来测试。每次调用都带有签名，接收方可以确认它来自这个博客。"
-help_events = "选择触发调用的时机：文章发布、更新或删除，或有评论等待审核（最多每 10 分钟一条汇总）。至少选择一个。"
+help_events = "选择触发调用的时机：文章发布、更新或删除，有评论等待审核（最多每 10 分钟一条汇总），或评论上线（回复也算）。至少选择一个。"
 event_published = "文章已发布"
 event_updated = "文章已更新"
 event_deleted = "文章已删除"
 event_comment_pending = "有评论等待审核"
+event_comment_approved = "评论已通过审核"
+event_comment_replied = "回复已通过审核"
 created = "添加于 {date}"
 state_on = "已开启"
 state_off = "已暂停"
@@ -3472,6 +3519,7 @@ font_at_level1 = "`font` 用于不使用引擎的主题。使用 `engine` 时由
 level0_unversioned = "`font`、`size`、`leading` 和 `measure` 需要和 `level0 = 1` 一起声明，内核才知道主题遵循哪一版约定。"
 level0_field = "级别 0 不读取 `{field}`。级别 0 只接受 `font`、`size`、`leading` 和 `measure`。"
 bad_size = "无法绘制 `size` 或 `size_ramp`：字号和宽度必须从第一个数增大到第二个数。"
+bad_element = "`{field}` 超出范围，或不是引擎认识的值。"
 style_not_offered = "`[typography.styles]` 中有 `{style}` 的表，但它不是此主题任何选项的取值。请检查选项和取值名称。"
 styles_need_engine = "`[typography.styles]` 需要主题自己的 `[typography]` 中有 `engine = 1`：样式只能改动引擎所设的内容。"
 one_style_option = "只有一个选项可以带样式字体。请把 `[typography.styles.<选项>.<取值>]` 表放在同一个选项下。"

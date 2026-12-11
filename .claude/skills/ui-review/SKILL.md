@@ -53,6 +53,39 @@ Open the 320 and 375 shots and crop each control. Check:
 If any crop fails, send it back with the crop and the measured numbers. Do not forward to
 the owner and do not approve.
 
+## Fresh-eye review
+
+Builders stop seeing their own screen. Before a UI PR or mock goes to the owner, a second
+reviewer (a subagent) looks at it cold:
+
+- It gets only the shots, this checklist and one "gold" shot: the demo's current page, or the
+  approved mock. Never the builder's report, reasons or "intentional" notes.
+- It answers every checklist item from a shot it looked at, not from the code. A shot it needs
+  and does not have (a width, a state, a mid-transition frame), it takes itself; a predicted
+  pass or fail is not a finding.
+- It puts each shot beside the closest gold and names the one biggest difference.
+- It returns a ranked list (layout first, then hierarchy, then motion, then polish): the shot,
+  what is wrong, the fix in one line, and what it could not check. "Nothing" is allowed, with
+  the shots it looked at.
+- A line the builder called intentional is judged again from the shot, not accepted.
+
+## Honest results
+
+- A check that could not measure (no shot, a run too short, a Lighthouse or audit error) is
+  **inconclusive**, never a pass. Say so in the report; do not round it up to green.
+- Clearing a reported layout or motion problem by hiding or removing the flagged element, or
+  by marking it as intentional, is itself a bug. Fix the cause and shoot again.
+
+## Motion
+
+For a Spring motion-engine change (core motion, page transitions, anything that animates in):
+
+- Shoot the transition frame by frame, about every 50 ms, from rest to settled. Look for a jump
+  (an element moving in one frame), drift (it keeps creeping after settling), and anything
+  see-through over text.
+- Shoot the reduced-motion state too: the end state must stand alone, with no half-moved layout.
+- Report the frames, not "it looked smooth".
+
 ## Before the full check
 
 A markup or class change: grep the whole repo (crates, tools/worker-test, tools/admin-test,

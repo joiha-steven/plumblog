@@ -89,6 +89,10 @@ function eventName(e: WebhookEvent): string {
       return t("admin.webhooks.event_deleted");
     case "comment.pending":
       return t("admin.webhooks.event_comment_pending");
+    case "comment.approved":
+      return t("admin.webhooks.event_comment_approved");
+    case "comment.replied":
+      return t("admin.webhooks.event_comment_replied");
   }
 }
 

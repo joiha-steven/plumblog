@@ -45,6 +45,17 @@ marker_failed = "The plugin could not be switched everywhere. Try again in a mom
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "The plugin is off in settings, but it may keep working for a while: its switch outside the database could not be removed yet. Switch it off again later, or run blog deploy."
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { one = "[{site}] A comment is waiting for your review", other = "[{site}] {count} comments are waiting for your review" }
+intro = { one = "A new comment is waiting for your review on {site}.", other = "{count} new comments are waiting for your review on {site}." }
+# {name} wrote on the post titled {post}.
+item = "{name} on “{post}”:"
+more = { one = "…and {count} more.", other = "…and {count} more." }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "{waiting} waiting in all. Review them here: {url}"
+footer = "You get this email because email notices are on in Settings > Comments. Turn them off there. You get at most one an hour."
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[hidden]"
@@ -359,9 +370,26 @@ err_reply_forbidden = "You can't reply to this comment."
 err_reply_target = "That comment can't be replied to now."
 reply_opened = "Reply box opened"
 notify_title = "Notifications and email"
-notify_hint = "Emailing you about new comments needs a sending domain on Cloudflare Email. It is not available yet; once it is, it will be set here."
+notify_hint = "To get an email instead, use the Email section below."
 notify_webhook = "To hear about comments waiting for you, add a webhook and pick “New comment waiting”. It sends one summary at most every 10 minutes."
 notify_webhook_open = "Set up a webhook"
+mail_title = "Email"
+mail_intro = "Get one email when comments are waiting for your review. It stays off until you turn it on."
+mail_on = "Email me about waiting comments"
+mail_to = "Send to"
+mail_to_hint = "Your own address. Cloudflare only delivers to addresses you have verified."
+mail_from = "Sent from"
+mail_from_hint = "An address on a domain you set up for Cloudflare Email."
+mail_help = "At most one email an hour, with the newest waiting comments and a link to review them. It never includes a commenter’s address."
+mail_bad = "Enter one plain email address, like name@example.com."
+mail_err_anonymity = "Anonymity mode is on, so no email is sent. Turn the mode off first."
+mail_state_off = "Email is off."
+mail_state_on = "Email is on. The next one goes out when a comment is waiting."
+mail_state_address = "Email is on, but an address is missing or not valid. Nothing is sent."
+mail_state_binding = "Email is on, but this site has no Cloudflare Email binding yet, so nothing is sent. The email guide shows how to add one."
+mail_state_failing = "The last email could not be sent. The blog tries again later. Check the addresses and the Cloudflare Email setup."
+mail_state_anonymity = "Email stays off while anonymity mode is on."
+mail_guide = "How to set up email"
 browser = "Browser"
 browser_named = "Trust or block the browser of {name}"
 browser_title = "This commenter's browser"
@@ -807,6 +835,10 @@ about = "Post tools"
 rerender_about = "Render every post again from its Markdown with this release's renderer, after an update that changed how posts look. Writes only the posts whose page would change; edit dates, history, feeds and webhooks stay as they are. Safe to stop and run again"
 dry_run_help = "Count the posts that would change, and write nothing"
 
+[cli.rerender_hint]
+stale = "{count} of the {read} saved posts checked would look different with this release. Run `blog posts rerender` to bring them up to date; it changes no edit dates."
+check_failed = "Could not check whether saved posts need updating: {detail}. After an upgrade, run `blog posts rerender --dry-run` to see."
+
 [cli.posts_rerender]
 batch = "{read} posts read, {changed} to update in this batch."
 dry_run = "Dry run: {count} of {read} posts would change. Nothing was written."
@@ -908,6 +940,7 @@ from_help = "Backup folder to read the media from, with --media (default: backup
 from_value = "DIR"
 from_site_backup_help = "Restore from the weekly backup plugin's copy in the media bucket instead of a file: the newest finished run, or the run named (YYYYMMDDTHHMMSSZ). It is checked and saved to backups/ first"
 from_site_backup_value = "RUN"
+media_flags_unused = "--bundle and --build are not used with --media: putting media back runs no migrations, so there is no bundle to read. Carrying on without them."
 media_start = "Checking the media in {dir}/media/ against the database"
 media_plan = "Media plan: {ready} files ({bytes} bytes) are in the backup and verified; {missing} are missing from the backup; {failed} failed."
 media_unlisted = "{count} files in the backup are not listed by the database; they are left alone."
@@ -935,6 +968,7 @@ plan_replace = "Restoring deletes every table of the database {database} and loa
 plan_pending = "After the import these migrations run again, to match the code: {list}"
 plan_no_pending = "No migration needs to run after the import."
 other_site_allowed = "Warning: {path} is a backup of another site (its site id {theirs}, this site {ours}). Restoring it anyway (--allow-other-site): its posts, users and settings, origin included, replace this site's."
+other_site_next = "The database now carries the other site's id and address. To make this folder and this site agree again, run `{command}`, then sign in again and make new API tokens."
 bookmark = "Time Travel bookmark from before the restore: {bookmark} (saved in site.local.toml)."
 undo = "To undo the restore (within 7 days): `{command}`"
 cancels = "The restore cancels queries running on the database now, and the site may answer errors until it finishes."
@@ -1302,6 +1336,8 @@ host_twice = 'The host "{host}" is listed twice.'
 hosts_too_many = "capabilities.hosts lists {count} hosts; at most {max} are allowed."
 needs_bindings = "It needs Worker bindings ({bindings}), which means server code; ship it bundled."
 host_undeclared = "{path}: names the host {host}, which is not in [capabilities] hosts of plugin.toml."
+inline_scripts_undeclared = "{path}: has {count} inline script(s); the package has {total} in all and declares {declared} in [capabilities] inline_scripts."
+inline_scripts_invalid = "[capabilities] inline_scripts must be a whole number, like 1."
 name_bundled = 'The name "{name}" belongs to a bundled plugin; choose another name.'
 file_missing = "{path} is missing."
 api_malformed = "{file}: api must have min and max, whole numbers from 1; got {got}."
@@ -1612,6 +1648,8 @@ off = "Stopped using {id}. Go back to it with `blog plugin use`."
 err_target = "\"{target}\" is not id@version. Write it like you/my-plugin@1.2.0."
 err_not_installed = "That plugin version is not installed on the site. See `blog plugin installed`."
 err_conflict = "The site can't make it active: another active plugin has the same name, or 16 plugins are active already. Stop using one with `blog plugin use --off <id>` (see `blog plugin installed`)."
+accept_hosts_help = "Allow the outside sites this version adds (comma-separated, exactly as the site listed them)"
+err_hosts = "{target} talks to outside sites the version you use now doesn't: {hosts}. Nothing was switched. If you trust them, run `blog plugin use {target} --accept-hosts {list}`."
 
 [cli.plugin.installed]
 about = "List the plugins installed on the site"
@@ -1799,6 +1837,10 @@ fix = "Add it to [capabilities] hosts in plugin.toml (hosts = [\"{host}\"]), or 
 what = "This plugin cannot be installed as a package: it needs Worker bindings."
 fix = "`requires` means server code, which a package never carries. The plugin can still ship bundled with the blog."
 
+[cli.finding.package_inline_script]
+what = "{file} prints {count} inline script(s); the package prints {total} in all and declares {declared}."
+fix = "The reader page allows every inline script a package prints, so declare how many there are: `[capabilities] inline_scripts = {total}` in the manifest. Or move the code to a file in `assets/`, which needs no declaration."
+
 [cli.finding.package]
 id_missing = "`id` is missing."
 id_type = "`id` must be text like \"jane/spring\", got {got}."
@@ -1824,6 +1866,7 @@ update_url_control = "`update_url` must not contain spaces or control characters
 update_url_fragment = "`update_url` must not contain a #fragment: \"{got}\"."
 update_url_length = "`update_url` is longer than 512 characters."
 host_invalid = "`[capabilities] hosts` is not valid: {detail}."
+inline_scripts_invalid = "`[capabilities] inline_scripts` must be a whole number from 0, like 1; it is {got}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
@@ -2194,6 +2237,8 @@ update_err_download = "The update couldn't be downloaded from the author's site.
 update_hosts_q = "Let {id} {version} talk to new sites?"
 update_hosts_hint = "This update talks to outside sites the version you have now doesn't. Once it's in use, your blog's pages load from them and send data to them, while you're signed in too. Only update if you trust them."
 update_hosts_yes = "Allow and update"
+use_hosts_hint = "This version talks to outside sites the version you use now doesn't. Once it's in use, your blog's pages load from them and send data to them, while you're signed in too. Only switch if you trust them."
+use_hosts_yes = "Allow and use"
 auto_label = "Update patch versions automatically"
 auto_hint = "Installs small fixes (only the last number, like 1.2.3 to 1.2.4) by itself, once a day, when they come from the same author and add no new outside sites. Bigger updates wait for your click. If your site stops rendering, the old version comes back. Every step is in the system log."
 auto_on_toast = "{id} will now install small fixes by itself."
@@ -2368,7 +2413,7 @@ err_input = "The blog did not accept these details. Check them and try again."
 
 [admin.webhooks]
 title = "Webhooks"
-intro = "A webhook tells another service when a post is published, updated or removed, or comments wait for your review, so a newsletter, a chat room or a build can react. Every call is signed, so the receiver can check it came from this blog."
+intro = "A webhook tells another service when a post is published, updated or removed, or a comment waits for your review or goes live (a reply too), so a newsletter, a chat room or a build can react. Every call is signed, so the receiver can check it came from this blog."
 offline = "You're offline, so webhooks can't be changed until you're back."
 empty = "No webhooks yet"
 empty_hint = "Add one when another service should hear about your posts."
@@ -2381,11 +2426,13 @@ url_placeholder = "https://example.com/hooks/blog"
 events = "Events"
 events_hint = "Choose at least one."
 help_url = "Test it first with a service that shows what it receives. Every call is signed, so your receiver can check it came from this blog."
-help_events = "Pick what should trigger a call: a post being published, updated or removed, or comments waiting for your review (one summary at most every 10 minutes). Choose at least one."
+help_events = "Pick what should trigger a call: a post being published, updated or removed, or comments waiting for your review (one summary at most every 10 minutes), or a comment going live, a reply too. Choose at least one."
 event_published = "Post published"
 event_updated = "Post updated"
 event_deleted = "Post removed"
 event_comment_pending = "New comment waiting"
+event_comment_approved = "Comment approved"
+event_comment_replied = "Reply approved"
 created = "Added {date}"
 state_on = "On"
 state_off = "Paused"
@@ -3474,6 +3521,7 @@ font_at_level1 = "`font` is for themes without the engine. With `engine` the fon
 level0_unversioned = "`font`, `size`, `leading` and `measure` need `level0 = 1` beside them, so the core knows which contract the theme follows."
 level0_field = "`{field}` is not read at level 0. Level 0 takes `font`, `size`, `leading` and `measure`."
 bad_size = "`size` or `size_ramp` cannot be drawn: sizes and widths must grow from the first number to the second."
+bad_element = "`{field}` is out of range or is not a word the engine knows."
 style_not_offered = "`[typography.styles]` has a table for `{style}`, which is not a choice of any option this theme offers. Check the option and value names."
 styles_need_engine = "`[typography.styles]` needs `engine = 1` in the `[typography]` of the theme itself: a style can only change what the engine sets."
 one_style_option = "Only one option can carry style type. Keep the `[typography.styles.<option>.<value>]` tables under a single option."

@@ -366,6 +366,18 @@ test("a webhook can ask for waiting comments, named in plain words, and it is se
   assert.deepEqual(s.writes(), [{ method: "POST", path: "/api/v1/webhooks", body: { url: "https://new.example.com/h", events: ["comment.pending"] } }]);
 });
 
+test("a webhook can ask for comments that go live and for replies, named in plain words, sent as comment.approved and comment.replied", async () => {
+  const s = await ready();
+  const form = await addForm(s);
+  assert.ok(form.textContent.includes(T("event_comment_approved")), "approved is offered with its own words");
+  assert.ok(form.textContent.includes(T("event_comment_replied")), "replied is offered with its own words");
+  type($(form, "input[type=url]"), "https://new.example.com/h");
+  tickBox(form, "comment.approved");
+  tickBox(form, "comment.replied");
+  await submit(form);
+  assert.deepEqual(s.writes(), [{ method: "POST", path: "/api/v1/webhooks", body: { url: "https://new.example.com/h", events: ["comment.approved", "comment.replied"] } }]);
+});
+
 test("an empty address or no event is caught before any call, under its field", async () => {
   const s = await ready();
   const form = await addForm(s);

@@ -17,7 +17,7 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
 import { autoSwitch } from "./auto";
-import { type Offer, updateButton } from "./update";
+import { type Offer, hostsLines, updateButton } from "./update";
 
 interface Row {
   kind: string;
@@ -42,7 +42,7 @@ const versionPath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.update_err_revert admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -59,6 +59,9 @@ function hostsLine(r: Row): string | null {
 }
 /** The server's cap (`MAX_FILE_BYTES`): a larger file is refused before it is sent. */
 const MAX_ZIP = 25 * 1024 * 1024;
+
+/** Switching to one version; `accept_hosts` only once the owner said yes to the hosts it adds. */
+type Use = { id: string; version: string; accept_hosts?: string[] };
 
 /** A refusal in words the owner can act on; anything else keeps the generic message. */
 function explain(kind: PackageKind, e: ApiError, offline: boolean, upload = false): string {
@@ -86,6 +89,11 @@ function explain(kind: PackageKind, e: ApiError, offline: boolean, upload = fals
 
 /** A question in the row, for the switches that need one. */
 function ask(anchor: HTMLElement, title: string, hint: string, yes: string, run: (msg: HTMLElement) => void, danger = false): void {
+  askLines(anchor, [h("strong", {}, title), h("p", { class: "hint" }, hint)], yes, run, danger);
+}
+
+/** The question with its own lines (the outside hosts a plugin version adds, update.ts hostsLines). */
+function askLines(anchor: HTMLElement, lines: HTMLElement[], yes: string, run: (msg: HTMLElement) => void, danger = false): void {
   const msg = h("div", { class: "auth-alert", role: "alert" });
   const go = h("button", { class: danger ? "btn danger" : "btn primary", type: "button", onclick: () => run(msg) }, yes);
   openPop(
@@ -93,12 +101,23 @@ function ask(anchor: HTMLElement, title: string, hint: string, yes: string, run:
     h(
       "div",
       { class: "confirm" },
-      h("div", { class: "confirm-q" }, h("strong", {}, title), h("p", { class: "hint" }, hint)),
+      h("div", { class: "confirm-q" }, ...lines),
       msg,
       h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
     ),
     yes,
   );
+}
+
+/**
+ * A plugin version that talks to outside hosts the one in place does not (decision 2026-12-10-plugin-use-hosts): the
+ * update's second question, then `send` with exactly those hosts. Asked again if the set changed meanwhile.
+ */
+function askHosts(anchor: HTMLElement, body: Use, hosts: string[], send: (yes: Use, msg: HTMLElement) => void): void {
+  const lines = hostsLines(body.id, body.version, hosts, t("admin.packages.use_hosts_hint"));
+  // A fresh question: one already open at the same button would otherwise just close.
+  closePop(false);
+  askLines(anchor, lines, t("admin.packages.use_hosts_yes"), (msg) => send({ id: body.id, version: body.version, accept_hosts: hosts }, msg));
 }
 
 /** A write's end, however it ended: a rejection that is not a Result still frees the block (`done`), and is logged. */
@@ -248,12 +267,10 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     busy = on;
     for (const b of section.querySelectorAll<HTMLButtonElement>(".pk-list button, .btn-row button, [role=status] button")) if (!b.closest(".confirm")) b.disabled = on;
   };
-  /** Focus on a version's action (`id@version`), else on the heading. */
-  const focusOn = (key: string): void => {
-    const at = [...list.querySelectorAll<HTMLElement>("[data-pkg]")].find((r) => r.dataset.pkg === key);
-    // The row's main action, not its Remove (which comes first in the markup).
-    (at?.querySelector<HTMLElement>(".pk-end button") ?? heading).focus();
-  };
+  /** A version's action (`id@version`; its main one, not Remove, which comes first in the markup), else the heading. */
+  const actionOf = (key: string): HTMLElement =>
+    [...list.querySelectorAll<HTMLElement>("[data-pkg]")].find((r) => r.dataset.pkg === key)?.querySelector<HTMLElement>(".pk-end button") ?? heading;
+  const focusOn = (key: string): void => actionOf(key).focus();
   const release = (what: string, more?: () => void) => ending(what, () => (setBusy(false), more?.()));
 
   const section = h(
@@ -299,7 +316,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
    * in it), its buttons are off while the write is in flight: Escape and Cancel cannot close it, so the answer lands
    * where it is read (ui.ts onKey).
    */
-  function activate(body: { id: string; version: string } | { id: string; off: true } | { default: true }, done: string, focus: string, msg?: HTMLElement): void {
+  function activate(body: Use | { id: string; off: true } | { default: true }, done: string, focus: string, msg?: HTMLElement): void {
     if (busy) return;
     if (o.offline()) return void (msg ? (msg.textContent = explain(kind, { code: "network", status: 0 }, true)) : toast(t("admin.state.network_title")));
     const asked = msg?.closest(".confirm")?.querySelectorAll<HTMLButtonElement>("button") ?? [];
@@ -309,6 +326,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     void api.call<{ packages: Row[] }>("PUT", ACTIVE, body).then((x) => {
       if (!x.ok) {
         console.error(`admin packages: switching ${kind} failed: ${x.error.code} (${x.error.status})`);
+        const added = (x.error.hosts ?? []).filter((v): v is string => typeof v === "string");
+        if (x.error.code === "package.hosts_added" && added.length && "version" in body) return askHosts(actionOf(focus), body, added, (yes, m) => activate(yes, done, focus, m));
         return void (msg?.isConnected ? (msg.textContent = explain(kind, x.error, o.offline())) : toast(explain(kind, x.error, o.offline())));
       }
       closePop(false);

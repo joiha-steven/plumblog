@@ -166,6 +166,28 @@ out=$(FAKE_FAIL=1 vs); grep -qF "budget-vs-main: gh run list failed: HTTP 403" <
 grep -qF "main sizes: none found" <<< "$out" || fail "budget-vs-main stays green on a gh error: $out"
 unset BUDGET_SIZES
 
+# --gate: every key over its cap prints its line in one run, --gate-end fails once at the end (a PR that grew
+# several keys used to need one CI round per key).
+export BUDGET_OVER="$tmp/over.txt" BUDGET_SIZES="$tmp/gate-sizes.txt"
+rm -f "$BUDGET_OVER" "$BUDGET_SIZES"
+scripts/budget --gate wasm-gzip 1000 1000 "worker wasm" 2> "$tmp/g0.err" || fail "--gate at the cap failed"
+[ ! -s "$tmp/g0.err" ] || fail "--gate at the cap printed: $(cat "$tmp/g0.err")"
+scripts/budget --gate-end || fail "--gate-end with nothing over should pass"
+scripts/budget --gate wasm-gzip 1200 1000 "worker wasm" 2> "$tmp/g1.err" || fail "--gate over the cap must not stop the run"
+scripts/budget --gate wasm-raw 5000 4900 "worker wasm" raw 2> "$tmp/g2.err" || fail "--gate over the cap (2nd key) must not stop the run"
+scripts/budget --gate guides-js 90 100 "guides-*.mjs (summed)" 2> "$tmp/g3.err" || fail "--gate under the cap failed"
+grep -qE "^    wasm-gzip 203$" "$tmp/g1.err" || fail "--gate: first key's line to add: $(cat "$tmp/g1.err")"
+grep -qE "^    wasm-raw 103$" "$tmp/g2.err" || fail "--gate: second key's line to add: $(cat "$tmp/g2.err")"
+[ ! -s "$tmp/g3.err" ] || fail "--gate under the cap printed: $(cat "$tmp/g3.err")"
+out=$(scripts/budget --gate-end 2>&1) && fail "--gate-end with two keys over should fail"
+grep -qF "worker wasm gzip 1200 > budget 1000" <<< "$out" || fail "--gate-end names the first key: $out"
+grep -qF "worker wasm raw 5000 > budget 4900" <<< "$out" || fail "--gate-end names the second key: $out"
+! grep -qF "guides" <<< "$out" || fail "--gate-end names a key that was under its cap: $out"
+grep -qxF "wasm-gzip 1200" "$BUDGET_SIZES" || fail "--gate records the size"
+expect_fail "usage: scripts/budget --gate" --gate wasm-gzip 1 2
+expect_fail "unknown key" --gate nope 1 2 x
+unset BUDGET_OVER BUDGET_SIZES
+
 # The real folder is valid.
 unset BUDGETS_DIR
 scripts/budget --validate || fail "the real budgets/ folder is invalid"

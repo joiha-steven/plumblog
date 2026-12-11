@@ -22,8 +22,6 @@ const PAGE = 20;
 /** "All" cannot ask the API to leave trash out, so a page can come back short: a load keeps
  * asking for more, at most this many extra times, before it hands the rest to "Load more". */
 const MAX_EXTRA = 5;
-/** Drafts kept on this device that the posts list shows. */
-const STRIP = 3;
 /** Most characters of a search: the API's `MAX_POST_SEARCH`. */
 export const Q_MAX = 100;
 /** The first request a list makes for a filter and search, before any "Load more". */
@@ -338,31 +336,6 @@ function searchUi(kind: PostKind, find: HTMLElement, label: string, run: () => v
   };
 }
 
-/** Where a kept draft opens: its post, or the editor with the draft id that finds it again. */
-const draftHref = (d: DraftEntry): string => (d.post !== undefined ? editHref(d.post) : `${HREF.new}?draft=${d.newId ?? ""}`);
-
-/** Drafts kept only in this browser, as the strip's content; none (or a failed read, logged) draws nothing. */
-function deviceStrip(user: number, source: (user: number) => Promise<DraftEntry[]>): Promise<HTMLElement[]> {
-  return source(user).then(
-    (all) => {
-      const kept = all.slice(0, STRIP);
-      if (!kept.length) return [];
-      const items = kept.map((d) =>
-        h(
-          "a",
-          { class: "row", href: draftHref(d) },
-          h("div", { class: "row-main" }, h("span", { class: "row-title" }, d.title || t("admin.posts.untitled")), h("span", { class: "row-ex" }, t("admin.list.device_kept", { when: ago(d.savedAt) }))),
-        ),
-      );
-      return [h("h2", { class: "cap dev-label" }, t("admin.list.device_title")), h("div", { class: "rows" }, ...items)];
-    },
-    (e: unknown) => {
-      console.error("admin: reading drafts kept on this device failed", e);
-      return [];
-    },
-  );
-}
-
 export interface PostsOptions {
   user: number;
   /** The header slot the search field goes in. */
@@ -378,9 +351,6 @@ export interface PostsOptions {
 /** How long a drawn posts list waits for the kept-drafts read; a local read takes tens of ms, this only guards a stuck store. */
 const LOCAL_WAIT_MS = 1000;
 
-/** The drafts module is the editor's: fetched here, beside the list's data, not shipped in the shell. */
-const readKeptDrafts = (user: number): Promise<DraftEntry[]> => import("./editor/drafts").then((m) => m.listDrafts(user));
-
 /** Posts, with the status filter and the strip of drafts kept on this device. */
 export function postsList(api: Api, o: PostsOptions): HTMLElement {
   const root = h("div");
@@ -388,7 +358,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
   // place of the loading rows, so nothing on screen is pushed. Only a read slower than the list's data
   // plus LOCAL_WAIT_MS (counted from the data, so a slow network cannot use it up) fills it late.
   const strip = h("section", { class: "device" });
-  const read = deviceStrip(o.user, o.drafts ?? readKeptDrafts);
+  const read = Promise.all([import("./editor/kept"), import("./editor/drafts")]).then(([k, d]) => k.deviceStrip(o.user, o.drafts ?? d.listDrafts, ago));
   // Too late for the first rows: drawn when it comes.
   let late = false;
   void read.then((kids) => late && strip.replaceChildren(...kids)).catch((e: unknown) => console.error("admin list: drawing the kept drafts failed", e));
@@ -468,7 +438,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     // along (a layout shift on a slow load): the row keeps its place but shows once they settle.
     seg.classList.toggle("wait", !countsSettled());
   };
-  /** The tag filter, a type-to-search field that sits in the row beneath the status keys; its code loads on first sight. */
+  /** The tag filter, a type-to-search field that sits in the row beneath the status keys; its code loads after the first paint (two more request hops otherwise, #229), into a box that is already reserved. */
   const tagField = h("div", { class: "tagfind" });
   const tagRow = h("div", { class: "filters wrap tagrow" }, tagField);
   const mountTagFind = (): void => {
@@ -491,7 +461,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
       tagField.prepend(icon("tag"));
     }, (e: unknown) => console.error(`admin list: tag filter failed to load: ${String(e)}`));
   };
-  mountTagFind();
+  afterPaint(mountTagFind);
   const go = (f: Filter, tag: number | null, series: number | null = navFilter().series): void => {
     const url = new URL(location.href);
     if (f === "all") url.searchParams.delete("status");

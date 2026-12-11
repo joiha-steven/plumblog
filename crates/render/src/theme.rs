@@ -27,9 +27,9 @@ mod data;
 mod env;
 mod pages;
 use data::{
-    AuthorData, Context, HomeData, IndexData, NotFoundData, PostPage, SearchData, ThemeData,
-    YearsData, archive_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
-    series_data,
+    Context, IndexData, NotFoundData, PostPage, SearchData, ThemeData, YearsData, archive_data,
+    author_data, home_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
+    series_data, tag_data,
 };
 pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;
@@ -520,6 +520,24 @@ impl Theme {
             Some(name) => &self.shared.plugins.iter().find(|p| p.name == name)?.schema,
         };
         schema.check_one(key, raw)
+    }
+
+    /// The values a renamed option (`was`) takes from its old key, as rows to add to the stored
+    /// ones; empty for an unknown plugin or none to carry.
+    #[must_use]
+    pub fn carried_options(
+        &self,
+        plugin: Option<&str>,
+        stored: &[(String, String)],
+    ) -> Vec<(String, String)> {
+        let schema = match plugin {
+            None => &self.shared.schema,
+            Some(name) => match self.shared.plugins.iter().find(|p| p.name == name) {
+                Some(p) => &p.schema,
+                None => return Vec::new(),
+            },
+        };
+        schema.carried(stored)
     }
 
     /// The `format` of bundled plugin `plugin`'s option `key`, if it declares one.

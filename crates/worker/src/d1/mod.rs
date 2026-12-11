@@ -24,6 +24,7 @@ mod lang_guard;
 mod list_arms;
 mod log;
 mod log_sql;
+pub(crate) mod mail;
 mod media;
 mod media_upload;
 mod package_heads;

@@ -11,6 +11,7 @@
 //! `<post>?comment=error&code=<stable code>#comments`: the reader's input is never echoed.
 
 pub(crate) mod browser_sql;
+pub(crate) mod events;
 pub(crate) mod notice_sql;
 #[cfg(test)]
 mod origin_tests;

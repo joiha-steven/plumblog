@@ -80,9 +80,10 @@
 }
 /* Writing column: Markdown marks stay visible but dimmed; the text looks as it will publish. */
 .cm-line.cm-h1 { font-family: var(--ty-head-font); font-size: var(--w-h1); line-height: var(--lh-tight); font-weight: var(--ty-head); letter-spacing: var(--w-ls-h1); padding-top: var(--w-space-h1) !important; }
-.cm-line.cm-h2 { font-family: var(--ty-head-font); font-size: var(--w-h2); line-height: var(--lh-snug); font-weight: var(--ty-head); letter-spacing: var(--ty-h2-track); padding-top: var(--w-space-h2) !important; }
-.cm-line.cm-h3 { font-size: var(--w-h3); line-height: var(--lh-ui); font-weight: var(--ty-head); letter-spacing: var(--ty-h3-track); padding-top: var(--w-space-h1) !important; }
-.cm-line.cm-quote { border-left: 2px solid var(--line-strong); padding-left: var(--w-indent) !important; color: var(--ink-soft); }
+.cm-line.cm-h2 { font-family: var(--ty-head-font); font-size: var(--ty-lg); line-height: var(--ty-line); font-weight: var(--ty-head); letter-spacing: var(--ty-h2-track); padding-top: var(--w-space-h2) !important; }
+.cm-line.cm-h4 { font-weight: var(--ty-head); font-size: var(--ty-size); line-height: var(--ty-line); padding-top: var(--w-space-h1) !important; }
+.cm-line.cm-h3 { font-family: var(--ty-h3-font); font-style: var(--ty-h3-style); font-weight: var(--ty-h3-weight); font-size: var(--ty-md); line-height: var(--ty-line); letter-spacing: var(--ty-h3-track); padding-top: var(--w-space-h1) !important; }
+.cm-line.cm-quote { font-family: var(--ty-quote-font); font-style: var(--ty-quote-style); font-weight: var(--ty-quote-weight); font-size: var(--ty-quote-size); line-height: var(--ty-quote-lh); border-left: 2px solid var(--line-strong); padding-left: var(--w-indent) !important; color: var(--ink-soft); }
 .cm-line.cm-callout { background: var(--code-bg); border-left: 2px solid var(--accent); padding-left: var(--w-indent) !important; }
 /* Wrapped list and quote lines hang under their text (cm.ts hanging): --hang is the prefix's width in steps of --hang-step (1/16 em). */
 .cm-line.cm-hang { --hang-w: calc(var(--hang) * var(--hang-step)); text-indent: calc(-1 * var(--hang-w)); padding-left: var(--hang-w) !important; }
@@ -121,7 +122,7 @@
 /* A frame of a fixed shape (most photos are 3:2), not the picture's own height: known before it
    loads, so nothing below moves. Other shapes sit inside it. */
 .cm-img img { width: 100%; aspect-ratio: var(--w-pic-ratio); object-fit: contain; background: var(--well); border-radius: var(--r-4); display: block; }
-.cm-img .cm-cap { font-size: var(--w-caption); color: var(--ink-soft); text-align: center; }
+.cm-img .cm-cap { font-family: var(--ty-caption-font); font-style: var(--ty-caption-style); font-size: var(--w-caption); line-height: var(--lh-cap); color: var(--ink-soft); text-align: center; }
 .cm-img .cm-cap.miss { color: var(--st-sched); }
 /* Preview: the Worker's page for the draft, in a sandboxed frame (editor/preview.ts). The frame
    is as wide as the device chosen (--pv-w) and scaled down (--pv-s) to fit the pane, so the

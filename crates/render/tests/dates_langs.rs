@@ -110,6 +110,7 @@ fn home(theme: &Theme, lang: &str, posts: &[&Post]) -> String {
         posts,
         older_url: None,
         newer_url: None,
+        paging: None,
     };
     theme.render(&site(), &page(lang), &body).unwrap()
 }
@@ -324,6 +325,7 @@ fn home_in(theme: &Theme, lang: &str, this_year: Option<i32>) -> String {
         posts: &[&p],
         older_url: None,
         newer_url: None,
+        paging: None,
     };
     let site = Site {
         this_year,

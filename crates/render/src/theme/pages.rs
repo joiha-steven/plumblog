@@ -1,11 +1,11 @@
 //! The page-data builders of `Theme`: what each page kind hands its template.
 
 use super::{
-    Alternate, Arc, AuthorData, Body, Calendar, CommentItem, CommentItemData, Comments,
-    CommentsData, DateStyle, EntryData, HomeData, IndexData, Json, LangLabel, LanguageLink,
-    LinkData, MissingKeys, NotFoundData, PageKind, Post, PostData, PostPage, PrimaryTagData,
-    RelatedData, RenderMissing, RenderProblems, Report, SearchData, SectionLink, Site, TagData,
-    Theme, ThemeError, Value, YearsData, archive_data, cut_words, keys, plain, ser, series_data,
+    Alternate, Arc, Body, Calendar, CommentItem, CommentItemData, Comments, CommentsData,
+    DateStyle, EntryData, IndexData, Json, LangLabel, LanguageLink, LinkData, MissingKeys,
+    NotFoundData, PageKind, Post, PostData, PostPage, PrimaryTagData, RelatedData, RenderMissing,
+    RenderProblems, Report, SearchData, SectionLink, Site, Theme, ThemeError, Value, YearsData,
+    archive_data, author_data, cut_words, home_data, keys, plain, ser, series_data, tag_data,
     toc_tree,
 };
 
@@ -84,14 +84,12 @@ impl Theme {
                 posts,
                 older_url,
                 newer_url,
-            } => plain(
-                PageKind::Home,
+                paging,
+            } => home_data(
                 site,
-                HomeData {
-                    posts: entries(posts),
-                    older_url: older_url.as_deref(),
-                    newer_url: newer_url.as_deref(),
-                },
+                entries(posts),
+                (older_url.as_deref(), newer_url.as_deref()),
+                *paging,
             ),
             Body::Post {
                 post,
@@ -104,31 +102,26 @@ impl Theme {
                 posts,
                 older_url,
                 newer_url,
-            } => plain(
-                PageKind::Tag,
+                paging,
+            } => tag_data(
                 site,
-                TagData {
-                    tag,
-                    is_section: site.sections.iter().any(|s| s.url == tag.url),
-                    posts: entries(posts),
-                    older_url: older_url.as_deref(),
-                    newer_url: newer_url.as_deref(),
-                },
+                tag,
+                entries(posts),
+                (older_url.as_deref(), newer_url.as_deref()),
+                *paging,
             ),
             Body::Author {
                 author,
                 posts,
                 older_url,
                 newer_url,
-            } => plain(
-                PageKind::Author,
+                paging,
+            } => author_data(
                 site,
-                AuthorData {
-                    author,
-                    posts: entries(posts),
-                    older_url: older_url.as_deref(),
-                    newer_url: newer_url.as_deref(),
-                },
+                author,
+                entries(posts),
+                (older_url.as_deref(), newer_url.as_deref()),
+                *paging,
             ),
             Body::Series {
                 series,
@@ -136,6 +129,7 @@ impl Theme {
                 posts,
                 prev_url,
                 next_url,
+                parts,
             } => series_data(
                 site,
                 series,
@@ -143,6 +137,7 @@ impl Theme {
                 entries(posts),
                 prev_url.as_deref(),
                 next_url.as_deref(),
+                *parts,
             ),
             Body::Archive {
                 year,
@@ -150,6 +145,7 @@ impl Theme {
                 years,
                 older_url,
                 newer_url,
+                paging,
             } => archive_data(
                 site,
                 *year,
@@ -157,6 +153,7 @@ impl Theme {
                 years,
                 older_url.as_deref(),
                 newer_url.as_deref(),
+                *paging,
             ),
             Body::TagIndex { items } => plain(PageKind::TagIndex, site, IndexData { items }),
             Body::SeriesIndex { items } => plain(PageKind::SeriesIndex, site, IndexData { items }),
@@ -374,6 +371,8 @@ impl Theme {
             id: i.id,
             author: &i.author,
             owner: i.owner,
+            initial: crate::data::initial(&i.author),
+            tone: crate::data::tone(&i.author),
             date_iso: format!("{year:04}-{month:02}-{day:02}"),
             date_display: self.date_display(lang, (year, month, day), zone),
             html: super::data::untrusted(&i.html),
@@ -450,6 +449,7 @@ impl Theme {
                 .map(|t| PrimaryTagData::of(t, sections)),
             initial: crate::data::initial(&post.title),
             versions: self.lang_labels(post, date_lang),
+            author: post.author.as_ref(),
         }
     }
 

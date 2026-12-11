@@ -146,9 +146,15 @@ test("accept_hosts that is not a list of hostnames is refused before anything is
   assert.equal(hits.length, seen);
 });
 
-test("an update with the same hosts installs with no question: active, the old version previous", async () => {
+test("an update with the same hosts installs with no question: active, the old version previous; the owner's stored options are untouched", async () => {
+  // Options live under the plugin's name and key, not its version: set at 1.0.0, read back after the update.
+  w.exec(`INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('plugin', 'lightbox', 'greeting', '"hello"', 12345)`);
+  const options = () => w.query("SELECT owner_kind, owner_id, key, value_json, updated_at FROM extension_options ORDER BY key").map((r) => ({ ...r }));
+  const before = options();
+  assert.equal(before.length, 1);
   const r = await update();
   assert.equal(r.status, 200, r.text);
+  assert.deepEqual(options(), before, "the same rows, byte for byte, after the update");
   assert.deepEqual(statuses(r.json.packages), { "1.1.0": "active", "1.0.0": "previous" });
   assert.match(w.query("SELECT plugin_packages FROM site WHERE id = 1")[0].plugin_packages, /^test\/lightbox@1\.1\.0#/);
   const log = w.query("SELECT detail FROM system_log WHERE kind = 'plugin.changed' ORDER BY id DESC LIMIT 1")[0];
@@ -200,7 +206,11 @@ test("a stopped plugin: hosts are compared with the newest installed version, an
 });
 
 test("anonymity mode: no plugin update is installed, and nothing is fetched", async () => {
-  const on = await call(w, "PUT", "/packages/plugins/active", { body: { id: ID, version: "1.4.0" } });
+  // Switching the stopped plugin to 1.4.0 by hand asks for e.example.com again (decision 2026-12-10-plugin-use-hosts).
+  const asked = await call(w, "PUT", "/packages/plugins/active", { body: { id: ID, version: "1.4.0" } });
+  assert.equal(asked.status, 409, asked.text);
+  assert.deepEqual(asked.json.hosts, ["e.example.com"]);
+  const on = await call(w, "PUT", "/packages/plugins/active", { body: { id: ID, version: "1.4.0", accept_hosts: ["e.example.com"] } });
   assert.equal(on.status, 200, on.text);
   await release("1.5.0", ["a.example.com"]);
   const anon = await call(w, "PUT", "/settings/anonymity", { body: { value: true } });

@@ -85,6 +85,7 @@ mod build {
     /// The area files, each written for every language (empty ones too: an import never 404s).
     pub const ADMIN_AREAS: &[&str] = &[
         "editor",
+        "frame",
         "langs",
         "syslog",
         "stats",
@@ -115,7 +116,6 @@ mod build {
         "admin.account.err_signout",
         "admin.account.signout",
         "admin.account.title",
-        "admin.comments.count_over",
         "admin.comments.no_permission_hint",
         "admin.comments.no_permission_title",
         "admin.editor.pub.failed",
@@ -132,6 +132,27 @@ mod build {
     /// every section loads the `settings` area. Also the `error.*` keys the admin draws, each in
     /// the area of the screen that draws it; `locale-areas.test.mjs` fails on one not listed.
     pub const AREA_KEYS: &[(&str, &str)] = &[
+        // The editor frame's text (editor/frame.ts): its own small file, so the frame's first paint reads one TCP window
+        // while the rest of `editor` loads with the editor chunk (#229).
+        ("admin.editor.back", "frame"),
+        ("admin.editor.body_placeholder", "frame"),
+        ("admin.editor.loading", "frame"),
+        ("admin.editor.mode.preview", "frame"),
+        ("admin.editor.mode.split", "frame"),
+        ("admin.editor.mode.write", "frame"),
+        ("admin.editor.modes", "frame"),
+        ("admin.editor.picture_no_alt", "frame"),
+        ("admin.editor.pub.publish", "frame"),
+        ("admin.editor.pub.restore", "frame"),
+        ("admin.editor.pub.schedule", "frame"),
+        ("admin.editor.pub.settings", "frame"),
+        ("admin.editor.pub.trashed_banner", "frame"),
+        ("admin.editor.pub.update", "frame"),
+        ("admin.editor.title_label", "frame"),
+        ("admin.editor.title_placeholder", "frame"),
+        ("admin.editor.words.one", "frame"),
+        ("admin.editor.words.other", "frame"),
+        ("admin.editor.words_none", "frame"),
         ("admin.settings.general", "settings"),
         ("admin.settings.users", "settings"),
         ("admin.settings.comments", "settings"),
@@ -404,7 +425,8 @@ mod tests {
         assert_eq!(area_of("admin.nav.posts"), None);
         assert_eq!(area_of("admin.title"), None);
         assert_eq!(area_of("admin.brand_new.x"), None);
-        assert_eq!(area_of("admin.editor.words.one"), Some("editor"));
+        assert_eq!(area_of("admin.editor.words.one"), Some("frame"));
+        assert_eq!(area_of("admin.editor.save"), Some("editor"));
         assert_eq!(area_of("admin.account.name"), Some("account"));
         assert_eq!(area_of("admin.tokens.name"), Some("account"));
         for (_, a) in AREA_PREFIXES {
@@ -476,8 +498,14 @@ mod tests {
             let f = files.iter().find(|f| f.area == Some(n)).unwrap();
             read(&f.module)
         };
-        let (m, fb) = area("editor");
+        let (m, fb) = area("frame");
         assert_eq!(m.keys().collect::<Vec<_>>(), ["admin.editor.words.other"]);
+        assert!(
+            fb.is_empty(),
+            "the language has the plural: no English forms"
+        );
+        let (m, fb) = area("editor");
+        assert!(m.is_empty());
         assert_eq!(fb.keys().collect::<Vec<_>>(), ["admin.editor.save"]);
         let (m, fb) = area("account");
         assert!(m.is_empty());

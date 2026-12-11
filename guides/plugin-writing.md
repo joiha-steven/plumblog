@@ -41,7 +41,7 @@ pages get no bytes.
   target; decoration is `aria-hidden`.
 - CSS is inlined into every page while on: a few hundred bytes. JS is a deferred, dependency-free
   file in `assets/` that does nothing when its element is missing, or a tiny inline script in
-  the partial (under 1 KB gzip, no `{{`). Off means zero bytes.
+  the partial (under 1 KB gzip, no `{{`), declared as `[capabilities] inline_scripts = N` (check refuses more). Off means zero bytes.
 
 **Locales.** `locales/en.toml` holds the UI text, option labels and help (`backticks` show as code), and `[meta]`
 `description = "one line"`, which the admin shows. Other languages repeat the keys; a missing
