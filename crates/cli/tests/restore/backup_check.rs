@@ -180,9 +180,102 @@ fn a_failed_import_still_deletes_the_scratch_database() {
     fake.state().import_error = Some("boom".into());
     let r = check_run(&fake, &dir, RUN);
     assert_eq!(code(&r), Code::BackupCheckImport, "{}", r.out);
-    assert!(message(&r).contains("boom"), "{}", message(&r));
+    let m = message(&r);
+    assert!(m.contains("boom"), "{m}");
+    // restore's advice is about a live site and a database that still exists.
+    for words in [
+        "reset-credentials",
+        "undo",
+        "wrangler d1 delete",
+        "rollback",
+    ] {
+        assert!(!m.contains(words), "{words}: {m}");
+    }
     assert!(r.out.contains("Deleted the scratch database"), "{}", r.out);
     assert_eq!(databases(&fake), before);
+    live_untouched(&r, &dir);
+}
+
+#[test]
+fn an_import_that_never_finishes_never_points_at_the_live_site() {
+    let (fake, dir, _) = site_with_run();
+    let before = databases(&fake);
+    fake.state().import_polls = usize::MAX;
+    let r = check_run(&fake, &dir, RUN);
+    assert_eq!(code(&r), Code::BackupCheckImport, "{}", r.out);
+    let m = message(&r);
+    assert!(m.contains("blog backup check"), "{m}");
+    for words in [
+        "reset-credentials",
+        "undo",
+        "wrangler d1 delete",
+        "rollback",
+    ] {
+        assert!(!m.contains(words), "{words}: {m}");
+    }
+    assert!(!r.out.contains("reset-credentials"), "{}", r.out);
+    assert!(r.out.contains("Deleted the scratch database"), "{}", r.out);
+    assert_eq!(databases(&fake), before);
+    live_untouched(&r, &dir);
+}
+
+fn add_database(fake: &Fake, name: &str) {
+    fake.state()
+        .d1
+        .push(serde_json::json!({"uuid": format!("id-{name}"), "name": name}));
+}
+
+#[test]
+fn scratch_databases_an_earlier_check_left_are_deleted_first_and_only_those() {
+    let (fake, dir, _) = site_with_run();
+    add_database(&fake, "plumblog-check-20261101t030000z");
+    add_database(&fake, "plumblog-check-20261108t030000z");
+    // Not made by this command: kept.
+    add_database(&fake, "plumblog-check-notes");
+    add_database(&fake, "plumblog-checkpoint");
+    add_database(&fake, "my-plumblog-check-20261101t030000z");
+    let before = databases(&fake);
+    let r = check_run(&fake, &dir, RUN);
+    assert!(r.result.is_ok(), "{}\n{:?}", r.out, r.result.as_ref().err());
+    assert!(r.out.contains("left 2 scratch database"), "{}", r.out);
+    let after = databases(&fake);
+    assert_eq!(after.len(), before.len() - 2, "{after:?}");
+    for kept in ["plumblog-check-notes", "plumblog-checkpoint"] {
+        assert!(
+            after.iter().any(|n| n.contains(kept)),
+            "{kept} in {after:?}"
+        );
+    }
+    live_untouched(&r, &dir);
+}
+
+#[test]
+fn a_leftover_that_cannot_be_deleted_is_shown_and_the_check_goes_on() {
+    let (fake, dir, _) = site_with_run();
+    add_database(&fake, "plumblog-check-20261101t030000z");
+    // The first delete (the leftover) fails; the check's own scratch database goes after.
+    fake.fail_on("DELETE /accounts", Failure::Status(500));
+    let r = check_run(&fake, &dir, RUN);
+    assert!(r.out.contains("restores cleanly"), "{}", r.out);
+    assert!(
+        r.out.contains("plumblog-check-20261101t030000z") && r.out.contains("wrangler d1 delete"),
+        "{}",
+        r.out
+    );
+}
+
+#[test]
+fn a_lost_reply_to_the_create_says_a_scratch_database_may_exist_and_the_next_run_removes_it() {
+    let (fake, dir, _) = site_with_run();
+    fake.fail_on("POST /accounts", Failure::Drop);
+    let r = check_run(&fake, &dir, RUN);
+    assert_eq!(code(&r), Code::BackupCheckCreateUncertain, "{}", r.out);
+    let m = message(&r);
+    assert!(
+        m.contains("plumblog-check-") && m.contains("next `blog backup check`"),
+        "{m}"
+    );
+    assert!(!m.contains("reset-credentials"), "{m}");
     live_untouched(&r, &dir);
 }
 
@@ -212,12 +305,17 @@ fn a_login_that_may_not_make_a_database_is_told_plainly_and_nothing_is_left() {
     let r = check_run(&fake, &dir, RUN);
     assert!(r.result.is_err(), "{}", r.out);
     assert!(!r.out.contains("restores cleanly"), "{}", r.out);
-    assert!(!message(&r).is_empty());
-    assert_eq!(databases(&fake), before, "no scratch database was made");
+    let m = message(&r);
+    assert!(
+        m.contains("D1") && m.contains("Edit"),
+        "names the missing D1 Edit permission: {m}"
+    );
+    assert!(made(&r), "the failing call is the database create");
     assert!(
         !r.sent.iter().any(|r| r.method == "DELETE"),
         "nothing to delete when none was made"
     );
+    assert_eq!(databases(&fake), before, "no scratch database was made");
     live_untouched(&r, &dir);
 }
 

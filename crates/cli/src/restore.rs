@@ -19,6 +19,7 @@ use reset::{CREDENTIAL_RESET, import_reset_counts, reset_credentials_in};
 pub use reset::{credential_reset_statements, import_reset_sql};
 pub use sealed::KEY_ENV;
 pub mod site_backup;
+mod stopped;
 
 use crate::backup::md5_hex;
 use crate::bundle::Bundle;
@@ -39,6 +40,7 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
+use stopped::{Stopped, import_failed, stopped, uncertain};
 
 /// How long the import may take before `blog` stops watching it (wrangler polls forever).
 const IMPORT_BUDGET: Duration = Duration::from_mins(30);
@@ -639,35 +641,12 @@ fn upload(url: &str, body: &[u8], local: bool) -> Result<Option<String>, UploadF
         .map(|v| v.trim().trim_matches('"').to_string()))
 }
 
-/// How an import step ended badly; `outcome` goes to the record.
-pub(crate) struct Stopped {
-    outcome: &'static str,
-    pub(crate) failure: Failure,
-}
-
-fn stopped(outcome: &'static str, failure: Failure) -> Stopped {
-    Stopped { outcome, failure }
-}
-
 /// Upload and import `sql`; returns the final reply. Each failure says whether the database
 /// may have changed.
 fn import_call(site: &Site, body: Value) -> Call {
     Call::new(Endpoint::D1Import)
         .param("database_id", site.db_id.clone())
         .json(body)
-}
-
-/// The import may have run: the owner checks the site and has the undo command.
-fn uncertain(run: &Run, undo: &str, detail: String) -> Stopped {
-    stopped(
-        "import_uncertain",
-        fail(
-            run,
-            Code::RestoreImportUncertain,
-            key!("cli.error.restore_import_uncertain"),
-            &[("detail", detail), ("undo", undo.to_string())],
-        ),
-    )
 }
 
 pub(crate) fn import(
@@ -758,15 +737,7 @@ fn poll(
         if reply.get("success").and_then(Value::as_bool) == Some(false)
             || str_at(&reply, "status") == Some("error")
         {
-            return Err(stopped(
-                "import_failed",
-                fail(
-                    run,
-                    Code::RestoreImportFailed,
-                    key!("cli.error.restore_import_failed"),
-                    &[("detail", words()), ("undo", undo.to_string())],
-                ),
-            ));
+            return Err(import_failed(run, undo, words()));
         }
         if str_at(&reply, "status") == Some("complete") {
             return Ok(reply);

@@ -745,6 +745,8 @@ problem_missing = "thiếu {table}"
 problem_rows = "{table} có {got} dòng, bản sao ghi {want}"
 problem_fk = "{n} dòng trỏ tới dòng không tồn tại (dòng đầu: {first})"
 problem_integrity = "kiểm tra toàn vẹn của SQLite báo: {detail}"
+leftover_found = "Lần kiểm tra trước để sót {n} cơ sở dữ liệu tạm ({names}); xoá chúng trước."
+problem_uncounted = "không đếm được {table}"
 
 [cli.owner]
 cost_mismatch = "trang kéo giãn mật khẩu {theirs} lần còn blog này {ours} lần, nên một trong hai đã cũ (`blog deploy` hoặc `blog update`)"
@@ -1246,6 +1248,8 @@ restore_import_failed = "Cloudflare không nạp được tệp: {detail}. Khi n
 backup_check_differs = "Bản sao lưu hằng tuần ngày {date} ({run}) không khôi phục sạch: {problems}. Hãy kiểm tra một lần chạy cũ hơn bằng `blog backup check <run>` và tạo bản sao mới bằng `blog backup`."
 backup_check_import = "Không nạp được bản sao lưu hằng tuần {run} vào cơ sở dữ liệu tạm, nên không thể tin nó: {detail} Trang thật không bị đụng tới."
 backup_check_leftover = "Không xoá được cơ sở dữ liệu tạm {name}: {reason}. Hãy tự xoá (nó chỉ chiếm chỗ): `npx wrangler d1 delete {name}`, hoặc trong bảng điều khiển Cloudflare, mục Storage & databases > D1."
+backup_check_import_uncertain = "Bản sao lưu hằng tuần {run} đã được gửi vào cơ sở dữ liệu tạm, nhưng blog không thấy việc nạp kết thúc: {detail}. Nên lần kiểm tra này chưa có kết quả: chạy lại `blog backup check {run}`. Trang thật không bị đụng tới."
+backup_check_create_uncertain = "Blog không biết cơ sở dữ liệu tạm {name} đã được tạo chưa: {detail}. Nếu có thì nó chỉ chiếm chỗ, và lần `blog backup check` sau sẽ xoá nó. Trang thật không bị đụng tới."
 restore_count_mismatch = "Đã nạp xong nhưng cơ sở dữ liệu có ít dòng hơn trong tệp (bảng, số dòng trong tệp -> số dòng hiện có: {tables}). Các bản cập nhật cơ sở dữ liệu và phiên bản bộ nhớ đệm vẫn đã được đưa lên mới nhất. Hãy huỷ lần khôi phục bằng `{undo}` rồi kiểm tra lại tệp."
 restore_import_uncertain = "Đã gửi lệnh nạp nhưng blog không thấy được lúc nó xong: {detail}. Có thể tệp đã được nạp. Đừng chạy lại lệnh khôi phục khi chưa kiểm tra: xem trang trước, nếu sai thì huỷ bằng `{undo}`. Nếu không huỷ, hãy chạy ngay `blog restore --reset-credentials --yes` để phiên đăng nhập và token API từ bản sao lưu không dùng được nữa; lệnh này an toàn kể cả khi tệp chưa được nạp (mọi người chỉ phải đăng nhập lại)."
 restore_credentials_not_reset = "Đã khôi phục cơ sở dữ liệu, nhưng việc huỷ thông tin đăng nhập bị lỗi ({detail}): phiên đăng nhập, token API, lời mời và mã từ bản sao lưu vẫn dùng được, kể cả những cái đã bị thu hồi sau đó. Hãy chạy `{command}` ngay (chạy lại nhiều lần vẫn an toàn), hoặc huỷ lần khôi phục bằng `{undo}`."

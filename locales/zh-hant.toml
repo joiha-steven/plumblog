@@ -758,6 +758,8 @@ problem_missing = "缺少 {table}"
 problem_rows = "{table} 有 {got} 列，備份記錄為 {want} 列"
 problem_fk = "{n} 列指向不存在的列（第一處：{first}）"
 problem_integrity = "SQLite 完整性檢查顯示：{detail}"
+leftover_found = "上一次檢查留下了 {n} 個暫時資料庫（{names}），先刪除它們。"
+problem_uncounted = "無法統計 {table} 的列數"
 
 [cli.owner]
 cost_mismatch = "網站把密碼延展 {theirs} 次，而這個 blog 是 {ours} 次，兩者之一版本較舊（`blog deploy` 或 `blog update`）"
@@ -1264,6 +1266,8 @@ restore_import_failed = "Cloudflare 無法匯入這個檔案：{detail}。D1 會
 backup_check_differs = "{date} 的每週備份（{run}）無法順利還原：{problems}。請用 `blog backup check <run>` 檢查更早的一份，並用 `blog backup` 重新做一份。"
 backup_check_import = "每週備份 {run} 無法載入暫時資料庫，因此不可信：{detail} 線上網站未受影響。"
 backup_check_leftover = "無法刪除暫時資料庫 {name}：{reason}。請自行刪除（它只佔空間）：`npx wrangler d1 delete {name}`，或在 Cloudflare 控制台的 Storage & databases > D1 中刪除。"
+backup_check_import_uncertain = "每週備份 {run} 已傳送到暫時資料庫，但 blog 沒能看到載入完成：{detail}。所以這次檢查沒有結論：請再執行一次 `blog backup check {run}`。線上網站未受影響。"
+backup_check_create_uncertain = "blog 無法確定暫時資料庫 {name} 是否已建立：{detail}。即使存在也只佔用空間，下一次 `blog backup check` 會刪除它。線上網站未受影響。"
 restore_count_mismatch = "匯入已完成，但資料庫的列數少於檔案中的列數（資料表、檔案中的列數 -> 目前的列數：{tables}）。遷移與快取版本仍已更新。請用 `{undo}` 復原這次還原，再檢查檔案。"
 restore_import_uncertain = "匯入已送出，但 blog 看不到它是否完成：{detail}。它可能已經套用。請不要貿然再次執行還原：先檢查網站，如果有問題，請用 `{undo}` 復原。除非你要復原，否則請立即執行 `blog restore --reset-credentials --yes`，讓備份中的工作階段與 API 權杖失效；即使匯入從未執行，這樣做也是安全的（所有人都會重新登入）。"
 restore_credentials_not_reset = "資料庫已還原，但重設其憑證失敗（{detail}）：備份中的工作階段、API 權杖、邀請與代碼仍然有效，連之後已撤銷的也一樣。請立即執行 `{command}`（重複執行是安全的），或用 `{undo}` 復原這次還原。"

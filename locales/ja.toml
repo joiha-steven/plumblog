@@ -758,6 +758,8 @@ problem_missing = "{table} がありません"
 problem_rows = "{table} は {got} 行で、バックアップの記載は {want} 行です"
 problem_fk = "{n} 行が存在しない行を指しています（最初：{first}）"
 problem_integrity = "SQLiteの整合性チェックの結果：{detail}"
+leftover_found = "前回のチェックが一時データベースを {n} 件残していました（{names}）。先に削除します。"
+problem_uncounted = "{table} の行数を数えられませんでした"
 
 [cli.owner]
 cost_mismatch = "サイトはパスワードを{theirs}回、このblogは{ours}回ストレッチします。どちらかが古い版です（`blog deploy` または `blog update`）"
@@ -1264,6 +1266,8 @@ restore_import_failed = "Cloudflareがファイルをインポートできませ
 backup_check_differs = "{date} の週次バックアップ（{run}）は問題なく復元できません：{problems}。`blog backup check <run>` でより古い実行を確認し、`blog backup` で新しいコピーを取ってください。"
 backup_check_import = "週次バックアップ {run} を一時データベースに読み込めなかったため、信頼できません：{detail} 本番サイトには触れていません。"
 backup_check_leftover = "一時データベース {name} を削除できませんでした：{reason}。ご自身で削除してください（容量を使うだけです）：`npx wrangler d1 delete {name}`、またはCloudflareダッシュボードの Storage & databases > D1。"
+backup_check_import_uncertain = "週次バックアップ {run} を一時データベースに送りましたが、読み込みの完了を確認できませんでした：{detail}。そのためチェックの結果は出ていません。`blog backup check {run}` をもう一度実行してください。本番サイトには触れていません。"
+backup_check_create_uncertain = "一時データベース {name} が作られたかどうか分かりませんでした：{detail}。あっても容量を使うだけで、次の `blog backup check` が削除します。本番サイトには触れていません。"
 restore_count_mismatch = "インポートは完了しましたが、データベースの行数がファイルより少なくなっています（テーブル、ファイル内の行数->現在の行数：{tables}）。マイグレーションとキャッシュのバージョンは、最新の状態に更新されています。`{undo}`で復元を取り消してから、ファイルを確認してください。"
 restore_import_uncertain = "インポートは送信されましたが、blogは完了を確認できませんでした：{detail}。すでに反映されている可能性があります。確認せずに復元を繰り返さないでください。サイトを確認し、問題があれば`{undo}`で取り消してください。取り消さない場合は、今すぐ`blog restore --reset-credentials --yes`を実行して、バックアップのセッションとAPIトークンを使えなくしてください。インポートが実行されていなくても安全です（全員がもう一度ログインします）。"
 restore_credentials_not_reset = "データベースは復元されましたが、認証情報のリセットに失敗しました（{detail}）。バックアップのセッション、APIトークン、招待、コードは、その後に失効させたものも含めて、まだ使えます。今すぐ`{command}`を実行するか（繰り返しても安全です）、`{undo}`で復元を取り消してください。"

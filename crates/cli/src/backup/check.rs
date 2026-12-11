@@ -1,8 +1,10 @@
 //! `blog backup check [<run>]`: proves the newest weekly copy restores, with the owner's own
 //! Cloudflare login. The run is read and checked exactly as `blog restore --from-site-backup`
 //! does, loaded into a scratch D1 database made for this check, compared with the manifest's
-//! row counts, and the scratch database is deleted again, whatever happened. The live
-//! database and the live site are never read or written; nothing is saved to disk.
+//! row counts, and the scratch database is deleted again when the check ends, passed or
+//! failed. A check cut short (Ctrl-C, a lost reply to the create) can leave one behind; the
+//! next check lists `plumblog-check-*` databases first and deletes them. The live database
+//! and the live site are never read or written; nothing is saved to disk.
 
 use crate::cloudflare::{ApiError, Call, Client, Endpoint};
 use crate::d1::Database;
@@ -23,15 +25,39 @@ const CHUNK: usize = 50;
 /// Rows of a failed check named in the verdict.
 const SHOWN: usize = 3;
 
+/// Name of a scratch database is this and the UTC time, lower case.
+const PREFIX: &str = "plumblog-check-";
+
 #[derive(Deserialize)]
 struct Created {
     uuid: String,
+}
+
+#[derive(Deserialize)]
+struct Listed {
+    uuid: String,
+    name: String,
+}
+
+/// A database this command made: the prefix and `yyyymmddThhmmssz` in lower case, nothing
+/// else, so no database of the owner's own is ever taken for one.
+fn is_scratch(name: &str) -> bool {
+    name.strip_prefix(PREFIX).is_some_and(|rest| {
+        let b = rest.as_bytes();
+        b.len() == 16
+            && b.iter().enumerate().all(|(i, c)| match i {
+                8 => *c == b't',
+                15 => *c == b'z',
+                _ => c.is_ascii_digit(),
+            })
+    })
 }
 
 /// What the scratch database holds that the manifest does not say.
 #[derive(Debug, PartialEq)]
 enum Diff {
     Missing(String),
+    Uncounted(String),
     Rows { table: String, got: u64, want: u64 },
 }
 
@@ -40,13 +66,17 @@ enum Diff {
 /// orphans, spec #658) with `table want -> got`.
 fn compare(
     want: &BTreeMap<String, u64>,
-    got: &BTreeMap<String, u64>,
+    got: &BTreeMap<String, Option<u64>>,
     reconciled: &[String],
 ) -> (Vec<Diff>, Vec<String>) {
     let (mut diffs, mut short) = (Vec::new(), Vec::new());
     for (table, &want) in want {
         let Some(&got) = got.get(table) else {
             diffs.push(Diff::Missing(table.clone()));
+            continue;
+        };
+        let Some(got) = got else {
+            diffs.push(Diff::Uncounted(table.clone()));
             continue;
         };
         if got == want {
@@ -86,7 +116,7 @@ fn pragma(
 fn counted(
     db: &Database,
     names: impl Iterator<Item = String>,
-) -> Result<BTreeMap<String, u64>, ApiError> {
+) -> Result<BTreeMap<String, Option<u64>>, ApiError> {
     let present: BTreeSet<String> = db
         .rows("SELECT name FROM sqlite_master WHERE type = 'table'", &[])?
         .iter()
@@ -104,7 +134,7 @@ fn counted(
         let row = rows.first().cloned().unwrap_or_default();
         for (i, t) in chunk.iter().enumerate() {
             let n = row.get(&format!("c{i}")).and_then(Value::as_u64);
-            got.insert(t.clone(), n.unwrap_or(u64::MAX));
+            got.insert(t.clone(), n);
         }
     }
     Ok(got)
@@ -170,14 +200,21 @@ fn verify(
         turnstile: site.turnstile,
         domain: site.domain.clone(),
     };
-    // Its "undo" line: a failed import leaves only the scratch database to remove.
-    let undo = format!("npx wrangler d1 delete {}", scratch.1);
-    restore::import(run, &target, clock, bytes, &undo).map_err(|s| {
+    // restore's own "undo" and "reset credentials" advice is about a live site: the failure
+    // is told in this command's words from its `detail`, and the undo is never shown.
+    restore::import(run, &target, clock, bytes, "").map_err(|s| {
+        let uncertain = s.failure.code == Code::RestoreImportUncertain;
+        let detail = s.detail.unwrap_or(s.failure.message);
+        let k = if uncertain {
+            key!("cli.error.backup_check_import_uncertain")
+        } else {
+            key!("cli.error.backup_check_import")
+        };
         Failure::new(
             Code::BackupCheckImport,
             run.cx.text,
-            key!("cli.error.backup_check_import"),
-            &[("run", id.to_string()), ("detail", s.failure.message)],
+            k,
+            &[("run", id.to_string()), ("detail", detail)],
         )
     })?;
     let db = Database::new(run.client, scratch.0);
@@ -189,6 +226,10 @@ fn verify(
         .map(|d| match d {
             Diff::Missing(t) => run.t(
                 key!("cli.backup_check.problem_missing"),
+                &[("table", t.clone())],
+            ),
+            Diff::Uncounted(t) => run.t(
+                key!("cli.backup_check.problem_uncounted"),
                 &[("table", t.clone())],
             ),
             Diff::Rows { table, got, want } => run.t(
@@ -255,6 +296,36 @@ fn delete(run: &mut Run, id: &str, name: &str) -> Result<(), Failure> {
     }
 }
 
+/// Deletes the scratch databases an earlier check left (cut short, or a lost create reply),
+/// and says so. One that cannot be deleted is shown and does not stop this check.
+fn clear_leftovers(run: &mut Run, site: &Site) -> Result<(), Failure> {
+    let all: Vec<Listed> = run
+        .client
+        .call_all_as(&Call::new(Endpoint::D1List), 100, None)
+        .map_err(|e| run.api(&e))?;
+    let left: Vec<&Listed> = all
+        .iter()
+        .filter(|d| is_scratch(&d.name) && d.name != site.db_name)
+        .collect();
+    if left.is_empty() {
+        return Ok(());
+    }
+    let names: Vec<String> = left.iter().map(|d| d.name.clone()).collect();
+    run.line(
+        key!("cli.backup_check.leftover_found"),
+        &[
+            ("n", left.len().to_string()),
+            ("names", printable(&names.join(", "))),
+        ],
+    );
+    for d in left {
+        if let Err(f) = delete(run, &d.uuid, &d.name) {
+            run.raw(&f.message);
+        }
+    }
+    Ok(())
+}
+
 /// The owner's private key for an encrypted copy, as `blog restore` takes it: the file given
 /// (`--key-file`), else the key itself from the environment. Held in memory, never saved.
 #[derive(Default)]
@@ -291,6 +362,7 @@ pub fn run(
         state: st,
         secrets: Vec::new(),
     };
+    clear_leftovers(&mut run, &site)?;
     let (id, manifest, bytes) = site_backup::download(
         &mut run,
         &site,
@@ -302,10 +374,24 @@ pub fn run(
         },
     )?;
     // D1 names are lower case.
-    let name = format!("plumblog-check-{}", utc(cx.now_ms).1.to_ascii_lowercase());
+    let name = format!("{PREFIX}{}", utc(cx.now_ms).1.to_ascii_lowercase());
     let made: Created = client
         .call_as(&Call::new(Endpoint::D1Create).json(json!({ "name": name })))
-        .map_err(|e| run.api(&e))?;
+        .map_err(|e| {
+            if e.code() == Code::NetworkWriteUncertain {
+                // The reply was lost: it may exist, and its id is unknown. The next run lists and deletes it.
+                return Failure::new(
+                    Code::BackupCheckCreateUncertain,
+                    cx.text,
+                    key!("cli.error.backup_check_create_uncertain"),
+                    &[
+                        ("name", name.clone()),
+                        ("detail", printable(&e.message(cx.text))),
+                    ],
+                );
+            }
+            run.api(&e)
+        })?;
     run.line(key!("cli.backup_check.scratch"), &[("name", name.clone())]);
     let verdict = verify(
         &mut run,
@@ -337,7 +423,10 @@ mod tests {
     #[test]
     fn shortfall_counts_only_where_the_cleanup_may_remove_rows() {
         let want = m(&[("a", 3), ("b", 2), ("c", 1), ("d", 4)]);
-        let got = m(&[("a", 3), ("b", 1), ("c", 2)]);
+        let got = m(&[("a", 3), ("b", 1), ("c", 2)])
+            .into_iter()
+            .map(|(t, n)| (t, Some(n)))
+            .collect();
         let (diffs, short) = compare(&want, &got, &["b".to_string(), "c".to_string()]);
         assert_eq!(short, ["b 2 -> 1"]);
         assert_eq!(
@@ -351,6 +440,27 @@ mod tests {
                 Diff::Missing("d".into())
             ]
         );
+    }
+
+    #[test]
+    fn a_count_that_could_not_be_read_is_not_a_number() {
+        let want = m(&[("a", 3)]);
+        let got = BTreeMap::from([("a".to_string(), None)]);
+        assert_eq!(compare(&want, &got, &[]).0, [Diff::Uncounted("a".into())]);
+    }
+
+    #[test]
+    fn only_names_this_command_makes_are_scratch_databases() {
+        assert!(is_scratch("plumblog-check-20261206t030000z"));
+        for no in [
+            "plumblog-check-",
+            "plumblog-check-Notes",
+            "plumblog-check-a-b",
+            "x-plumblog-check-1",
+            "plumblog",
+        ] {
+            assert!(!is_scratch(no), "{no}");
+        }
     }
 
     #[test]

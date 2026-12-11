@@ -758,6 +758,8 @@ problem_missing = "缺少 {table}"
 problem_rows = "{table} 有 {got} 行，备份记录为 {want} 行"
 problem_fk = "{n} 行指向不存在的行（第一处：{first}）"
 problem_integrity = "SQLite 完整性检查显示：{detail}"
+leftover_found = "上一次检查留下了 {n} 个临时数据库（{names}），先删除它们。"
+problem_uncounted = "无法统计 {table} 的行数"
 
 [cli.owner]
 cost_mismatch = "站点把密码拉伸 {theirs} 次，而这个 blog 为 {ours} 次，两者之一版本较旧（`blog deploy` 或 `blog update`）"
@@ -1264,6 +1266,8 @@ restore_import_failed = "Cloudflare 无法导入这个文件：{detail}。D1 会
 backup_check_differs = "{date} 的每周备份（{run}）无法顺利恢复：{problems}。请用 `blog backup check <run>` 检查更早的一份，并用 `blog backup` 新做一份。"
 backup_check_import = "每周备份 {run} 无法载入临时数据库，因此不可信：{detail} 线上站点未受影响。"
 backup_check_leftover = "无法删除临时数据库 {name}：{reason}。请自行删除（它只占空间）：`npx wrangler d1 delete {name}`，或在 Cloudflare 控制台的 Storage & databases > D1 中删除。"
+backup_check_import_uncertain = "每周备份 {run} 已发送到临时数据库，但 blog 没能看到载入完成：{detail}。所以这次检查没有结论：请再运行一次 `blog backup check {run}`。线上站点未受影响。"
+backup_check_create_uncertain = "blog 无法确定临时数据库 {name} 是否已创建：{detail}。即使存在也只占用空间，下一次 `blog backup check` 会删除它。线上站点未受影响。"
 restore_count_mismatch = "导入已完成，但数据库中的行数比文件里的少（表，文件中的行数 -> 现在的行数：{tables}）。迁移和缓存版本仍已更新到最新。请用 `{undo}` 撤销这次恢复，然后检查文件。"
 restore_import_uncertain = "导入已发出，但 blog 没能看到它完成：{detail}。它可能已经生效。请不要盲目再次运行恢复：先检查站点，如有问题，请用 `{undo}` 撤销。除非你撤销了它，否则请现在运行 `blog restore --reset-credentials --yes`，让备份中的会话和 API 令牌失效；即使导入从未运行也很安全（所有人需要重新登录）。"
 restore_credentials_not_reset = "数据库已恢复，但重置其凭据失败（{detail}）：备份中的会话、API 令牌、邀请和代码仍然有效，包括之后已吊销的。请现在运行 `{command}`（可重复运行），或用 `{undo}` 撤销这次恢复。"
