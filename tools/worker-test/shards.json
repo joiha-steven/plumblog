@@ -110,11 +110,12 @@
   "multilang-switch.test.mjs": 30.3,
   "option-was.test.mjs": 12.0,
   "options.test.mjs": 22.5,
-  "package-update-revert.test.mjs": 12,
-  "package-use-hosts.test.mjs": 12,
-  "package-update-plugin.test.mjs": 12,
+  "package-auto-update.test.mjs": 30,
   "package-update-install.test.mjs": 20.9,
+  "package-update-plugin.test.mjs": 12,
+  "package-update-revert.test.mjs": 12,
   "package-updates.test.mjs": 63.1,
+  "package-use-hosts.test.mjs": 12,
   "packages-js.test.mjs": 0.2,
   "packages-plugin.test.mjs": 29.6,
   "packages-remove.test.mjs": 28.3,
@@ -260,7 +261,8 @@
    "stretch.test.mjs",
    "subreq-guard.test.mjs",
    "subreq.test.mjs",
-   "this-year.test.mjs"
+   "this-year.test.mjs",
+   "package-auto-update.test.mjs"
   ],
   "5": [
    "admin-media-empty.test.mjs",

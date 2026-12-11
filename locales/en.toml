@@ -2267,6 +2267,11 @@ update_hosts_hint = "This update talks to outside sites the version you have now
 update_hosts_yes = "Allow and update"
 use_hosts_hint = "This version talks to outside sites the version you use now doesn't. Once it's in use, your blog's pages load from them and send data to them, while you're signed in too. Only switch if you trust them."
 use_hosts_yes = "Allow and use"
+auto_label = "Update patch versions automatically"
+auto_hint = "Installs small fixes (only the last number, like 1.2.3 to 1.2.4) by itself, once a day, when they come from the same author and add no new outside sites. Bigger updates wait for your click. If your site stops rendering, the old version comes back. Every step is in the system log."
+auto_on_toast = "{id} will now install small fixes by itself."
+auto_off_toast = "{id} will only update when you click."
+auto_err = "Couldn't save this. Check your connection and try again."
 [admin.status]
 draft = "Draft"
 scheduled = "Scheduled"

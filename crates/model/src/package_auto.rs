@@ -1,0 +1,125 @@
+//! Per-package automatic updates (decision 2026-12-11-package-auto-update): the owner's switch
+//! per installed theme or plugin, and the one version rule that lets an update install without a
+//! click. No I/O.
+
+use crate::package::{PackageId, Version};
+use crate::package_store::PackageKind;
+
+/// Setting: the packages the owner switched automatic updates on for, a JSON array of
+/// `"theme:<id>"` / `"plugin:<id>"` strings (at most [`MAX`]). No row, or `[]`, is off for all.
+pub const SETTING: &str = "package_auto_update";
+/// The most packages the switch can hold.
+pub const MAX: usize = 64;
+
+/// The entry for a package: `theme:<author>/<name>` or `plugin:<author>/<name>`.
+#[must_use]
+pub fn entry(kind: PackageKind, id: &str) -> String {
+    format!("{}:{id}", kind.as_str())
+}
+
+/// The entries of a stored value, sorted and once each; `None` when it is not a JSON array of at
+/// most [`MAX`] well-formed entries (the value is then refused on write and reads as off).
+#[must_use]
+pub fn parse(value: &str) -> Option<Vec<String>> {
+    // Entries hold only lowercase letters, digits, `-`, `/` and `:`, so a JSON array of them
+    // needs no escape handling: anything with a backslash is refused.
+    let inner = value.trim().strip_prefix('[')?.strip_suffix(']')?.trim();
+    let mut list: Vec<String> = Vec::new();
+    if !inner.is_empty() {
+        for part in inner.split(',') {
+            let e = part.trim().strip_prefix('"')?.strip_suffix('"')?;
+            if !well_formed(e) {
+                return None;
+            }
+            list.push(e.to_owned());
+        }
+    }
+    if list.len() > MAX {
+        return None;
+    }
+    list.sort();
+    list.dedup();
+    Some(list)
+}
+
+fn well_formed(e: &str) -> bool {
+    let Some((kind, id)) = e.split_once(':') else {
+        return false;
+    };
+    PackageKind::parse(kind).is_some() && PackageId::parse(id).is_ok()
+}
+
+/// Whether the stored value switches automatic updates on for `kind` and `id`.
+#[must_use]
+pub fn is_on(value: Option<&str>, kind: PackageKind, id: &str) -> bool {
+    value
+        .and_then(parse)
+        .is_some_and(|l| l.contains(&entry(kind, id)))
+}
+
+/// The one rule that lets an update install by itself: a release of the same major and minor
+/// version, newer in patch, and not a pre-release. Anything else is a manual update.
+#[must_use]
+pub fn patch_only(installed: &Version, offered: &Version) -> bool {
+    offered.pre.is_empty()
+        && offered.major == installed.major
+        && offered.minor == installed.minor
+        && offered.patch > installed.patch
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(s: &str) -> Version {
+        Version::parse(s).unwrap()
+    }
+
+    #[test]
+    fn only_a_newer_patch_of_the_same_minor_is_automatic() {
+        assert!(patch_only(&v("1.2.3"), &v("1.2.4")));
+        assert!(patch_only(&v("1.2.3"), &v("1.2.9")));
+        // Build metadata does not make a pre-release: 1.2.4+build is a patch.
+        assert!(patch_only(&v("1.2.3"), &v("1.2.4+build.7")));
+        for (from, to) in [
+            ("1.2.3", "1.3.0"),
+            ("1.2.3", "2.0.0"),
+            ("1.2.3", "1.2.3"),
+            ("1.2.3", "1.2.2"),
+            ("1.2.3", "1.2.4-beta.1"),
+            ("1.2.3", "1.1.9"),
+        ] {
+            assert!(!patch_only(&v(from), &v(to)), "{from} -> {to}");
+        }
+    }
+
+    #[test]
+    fn the_switch_is_a_list_of_known_entries() {
+        let on = r#"["plugin:a/b","theme:c/d","theme:c/d"]"#;
+        assert_eq!(parse(on).unwrap().len(), 2);
+        assert!(is_on(Some(on), PackageKind::Theme, "c/d"));
+        assert!(!is_on(Some(on), PackageKind::Theme, "a/b"));
+        assert!(!is_on(None, PackageKind::Theme, "c/d"));
+        assert_eq!(parse("[]").unwrap().len(), 0);
+        for bad in [
+            "true",
+            "{}",
+            r#"["nokind"]"#,
+            r#"["skin:a/b"]"#,
+            r#"["theme:A/B"]"#,
+            "[1]",
+            r#"["theme:a/b\u0021"]"#,
+        ] {
+            assert!(parse(bad).is_none(), "{bad}");
+            assert!(!is_on(Some(bad), PackageKind::Theme, "a/b"));
+        }
+        let many = format!(
+            "[{}]",
+            (0..=MAX)
+                .map(|i| format!("\"theme:a/b{i}\""))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        assert!(parse(&many).is_none());
+    }
+}

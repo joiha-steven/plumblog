@@ -2264,6 +2264,11 @@ update_hosts_hint = "Esta actualización se conecta a sitios externos que tu ver
 update_hosts_yes = "Permitir y actualizar"
 use_hosts_hint = "Esta versión se conecta a sitios externos que la versión que usas ahora no usa. Cuando esté en uso, las páginas de tu blog cargarán contenido de ellos y les enviarán datos, también mientras tienes la sesión iniciada. Cambia solo si confías en ellos."
 use_hosts_yes = "Permitir y usar"
+auto_label = "Actualizar versiones de parche automáticamente"
+auto_hint = "Instala por sí solo las correcciones pequeñas (solo cambia el último número, como de 1.2.3 a 1.2.4), una vez al día, cuando vienen del mismo autor y no añaden sitios externos nuevos. Las actualizaciones mayores esperan a que las pulses. Si tu sitio deja de mostrarse, vuelve la versión anterior. Cada paso queda en el registro del sistema."
+auto_on_toast = "{id} instalará las correcciones pequeñas por sí solo."
+auto_off_toast = "{id} solo se actualizará cuando lo pulses."
+auto_err = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."
 
 [admin.status]
 draft = "Borrador"

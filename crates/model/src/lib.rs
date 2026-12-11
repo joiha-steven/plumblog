@@ -7,6 +7,7 @@ pub mod image;
 pub mod image_strip;
 pub mod media_types;
 pub mod package;
+pub mod package_auto;
 pub mod package_index;
 pub mod package_store;
 pub mod plan;
