@@ -12,6 +12,6 @@ css 13
 wasm-raw 2526
 # why: guides/backup.md and guides/restore.md carry the 'on the site itself' lines for the weekly backup; measured 44475 by CI (run 48592055510, job 149314377549, on the merge c0ed14e of #702 head 198c064b into main 59c8ade6), first 18 as CI printed; then main moved and CI printed 10 more (28 total): measured 44485 by CI, run 48600410378, job 149344695905, on the merge ef4b9fa of 706f3a81 into main fc9bdb2f. Then main's own guides grew too and CI printed add 68 (96), then add 5 more (101: job 149587423526, PM-read): measured 45427 > cap 45362, run 48619472108, job 149413463291, on the merge 1b5cbf3 of 6d2ba6fd into main a6b3320b
 guides-js 101
-# why: the Posts screen's backup status line (#711) adds its chunk import to app.js; measured 21307 > cap 21300 by CI (run 48640987378, job 149490146938, on the merge cf32b40 of fb295f8d into main 0d3bf03b); CI's printed line is 10
-appjs 63
+# why: the Posts screen's backup status line (#711) adds its chunk import to app.js; measured 21307 > cap 21300 by CI (run 48640987378, job 149490146938, on the merge cf32b40 of fb295f8d into main 0d3bf03b); CI's printed line is 10; then main's app.js grew and CI printed add 35 more (98 total): measured 21395 > cap 21363, run 48673236669, job 149604484638, on the merge b0315bc of 8df26ab5 into main 9b301332
+appjs 98
 # why (wasm-raw +12, appjs +53): CI run 48662516597 (jobs 149566890378, 149566890373) on a merge with current main: wasm raw 4383253 > 4383244, app.js 21360 > 21310 (the Posts screen's backup status hook).
