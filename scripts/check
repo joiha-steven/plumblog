@@ -55,11 +55,12 @@ WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024)) # base; growth goes in budgets/ (key 
 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
-# cap_ok <key> <size> <cap> <what> [unit]: fails with the exact budgets/ line to add (scripts/budget --over).
-cap_ok() { scripts/budget --record "$1" "$2"; [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 ${5:-gzip} $2 > budget $3 (line to add above)"; }; }
+# cap_ok <key> <size> <cap> <what> [unit]: prints the exact budgets/ line to add when over (scripts/budget --over).
+# It does not stop at the first key over its cap: every one prints its line, and `scripts/budget --gate-end` fails once.
+cap_ok() { scripts/budget --gate "$1" "$2" "$3" "$4" ${5:+"$5"}; }
 
 # Sizes this run measures, for the growth-against-main table (scripts/budget --growth, issue #632).
-mkdir -p target && : > target/budget-sizes.txt
+mkdir -p target && : > target/budget-sizes.txt && : > target/budget-over.txt
 
 mode=full
 crates=""
@@ -275,6 +276,7 @@ done
 cap_txt=$(scripts/budget --show backup-js "$BACKUP_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: backup-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
 cap_ok backup-js "$size" "${cap_txt%% *}" "backup-*.mjs (summed)"
+scripts/budget --gate-end || fail "worker size caps (above)"
 
 # --- crate dependency graph (issue #1) ---
 step "crate dependency graph"

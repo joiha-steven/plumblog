@@ -75,11 +75,12 @@ fn same(pair: &Pair, theme: Option<&str>, plugins: Option<&str>) -> bool {
 
 /// Chooses what `theme` (`site.theme_package`) and `plugins` (`site.plugin_packages`) name.
 /// Only a new pair is parsed, read from R2 and loaded; both NULL is the pushed or embedded
-/// theme with no work at all.
-pub async fn select(theme: Option<&str>, plugins: Option<&str>) {
+/// theme with no work at all. True when the theme's read failed (worth trying again), as
+/// opposed to a document that was refused: the update smoke keeps an update on the first.
+pub async fn select(theme: Option<&str>, plugins: Option<&str>) -> bool {
     if theme.is_none() && plugins.is_none() {
         SLOT.with(|s| *s.borrow_mut() = None);
-        return;
+        return false;
     }
     let env = theme_runtime::env();
     let read = |r: PackageRef| -> std::pin::Pin<Box<dyn Future<Output = _>>> {
@@ -92,28 +93,35 @@ pub async fn select(theme: Option<&str>, plugins: Option<&str>) {
             }
         })
     };
-    select_with(theme, plugins, &read).await;
+    select_with(theme, plugins, &read).await
 }
 
 /// [`select`], reading documents through `fetch`.
-pub(crate) async fn select_with(theme: Option<&str>, plugins: Option<&str>, fetch: Fetch<'_>) {
+pub(crate) async fn select_with(
+    theme: Option<&str>,
+    plugins: Option<&str>,
+    fetch: Fetch<'_>,
+) -> bool {
     if theme.is_none() && plugins.is_none() {
         SLOT.with(|s| *s.borrow_mut() = None);
-        return;
+        return false;
     }
     if SLOT.with(|s| {
         s.borrow()
             .as_ref()
             .is_some_and(|(p, l)| same(p, theme, plugins) && !reload(l.as_deref()))
     }) {
-        return;
+        return false;
     }
     let pair = (theme.map(str::to_owned), plugins.map(str::to_owned));
     let quiet = LOGGED.with(|l| l.borrow().as_ref() == Some(&pair));
     let got = read(theme, plugins, fetch, quiet).await;
     LOGGED.with(|l| *l.borrow_mut() = Some(pair.clone()));
     match got {
-        Read::Settled(l) => SLOT.with(|s| *s.borrow_mut() = Some((pair, l))),
+        Read::Settled(l) => {
+            SLOT.with(|s| *s.borrow_mut() = Some((pair, l)));
+            false
+        }
         Read::Failed => SLOT.with(|s| {
             let mut s = s.borrow_mut();
             // A stale copy of this pair stays: it renders (its pages in the asset's languages
@@ -122,6 +130,7 @@ pub(crate) async fn select_with(theme: Option<&str>, plugins: Option<&str>, fetc
             if s.as_ref().is_none_or(|(p, _)| *p != pair) {
                 *s = None;
             }
+            true
         }),
     }
 }

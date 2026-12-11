@@ -548,7 +548,7 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
         assert.ok(seen(), `the Worker never logged ${want}\n${log.slice(from).slice(-2000)}`);
         return log.slice(from);
       };
-      return { url, instance: token, stop, state: entry.state, log: () => log, waitLog, query, exec, r2Size };
+      return { url, instance: token, stop, state: entry.state, log: () => log, exited: () => exited, waitLog, query, exec, r2Size };
       }
       if (res.status === 200 && body !== "") foreign = body;
     } catch (e) {

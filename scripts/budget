@@ -6,6 +6,10 @@
 #   scripts/budget --validate            checks every file, prints nothing when fine
 #   scripts/budget --over <key> <size> <cap>  prints what to add when a measured size is over its cap
 #   scripts/budget --record <key> <size>      appends "<key> <size>" to $BUDGET_SIZES (default target/budget-sizes.txt)
+#   scripts/budget --gate <key> <size> <cap> <what> [unit]  records the size; when over the cap prints --over's lines and remembers
+#                                             the key in $BUDGET_OVER (default target/budget-over.txt) but does not stop, so one run lists
+#                                             every key over its cap; --gate-end then fails (exit 1) if any was
+#   scripts/budget --gate-end                 prints one line per key left over by --gate and exits 1 when there was any
 #   scripts/budget --growth <main-sizes|-> [pr-sizes]  prints each key's growth against main and the lines to add
 # Keys: frame-text (the editor frame's text file, gzip, one TCP window) shell appjs (the merged app.js, gzip: the editor and every page's first load; see the cap's comment in scripts/admin-build) css frame editor-load chunk auth encoder entry stats update-js guides-js backup-js packages packages-check packages-zip packages-update pkg-assets wasm-gzip wasm-raw theme-css (spring's inlined CSS, raw) typography-sheet-text (core text sheet, raw) typography-sheet-layout (core layout sheet, raw) typography-set-writer (writer font files, total) typography-set-book typography-set-magazine (book font files, total) core-js-comments (the inlined comments script, raw). BUDGETS_DIR overrides the folder (tests).
 set -euo pipefail
@@ -41,6 +45,29 @@ if [ "${1:-}" = --record ]; then
   f=$(sizes_file); mkdir -p "$(dirname "$f")"
   echo "$2 $3" >> "$f"
   exit 0
+fi
+
+over_file() { echo "${BUDGET_OVER:-$(dirname "$0")/../target/budget-over.txt}"; }
+
+# --gate: the cap check of scripts/check. It never stops at the first key over its cap: a PR that grew
+# three keys saw one FAIL per CI round (#802 took four), so every over-cap key prints its line to add
+# in the same run and --gate-end fails once at the end.
+if [ "${1:-}" = --gate ]; then
+  [ $# -ge 5 ] && [ $# -le 6 ] || bad "usage: scripts/budget --gate <key> <size> <cap> <what> [unit]"
+  "$0" --record "$2" "$3"
+  [[ "$4" =~ ^[0-9]+$ ]] || bad "--gate: cap must be a non-negative integer"
+  [ "$3" -le "$4" ] && exit 0
+  "$0" --over "$2" "$3" "$4" >&2
+  f=$(over_file); mkdir -p "$(dirname "$f")"
+  echo "$5 ${6:-gzip} $3 > budget $4" >> "$f"
+  exit 0
+fi
+if [ "${1:-}" = --gate-end ]; then
+  f=$(over_file)
+  [ -s "$f" ] || exit 0
+  echo "budget: FAIL: over their size caps (the lines to add are printed above, one per key):" >&2
+  sed 's/^/  /' "$f" >&2
+  exit 1
 fi
 
 # --growth: a PR's size per key against main's, not against the cap. Room under the cap hides real
