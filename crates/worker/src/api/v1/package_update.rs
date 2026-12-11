@@ -35,6 +35,8 @@ struct Plan {
     from: String,
     offer: Offer,
     pinned: bool,
+    /// The offered version already has a row (installed before, e.g. rolled back).
+    tried: bool,
 }
 
 fn no_update(detail: impl Into<String>) -> Error {
@@ -118,7 +120,11 @@ fn plan_of(kind: PackageKind, id: &str, out: &JsValue) -> Result<Plan> {
         changelog: String::new(),
     };
     let offer = offer_for(kind, id, &from, now.as_deref(), &raw)?;
+    let tried = worker::js_sys::Array::from(&lazy_js::field(out, "rows"))
+        .iter()
+        .any(|r| text(&r, "version").as_deref() == Some(offer.version_text.as_str()));
     Ok(Plan {
+        tried,
         from,
         offer,
         pinned: lazy_js::field(out, "pinned").as_bool() == Some(true),
@@ -141,6 +147,14 @@ fn auto_rule(id: &str, plan: &Plan) -> Result<()> {
         return Err(no_update(format!(
             "{id}: {} is not a patch of {}, so it is updated by hand only",
             plan.offer.version_text, plan.from
+        )));
+    }
+    // A version that has a row was installed before: if it was rolled back, installing it again
+    // every day would flap the live theme. Only a click installs it again.
+    if plan.tried {
+        return Err(no_update(format!(
+            "{id}: {} was installed before, so it is updated by hand only",
+            plan.offer.version_text
         )));
     }
     Ok(())
@@ -318,7 +332,7 @@ pub async fn install_auto(ctx: &Ctx, p: &Principal, kind: PackageKind, id: &str)
         Err(e)
             if matches!(
                 e.code,
-                ErrorCode::PackageNoUpdate | ErrorCode::PackageUpdateUnsigned
+                ErrorCode::PackageNoUpdate | ErrorCode::PackageUpdateUnsigned | ErrorCode::NotFound
             ) =>
         {
             Auto::Manual

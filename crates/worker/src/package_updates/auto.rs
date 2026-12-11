@@ -22,13 +22,13 @@ use crate::d1::D1Store;
 
 /// The job's name in the subrequest log.
 pub const AUTO_JOB: &str = "package_updates.auto";
-/// Calls one install can make (a theme's, with the smoke render: 23 counted by the update
-/// request's own test, plus the setting read and slack).
+/// Calls one install can make (a theme's, with the smoke render; measured 26 to 27 in
+/// `package-auto-update.test.mjs`, which holds every run to these budgets).
 const INSTALL_CALLS: u32 = 36;
-/// Calls a candidate that turns out to be a manual update costs.
+/// Calls a candidate that turns out to be a manual update costs (measured: 2).
 const PROBE_CALLS: u32 = 3;
-/// Calls a refused attempt costs, at most (it stops before anything is stored).
-const REFUSED_CALLS: u32 = 12;
+/// Calls a refused attempt costs, at most (measured: 3 to 4; it stops before anything is stored).
+const REFUSED_CALLS: u32 = 8;
 /// Below this many spare calls the step does not start.
 pub const MIN_LEFT: u32 = INSTALL_CALLS + 1;
 /// Longest `detail` the log keeps.

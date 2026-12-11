@@ -188,6 +188,24 @@ test("a patch that cannot render the site is switched back by itself and says so
   assert.equal(last.error_code, null);
   assert.match(String(last.detail), /1\.0\.1 -> 1\.0\.4, reverted/);
   assert.ok(w.query("SELECT kind FROM system_log WHERE kind = 'theme.update_reverted'").length >= 1);
+  // The next day's run must not put the rolled-back version live again: only a click does.
+  const settled = { state: state(), logs: autoLogs().length, reverts: w.query("SELECT id FROM system_log WHERE kind = 'theme.update_reverted'").length };
+  const version = site().content_version;
+  day++;
+  await auto();
+  assert.deepEqual(state(), settled.state);
+  assert.equal(autoLogs().length, settled.logs, "no new log line");
+  assert.equal(w.query("SELECT id FROM system_log WHERE kind = 'theme.update_reverted'").length, settled.reverts, "no second revert");
+  assert.equal(site().content_version, version, "no cache flush");
+});
+
+test("a package uninstalled with its switch still on is left alone, not refused every day", async () => {
+  assert.equal((await turnOn(`theme:${PAPER}`, "theme:test/ghost")).status, 204);
+  const before = autoLogs().length;
+  day++;
+  await auto();
+  assert.equal(autoLogs().length, before);
+  assert.equal(w.query("SELECT id FROM system_log WHERE detail LIKE '%ghost%' AND error_code IS NOT NULL").length, 0);
 });
 
 test("a plugin patch that adds an outside host is refused (package.hosts_added); one that adds none installs", async () => {

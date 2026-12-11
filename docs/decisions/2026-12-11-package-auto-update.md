@@ -28,13 +28,21 @@ every one of these holds; otherwise the update stays a click.
 - **Its own run.** Minutes 200-209 of the UTC day (03:20), the run after the daily one: an install is
   some thirty calls, the daily check's budget is a few. `entry.mjs` wakes the wasm for that run only
   when the setting holds an entry. One install per run; a candidate that turns out manual costs 3
-  calls, a refused one at most 12, and the step stops when fewer than 36 remain.
+  calls, a refused one at most 8 (measured 2, 3 to 4 and 26 to 27 for an install), and the step stops when fewer than 37 remain.
 - **Said, never silent.** `Principal::Auto` stands for the Worker: no user, no permission, every
   line it writes has `via=auto`. An install is `theme.changed` / `plugin.changed` with
   `action=auto_update` and `detail` `from -> version, installed|reverted` (plus the install's own
   `update` line and, for a revert, `theme.update_reverted`). A refusal is the same event as a warning
   with the error code (`auto_update_refused`). A candidate that is simply not automatic (a minor bump,
   unsigned, nothing cached) writes nothing: the admin still shows Update to X.
+
+**Never twice.** A version that already has a row (installed before, so also one that was rolled back)
+is never installed by the automatic run again: only a click does. Otherwise a rolled-back patch would be
+put live, rendered and reverted every day. A package uninstalled while its switch is on is skipped.
+
+**Free plan CPU.** Measured on a real Free-plan account with an 861 KB theme: click install 245 ms,
+automatic install 157 ms, daily tick with a found update 126-134 ms (Cloudflare's docs say 10 ms; none of
+these runs was cut off, so it is not enforced today). Work per run is kept to one install.
 
 **Limits.** One package a day at most, so three switched-on packages with patches take three days.
 A refused update is tried again the next day (one warning a day) until the offer changes.

@@ -79,6 +79,8 @@ mod tests {
     fn only_a_newer_patch_of_the_same_minor_is_automatic() {
         assert!(patch_only(&v("1.2.3"), &v("1.2.4")));
         assert!(patch_only(&v("1.2.3"), &v("1.2.9")));
+        // Build metadata does not make a pre-release: 1.2.4+build is a patch.
+        assert!(patch_only(&v("1.2.3"), &v("1.2.4+build.7")));
         for (from, to) in [
             ("1.2.3", "1.3.0"),
             ("1.2.3", "2.0.0"),
