@@ -452,6 +452,11 @@ async fn revert(ctx: &Ctx, p: &Principal, f: &Failed<'_>) -> Result<Reply> {
         Err(e) => return Err(revert_failed(ctx, event, f, &e.to_string()).await),
     };
     if lazy_js::field(&out, "reverted").as_bool() != Some(true) {
+        if lazy_js::field(&out, "kept").as_bool() == Some(true) {
+            // Another switch landed meanwhile and the failing update is still in use: say so.
+            let why = "the themes changed while it was tried, so nothing was switched back";
+            return Err(revert_failed(ctx, event, f, why).await);
+        }
         // The site names another theme now (an owner's switch): theirs stands.
         worker::console_warn!(
             "[{}] theme.update_revert_skipped ref={} path={}: the active theme changed meanwhile",

@@ -1,6 +1,7 @@
 //! A theme version switched to by hand (Use or Roll back) is tried on the site's own pages like
 //! an update is, and not kept when it cannot render them (decision 2026-12-11-use-auto-revert).
-//! `{default: true}` is never tried: the bundled theme always renders.
+//! `{default: true}` is never tried: it goes to the theme deployed with the site (the bundled one,
+//! unless `blog theme push` put another there), and there is nothing to go back to.
 
 use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_syslog::EventKind;
@@ -116,6 +117,12 @@ async fn revert(ctx: &Ctx, p: &Principal, used: &JsValue, f: &Failed<'_>) -> Res
         Err(e) => return Err(failed(ctx, event, f, &e.to_string()).await),
     };
     if lazy_js::field(&out, "reverted").as_bool() != Some(true) {
+        if lazy_js::field(&out, "kept").as_bool() == Some(true) {
+            // The state changed under the Use (another switch landed first) and the failing theme is
+            // still the one in use: say so plainly, the owner switches by hand.
+            let why = "the themes changed while it was tried, so nothing was switched back";
+            return Err(failed(ctx, event, f, why).await);
+        }
         // The site names another theme now (an owner's switch): theirs stands.
         worker::console_warn!(
             "[{}] theme.use_revert_skipped ref={} path={}: the active theme changed meanwhile",

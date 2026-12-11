@@ -337,3 +337,25 @@ for (const [name, back, key, tail] of [
     if (back) assert.equal(document.activeElement.closest(".pk")?.dataset.pkg, "ink/paper@1.2.0", "focus on the version still in use");
   });
 }
+
+// A Use that failed to render and could not be switched back (500 package.revert_failed): the new version is still in
+// use, so the list is read again and the notice says so, worded for a Use and not for an update.
+test("a Use whose switch back failed: a Use notice that stays, the list read again, no toast", async () => {
+  const rows = structuredClone(USE_ROWS);
+  const { box, calls, changed } = await mount(rows, [no("package.revert_failed", 500)]);
+  // What the server holds after the failure: the harbor theme is the one in use.
+  const now = rows.map((r) => ({ ...r, status: r.id.startsWith("studio") ? "active" : r.id === "ink/paper" && r.version === "1.2.0" ? "installed" : r.status }));
+  rows.splice(0, rows.length, ...now);
+  const gets = calls.filter((c) => c[0] === "GET").length;
+  button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
+  await settle();
+  assert.equal(calls.filter((c) => c[0] === "GET").length, gets + 1, "the list was read again");
+  const want = en["admin.packages.use_err_revert"].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0");
+  assert.equal(noticeText(box), want);
+  assert.ok(!want.includes("update"), "worded for a Use, not an update");
+  assert.equal(button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use"), undefined, "the row is the version in use now: no Use button");
+  assert.equal(changed.n, 0);
+  await new Promise((r) => setTimeout(r, 50));
+  await settle();
+  assert.equal(noticeText(box), want, "never dismissed by itself");
+});

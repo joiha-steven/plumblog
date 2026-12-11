@@ -84,13 +84,19 @@ test("the bundled theme was in use: a failing Use leaves it in use and the rollb
   assert.deepEqual([f.id, f.version, f.back_id ?? "", f.back_version ?? "", f.path], ["test/paper", "1.1.0", "", "", "/real-post"]);
 });
 
-test("a healthy Use is unchanged: active, the old one in the rollback slot, no reverted", async () => {
+const revertLines = () => w.query("SELECT id FROM system_log WHERE kind = 'theme.use_reverted'").length;
+
+test("a healthy Use is unchanged: it becomes active, nothing is reverted", async () => {
+  assert.deepEqual(statuses((await call(w, "GET", "/packages")).json.packages), { "1.0.0": "previous", "1.1.0": "installed", "1.2.0": "installed" }, "starting state");
+  const lines = revertLines();
   const r = await use("1.2.0");
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(Object.keys(r.json), ["packages"]);
   assert.equal(statuses(r.json.packages)["1.2.0"], "active");
   assert.match(site(), /^test\/paper@1\.2\.0#/);
   assert.ok(useCalls() <= 35, `${useCalls()} calls on the healthy path`);
+  assert.deepEqual(statuses(r.json.packages), { "1.0.0": "installed", "1.1.0": "installed", "1.2.0": "active" }, "from the bundled theme the rollback slot is freed");
+  assert.equal(revertLines(), lines, "a healthy Use logs no theme.use_reverted");
   assert.equal((await use("1.2.0")).status, 200, "using the active version again is a no-op");
 });
 
@@ -126,9 +132,65 @@ test("Roll back to a version that no longer renders is guarded too", async () =>
 });
 
 test("back to the bundled theme is not tried and works as before", async () => {
+  assert.equal((await use("1.0.0")).status, 200);
+  assert.match(site(), /^test\/paper@1\.0\.0#/, "starting state: a package theme in use");
+  const lines = revertLines();
   const r = await call(w, "PUT", "/packages/themes/active", { default: true });
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(Object.keys(r.json), ["packages"]);
   assert.equal(statuses(r.json.packages)["1.0.0"], "previous");
   assert.equal(site(), null);
+  assert.equal(revertLines(), lines, "no smoke render, no revert line");
+});
+
+// A change that lands between the Use's activation and the switch back is simulated by a trigger that fires on the
+// activation's own `theme.changed` log line (the wasm writes it just before it asks for the switch back).
+const when = (sql) => w.exec(`CREATE TRIGGER race AFTER INSERT ON system_log WHEN NEW.kind = 'theme.changed' AND NEW.detail LIKE '%1.1.0%' BEGIN ${sql} END;`);
+const clear = () => w.exec("DROP TRIGGER IF EXISTS race;");
+const reset = async () => {
+  await clear();
+  await call(w, "PUT", "/packages/themes/active", { default: true });
+  assert.equal((await use("1.0.0")).status, 200);
+  assert.deepEqual(statuses((await call(w, "GET", "/packages")).json.packages), { "1.0.0": "active", "1.1.0": "installed", "1.2.0": "installed" }, "starting state");
+};
+
+test("another switch landed first and the broken theme is still in use: nothing is half-switched, the owner is told to switch by hand", async () => {
+  await reset();
+  // The rollback slot is freed under the Use, as a second Use would have done: the state the switch back expects is gone.
+  await when("UPDATE packages SET status = 'installed' WHERE kind = 'theme' AND status = 'previous';");
+  const before = site();
+  const r = await use("1.1.0");
+  await clear();
+  assert.equal(r.status, 500, r.text);
+  assert.equal(r.json.error, "package.revert_failed", r.text);
+  const after = await call(w, "GET", "/packages");
+  assert.equal(statuses(after.json.packages)["1.1.0"], "active", "the packages say what is in use");
+  assert.match(site(), /^test\/paper@1\.1\.0#/, "the site names what the packages call active");
+  assert.notEqual(site(), before);
+  const log = w.query("SELECT detail FROM system_log WHERE kind = 'theme.use_reverted' ORDER BY id DESC LIMIT 1");
+  assert.match(log[0].detail, /changed while it was tried/);
+});
+
+test("the owner switched to the bundled theme meanwhile: theirs stands, a use_revert_skipped warning is logged", async () => {
+  await reset();
+  await when("UPDATE site SET theme_package = NULL WHERE id = 1;");
+  const r = await use("1.1.0");
+  await clear();
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.reverted, undefined);
+  assert.equal(site(), null, "the owner's switch stands");
+  const skipped = w.query("SELECT detail FROM system_log WHERE kind = 'theme.changed' AND detail LIKE '%use_revert_skipped%'");
+  assert.equal(skipped.length, 1);
+});
+
+test("the switch back itself fails: 500 package.revert_failed, logged, and the used version is still active", async () => {
+  await reset();
+  await w.exec("CREATE TRIGGER boom BEFORE UPDATE OF theme_package ON site WHEN OLD.theme_package LIKE '%1.1.0%' BEGIN SELECT RAISE(ABORT, 'boom'); END;");
+  const r = await use("1.1.0");
+  await w.exec("DROP TRIGGER IF EXISTS boom;");
+  assert.equal(r.status, 500, r.text);
+  assert.equal(r.json.error, "package.revert_failed", r.text);
+  assert.equal(statuses((await call(w, "GET", "/packages")).json.packages)["1.1.0"], "active");
+  const log = w.query("SELECT error_code FROM system_log WHERE kind = 'theme.use_reverted' ORDER BY id DESC LIMIT 1");
+  assert.equal(log[0].error_code, "package.revert_failed");
 });

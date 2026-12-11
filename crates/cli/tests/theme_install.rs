@@ -449,6 +449,58 @@ fn use_switches_to_a_version_or_to_the_default() {
     assert_eq!(f.calls().len(), 2, "a bad target sends nothing");
 }
 
+/// The site tried the theme on its own pages and kept the old one: `blog theme use` must not say
+/// "Now active", and must fail (a script reads the exit code).
+#[test]
+fn use_of_a_theme_the_site_could_not_show_fails_with_a_plain_message() {
+    let f = Fake::start(Box::new(|_, _| {
+        (
+            200,
+            r#"{"packages":[],"reverted":{"id":"x/y","version":"1.0.0","back_id":"a/b","back_version":"2.0.0","reason":"/: boom"}}"#
+                .to_string(),
+        )
+    }));
+    let (t, _) = setup(&f.base);
+    let (r, out) = run_use(
+        &f,
+        &t,
+        &UseArgs {
+            target: Some("x/y@1.0.0".into()),
+            default: false,
+        },
+    );
+    let e = r.unwrap_err();
+    assert!(
+        e.message.contains("x/y 1.0.0 could not show your site")
+            && e.message.contains("a/b 2.0.0 is still in use"),
+        "{}",
+        e.message
+    );
+    assert!(!out.contains("Now active"), "{out}");
+}
+
+/// Same when nothing was in use before: the bundled theme stays.
+#[test]
+fn use_of_a_theme_the_site_could_not_show_names_the_bundled_theme() {
+    let f = Fake::start(Box::new(|_, _| {
+        (
+            200,
+            r#"{"packages":[],"reverted":{"id":"x/y","version":"1.0.0","back_id":"","back_version":"","reason":"/: boom"}}"#
+                .to_string(),
+        )
+    }));
+    let (t, _) = setup(&f.base);
+    let (r, _) = run_use(
+        &f,
+        &t,
+        &UseArgs {
+            target: Some("x/y@1.0.0".into()),
+            default: false,
+        },
+    );
+    assert!(r.unwrap_err().message.contains("bundled theme"));
+}
+
 #[test]
 fn use_of_a_version_the_site_lacks_says_so() {
     let f = Fake::start(Box::new(|_, _| {

@@ -40,6 +40,8 @@ PACKAGES_CHECK_GZIP_BUDGET_BYTES=2030 # base; growth goes in budgets/. History: 
 PACKAGES_ZIP_GZIP_BUDGET_BYTES=2830 # base; growth goes in budgets/. History: 2,814 B measured when zip installs shipped (#456 step B)
 # The update install's plan and offer checks (crates/worker/js/packages-update.mjs): parsed only by package installs and the list.
 PACKAGES_UPDATE_GZIP_BUDGET_BYTES=1860 # base; growth goes in budgets/. History: 1,830 B measured when one-click updates shipped (#456)
+# The theme switch back after a failed render (crates/worker/js/packages-revert.mjs): parsed only by package installs and the list.
+PACKAGES_REVERT_GZIP_BUDGET_BYTES=1400 # base; growth goes in budgets/. History: new in the theme Use guard (#813), split from packages-api.mjs
 # Installed theme files (crates/worker/js/packages.mjs): parsed by an isolate's first /_pkg/theme/ miss only.
 PKG_ASSETS_GZIP_BUDGET_BYTES=2700 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
 # The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only on /api/v1/update*.
@@ -243,7 +245,7 @@ size=$(gz target/worker-release/stats.mjs)
 cap_txt=$(scripts/budget --show stats "$STATS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: stats.mjs gzip = $size bytes (budget $cap_txt)"
 cap_ok stats "$size" "${cap_txt%% *}" stats.mjs
-for m in "packages-api packages $PACKAGES_GZIP_BUDGET_BYTES" "packages-check packages-check $PACKAGES_CHECK_GZIP_BUDGET_BYTES" "packages-zip packages-zip $PACKAGES_ZIP_GZIP_BUDGET_BYTES" "packages-update packages-update $PACKAGES_UPDATE_GZIP_BUDGET_BYTES" "packages pkg-assets $PKG_ASSETS_GZIP_BUDGET_BYTES"; do
+for m in "packages-api packages $PACKAGES_GZIP_BUDGET_BYTES" "packages-check packages-check $PACKAGES_CHECK_GZIP_BUDGET_BYTES" "packages-zip packages-zip $PACKAGES_ZIP_GZIP_BUDGET_BYTES" "packages-update packages-update $PACKAGES_UPDATE_GZIP_BUDGET_BYTES" "packages-revert packages-revert $PACKAGES_REVERT_GZIP_BUDGET_BYTES" "packages pkg-assets $PKG_ASSETS_GZIP_BUDGET_BYTES"; do
   read -r file key base <<< "$m"
   node --check "target/worker-release/$file.mjs" || fail "the shipped $file.mjs does not parse"
   size=$(gz "target/worker-release/$file.mjs")

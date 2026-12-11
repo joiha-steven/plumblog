@@ -39,7 +39,7 @@ const versionPath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -256,6 +256,20 @@ function usedBack(note: HTMLElement, r: PackageUseReverted, focusOn: (key: strin
   focusOn(r.back_id ? `${r.back_id}@${r.back_version}` : "heading");
 }
 
+/**
+ * A Use that failed to render and could not be switched back (500 `package.revert_failed`): the version is still in use, so the
+ * list is read again (the rows must show it) and the notice stays, worded for a Use, not for an update.
+ */
+function stuck(api: Api, note: HTMLElement, body: Use, show: (rows: Row[]) => void, focusOn: (key: string) => void): void {
+  closePop(false);
+  noteSay(note, t("admin.packages.use_err_revert", { id: body.id, version: body.version }), true);
+  void api.call<{ packages: Row[] }>("GET", LIST).then((x) => {
+    if (!x.ok) return console.error(`admin packages: reading the list after a failed switch back failed: ${x.error.code} (${x.error.status})`);
+    show(x.value.packages);
+    focusOn(`${body.id}@${body.version}`);
+  });
+}
+
 export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
   const kind = o.kind;
   const ACTIVE = activePath(kind);
@@ -292,8 +306,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     h("p", { class: "hint", id: `pkg-fork-${kind}` }, say(kind, "fork_hint")),
   );
 
-  const draw = (): void => {
-    const mine = rows.filter((r) => r.kind === kind);
+  const draw = (next?: Row[]): void => {
+    const mine = (next ? (rows = next) : rows).filter((r) => r.kind === kind);
     fill(list, mine.map(rowOf), () => h("p", { class: "hint" }, say(kind, "none")));
   };
 
@@ -332,13 +346,13 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     void api.call<{ packages: Row[]; reverted?: PackageUseReverted | null }>("PUT", ACTIVE, body).then((x) => {
       if (!x.ok) {
         console.error(`admin packages: switching ${kind} failed: ${x.error.code} (${x.error.status})`);
+        if (x.error.code === "package.revert_failed" && "version" in body) return stuck(api, note, body, draw, focusOn);
         const added = (x.error.hosts ?? []).filter((v): v is string => typeof v === "string");
         if (x.error.code === "package.hosts_added" && added.length && "version" in body) return askHosts(actionOf(focus), body, added, (yes, m) => activate(yes, done, focus, m));
         return void (msg?.isConnected ? (msg.textContent = explain(kind, x.error, o.offline())) : toast(explain(kind, x.error, o.offline())));
       }
       closePop(false);
-      rows = x.value.packages;
-      draw();
+      draw(x.value.packages);
       if (x.value.reverted) return usedBack(note, x.value.reverted, focusOn);
       // Focus stays in the block: on the version just switched to, or the heading when the default theme came back;
       // the page above draws the block again, and the new one takes focus there too.
