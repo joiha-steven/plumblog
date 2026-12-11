@@ -234,6 +234,10 @@ pub(super) fn failure(text: &Text, e: &SiteError) -> Failure {
         SiteError::Refused { code, .. } if code == "package.key_changed" => {
             (key!("cli.theme.install.err_key_changed"), vec![])
         }
+        // The site tried the theme, it failed, and putting the old one back failed too: the broken theme is live.
+        SiteError::Refused { code, .. } if code == "package.revert_failed" => {
+            (key!("cli.theme.install.err_revert_failed"), vec![])
+        }
         SiteError::Refused { status: 409, .. } => (key!("cli.theme.install.err_conflict"), vec![]),
         SiteError::Network(d) => (
             key!("cli.theme.install.err_network"),

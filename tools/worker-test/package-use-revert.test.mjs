@@ -122,8 +122,13 @@ test("a failing Use keeps the active theme and its rollback slot, and readers st
 });
 
 test("Roll back to a version that no longer renders is guarded too", async () => {
-  // 1.0.0 active, 1.1.0 (broken) in the rollback slot, as if a theme file had gone bad since.
-  await w.exec("UPDATE packages SET status = 'installed' WHERE status = 'previous'; UPDATE packages SET status = 'previous' WHERE version = '1.1.0';");
+  // A real history: 1.1.0 was used while the site had no post to break it on, then 1.0.0 replaced it (1.1.0 is the rollback
+  // target), then the post came back and 1.1.0 no longer renders.
+  await w.exec("UPDATE posts SET status = 'draft' WHERE slug = 'real-post';");
+  assert.equal((await use("1.1.0")).status, 200);
+  assert.equal((await use("1.0.0")).status, 200);
+  assert.deepEqual(statuses((await call(w, "GET", "/packages")).json.packages), { "1.0.0": "active", "1.1.0": "previous", "1.2.0": "installed" });
+  await w.exec(`UPDATE posts SET status = 'published' WHERE slug = 'real-post';`);
   const r = await use("1.1.0");
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.reverted.version, "1.1.0");
@@ -156,8 +161,9 @@ const reset = async () => {
 
 test("another switch landed first and the broken theme is still in use: nothing is half-switched, the owner is told to switch by hand", async () => {
   await reset();
-  // The rollback slot is freed under the Use, as a second Use would have done: the state the switch back expects is gone.
-  await when("UPDATE packages SET status = 'installed' WHERE kind = 'theme' AND status = 'previous';");
+  // What a Use(1.2.0) that landed first leaves behind the one being tried: 1.2.0 in the rollback slot, the old one
+  // (1.0.0) out of it. The state the switch back expects (1.0.0 in the slot) is gone.
+  await when("UPDATE packages SET status = 'installed' WHERE kind = 'theme' AND status = 'previous'; UPDATE packages SET status = 'previous' WHERE kind = 'theme' AND version = '1.2.0';");
   const before = site();
   const r = await use("1.1.0");
   await clear();
