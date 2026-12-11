@@ -4334,7 +4334,7 @@
     {
       "expect": {
         "count": 7,
-        "sha256": "6f23e36fd80af6244a6a1ee2b0c6de3ae45205050c70b3203350f16502ed989f"
+        "sha256": "fb685bdddd88ae483689c5a579fcd674a07d9563b8274dae25bba0c0ed6d5a56"
       },
       "input": {
         "migration": "0047_comment_subscriptions.sql"

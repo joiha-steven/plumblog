@@ -52,7 +52,7 @@ pub(crate) const CLAIM_SQL: &str = "UPDATE comment_subscriptions SET confirm_sen
 pub(crate) const COVER_SQL: &str = "UPDATE comment_subscriptions \
      SET confirm_sent_at = (SELECT max(o.confirm_sent_at) FROM comment_subscriptions o \
        WHERE o.email = comment_subscriptions.email AND o.confirm_sent_at IS NOT NULL), \
-     status = CASE WHEN EXISTS (SELECT 1 FROM comment_subscriptions o \
+     covered = 1, status = CASE WHEN EXISTS (SELECT 1 FROM comment_subscriptions o \
        WHERE o.email = comment_subscriptions.email AND o.status = 'active') \
        THEN 'active' ELSE 'pending' END \
      WHERE id = ?1 AND status = 'pending' AND confirm_sent_at IS NULL";

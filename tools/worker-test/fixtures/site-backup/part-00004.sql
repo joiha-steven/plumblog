@@ -1397,9 +1397,9 @@ BEGIN
   DELETE FROM comment_subscriptions WHERE comment_id = NEW.id;
 END;
 CREATE TRIGGER comment_subscriptions_uncover AFTER DELETE ON comment_subscriptions
-  WHEN OLD.status = 'pending' AND OLD.confirm_sent_at IS NOT NULL
+  WHEN OLD.status = 'pending' AND OLD.confirm_sent_at IS NOT NULL AND OLD.covered = 0
 BEGIN
-  UPDATE comment_subscriptions SET confirm_sent_at = NULL
+  UPDATE comment_subscriptions SET confirm_sent_at = NULL, covered = 0
     WHERE email = OLD.email AND status = 'pending' AND confirm_sent_at = OLD.confirm_sent_at;
 END;
 CREATE TRIGGER comment_reply_mail_insert AFTER INSERT ON comments

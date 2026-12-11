@@ -2,7 +2,7 @@
 -- "Email me about replies" leaves one row per comment. `pending` until the reader confirms by
 -- the mailed link (double opt-in), then `active`; unsubscribing deletes the row, and so does
 -- deleting the comment (cascade). `confirm_sent_at` (ms) is set when the confirmation mail is
--- claimed, NULL before. Unconfirmed rows are deleted after 7 days. The address lives only here:
+-- claimed, NULL before; `covered` is 1 for a row that took another row's mail time (24-hour rule). Unconfirmed rows are deleted after 7 days. The address lives only here:
 -- never on a page, in an export or in a log (`version_rules`: hidden); `blog backup` keeps it.
 -- A new table: the previous release's Worker never reads it (additive, #684).
 CREATE TABLE IF NOT EXISTS comment_subscriptions (
@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS comment_subscriptions (
   email           TEXT NOT NULL,
   status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active')),
   confirm_sent_at INTEGER,
+  covered         INTEGER NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL
 );
 
@@ -40,13 +41,13 @@ BEGIN
   DELETE FROM comment_subscriptions WHERE comment_id = NEW.id;
 END;
 
--- A pending row that sent a confirmation may have covered others of its address (the 24-hour
--- rule gives them its time, so their link is its link). When it goes by any path (trash, the
--- reader's delete, the off switch, expiry), those rows are unsent again: the next job run mails
--- them a link of their own instead of leaving them to expire silently.
+-- A pending row that SENT a confirmation (covered = 0) may have covered others of its address
+-- (the 24-hour rule gives them its time, so their link is its link). When it goes by any path
+-- (trash, the reader's delete, the off switch, expiry), those rows are unsent again: the next
+-- job run mails them a link of their own. A covered row going changes nothing.
 CREATE TRIGGER IF NOT EXISTS comment_subscriptions_uncover AFTER DELETE ON comment_subscriptions
-  WHEN OLD.status = 'pending' AND OLD.confirm_sent_at IS NOT NULL
+  WHEN OLD.status = 'pending' AND OLD.confirm_sent_at IS NOT NULL AND OLD.covered = 0
 BEGIN
-  UPDATE comment_subscriptions SET confirm_sent_at = NULL
+  UPDATE comment_subscriptions SET confirm_sent_at = NULL, covered = 0
     WHERE email = OLD.email AND status = 'pending' AND confirm_sent_at = OLD.confirm_sent_at;
 END;

@@ -72,13 +72,13 @@ stop = "Bạn nhận email này vì đã chọn nhận email khi có trả lời
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "Bật email báo trả lời"
-confirm_text = "Bấm nút để nhận email khi có người trả lời các bình luận của bạn trên trang này."
+confirm_text = "Bấm nút để nhận email khi có người trả lời các bình luận của bạn trên blog này."
 confirm_button = "Xác nhận"
-confirmed = "Xong. Bạn sẽ nhận email khi có người trả lời các bình luận của bạn trên trang này."
+confirmed = "Xong. Bạn sẽ nhận email khi có người trả lời các bình luận của bạn trên blog này."
 unsubscribe_title = "Huỷ đăng ký"
-unsubscribe_text = "Bấm nút để thôi nhận mọi email báo trả lời từ trang này."
+unsubscribe_text = "Bấm nút để thôi nhận mọi email báo trả lời từ blog này."
 unsubscribe_button = "Huỷ đăng ký"
-unsubscribed = "Xong. Bạn sẽ không nhận thêm email báo trả lời nào từ trang này."
+unsubscribed = "Xong. Bạn sẽ không nhận thêm email báo trả lời nào từ blog này."
 gone = "Liên kết này không còn dùng được, hoặc bạn đã huỷ đăng ký rồi."
 
 [syslog]
