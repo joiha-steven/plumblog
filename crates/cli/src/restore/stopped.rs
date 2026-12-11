@@ -12,15 +12,21 @@ pub(crate) struct Stopped {
     pub(crate) detail: String,
 }
 
-pub(super) fn stopped(outcome: &'static str, failure: Failure) -> Stopped {
-    // A plain API error reads the same to either command; the steps whose message carries a
-    // restore's own advice set `detail` themselves.
-    let detail = failure.message.clone();
+/// `detail` is always given: the bare reason, never the failure's own message, which may carry
+/// a restore's advice (undo, reset credentials) that is wrong for any other command.
+pub(super) fn stopped(outcome: &'static str, failure: Failure, detail: String) -> Stopped {
     Stopped {
         outcome,
         failure,
         detail,
     }
+}
+
+/// A plain API error: its words are the detail.
+pub(super) fn api(outcome: &'static str, run: &Run, e: &crate::cloudflare::ApiError) -> Stopped {
+    let failure = run.api(e);
+    let detail = failure.message.clone();
+    stopped(outcome, failure, detail)
 }
 
 fn fail(run: &Run, code: Code, k: plumblog_i18n::Key, args: &[(&str, String)]) -> Failure {
@@ -35,10 +41,7 @@ pub(super) fn uncertain(run: &Run, undo: &str, detail: String) -> Stopped {
         key!("cli.error.restore_import_uncertain"),
         &[("detail", detail.clone()), ("undo", undo.to_string())],
     );
-    Stopped {
-        detail,
-        ..stopped("import_uncertain", failure)
-    }
+    stopped("import_uncertain", failure, detail)
 }
 
 /// Cloudflare said the import failed; D1 undoes a failed import.
@@ -49,10 +52,7 @@ pub(super) fn import_failed(run: &Run, undo: &str, detail: String) -> Stopped {
         key!("cli.error.restore_import_failed"),
         &[("detail", detail.clone()), ("undo", undo.to_string())],
     );
-    Stopped {
-        detail,
-        ..stopped("import_failed", failure)
-    }
+    stopped("import_failed", failure, detail)
 }
 
 /// The file never reached Cloudflare intact: nothing was imported.
@@ -63,10 +63,7 @@ pub(super) fn upload_failed(run: &Run, reason: String) -> Stopped {
         key!("cli.error.restore_upload_failed"),
         &[("reason", reason.clone())],
     );
-    Stopped {
-        detail: reason,
-        ..stopped("upload_failed", failure)
-    }
+    stopped("upload_failed", failure, reason)
 }
 
 /// The file arrived with another checksum than it was sent with.
@@ -77,8 +74,6 @@ pub(super) fn upload_mismatch(run: &Run, got: &str, want: &str) -> Stopped {
         key!("cli.error.restore_upload_mismatch"),
         &[("got", got.to_string()), ("want", want.to_string())],
     );
-    Stopped {
-        detail: format!("checksum {got}, expected {want}"),
-        ..stopped("upload_failed", failure)
-    }
+    let detail = format!("checksum {got}, expected {want}");
+    stopped("upload_failed", failure, detail)
 }

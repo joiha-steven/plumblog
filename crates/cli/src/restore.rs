@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
-use stopped::{Stopped, import_failed, stopped, uncertain, upload_failed, upload_mismatch};
+use stopped::{Stopped, api, import_failed, stopped, uncertain, upload_failed, upload_mismatch};
 
 /// How long the import may take before `blog` stops watching it (wrangler polls forever).
 const IMPORT_BUDGET: Duration = Duration::from_mins(30);
@@ -668,7 +668,7 @@ pub(crate) fn import(
         Err(e) if e.code() == Code::NetworkWriteUncertain => {
             return Err(uncertain(run, undo, e.message(run.cx.text)));
         }
-        Err(e) => return Err(stopped("failed", run.api(&e))),
+        Err(e) => return Err(api("failed", run, &e)),
     };
     let mut hide = String::new();
     let reply = if let Some(url) = str_at(&init, "upload_url") {
@@ -797,18 +797,14 @@ fn check_counts(
             }
         }
         if !wrong.is_empty() {
-            return Err(stopped(
-                "count_mismatch",
-                fail(
-                    run,
-                    Code::RestoreCountMismatch,
-                    key!("cli.error.restore_count_mismatch"),
-                    &[
-                        ("tables", printable(&wrong.join(", "))),
-                        ("undo", undo.to_string()),
-                    ],
-                ),
-            ));
+            let tables = printable(&wrong.join(", "));
+            let failure = fail(
+                run,
+                Code::RestoreCountMismatch,
+                key!("cli.error.restore_count_mismatch"),
+                &[("tables", tables.clone()), ("undo", undo.to_string())],
+            );
+            return Err(stopped("count_mismatch", failure, tables));
         }
     }
     if !pruned.is_empty() {
@@ -858,10 +854,13 @@ fn after_import(
             ),
         ],
     );
-    let as_failed = |f: Failure| stopped("migration_failed", f);
+    let as_failed = |f: Failure| {
+        let detail = f.message.clone();
+        stopped("migration_failed", f, detail)
+    };
     // The file replaced a half-migrated database too, so a recorded failure no longer
     // describes it.
-    let names = migrations::recorded(db).map_err(|e| as_failed(run.api(&e)))?;
+    let names = migrations::recorded(db).map_err(|e| api("migration_failed", run, &e))?;
     let failed = run.state.migrations.failed.clone();
     run.update(|s| {
         s.migrations.failed = None;
@@ -872,7 +871,7 @@ fn after_import(
         run.line(key!("cli.rollback.failed_cleared"), &[("name", f.name)]);
     }
     setup::apply_migrations_undoing_to(run, db, false, Some(mark)).map_err(as_failed)?;
-    d1::bump_content_version_above(db, floor).map_err(|e| stopped("restored", run.api(&e)))
+    d1::bump_content_version_above(db, floor).map_err(|e| api("restored", run, &e))
 }
 
 /// Step 2, read only: the database is ours, the backup is this site's (or `--allow-other-site`)
@@ -1001,18 +1000,18 @@ fn replace(
     (mark, undo, date): (&str, &str, &str),
 ) -> Result<(), Stopped> {
     let (drops, sequences) =
-        crate::restore_drop::drop_sql(db).map_err(|e| stopped("failed", run.api(&e)))?;
+        crate::restore_drop::drop_sql(db).map_err(|e| api("failed", run, &e))?;
     // Read again just before the import: the site kept running since step 2.
-    let now = d1::content_version(db).map_err(|e| stopped("failed", run.api(&e)))?;
+    let now = d1::content_version(db).map_err(|e| api("failed", run, &e))?;
     let floor = version_before
         .max(now)
         .unwrap_or(0)
         .saturating_add(VERSION_MARGIN);
     let present: Vec<&str> = dump.counts.iter().map(|(t, _)| t.as_str()).collect();
-    let mut sql = crate::generated_keys::restore_sql(db, drops, bytes)
-        .map_err(|e| stopped("failed", run.api(&e)))?;
+    let mut sql =
+        crate::generated_keys::restore_sql(db, drops, bytes).map_err(|e| api("failed", run, &e))?;
     sql.extend_from_slice(import_reset_sql(&present, run.cx.now_ms).as_bytes());
-    let keep = recipient::keep_sql(db).map_err(|e| stopped("failed", run.api(&e)))?;
+    let keep = recipient::keep_sql(db).map_err(|e| api("failed", run, &e))?;
     sql.extend_from_slice(keep.as_bytes());
     let reply = match import(run, site, clock, &sql, undo) {
         Ok(r) => r,
@@ -1065,19 +1064,20 @@ fn final_reset(run: &mut Run, db: &Database, date: &str, undo: &str) -> Result<(
             after_reset(run, db, date);
             Ok(())
         }
-        Err(e) => Err(stopped(
-            "credentials_not_reset",
-            fail(
+        Err(e) => {
+            let detail = printable(&e.message(run.cx.text));
+            let failure = fail(
                 run,
                 Code::RestoreCredentialsNotReset,
                 key!("cli.error.restore_credentials_not_reset"),
                 &[
-                    ("detail", printable(&e.message(run.cx.text))),
+                    ("detail", detail.clone()),
                     ("command", RESET_COMMAND.to_string()),
                     ("undo", undo.to_string()),
                 ],
-            ),
-        )),
+            );
+            Err(stopped("credentials_not_reset", failure, detail))
+        }
     }
 }
 

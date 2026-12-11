@@ -396,3 +396,15 @@ fn a_copy_that_arrives_damaged_is_told_without_restore_advice() {
     assert_eq!(databases(&fake), before);
     live_untouched(&r, &dir);
 }
+
+#[test]
+fn a_refused_import_request_is_told_in_cloudflares_words_without_restore_advice() {
+    let (fake, dir, _) = site_with_run();
+    let before = databases(&fake);
+    fake.fail_on("/import", Failure::Status(500));
+    let r = check_run(&fake, &dir, RUN);
+    assert!(r.result.is_err(), "{}", r.out);
+    no_restore_advice(&r);
+    assert_eq!(databases(&fake), before);
+    live_untouched(&r, &dir);
+}
