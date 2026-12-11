@@ -1,5 +1,6 @@
 //! The one place that calls the mail service. A real site sends through the `EMAIL` binding
-//! (`send_email`, Cloudflare Email Service): `env.EMAIL.send({ from, to, subject, text })`.
+//! (`send_email`, Cloudflare Email Service): `env.EMAIL.send({ from, to, subject, text, headers })`,
+//! `headers` an object of extra header fields (only when there are some).
 //! Test builds with `PLUMBLOG_TEST_MAIL_URL` post the same fields as JSON to that local URL
 //! instead, so the job runs end to end with no Cloudflare account; the real binding call itself
 //! is only exercised on a real site (docs/architecture/mail.md).
@@ -35,17 +36,18 @@ fn test_url(_: &Env) -> Option<String> {
     None
 }
 
-/// Sends one plain-text message. Errors are a stable code; the service's own message (which may
-/// quote an address) goes to the Worker log only.
+/// Sends one plain-text message with `headers` added (e.g. `List-Unsubscribe`). Errors are a
+/// stable code; the service's own message (which may quote an address) goes to the Worker log only.
 pub async fn send(
     env: &Env,
     from: &str,
     to: &str,
     subject: &str,
     text: &str,
+    headers: &[(&str, &str)],
 ) -> Result<(), &'static str> {
     if let Some(url) = test_url(env) {
-        return send_test(&url, from, to, subject, text).await;
+        return send_test(&url, from, to, subject, text, headers).await;
     }
     let b = binding(env).ok_or(NO_BINDING)?;
     let msg = js_sys::Object::new();
@@ -57,6 +59,14 @@ pub async fn send(
     ] {
         js_sys::Reflect::set(&msg, &JsValue::from_str(k), &JsValue::from_str(v))
             .map_err(|_| SEND_FAILED)?;
+    }
+    if !headers.is_empty() {
+        let h = js_sys::Object::new();
+        for (k, v) in headers {
+            js_sys::Reflect::set(&h, &JsValue::from_str(k), &JsValue::from_str(v))
+                .map_err(|_| SEND_FAILED)?;
+        }
+        js_sys::Reflect::set(&msg, &JsValue::from_str("headers"), &h).map_err(|_| SEND_FAILED)?;
     }
     let f = js_sys::Reflect::get(&b, &JsValue::from_str("send"))
         .ok()
@@ -86,10 +96,15 @@ async fn send_test(
     to: &str,
     subject: &str,
     text: &str,
+    headers: &[(&str, &str)],
 ) -> Result<(), &'static str> {
     use plumblog_webhook::WebhookHttp;
-    let body =
-        serde_json::json!({ "from": from, "to": to, "subject": subject, "text": text }).to_string();
+    let headers: serde_json::Map<String, serde_json::Value> = headers
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), serde_json::Value::from(*v)))
+        .collect();
+    let body = serde_json::json!({ "from": from, "to": to, "subject": subject, "text": text, "headers": headers })
+        .to_string();
     match crate::webhooks::Fetch
         .post(
             url,
@@ -106,6 +121,13 @@ async fn send_test(
 #[cfg(not(feature = "contract-tests"))]
 // Async only to match the test build's signature.
 #[allow(clippy::unused_async)]
-async fn send_test(_: &str, _: &str, _: &str, _: &str, _: &str) -> Result<(), &'static str> {
+async fn send_test(
+    _: &str,
+    _: &str,
+    _: &str,
+    _: &str,
+    _: &str,
+    _: &[(&str, &str)],
+) -> Result<(), &'static str> {
     Err(SEND_FAILED)
 }

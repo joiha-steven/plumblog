@@ -45,13 +45,17 @@ const SECTION = `<section class="comments" id="comments"><h2 id="comments_title"
   </div>
 </section>`;
 
+// The reply-mail box of core/comments.html, when the owner's switch is on.
+const SUBSCRIBE = `<p class="form-row subscribe"><input type="checkbox" id="c_subscribe" name="subscribe" value="1"><label for="c_subscribe">Email me</label></p>
+  <p class="form-row sub-email"><label for="c_sub_email">Address</label><input class="field" id="c_sub_email" name="sub_email" type="email"></p>`;
+
 /** Runs the script on the page; `answers` maps "METHOD path" to a response ({status, json}); every call is recorded. */
-function page({ search = "", cookie = false, answers = {}, draft } = {}) {
+function page({ search = "", cookie = false, answers = {}, draft, subscribe = false } = {}) {
   const window = new Window({ url: `${BASE}${search}#comments` });
   windows.push(window);
   const { document } = window;
   if (draft) window.sessionStorage.setItem(`draft:${BASE}/comments`, draft);
-  document.body.innerHTML = SECTION;
+  document.body.innerHTML = subscribe ? SECTION.replace('<div class="turnstile">', `${SUBSCRIBE}<div class="turnstile">`) : SECTION;
   if (cookie) document.cookie = "__Host-pb_has=1; Path=/; Secure";
   const calls = [];
   const fetch = async (url, init = {}) => {
@@ -146,6 +150,23 @@ test("sending asks for JSON, keeps the page, shows the word, clears the text and
   assert.equal(mine.querySelector(".comment-body").innerHTML, "<p>my <em>draft</em></p>");
   assert.deepEqual([...mine.querySelectorAll("button.own")].map((b) => b.textContent), ["Edit", "Delete"]);
   assert.ok(!p.$("#comment_form").disabled);
+});
+
+test("a ticked reply-mail box makes the address required, sends both, and a sent comment clears them", async () => {
+  const p = page({ subscribe: true, answers: { "POST /comments": { json: { done: "pending" } } } });
+  const box = p.$("#c_subscribe"), mail = p.$("#c_sub_email");
+  assert.equal(mail.required, false, "optional while unticked");
+  box.checked = true;
+  box.dispatchEvent(new p.window.Event("change", { bubbles: true }));
+  assert.equal(mail.required, true);
+  mail.value = "r@example.com";
+  p.$("textarea").value = "hello";
+  p.$("form.comment-form").dispatchEvent(new p.window.Event("submit", { cancelable: true, bubbles: true }));
+  await settle(p);
+  const post = p.calls.find((c) => c.method === "POST");
+  assert.equal(post.body.subscribe, "1");
+  assert.equal(post.body.sub_email, "r@example.com");
+  assert.deepEqual([box.checked, mail.value, mail.required], [false, "", false], "cleared for the next comment");
 });
 
 test("a refused send shows the code's line, keeps the text and the form", async () => {

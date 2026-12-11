@@ -1,0 +1,28 @@
+-- Reader reply subscriptions (#621 phase 3, docs/architecture/mail.md): a commenter who ticks
+-- "Email me about replies" leaves one row per comment. `pending` until the reader confirms by
+-- the mailed link (double opt-in), then `active`; unsubscribing deletes the row, and so does
+-- deleting the comment (cascade). `confirm_sent_at` (ms) is set when the confirmation mail is
+-- claimed, NULL before. Unconfirmed rows are deleted after 7 days. The address lives only here:
+-- never on a page, in an export or in a log (`version_rules`: hidden); `blog backup` keeps it.
+-- A new table: the previous release's Worker never reads it (additive, #684).
+CREATE TABLE IF NOT EXISTS comment_subscriptions (
+  id              INTEGER PRIMARY KEY,
+  comment_id      INTEGER NOT NULL UNIQUE REFERENCES comments(id) ON DELETE CASCADE,
+  email           TEXT NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active')),
+  confirm_sent_at INTEGER,
+  created_at      INTEGER NOT NULL
+);
+
+-- The job's next confirmations to send, oldest first; empty when nothing waits.
+CREATE INDEX IF NOT EXISTS comment_subscriptions_unsent ON comment_subscriptions (id)
+  WHERE status = 'pending' AND confirm_sent_at IS NULL;
+
+-- Unconfirmed rows by age, for the 7-day expiry (and the off switch's delete).
+CREATE INDEX IF NOT EXISTS comment_subscriptions_pending_age ON comment_subscriptions (created_at)
+  WHERE status = 'pending';
+
+-- Confirmations sent to an address, for the one-mail-per-address-per-24h rule.
+CREATE INDEX IF NOT EXISTS comment_subscriptions_sent_email
+  ON comment_subscriptions (email, confirm_sent_at)
+  WHERE confirm_sent_at IS NOT NULL;

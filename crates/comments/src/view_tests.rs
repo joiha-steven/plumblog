@@ -24,6 +24,7 @@ fn page(rows: Vec<Comment>) -> crate::Comments {
     view(ViewInput {
         switched_on: true,
         turnstile_key: "key".into(),
+        subscribe: false,
         action_url: "/p/comments".into(),
         rows,
         more: false,
@@ -96,10 +97,27 @@ fn closed_with_nothing_approved_has_no_section() {
         view(ViewInput {
             switched_on: false,
             turnstile_key: String::new(),
+            subscribe: false,
             action_url: String::new(),
             rows: vec![],
             more: false,
         })
         .is_none()
     );
+}
+
+#[test]
+fn the_reply_box_shows_only_on_an_open_form() {
+    let input = |key: &str, subscribe: bool| ViewInput {
+        switched_on: true,
+        turnstile_key: key.into(),
+        subscribe,
+        action_url: "/p/comments".into(),
+        rows: vec![],
+        more: false,
+    };
+    assert!(view(input("key", true)).unwrap().subscribe);
+    assert!(!view(input("key", false)).unwrap().subscribe);
+    // No Turnstile key: no form, so no box either.
+    assert!(!view(input("", true)).unwrap().subscribe);
 }

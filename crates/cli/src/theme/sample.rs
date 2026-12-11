@@ -294,6 +294,7 @@ fn sample_comments() -> Comments {
         count: 4,
         action_url: "/comment".to_owned(),
         turnstile_key: String::new(),
+        subscribe: false,
         max_length: 2_000,
         name_max_length: 60,
         max_links: 2,

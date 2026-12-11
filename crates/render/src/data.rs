@@ -378,6 +378,7 @@ pub(crate) struct CommentsData<'a> {
     pub count: usize,
     pub action_url: &'a str,
     pub turnstile_key: &'a str,
+    pub subscribe: bool,
     pub max_length: usize,
     pub name_max_length: usize,
     pub max_links: usize,

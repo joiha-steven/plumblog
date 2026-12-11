@@ -41,20 +41,19 @@ One plain-text email when comments wait for you, through Cloudflare Email. Only 
 (a signed-in session; API tokens are refused, so a leaked token cannot redirect the mail).
 
 1. In Cloudflare, onboard a sending domain for Cloudflare Email and verify your own address.
-2. Add an Email binding named `EMAIL` to this Worker (dashboard: Workers > this Worker > Settings >
-   Bindings). Known gap: `blog deploy` does not carry it over yet, so re-add it after a deploy.
-3. Settings > Comments > Email: set `Send to` (your address), `Sent from` (an address on the
-   domain), then switch it on. The panel says what is missing.
+2. Add an Email binding named `EMAIL` to this Worker (Workers > this Worker > Settings > Bindings).
+   Known gap: `blog deploy` does not carry it over yet, so re-add it after a deploy.
+3. Settings > Comments > Email: set `Send to`, `Sent from` (an address on the domain), switch it on.
 
-```sh
-blog guide setup
-```
-
-- Starts from now: comments already waiting are not mailed.
-- A digest, not one mail per comment: up to 5 comments by name and the rest counted, with the
-  link to the queue; at most one mail an hour. A comment is mailed once.
-- Contents: the commenter's name, an excerpt (140 characters, plain text), the post's title and
-  link. Never a commenter's address or browser key. The words come from the site's language.
-- A refused send (address not verified, no binding) leaves the comments for the next try, after
-  10 minutes, then 20, doubling up to 6 hours. The panel says the last send failed.
+- Starts from now: comments already waiting are not mailed. At most one mail an hour: up to 5
+  comments by name (a 140-character excerpt, the post's title and link), the rest counted. Never a
+  commenter's address or browser key. A refused send retries after 10 minutes, doubling up to 6 hours.
 - Anonymity mode keeps email off: switching it on turns the digest off and forgets both addresses.
+
+**Readers' reply emails** need the Workers Paid plan, steps 1 and 2, and a `Sent from` address; then
+switch on "Let readers subscribe to replies". The form offers a box and an address field. The reader
+gets one mail naming the site and post (never the comment) and must open its link and press the
+button. Unconfirmed requests are deleted after 7 days; an address gets at most one such mail a day.
+Its unsubscribe link (also one click in mail apps) deletes the address. Switching off deletes the
+unconfirmed ones, anonymity mode all. Addresses live only in the database: `blog backup` keeps them,
+no page, export, log or webhook shows them. Mail about the replies themselves is not built yet.

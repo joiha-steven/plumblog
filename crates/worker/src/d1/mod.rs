@@ -41,6 +41,9 @@ mod sections_tests;
 pub mod selftest;
 mod settings;
 mod signin;
+pub(crate) mod subscriptions;
+#[cfg(test)]
+mod subscriptions_plan_tests;
 mod tag_order;
 #[cfg(test)]
 mod tag_order_tests;

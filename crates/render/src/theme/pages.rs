@@ -402,6 +402,7 @@ impl Theme {
             count: c.count,
             action_url: &c.action_url,
             turnstile_key: &c.turnstile_key,
+            subscribe: c.subscribe,
             max_length: c.max_length,
             name_max_length: c.name_max_length,
             max_links: c.max_links,

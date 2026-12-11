@@ -119,6 +119,23 @@ impl SettingsStore for D1Store {
         self.row(s).await?.map(|mut r| r.text()).transpose()
     }
 
+    // 1 query, whatever the number of keys (a page reads a few switches at once).
+    async fn get_settings(&self, keys: &[&str]) -> Result<Vec<Option<String>>> {
+        let marks = vec!["?"; keys.len()].join(", ");
+        let args: Vec<_> = keys.iter().map(|k| text(k)).collect();
+        let sql = format!("SELECT key, value_json FROM settings WHERE key IN ({marks})");
+        let s = self.stmt("get_settings", &sql, &args)?;
+        let mut out = vec![None; keys.len()];
+        for mut r in self.rows(s).await? {
+            let k = r.text()?;
+            let v = r.text()?;
+            if let Some(i) = keys.iter().position(|x| *x == k) {
+                out[i] = Some(v);
+            }
+        }
+        Ok(out)
+    }
+
     async fn put_setting(&self, key: &str, value_json: &str, now: i64) -> Result<()> {
         let (stmts, guarded) = self.put_setting_stmts(key, value_json, now)?;
         self.settings_batch("put_setting", stmts, guarded).await

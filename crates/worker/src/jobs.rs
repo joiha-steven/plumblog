@@ -20,7 +20,7 @@ use worker::{Env, console_error, console_log, js_sys};
 
 use crate::api::v1::media_upload::UPLOADS_JOB;
 use crate::d1::D1Store;
-use crate::mail::MAIL_JOB;
+use crate::mail::{MAIL_JOB, SUBSCRIBE_JOB};
 use crate::package_updates::PACKAGE_UPDATES_JOB;
 use crate::pages::PRERENDER_JOB;
 use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
@@ -109,17 +109,7 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     // Owner notices for waiting comments, before deliveries so a notice goes out in this run.
     // Not on the daily slot: its budget is the daily jobs'; those comments go in the next run.
     if !daily && !webhooks::gate_says_none() {
-        let noticed = webhooks::notice_job(&store, &scope).await;
-        crate::subrequests::lap(NOTICE_JOB, noticed);
-        used += noticed;
-        // The owner's mail digest, in the same slot and gate: off by default, one D1 read when off.
-        let mailed = crate::mail::mail_job(env, &store, &scope).await;
-        crate::subrequests::lap(MAIL_JOB, mailed);
-        used += mailed;
-        // Comment events (approved, replied) from the outbox a trigger fills; same gate flag.
-        let events = webhooks::events_job(&store, &scope).await;
-        crate::subrequests::lap(EVENTS_JOB, events);
-        used += events;
+        used += comment_jobs(env, &store, &scope).await;
     }
     if daily {
         used += daily_jobs(&store, &scope).await;
@@ -204,6 +194,27 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     );
     #[cfg(not(feature = "contract-tests"))]
     let _ = used;
+}
+
+/// The jobs behind the gate's comment flag (`webhooks::gate_says_none`), in order; their calls.
+async fn comment_jobs(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
+    let mut used = 0;
+    let noticed = webhooks::notice_job(store, scope).await;
+    crate::subrequests::lap(NOTICE_JOB, noticed);
+    used += noticed;
+    // The owner's mail digest, then readers' subscription confirmations, in the same slot
+    // and gate (entry.mjs `due`): off by default, one D1 read each when off.
+    let mailed = crate::mail::mail_job(env, store, scope).await;
+    crate::subrequests::lap(MAIL_JOB, mailed);
+    used += mailed;
+    let confirmed = crate::mail::subscribe_job(env, store, scope).await;
+    crate::subrequests::lap(SUBSCRIBE_JOB, confirmed);
+    used += confirmed;
+    // Comment events (approved, replied) from the outbox a trigger fills; same gate flag.
+    let events = webhooks::events_job(store, scope).await;
+    crate::subrequests::lap(EVENTS_JOB, events);
+    used += events;
+    used
 }
 
 /// The daily upkeep: system log retention, delivery prune, expired sessions. Each repeats

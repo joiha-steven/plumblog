@@ -6,6 +6,7 @@ use super::search::SearchSource;
 use super::source::StoredPost;
 use super::{err, routes};
 use crate::api::body::json_string;
+use crate::d1::subscriptions::{GATE_KEYS, RepliesGate};
 use plumblog_comments::{COMMENTS_SHOWN, Comments, ViewInput};
 use plumblog_store::{
     CommentStatus, CommentStore, ORIGIN_KEY, PostStore, PostSummary, RenderOptions, SettingsStore,
@@ -49,6 +50,14 @@ impl<S: SettingsStore> Db<'_, S> {
             (Some(key), Some(_)) => key,
             _ => String::new(),
         })
+    }
+
+    /// Readers may subscribe to replies (docs/architecture/mail.md): the switch on, anonymity
+    /// off, the paid plan and a sender address. 1 query. The Email binding is checked when a
+    /// reader subscribes and by the job, not here (it is no setting, so no page would follow it).
+    async fn subscribe_open(&self) -> Result<bool, String> {
+        let v = self.0.get_settings(&GATE_KEYS).await.map_err(err)?;
+        Ok(crate::mail::replies_word(&RepliesGate::from_values(&v), true) == "on")
     }
 }
 
@@ -98,8 +107,8 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
         self.0.render_options(theme, bundled).await.map_err(err)
     }
 
-    // 1 query for the site switch, 1 more for the post's approved comments, and 2 for the
-    // Turnstile key when both switches are on. The post comes from the page's own read.
+    // 1 query for the site switch, 1 more for the post's approved comments, 2 for the
+    // Turnstile key when both switches are on, and 1 for the reply box when the form shows. The post comes from the page's own read.
     async fn comments(
         &self,
         post: &StoredPost,
@@ -127,9 +136,11 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
         } else {
             String::new()
         };
+        let subscribe = !turnstile_key.is_empty() && self.subscribe_open().await?;
         Ok(plumblog_comments::view(ViewInput {
             switched_on,
             turnstile_key,
+            subscribe,
             action_url: routes::comments(&post.lang, default_lang, &post.slug),
             rows,
             more,

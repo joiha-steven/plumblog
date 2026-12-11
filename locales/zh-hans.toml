@@ -56,6 +56,26 @@ more = { other = "…另有 {count} 条。" }
 review = "共有 {waiting} 条等待审核。点此查看：{url}"
 footer = "你收到这封邮件，是因为在“设置 > 评论”中开启了邮件通知。想停止，请在那里关闭。每小时最多一封。"
 
+[mail.subscription]
+# The confirmation of a reader's reply subscription (plain-text email). {site} is the site title, {post} the post title, {url} the unsubscribe link.
+subject = "[{site}] 确认接收《{post}》的回复邮件"
+intro = "有人请 {site} 在《{post}》下的一条评论有回复时，给这个地址发邮件。"
+confirm = "如果想收到这些邮件，请打开下面的链接并点击按钮："
+ignore = "如果不是你本人，请忽略这封邮件。什么都不会发生，我们也不会再为此联系你。"
+stop = "以后改主意了？在这里退订：{url}"
+
+[subscription]
+# The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
+confirm_title = "确认回复邮件"
+confirm_text = "点击按钮，有人回复你的评论时会给你发邮件。"
+confirm_button = "确认"
+confirmed = "完成。有人回复你的评论时，你会收到邮件。"
+unsubscribe_title = "退订"
+unsubscribe_text = "点击按钮，不再接收关于你评论回复的邮件。"
+unsubscribe_button = "退订"
+unsubscribed = "完成。你不会再收到关于这条评论回复的邮件。"
+gone = "此链接已失效，或你已经退订。"
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[已隐藏]"
@@ -390,6 +410,14 @@ mail_state_binding = "邮件已开启，但本站还没有 Cloudflare Email 绑�
 mail_state_failing = "上一封邮件没有发送成功。博客稍后会重试。请检查地址和 Cloudflare Email 的设置。"
 mail_state_anonymity = "匿名模式开启期间，邮件保持关闭。"
 mail_guide = "如何设置邮件"
+replies_on = "允许读者订阅回复"
+replies_help = "评论者会看到一个复选框，有人回复时可以收到邮件。他们要先点邮件里的链接确认，每封邮件都带一键退订。他们的地址不会显示，也不会被导出。"
+replies_state_off = "回复邮件已关闭。"
+replies_state_on = "回复邮件已开启。读者可以在评论表单下方订阅。"
+replies_state_plan = "回复邮件需要 Workers Paid 套餐。请先在设置里选择你的套餐。"
+replies_state_address = "回复邮件需要在下方填写有效的“发件地址”。"
+replies_state_binding = "回复邮件需要为本站添加 Cloudflare Email 绑定。邮件指南里有添加方法。"
+replies_state_anonymity = "匿名模式开启期间，回复邮件保持关闭。"
 browser = "浏览器"
 browser_named = "信任或屏蔽 {name} 的浏览器"
 browser_title = "该评论者的浏览器"
@@ -3282,6 +3310,7 @@ settings_languages_over_d1 = "站点语言的修改被拒绝：它会超出免�
 settings_languages_over_save = "站点语言的修改被拒绝：重新构建会在一次保存中读取或写入过多的数据库行"
 settings_multilang_invalid = "语言设置被拒绝：它的值不是两个可选项之一"
 settings_anonymity_on = "时区的修改被拒绝：匿名模式已开启，站点使用 UTC"
+settings_paid_plan_required = "回复邮件被拒绝：需要 Workers Paid 套餐"
 settings_multilang_slug_clash = "语言的修改被拒绝：关闭多语言后，列在主语言下的文章会共用同一个地址"
 post_multilang_off = "其他语言的文章被拒绝：多语言已关闭"
 media_anonymity_off = "清理图片被拒绝：匿名模式未开启"

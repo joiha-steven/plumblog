@@ -1,6 +1,6 @@
 # Mail
 
-Outgoing email, through Cloudflare Email Service (`send_email` binding). Core, plain text, **off by default**. Today there is one message: the owner's digest of comments waiting for review (issue #621, phase C6, `docs/decisions/2026-12-10-comments-mail-digest.md`). Reader reply emails (double opt-in, paid plan) are not built.
+Outgoing email, through Cloudflare Email Service (`send_email` binding). Core, plain text, **off by default**. Two messages today: the owner's digest of comments waiting for review (issue #621, phase C6, `docs/decisions/2026-12-10-comments-mail-digest.md`) and the confirmation of a reader's reply subscription (below). The reply emails themselves are not built.
 
 ## Modules
 
@@ -24,7 +24,33 @@ When it runs: read the state and settings (1 query), read the pending comments a
 - A run takes the turn before it sends: one compare-and-set pushes `next_at_ms` out by a 5-minute lease, only while it still holds the value the run read.
   Of two overlapping runs one sends; the other logs that it lost the race and does nothing. The cursor moves only after the service accepted the message (also compare-and-set). A refused send leaves it, records `failures` and `last_error`, and retries after 10 minutes, doubling per failure up to 6 hours.
   A failure after a successful send (the state write) is logged and can send the same comments once more; that is the price of never losing one.
-- Never in a mail: a commenter's address (none is stored), browser key, or full comment text. The system log keeps the code (`mail.send_failed`, `mail.no_binding`) only; the service's own error text, which may quote an address, goes to the Worker log only.
+- Never in a digest: a commenter's address (only reply subscriptions store one, below), browser key, or full comment text. The system log keeps the code (`mail.send_failed`, `mail.no_binding`) only; the service's own error text, which may quote an address, goes to the Worker log only.
+
+## Reader reply subscriptions (#621 phase 3, `docs/decisions/2026-12-11-comment-subscriptions.md`)
+
+A commenter may ask to be mailed when someone replies. Double opt-in: the comment form stores a `pending` row; a confirmation mail (sent by a cron job, never by the comment request) carries a signed link that makes it `active`. Unsubscribing deletes the row.
+
+**Switch.** `mail_replies` (JSON bool, default off, session-only like the digest keys). Switching on is refused unless it is a bool, anonymity mode is off (`settings.anonymity_on`), the site is on the Workers Paid plan (setting `cloudflare_plan`; free or unknown: `settings.paid_plan_required`, 409) and a valid `mail_from` is stored (`input.invalid`). Off is always allowed.
+`GET /api/v1/comments/setup` answers `replies`: what stands in the way first (`anonymity`, `plan`, `address`, `binding`), else `off` or `on`, so the admin can name the reason while the switch is still off. Its one settings read is `replies_gate` (`d1/subscriptions.rs`).
+
+**The form.** The post page reads `GATE_KEYS` in one query when its comment form shows (`pages/db.rs`): switch on, anonymity off, paid plan and a valid `mail_from` set `comments.subscribe`, and `core/comments.html` adds a checkbox (`subscribe`) and an optional address field (`sub_email`, shown by CSS once ticked). Settings writes bump the content version, so cached pages follow the switch.
+At post time (`comments/subscribe.rs`): a ticked box with an address that is not one plain address refuses the comment (`comments.form_invalid`) before any D1 read.
+After the comment is stored, and only when ticked: the Email binding, the gate (1 query), then one `INSERT ... SELECT ... WHERE` that writes only while `mail_replies` is true and anonymity is off at that instant (2 D1 calls). A failure is logged by code and never fails the comment; an unticked post costs nothing extra. Addresses are stored trimmed and lower-cased.
+
+**Where the address lives.** Only in `comment_subscriptions` (migration 0047): `comment_id` (unique, `ON DELETE CASCADE`), `email`, `status` (`pending` or `active`), `confirm_sent_at` (ms, NULL until the confirmation is claimed), `created_at` (ms). Three partial indexes serve the job: unsent pending rows by id, pending rows by age, sent confirmations by address.
+Hidden in `version_rules`: never on a page, in a JSON or reader export, a feed, a webhook payload, a log line or the system log. It is in `blog backup` (the dump copies every table), so a restore keeps subscriptions. No API route reads it; only the Worker's mail code and the owner's database access see it.
+
+**What deletes it.** Unsubscribing (the row), deleting the comment (cascade), switching `mail_replies` off or deleting the key (every `pending` row; confirmed rows stay and get nothing while off), turning anonymity mode on (every row, and the switch), and 7 days without confirmation (the job).
+**The job** (`mail/subscribe.rs`, `mail.subscriptions`): after the digest, behind the same gate. `due` in `entry.mjs` wakes the wasm when `mail_replies` is true and an unsent pending row exists, or a pending row is older than 7 days (plan twin in `comments/plan_tests.rs`).
+The wake check for unsent rows names its index (`INDEXED BY comment_subscriptions_unsent`): left alone the planner walks the age index instead (`d1/subscriptions_plan_tests.rs`). The job's first read (`SUBS_STATE_SQL`) takes the gate's settings, the site's language and title and both EXISTS in one query; idle, that is all it costs.
+Then: expired pending rows are deleted even with the switch off; if the gate is shut (`replies_word` is not `on`), stop. Else at most 2 unsent rows, oldest first. Per row one claim (`CLAIM_SQL`): sets `confirm_sent_at` only while unsent and only if no confirmation went to the same address in the last 24 hours. Claimed: one send, never retried (a failure logs its code and the row expires).
+Refused: the row is deleted (`DROP_UNSENT_SQL`, which keeps a row another run just claimed), so two overlapping runs mail a row once. `SUBSCRIBE_FIXED` = 10 subrequests counted high (state, purge, URL settings, link key, unsent read, 2 x (claim + send), `job.run`), held by `subrequests::lap` and `comment-subscribe-confirm.test.mjs`.
+The mail (`plumblog_mail::build_confirmation`) carries both links and the headers `List-Unsubscribe: <unsubscribe link>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058). The address is only the mail's `to`: never in a log line, the system log or a return value.
+
+**Links** (`plumblog_mail::token`, `comments/links.rs`). `t=<row id>.<mac>`, the MAC an HMAC-SHA-256 (hex) over `kind|id|email|created_at` under `limit_key::mail_link_key` (the master key with its own label, not rotated). No address is in the URL; a link works only for its row, kind and address, and dies with the row.
+`GET|POST /comments/subscription/confirm?t=` and `/comments/subscription/unsubscribe?t=`. A malformed `t` costs no D1 read; else one read of the row (and the site language), the MAC recomputed and compared in constant time. GET shows one button that posts to the same URL and changes nothing (mail scanners open links).
+POST confirm sets `active` (again is harmless); POST unsubscribe deletes the row, and so does a mail app's one-click POST (`List-Unsubscribe=One-Click`, 200). A bad MAC, a missing row, the wrong kind or a confirm of a pending row past 7 days all get the same neutral page (`subscription.gone`), so a link never tells whether an address is subscribed.
+Unsubscribing works with the switch off and in anonymity mode. No cookie, no same-origin check (mail apps post cross-site); a request changes only its token's row (`writes::OTHER`). Answers: `no-store`, `noindex`, `no-referrer`, CSP `default-src 'none'`, no script; a POST over 1 KiB is 413 (the body is never read). The words: `subscription.*`, in the site's language (junk links: the browser's).
 
 ## Setting it up (the owner's steps)
 
@@ -32,4 +58,5 @@ Onboard a sending domain for Cloudflare Email, verify the owner's address, add a
 
 ## Testing
 
-Test builds read `PLUMBLOG_TEST_MAIL_URL` and post the message there as JSON instead of calling the binding, so `mail-digest.test.mjs` covers off by default, token refusal, bad addresses, the backlog rule, spacing, a burst of 30, a refused send and its backoff, a missing address and anonymity mode. **The real `env.EMAIL.send` call is not covered by any test**: it is verified only on a real site.
+Test builds read `PLUMBLOG_TEST_MAIL_URL` and post the message there as JSON instead of calling the binding, so `mail-digest.test.mjs` covers off by default, token refusal, bad addresses, the backlog rule, spacing, a burst of 30, a refused send and its backoff, a missing address and anonymity mode.
+`comment-subscribe-confirm.test.mjs` covers the confirmation (once, its links and headers, the 24-hour rule), the link pages (GET changes nothing, every bad link neutral, one-click), the 7-day expiry, the off switch, anonymity mode and where the address never appears. **The real `env.EMAIL.send` call is not covered by any test**: it is verified only on a real site.

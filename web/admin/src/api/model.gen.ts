@@ -62,6 +62,7 @@ export const ERROR_CODES = [
   "settings.languages_over_save",
   "settings.multilang_invalid",
   "settings.anonymity_on",
+  "settings.paid_plan_required",
   "settings.multilang_slug_clash",
   "post.multilang_off",
   "media.anonymity_off",
@@ -405,6 +406,7 @@ export interface CommentSetup {
   turnstile: string;
   mail: string;
   mail_last_sent: number;
+  replies: string;
   edit_minutes: number;
   rate_count: number;
   rate_minutes: number;
@@ -1036,6 +1038,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "turnstile": "string",
     "mail": "string",
     "mail_last_sent": "integer",
+    "replies": "string",
     "edit_minutes": "integer",
     "rate_count": "integer",
     "rate_minutes": "integer",

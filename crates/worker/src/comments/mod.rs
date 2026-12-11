@@ -12,18 +12,21 @@
 
 pub(crate) mod browser_sql;
 pub(crate) mod events;
+mod links;
 pub(crate) mod notice_sql;
 #[cfg(test)]
 mod origin_tests;
 mod own;
 #[cfg(test)]
-mod plan_tests;
+pub(crate) mod plan_tests;
 mod rate;
+pub(crate) mod subscribe;
 mod target;
 #[cfg(test)]
 mod target_tests;
 pub(crate) mod thread_sql;
 
+pub(crate) use links::{handle as subscription_link, kind_of as subscription_kind};
 pub(crate) use own::{mine, preview};
 pub(crate) use target::comment_target;
 
@@ -402,6 +405,10 @@ async fn accept(
         let detail = format!("malformed token ({} bytes)", form.token.len());
         return Accept::Refused(Error::new(ErrorCode::CommentCheckFailed, detail));
     }
+    // A ticked reply box with a bad address: refused before any D1 read, nothing stored.
+    if !own && let Err(e) = subscribe::check(form.subscribe, &form.sub_email) {
+        return Accept::Refused(e);
+    }
     if own && (form.key.is_none() || form.target.is_none()) {
         return Accept::Refused(Error::new(ErrorCode::Forbidden, "no key or no comment"));
     }
@@ -451,7 +458,7 @@ async fn accept(
     }
     let now = worker::Date::now().as_millis();
     match checked {
-        Some(checked) => store_post(store, scope, post, checked, &form, now).await,
+        Some(checked) => store_post(store, env, scope, post, checked, &form, now).await,
         None => change_own(store, post, &form, now).await,
     }
 }
@@ -504,6 +511,7 @@ async fn key_hash(key: &str) -> CoreResult<String> {
 
 async fn store_post(
     store: &D1Store,
+    env: &Env,
     scope: &Scope,
     post: plumblog_model::PostId,
     checked: plumblog_store::Checked,
@@ -544,6 +552,9 @@ async fn store_post(
             } else {
                 Done::Pending
             };
+            if form.subscribe {
+                subscribe::after_post(store, env, scope, posted.id, &form.sub_email, now).await;
+            }
             // The key is set again each time (same value, longer life), with the flag next to it, so a
             // browser that got its key before the flag existed gets the flag now.
             Accept::Stored(done, Some(trust::set_cookie(&key)))
@@ -607,6 +618,9 @@ struct Form {
     target: Option<CommentId>,
     /// The browser's key from its cookie, when it has one.
     key: Option<String>,
+    /// "Email me about replies" was ticked, and the address it gave (`subscribe::check`).
+    subscribe: bool,
+    sub_email: String,
 }
 
 async fn read_form(req: &mut Request) -> CoreResult<Form> {
@@ -641,9 +655,12 @@ async fn read_form(req: &mut Request) -> CoreResult<Form> {
         action: String::new(),
         target: None,
         key,
+        subscribe: false,
+        sub_email: String::new(),
     };
     let (mut name, mut body, mut token, mut action, mut target) =
         (false, false, false, false, false);
+    let (mut sub, mut sub_email) = (false, false);
     // The first value of each field wins; repeated fields cannot smuggle a second value.
     for (k, v) in worker::url::form_urlencoded::parse(&bytes) {
         match k.as_ref() {
@@ -651,6 +668,8 @@ async fn read_form(req: &mut Request) -> CoreResult<Form> {
             "body" if !body => (form.body, body) = (v.into_owned(), true),
             TOKEN_FIELD if !token => (form.token, token) = (v.into_owned(), true),
             "action" if !action => (form.action, action) = (v.into_owned(), true),
+            "subscribe" if !sub => (form.subscribe, sub) = (!v.is_empty(), true),
+            "sub_email" if !sub_email => (form.sub_email, sub_email) = (v.into_owned(), true),
             // `reply_to` (a post answering) and `id` (an edit or delete) are one number.
             "reply_to" | "id" if !target => {
                 form.target = v.parse::<i64>().ok().filter(|n| *n > 0).map(CommentId);

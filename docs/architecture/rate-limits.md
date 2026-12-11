@@ -62,6 +62,7 @@
 | POST | `/mcp` | token | write counter (write tools) |
 | POST | `/{slug}/comments`, `/{lang}/{slug}/comments` | anonymous | comment gate |
 | POST | `/{slug}/comments/preview`, `/{lang}/{slug}/comments/preview` | anonymous, same origin | preview cap |
+| POST | `/comments/subscription/confirm`, `/comments/subscription/unsubscribe` | anonymous, signed link | one row per signed link |
 | GET | `/api/*` (any route) | session | session renewal |
 | GET | `/*` (reader pages) | anonymous | page store |
 | GET | `/api/auth/params` | anonymous | once per site |
@@ -140,5 +141,6 @@
 - page store: a cache miss of a 200 page with no credentials puts one R2 copy (key per deployed version, content version, theme and path; no query string), so writes are bounded by the pages that exist, not by requests; a failed put adds a system log row.
 - once per site: the first call creates the site id setting (`ensure_site_id`); every later one finds it and writes nothing.
 - release cache: an owner session only; rewrites one R2 object (the latest release and its signed files, under `_plumblog/update/`) when it is older than 15 minutes or the owner asks again (`refresh`).
+- one row per signed link: a POST changes only the row its checked token names.
 - test builds only: compiled only with the `contract-tests` feature and enabled only by a variable tools/wrangler.dev.toml sets; never in a release.
 <!-- write-routes:end -->

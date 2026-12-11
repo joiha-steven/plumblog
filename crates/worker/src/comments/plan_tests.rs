@@ -7,7 +7,7 @@
 
 use rusqlite::{Connection, StatementStatus};
 
-fn db() -> Connection {
+pub(crate) fn db() -> Connection {
     let c = Connection::open_in_memory().unwrap();
     c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
@@ -27,7 +27,7 @@ fn db() -> Connection {
     c
 }
 
-fn plan(c: &Connection, sql: &str) -> Vec<String> {
+pub(crate) fn plan(c: &Connection, sql: &str) -> Vec<String> {
     let n = sql.matches('?').count();
     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
     let args = vec![rusqlite::types::Value::Integer(1); n];
@@ -110,13 +110,13 @@ fn comment_reads_and_writes_seek_by_key() {
 }
 
 /// Full-scan steps one delete takes (the foreign key actions included).
-fn fullscan_steps(c: &Connection, sql: &str) -> i32 {
+pub(crate) fn fullscan_steps(c: &Connection, sql: &str) -> i32 {
     let mut st = c.prepare(sql).unwrap();
     st.execute([]).unwrap();
     st.get_status(StatementStatus::FullscanStep)
 }
 
-fn with_comments() -> Connection {
+pub(crate) fn with_comments() -> Connection {
     let c = db();
     c.execute_batch(
         "INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at)
@@ -348,6 +348,29 @@ fn the_gates_mail_check_reads_only_the_pending_index() {
     }
 }
 
+/// The gate's subscription half (`entry.mjs`, `due`): an unsent pending row while the switch is
+/// on reads only the unsent index, an expired pending row only the pending-age index; neither
+/// walks the confirmed rows. Without its `INDEXED BY` the first walks the age index.
+#[test]
+fn the_gates_subscription_check_reads_only_partial_indexes() {
+    let c = db();
+    let sql = "SELECT ((SELECT value_json FROM settings WHERE key = 'mail_replies') = 'true' \
+               AND EXISTS (SELECT 1 FROM comment_subscriptions INDEXED BY comment_subscriptions_unsent \
+               WHERE status = 'pending' AND confirm_sent_at IS NULL)) \
+               OR EXISTS (SELECT 1 FROM comment_subscriptions WHERE status = 'pending' AND created_at < ?1 - 604800000)";
+    let lines = plan(&c, sql);
+    let on = |i: &str| lines.iter().filter(|l| l.contains(i)).count();
+    assert_eq!(on("comment_subscriptions_unsent"), 1, "{lines:?}");
+    assert_eq!(on("comment_subscriptions_pending_age"), 1, "{lines:?}");
+    for l in &lines {
+        assert!(
+            !l.contains("comment_subscriptions") || l.contains("comment_subscriptions_"),
+            "reads the table: {l}"
+        );
+        assert!(!l.starts_with("SCAN settings"), "{l}");
+    }
+}
+
 /// Where a webhook that starts listening begins (`newest_pending`): the last entry of the
 /// partial index, not a scan of the table.
 #[test]
@@ -446,4 +469,34 @@ fn the_comment_events_trigger_reads_only_the_webhooks_table() {
     c.execute_batch("UPDATE webhooks SET enabled = 0; INSERT INTO comments (id, post_id, author_name, body, status, created_at) VALUES (3, 1, 'A', 'b', 'approved', 0)")
         .unwrap();
     assert_eq!(rows(&c), 3, "a paused webhook does not listen");
+}
+
+/// Deleting a comment removes its subscription through the unique `comment_id` index, never
+/// by reading every subscription.
+#[test]
+fn deleting_a_comment_finds_its_subscription_by_index() {
+    let c = with_comments();
+    for i in 0..3000 {
+        c.execute(
+            "INSERT INTO comment_subscriptions (comment_id, email, created_at) VALUES (?, 'a@b.c', 0)",
+            [i + 1],
+        )
+        .unwrap();
+    }
+    c.execute_batch(
+        "INSERT INTO comment_subscriptions (comment_id, email, created_at) VALUES (5001, 'r@b.c', 0)",
+    )
+    .unwrap();
+    assert_eq!(
+        fullscan_steps(&c, "DELETE FROM comments WHERE id = 5001"),
+        0
+    );
+    let left: i64 = c
+        .query_row(
+            "SELECT count(*) FROM comment_subscriptions WHERE comment_id = 5001",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0, "the cascade removed the row");
 }

@@ -1,6 +1,7 @@
-/** Settings > Comments > Email: the owner's digest of comments waiting for review. The switch saves as it
- * is flipped (like the site switch); the two addresses save together with one button. Every write is
- * session-only on the Worker, so a leaked token cannot point the mail elsewhere. */
+/** Settings > Comments > Email: the owner's digest of comments waiting for review, and the switch that lets
+ * readers subscribe to replies. The switches save as they are flipped (like the site switch); the two
+ * addresses save together with one button. Every write is session-only on the Worker, so a leaked token
+ * cannot point the mail elsewhere or start mail to readers. */
 
 import { type Api, type ApiError } from "./api/client";
 import { h } from "./dom";
@@ -16,19 +17,81 @@ export interface MailBox {
   on: boolean;
   to: string;
   from: string;
+  /** The reply subscriptions' word from the setup read (see `Setup.replies`). */
+  replies: string;
+  repliesOn: boolean;
 }
+
+type Put = (key: string, value: string | boolean) => Promise<{ ok: true } | { ok: false; error: ApiError }>;
+
+/** Words that stand in the way of reply subscriptions: the switch cannot go on while one holds. */
+const BLOCKED = new Set(["anonymity", "plan", "address", "binding"]);
 
 function text(v: unknown): string {
   return typeof v === "string" ? v : "";
 }
 
 /** The values the section starts from, out of the settings read and the setup read. */
-export function mailStart(settings: Record<string, unknown> | undefined, state: string | undefined): MailBox {
-  return { state: state ?? "off", on: settings?.["mail_comments"] === true, to: text(settings?.["mail_to"]), from: text(settings?.["mail_from"]) };
+export function mailStart(settings: Record<string, unknown> | undefined, state: string | undefined, replies?: string): MailBox {
+  return { state: state ?? "off", on: settings?.["mail_comments"] === true, to: text(settings?.["mail_to"]), from: text(settings?.["mail_from"]), replies: replies ?? "plan", repliesOn: settings?.["mail_replies"] === true };
+}
+
+/** The switch for readers' reply subscriptions. Off can always be saved; on only when nothing stands in
+ * the way, and then the reason is shown instead. `refresh` sets the word again after the addresses change. */
+function repliesField(put: Put, start: MailBox, offline: () => boolean, fail: (e: ApiError) => string): { field: HTMLElement; sync: () => void; refresh: (word: string) => void } {
+  const status = h("p", { class: "hint", id: "set-replies-state", role: "status" });
+  const box = h("input", { class: "sw", type: "checkbox", role: "switch", id: "set-mail_replies", name: "mail_replies", checked: start.repliesOn, "aria-describedby": "set-replies-state set-replies-help" });
+  box.checked = start.repliesOn;
+  const err = h("span", { class: "err", id: "set-replies-err" });
+  err.hidden = true;
+  const show = (msg: string | undefined): void => {
+    err.textContent = msg ?? "";
+    err.hidden = msg === undefined;
+  };
+  const sync = (): void => {
+    box.disabled = offline() || (!box.checked && BLOCKED.has(start.replies));
+  };
+  const refresh = (s: string): void => {
+    start.replies = s;
+    // i18n: admin.comments.replies_state_off admin.comments.replies_state_on admin.comments.replies_state_plan admin.comments.replies_state_address admin.comments.replies_state_binding admin.comments.replies_state_anonymity
+    status.textContent = t(`admin.comments.replies_state_${s}`);
+    sync();
+  };
+  refresh(start.replies);
+  const failed = (e: ApiError): string => {
+    if (e.code === "settings.anonymity_on") return t("admin.comments.replies_state_anonymity");
+    if (e.code === "settings.paid_plan_required") return t("admin.comments.replies_state_plan");
+    return fail(e);
+  };
+  box.addEventListener("change", async () => {
+    const want = box.checked;
+    box.disabled = true;
+    show(undefined);
+    const res = await put("mail_replies", want);
+    if (res.ok) {
+      toast(t("admin.settings.saved"));
+      if (!BLOCKED.has(start.replies)) refresh(want ? "on" : "off");
+    } else {
+      box.checked = !want;
+      if (res.error.code !== "network") console.error(`admin settings: saving mail_replies failed: ${res.error.code} (${res.error.status})`);
+      show(failed(res.error));
+    }
+    sync();
+  });
+  const field = h(
+    "div",
+    { class: "field" },
+    h("div", { class: "lab between" }, h("div", { class: "lab" }, h("label", { class: "opt", for: "set-mail_replies" }, t("admin.comments.replies_on"))), h("label", { class: "sw-hit", for: "set-mail_replies" }, box)),
+    h("span", { class: "hint", id: "set-replies-help" }, t("admin.comments.replies_help")),
+    status,
+    err,
+  );
+  return { field, sync, refresh };
 }
 
 export function mailSection(api: Api, start: MailBox, offline: () => boolean, fail: (e: ApiError) => string): HTMLElement {
-  const put = (key: string, value: string | boolean): Promise<{ ok: true } | { ok: false; error: ApiError }> => api.call<undefined>("PUT", `/api/v1/settings/${key}`, { value }, true);
+  const put: Put = (key, value) => api.call<undefined>("PUT", `/api/v1/settings/${key}`, { value }, true);
+  const replies = repliesField(put, start, offline, fail);
   const status = h("p", { class: "hint", id: "set-mail-state", role: "status" });
   const word = (s: string): void => {
     // i18n: admin.comments.mail_state_off admin.comments.mail_state_on admin.comments.mail_state_address admin.comments.mail_state_binding admin.comments.mail_state_failing admin.comments.mail_state_anonymity
@@ -53,6 +116,7 @@ export function mailSection(api: Api, start: MailBox, offline: () => boolean, fa
     to.disabled = off;
     from.disabled = off;
     save.disabled = off;
+    replies.sync();
   };
   sync();
 
@@ -97,6 +161,9 @@ export function mailSection(api: Api, start: MailBox, offline: () => boolean, fa
     toast(t("admin.settings.saved"));
     if (box.checked) word(start.to && start.from ? "on" : "address");
     sync();
+    // The sender address decides whether readers may subscribe: read the Worker's word again.
+    const su = await api.call<{ replies?: string }>("GET", "/api/v1/comments/setup");
+    if (su.ok && su.value.replies) replies.refresh(su.value.replies);
   });
 
   const row = (id: string, label: string, hint: string, input: HTMLElement): HTMLElement =>
@@ -110,6 +177,7 @@ export function mailSection(api: Api, start: MailBox, offline: () => boolean, fa
     row("set-mail_to", t("admin.comments.mail_to"), t("admin.comments.mail_to_hint"), to),
     row("set-mail_from", t("admin.comments.mail_from"), t("admin.comments.mail_from_hint"), from),
     h("div", { class: "btn-row" }, save),
+    replies.field,
     h("div", {}, h("a", { class: "linkbtn flush-start", href: `${GUIDES}comments.md`, target: "_blank", rel: "noopener" }, t("admin.comments.mail_guide"))),
   );
 }
