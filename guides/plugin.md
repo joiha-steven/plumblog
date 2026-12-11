@@ -28,7 +28,7 @@ them. If the one wanted is missing, tell the owner it is not in this build.
 Option keys and value shapes: `GET /api/v1/plugins/{name}/declarations` (from its
 `plugin.toml`); `blog guide options` gives the rules each value must pass. A value that fails
 them is not refused by the API: the page uses the default and logs `option.invalid`. Check
-values yourself before writing.
+values yourself before writing. An option with `was` still reads the value stored under its old key.
 
 After a change, load a page that has the plugin's slot and confirm it shows. A plugin whose
 partial fails is left out of the page and logged as `plugin.broken`; the blog keeps working.

@@ -1,0 +1,1 @@
+- After `blog restore --allow-other-site`, the last line now says to run `blog setup --change-origin` (with your `--domain`, if you have one), so the folder and the site agree again before you make new tokens. Before, you found out from a later error.

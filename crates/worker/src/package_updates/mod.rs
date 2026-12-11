@@ -1,24 +1,25 @@
-//! The daily check for updates of installed themes (decision 2026-12-08-package-updates).
+//! The daily check for updates of installed themes and plugins (decisions
+//! 2026-12-08-package-updates, 2026-12-10-plugin-updates).
 //!
-//! A theme that names an `update_url` in its `theme.toml` is asked, at most once a UTC day, for
-//! its update index; the newest offer a site may take (`plumblog_model::package_index::pick`:
-//! strictly newer, fits the core's api, allowed from the installed version) is cached in R2 for
-//! the admin to show. Nothing is installed here. Off while anonymity mode is on (the request
+//! A theme or plugin that names an `update_url` in its `theme.toml` or `plugin.toml` is asked, at
+//! most once a UTC day, for its update index; the newest offer a site may take
+//! (`plumblog_model::package_index::pick`: strictly newer, fits the core's api for that kind,
+//! allowed from the installed version) is cached in R2 for the admin to show (a plugin under
+//! `plugin:<id>`). Nothing is installed here. Off while anonymity mode is on (the request
 //! would tell the publisher this site exists), and the request carries nothing of the site
 //! (`fetch`). Best effort: a failure is logged with a code and cached for the id, never raised.
 
-mod fetch;
+pub(crate) mod fetch;
 mod index;
 #[cfg(test)]
 mod perf;
-mod plan;
+pub(crate) mod plan;
 
 use plumblog_model::ErrorCode;
 use plumblog_model::api::ANONYMITY_SETTING;
 use plumblog_model::package::Version;
 use plumblog_model::package_index::pick;
 use plumblog_model::package_store::{PackageKind, ThemeRef};
-use plumblog_render::THEME_API;
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_store::SettingsStore;
 use plumblog_store::anonymity;
@@ -39,7 +40,8 @@ pub const PACKAGE_UPDATES_JOB: &str = "package_updates.daily";
 const DAY_KEY: &str = "_plumblog/package-updates/day.json";
 /// R2 key of the result the admin reads.
 const CACHE_KEY: &str = "_plumblog/package-updates/cache.json";
-/// Ids checked in one day; the rest wait for the next (oldest-checked go first).
+/// Packages (themes and plugins together) checked in one day; the rest wait for the next
+/// (oldest-checked go first).
 pub const MAX_IDS: usize = 8;
 /// An index body over this is refused.
 pub const INDEX_CAP: usize = 64 * 1024;
@@ -52,8 +54,8 @@ const FAILURE_ENTRY: u32 = 1;
 /// fixed calls, the failure entry and one id's document read and index fetch.
 pub const MIN_LEFT: u32 = FIXED_CALLS + FAILURE_ENTRY + 2;
 /// The most calls the job may use in one run (`jobs::run` gives it these, if the run has them):
-/// the fixed calls, the failure entry and about two ids with redirects. More installed themes
-/// rotate through the days, oldest-checked first.
+/// the fixed calls, the failure entry and about two ids with redirects. Installed themes and
+/// plugins share it and rotate through the days, oldest-checked first.
 pub const MAX_CALLS: u32 = 16 + FAILURE_ENTRY;
 
 /// The daily check, given `left` subrequests; returns the calls it used.
@@ -90,7 +92,7 @@ pub async fn daily(
     .await;
     let fault = match ran {
         Ok(None) => None,
-        Ok(Some(f)) => Some(("theme", f.id, f.why)),
+        Ok(Some(f)) => Some((f.kind.as_str(), f.id, f.why)),
         Err(e) => {
             console_error!("{prefix} package_updates failed: {e}");
             Some(("run", String::new(), e))
@@ -112,18 +114,26 @@ pub async fn daily(
     budget.used()
 }
 
-/// The first id whose check failed in a run.
+/// The first package whose check failed in a run.
 struct Failed {
+    kind: PackageKind,
     id: String,
     why: String,
 }
 
-/// The first failed id of `fresh`: a missing update address is no fault, a theme just has none.
+/// The first failed package of `fresh` (by cache key): a missing update address is no fault, a
+/// package just has none.
 fn first_failure(fresh: &[(String, Found)]) -> Option<Failed> {
-    fresh.iter().find_map(|(id, f)| {
+    fresh.iter().find_map(|(key, f)| {
         let why = f.error.as_deref().filter(|c| *c != "no_update_url")?;
+        let (kind, id) = key
+            .strip_prefix("plugin:")
+            .map_or((PackageKind::Theme, key.as_str()), |id| {
+                (PackageKind::Plugin, id)
+            });
         Some(Failed {
-            id: id.clone(),
+            kind,
+            id: id.to_owned(),
             why: why.to_owned(),
         })
     })
@@ -156,10 +166,20 @@ async fn run(
     }
     budget.spend();
     let rows = store
-        .installed_themes()
+        .installed_packages()
         .await
-        .map_err(|e| format!("installed themes: {e}"))?;
-    let heads = plan::heads(&rows);
+        .map_err(|e| format!("installed packages: {e}"))?;
+    let heads: Vec<plan::Head> = [PackageKind::Theme, PackageKind::Plugin]
+        .into_iter()
+        .flat_map(|kind| {
+            let of: Vec<_> = rows
+                .iter()
+                .filter(|(k, _)| *k == kind)
+                .map(|(_, r)| r.clone())
+                .collect();
+            plan::heads(kind, &of)
+        })
+        .collect();
     budget.spend();
     let cached = read(&bucket, CACHE_KEY, 1 << 20).await?;
     let prev = plan::previous(cached.as_deref());
@@ -169,7 +189,7 @@ async fn run(
         let url = match document_url(&bucket, budget, head, prefix).await {
             Doc::Url(u) => u,
             Doc::Failed(code) => {
-                fresh.push((head.id.clone(), Found::failed(&from, code)));
+                fresh.push((head.key(), Found::failed(&from, code)));
                 continue;
             }
             Doc::Budget => {
@@ -177,7 +197,7 @@ async fn run(
                 break;
             }
         };
-        let found = match check(wire, &head.id, &from, &url, budget, prefix).await {
+        let found = match check(wire, head, &url, budget, prefix).await {
             Ok(f) => f,
             Err(FetchError::Budget) => {
                 console_log!("{prefix} package_updates stopped budget");
@@ -186,13 +206,18 @@ async fn run(
             Err(e) => Found::failed(&from, &e.code()),
         };
         if let Some(why) = &found.error {
-            console_error!("{prefix} package_updates failed id={} why={why}", head.id);
+            console_error!(
+                "{prefix} package_updates failed id={} why={why}",
+                head.key()
+            );
         }
-        fresh.push((head.id.clone(), found));
+        fresh.push((head.key(), found));
     }
-    let installed: Vec<(&str, &str)> = heads
+    let keys: Vec<String> = heads.iter().map(plan::Head::key).collect();
+    let installed: Vec<(&str, &str)> = keys
         .iter()
-        .map(|h| (h.id.as_str(), h.version.as_str()))
+        .zip(&heads)
+        .map(|(k, h)| (k.as_str(), h.version.as_str()))
         .collect();
     let checked = fresh.len();
     let updates = fresh.iter().filter(|(_, f)| f.update.is_some()).count();
@@ -220,60 +245,49 @@ enum Doc {
     Budget,
 }
 
-/// The index address of `head`'s theme, from its stored document.
+/// The index address of `head`'s package, from its stored document (logged by cache key).
 async fn document_url(
     bucket: &Bucket,
     budget: &mut Budget,
     head: &plan::Head,
     prefix: &str,
 ) -> Doc {
-    let Some(r) = ThemeRef::new(PackageKind::Theme, &head.id, &head.version, &head.hash) else {
-        console_error!(
-            "{prefix} package_updates failed id={} why=reference",
-            head.id
-        );
+    let key = head.key();
+    let Some(r) = ThemeRef::new(head.kind, &head.id, &head.version, &head.hash) else {
+        console_error!("{prefix} package_updates failed id={key} why=reference");
         return Doc::Failed("reference");
     };
     if !budget.spend() {
         return Doc::Budget;
     }
     match read(bucket, &r.doc_key(), MAX_DOCUMENT).await {
-        Ok(Some(doc)) => plan::update_url(&doc).map_or_else(
+        Ok(Some(doc)) => plan::update_url(&doc, head.kind).map_or_else(
             || {
-                console_log!(
-                    "{prefix} package_updates skip id={} why=no_update_url",
-                    head.id
-                );
+                console_log!("{prefix} package_updates skip id={key} why=no_update_url");
                 Doc::Failed("no_update_url")
             },
             Doc::Url,
         ),
         Ok(None) => {
-            console_error!(
-                "{prefix} package_updates failed id={} why=no_document",
-                head.id
-            );
+            console_error!("{prefix} package_updates failed id={key} why=no_document");
             Doc::Failed("no_document")
         }
         Err(e) => {
-            console_error!(
-                "{prefix} package_updates failed id={} why=document: {e}",
-                head.id
-            );
+            console_error!("{prefix} package_updates failed id={key} why=document: {e}");
             Doc::Failed("document")
         }
     }
 }
 
-/// Fetches and reads one id's index and picks its update.
+/// Fetches and reads one package's index and picks its update, held to its kind's api.
 async fn check(
     wire: &Wire,
-    id: &str,
-    from: &str,
+    head: &plan::Head,
     url: &str,
     budget: &mut Budget,
     prefix: &str,
 ) -> Result<Found, FetchError> {
+    let (id, from) = (head.id.as_str(), head.version.as_str());
     let bytes = get_capped(wire, url, INDEX_CAP, budget).await?;
     let error = |code: &str| Found {
         from: from.to_owned(),
@@ -290,7 +304,7 @@ async fn check(
     let Ok(active) = Version::parse(from) else {
         return Ok(error("version"));
     };
-    let choice = pick(&parsed.offers, &active, THEME_API);
+    let choice = pick(&parsed.offers, &active, plan::api(head.kind));
     for (version, why) in &choice.skipped {
         let why = plan::skip_code(*why);
         console_log!("{prefix} package_updates skip id={id} version={version} why={why}");

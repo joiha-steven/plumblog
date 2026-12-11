@@ -413,3 +413,11 @@ test("Undo after a block puts the browser's previous state back (status only, no
   assert.deepEqual(s.writes().at(-1), { method: "PUT", path: "/api/v1/commenters/7/status", body: { status: "trusted", bulk: false } });
   assert.equal(s.calls.filter((c) => c.method === "GET" && c.path.includes("/queue")).length, before + 1);
 });
+
+// The counts widen the tab keys when they land (a layout shift, Lighthouse CLS 0.0006): the row is laid out but hidden until they settle.
+test("the tab keys stay hidden until the counts have answered", async () => {
+  const s = setup({});
+  assert.ok(s.box.querySelector(".filters.wait"), "hidden while the counts are unread");
+  await settle();
+  assert.equal(s.box.querySelector(".filters.wait"), null, "shown once they answered");
+});

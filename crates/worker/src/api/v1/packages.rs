@@ -29,14 +29,14 @@ fn package_invalid(detail: impl Into<String>) -> Error {
     Error::new(ErrorCode::PackageInvalid, detail)
 }
 
-fn set(o: &Object, key: &str, v: &JsValue) {
+pub(super) fn set(o: &Object, key: &str, v: &JsValue) {
     let _ = Reflect::set(o, &key.into(), v);
 }
 
 /// The document as sent: the push document plus `id`, checked as a push and as a package of
 /// `kind`, and loaded as the site would load it. The module checks the same rules again before
 /// storing.
-async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result<()> {
+pub(super) async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result<()> {
     let text = std::str::from_utf8(body).map_err(|_| package_invalid("the body is not UTF-8"))?;
     // Only `id` and `kind`: the document is parsed once more below, as its kind.
     let head = DocumentHead::parse(text).map_err(package_invalid)?;
@@ -154,7 +154,11 @@ pub async fn handle(
     Ok(if ok == 204 { Reply::empty() } else { reply })
 }
 
-async fn module(ctx: &Ctx, input: &Object, body: Option<ReadableStream>) -> Result<JsValue> {
+pub(super) async fn module(
+    ctx: &Ctx,
+    input: &Object,
+    body: Option<ReadableStream>,
+) -> Result<JsValue> {
     lazy_js::call(&ctx.env, "packages", input, body)
         .await
         .map_err(|e| Error::new(ErrorCode::Internal, format!("packages module: {e}")))
