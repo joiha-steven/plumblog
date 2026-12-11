@@ -64,14 +64,23 @@ pub async fn reply_job(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
     let Done {
         sent,
         skipped,
+        retried,
         failed,
         ..
     } = mail_batch(env, store, scope, &state, now, room.min(BATCH)).await;
-    console_log!("{prefix} job.run {REPLY_JOB} sent={sent} skipped={skipped} failed={failed}");
-    let (s, k, f) = (sent.to_string(), skipped.to_string(), failed.to_string());
+    console_log!(
+        "{prefix} job.run {REPLY_JOB} sent={sent} skipped={skipped} retried={retried} failed={failed}"
+    );
+    let (s, k, r, f) = (
+        sent.to_string(),
+        skipped.to_string(),
+        retried.to_string(),
+        failed.to_string(),
+    );
     note(store, scope, now, REPLY_FIXED, &|ev| {
         ev.field("sent", &s)
             .field("skipped", &k)
+            .field("retried", &r)
             .field("failed", &f)
     })
     .await
@@ -82,6 +91,7 @@ pub async fn reply_job(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
 struct Done {
     sent: u32,
     skipped: u32,
+    retried: u32,
     failed: u32,
     /// Subscriptions mailed in this run: the read's `recent` cannot see them.
     mailed: Vec<i64>,
@@ -154,7 +164,7 @@ async fn handle(
     let Some(n) = row
         .notice
         .as_ref()
-        .filter(|n| !row.recent && !done.mailed.contains(&n.sub_id))
+        .filter(|n| !row.expired && !row.recent && !done.mailed.contains(&n.sub_id))
     else {
         match store.reply_skip(row.id, now).await {
             Ok(()) => done.skipped += 1,
@@ -181,12 +191,15 @@ async fn handle(
         done.mailed.push(n.sub_id);
         return;
     }
-    done.failed += 1;
     if row.attempts + 1 >= MAX_ATTEMPTS {
+        done.failed += 1;
         console_error!(
             "{prefix} job.run {REPLY_JOB} gave up on notice {} after {MAX_ATTEMPTS} tries",
             row.id
         );
+    }
+    if row.attempts + 1 < MAX_ATTEMPTS {
+        done.retried += 1;
     }
     if let Err(e) = store.reply_retry(row.id).await {
         console_error!(

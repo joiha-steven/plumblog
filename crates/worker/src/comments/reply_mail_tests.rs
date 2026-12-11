@@ -125,10 +125,12 @@ fn mark_all_sent(c: &Connection) {
 
 fn rows(c: &Connection) -> Vec<(i64, Option<String>)> {
     let mut st = c.prepare(ROWS_SQL).unwrap();
-    st.query_map([3, 0], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(10)?)))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect()
+    st.query_map([3, 0, 0], |r| {
+        Ok((r.get(0)?, r.get::<_, Option<String>>(11)?))
+    })
+    .unwrap()
+    .map(Result::unwrap)
+    .collect()
 }
 
 #[test]
@@ -198,9 +200,15 @@ fn a_refused_send_is_tried_again_and_then_given_up() {
     reply(&c, 6000, "approved", 5000, None);
     for n in 1..=MAX_ATTEMPTS {
         assert_eq!(queued(&c), 1, "claim {n}: still queued");
-        assert_eq!(c.execute(CLAIM_SQL, params![1, 10, 1]).unwrap(), 1);
+        assert_eq!(
+            c.execute(CLAIM_SQL, params![1, 10, 1, 0, 0, 100]).unwrap(),
+            1
+        );
         assert_eq!(queued(&c), 0, "claimed: nobody else takes it");
-        assert_eq!(c.execute(CLAIM_SQL, params![1, 10, 1]).unwrap(), 0);
+        assert_eq!(
+            c.execute(CLAIM_SQL, params![1, 10, 1, 0, 0, 100]).unwrap(),
+            0
+        );
         c.execute(RETRY_SQL, params![1, MAX_ATTEMPTS]).unwrap();
     }
     let state: String = c
@@ -222,7 +230,8 @@ fn a_notice_within_the_hour_marks_the_subscription_recent() {
     .unwrap();
     let recent = |since: i64| -> bool {
         let mut st = c.prepare(ROWS_SQL).unwrap();
-        st.query_row([3, since], |r| r.get::<_, bool>(2)).unwrap()
+        st.query_row([3, since, 0], |r| r.get::<_, bool>(3))
+            .unwrap()
     };
     assert!(recent(50), "sent at 100, window since 50");
     assert!(!recent(150), "sent before the window");
@@ -235,4 +244,54 @@ fn a_notice_within_the_hour_marks_the_subscription_recent() {
 fn the_gate_repeats_the_daily_cap() {
     let js = include_str!("../../js/entry.mjs");
     assert!(js.contains(&format!("86400000) < {}", super::reply_mail::DAILY_CAP)));
+}
+
+/// The claim itself checks the hour and the day's cap, so two overlapping runs cannot both pass:
+/// a subscription that got a notice since `?4`, or a day that has `?6` already, refuses it.
+#[test]
+fn the_claim_refuses_a_second_notice_in_the_hour_and_a_full_day() {
+    use super::reply_mail::CLAIM_SQL;
+    let c = on();
+    reply(&c, 6000, "approved", 5000, None);
+    reply(&c, 6001, "approved", 5000, None);
+    // Row 1 goes out; row 2 is for the same subscription within the hour.
+    assert_eq!(
+        c.execute(CLAIM_SQL, params![1, 1000, 1, 0, 0, 100])
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        c.execute(CLAIM_SQL, params![2, 1001, 1, 500, 0, 100])
+            .unwrap(),
+        0,
+        "the hour"
+    );
+    assert_eq!(queued(&c), 1, "it waits for the next run");
+    // Another subscription is not held back by the hour, but by a full day.
+    assert_eq!(
+        c.execute(CLAIM_SQL, params![2, 1001, 9, 500, 0, 1])
+            .unwrap(),
+        0,
+        "the cap is 1 and one went out"
+    );
+    assert_eq!(
+        c.execute(CLAIM_SQL, params![2, 1001, 9, 500, 0, 2])
+            .unwrap(),
+        1
+    );
+}
+
+/// A row queued before `?3` reads as expired.
+#[test]
+fn a_row_older_than_a_day_reads_as_expired() {
+    let c = on();
+    reply(&c, 6000, "approved", 5000, None);
+    c.execute("UPDATE comment_reply_mail SET created_at = 100", [])
+        .unwrap();
+    let expired = |cut: i64| -> bool {
+        let mut st = c.prepare(ROWS_SQL).unwrap();
+        st.query_row([3, 0, cut], |r| r.get::<_, bool>(2)).unwrap()
+    };
+    assert!(expired(200));
+    assert!(!expired(50));
 }
