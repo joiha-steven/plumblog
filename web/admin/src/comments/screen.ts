@@ -7,6 +7,7 @@
 import type { Api, ApiError } from "../api/client";
 import type { CommentCounts } from "../api/model.gen";
 import { h } from "../dom";
+import { getOnce } from "../early";
 import { t } from "../i18n";
 import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "../ui";
 import { lock } from "./load";
@@ -33,6 +34,7 @@ export interface CommentsOptions {
   offline: () => boolean;
 }
 
+/** The tab keys stay hidden (`.seg.wait`) until the counts answer: they widen the keys when they land, a layout shift. */
 export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): void {
   let tab = tabOf(location.search);
   let view: View = viewOf(location.search);
@@ -72,17 +74,14 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     view = next;
     void load(false);
   });
-  const filters = h(
-    "div",
-    { class: "filters wrap" },
-    h("div", { class: "seg snug", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values()),
-    views,
-  );
+  const seg = h("div", { class: "seg snug wait", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values());
+  const filters = h("div", { class: "filters wrap" }, seg, views);
   paintTabs();
   box.replaceChildren(filters, body);
 
   const refreshCounts = async (): Promise<void> => {
-    const r = await api.call<CommentCounts>("GET", "/api/v1/comments/counts");
+    const r = await getOnce<CommentCounts>(api, "/api/v1/comments/counts");
+    seg.classList.remove("wait");
     if (!r.ok) return;
     counts = r.value;
     setPending(counts.pending, counts.cap);
@@ -244,7 +243,7 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
       body.replaceChildren(loadingRows());
     }
     const before = rows.length;
-    const r = await api.call<QueuePage>("GET", viewPath(queuePath(tab, cursor), view));
+    const r = await getOnce<QueuePage>(api, viewPath(queuePath(tab, cursor), view));
     if (mine !== gen) return;
     if (!r.ok) {
       if (r.error.code === "auth.forbidden") {
