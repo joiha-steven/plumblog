@@ -95,7 +95,10 @@ mod tests {
         if std::env::var("PLUMBLOG_BLESS_FIXTURES").is_ok_and(|v| v == "1") {
             std::fs::write(&path, &want).unwrap();
         }
-        let got = std::fs::read_to_string(&path).unwrap_or_default();
+        // A Windows checkout may turn the file's line ends into CRLF; the content is what counts.
+        let got = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert!(
             got == want,
             "{TEMPLATE} is stale: run PLUMBLOG_BLESS_FIXTURES=1 cargo test -p plumblog-cli deploy_button"
