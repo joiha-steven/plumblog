@@ -35,7 +35,7 @@ theme someone else made? Its next update replaces your changes: give your copy i
 1. `blog theme new paper` copies the default theme into `paper/` as theme `paper`.
 2. `blog theme dev paper` previews it at http://127.0.0.1:4321/ with sample posts and, like the
    live site, only the folder's own `assets/`; refresh after each edit. Problems show in the page.
-3. `blog theme check paper` must end with no errors (warnings are fine); each finding names a fix.
+3. `blog theme check paper` must end with no errors (warnings are fine; a template reading a comments field that does not exist is an error); each finding names a fix.
 4. `blog theme install paper` (or `paper.zip` from step 5) installs and activates it, no deploy
    (`--no-activate`: install only; token: `PLUMBLOG_TOKEN`); a signed zip pins its key, so other
    keys or no key are refused (`package.key_changed`). `blog theme use <id>@<version>` switches or

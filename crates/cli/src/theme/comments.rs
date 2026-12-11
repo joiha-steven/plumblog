@@ -46,34 +46,24 @@ pub(super) fn unknown_fields<'a>(
         if !(path.starts_with("templates/") && path.contains(".html")) {
             continue;
         }
-        let vars = item_vars(text);
-        for (i, line) in text.lines().enumerate() {
-            for (root, name) in reads(line) {
-                let (known, shown) = if root == "comments" {
-                    (&top, "comments")
-                } else if vars.contains(&root) {
-                    (&item, root.as_str())
-                } else {
-                    continue;
-                };
-                if known.contains(&name) {
-                    continue;
-                }
-                let shown = format!("{shown}.{name}");
-                let near = nearest(&name, known);
-                let what = if near.is_some() {
-                    key!("cli.finding.theme_comments_field.what_near")
-                } else {
-                    key!("cli.finding.theme_comments_field.what")
-                };
-                out.push(
-                    Finding::new(Level::Error, Kind::ThemeCommentsField, path, Some(i + 1))
-                        .what(what)
-                        .arg("field", shown)
-                        .arg("near", near.unwrap_or_default())
-                        .arg("known", known.join(", ")),
-                );
+        for (line, shown, name, is_top) in reads_in(text) {
+            let known = if is_top { &top } else { &item };
+            if known.contains(&name) {
+                continue;
             }
+            let near = nearest(&name, known);
+            let what = if near.is_some() {
+                key!("cli.finding.theme_comments_field.what_near")
+            } else {
+                key!("cli.finding.theme_comments_field.what")
+            };
+            out.push(
+                Finding::new(Level::Error, Kind::ThemeCommentsField, path, Some(line))
+                    .what(what)
+                    .arg("field", format!("{shown}.{name}"))
+                    .arg("near", near.unwrap_or_default())
+                    .arg("known", known.join(", ")),
+            );
         }
     }
     out
@@ -83,68 +73,109 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// Loop variables bound to one comment: `for c in comments.items`, then `for r in c.replies`
-/// (repeated until no new name shows up, so nesting of any depth is followed).
-fn item_vars(text: &str) -> Vec<String> {
-    let loops: Vec<(String, String)> = text
-        .split("{%")
-        .skip(1)
-        .filter_map(|tag| {
-            let tag = tag.split("%}").next()?.trim_start_matches('-').trim();
-            let rest = tag.strip_prefix("for ")?;
-            let (var, over) = rest.split_once(" in ")?;
-            let over: String = over
+/// Every `comments.X` and `c.X` read (`c` a loop variable bound to one comment, followed through
+/// `for r in c.replies`) inside `{{ }}` and `{% %}`, as `(line, root, name, root is comments)`.
+/// Loop scopes are followed, so a `c` of another loop (the table of contents) is not a comment,
+/// and text in quotes (`t("comments.title")`) is not a read.
+fn reads_in(text: &str) -> Vec<(usize, String, String, bool)> {
+    let mut out = Vec::new();
+    let mut scope: Vec<(String, bool)> = Vec::new(); // (loop variable, is a comment)
+    let mut rest = text;
+    let mut line = 1;
+    while let Some(at) = rest.find("{{").into_iter().chain(rest.find("{%")).min() {
+        line += rest[..at].matches('\n').count();
+        let close = if rest[at..].starts_with("{{") {
+            "}}"
+        } else {
+            "%}"
+        };
+        let end = rest[at..].find(close).map_or(rest.len(), |e| at + e + 2);
+        let body = &rest[at + 2..end.saturating_sub(2).max(at + 2)];
+        let tag = close == "%}";
+        let words = body.trim_matches(|c: char| c == '-' || c.is_whitespace());
+        let mut expr = body;
+        let mut bind: Option<(String, bool)> = None;
+        if tag
+            && words.starts_with("for ")
+            && let Some((var, over)) = words[4..].split_once(" in ")
+        {
+            let over_name: String = over
                 .trim()
                 .chars()
                 .take_while(|c| is_word(*c) || *c == '.')
                 .collect();
-            Some((var.trim().to_owned(), over))
-        })
-        .collect();
-    let mut vars: Vec<String> = Vec::new();
-    loop {
-        let before = vars.len();
-        for (var, over) in &loops {
-            let comment = over == "comments.items"
-                || over
+            let comment = over_name == "comments.items"
+                || over_name
                     .strip_suffix(".replies")
-                    .is_some_and(|v| vars.iter().any(|x| x == v));
-            if comment && !vars.contains(var) {
-                vars.push(var.clone());
+                    .is_some_and(|v| scope.iter().rev().find(|s| s.0 == v).is_some_and(|s| s.1));
+            bind = Some((var.trim().to_owned(), comment));
+            expr = over;
+        }
+        for (off, root, name) in reads(expr) {
+            let at_line = line + expr_lines(body, expr, off);
+            if root == "comments" {
+                out.push((at_line, root, name, true));
+            } else if scope
+                .iter()
+                .rev()
+                .find(|s| s.0 == root)
+                .is_some_and(|s| s.1)
+            {
+                out.push((at_line, root, name, false));
             }
         }
-        if vars.len() == before {
-            return vars;
+        if let Some(b) = bind {
+            scope.push(b);
+        } else if tag && words == "endfor" {
+            scope.pop();
         }
+        line += rest[at..end].matches('\n').count();
+        rest = &rest[end..];
     }
+    out
 }
 
-/// Every `root.name` read in a line, where `root` does not itself continue a longer path.
-fn reads(line: &str) -> Vec<(String, String)> {
-    let chars: Vec<char> = line.chars().collect();
+/// Newlines in `body` before the point `off` of `expr` (`expr` is a tail of `body`).
+fn expr_lines(body: &str, expr: &str, off: usize) -> usize {
+    let start = body.len() - expr.len();
+    body[..start + off].matches('\n').count()
+}
+
+/// `(byte offset, root, name)` for every `root.name` in an expression, outside quotes, where
+/// `root` does not itself continue a longer path.
+fn reads(expr: &str) -> Vec<(usize, String, String)> {
+    let chars: Vec<(usize, char)> = expr.char_indices().collect();
     let mut out = Vec::new();
+    let mut quote: Option<char> = None;
     let mut i = 0;
     while i < chars.len() {
-        if !is_word(chars[i])
-            || (i > 0 && (is_word(chars[i - 1]) || matches!(chars[i - 1], '.' | '/')))
-        {
+        let c = chars[i].1;
+        if let Some(q) = quote {
+            quote = (c != q).then_some(q);
             i += 1;
             continue;
         }
-        let start = i;
-        while i < chars.len() && is_word(chars[i]) {
+        let after_path = i > 0 && (is_word(chars[i - 1].1) || chars[i - 1].1 == '.');
+        if c == '"' || c == '\'' {
+            quote = Some(c);
             i += 1;
-        }
-        if i + 1 < chars.len() && chars[i] == '.' && is_word(chars[i + 1]) {
-            let mut j = i + 1;
-            while j < chars.len() && is_word(chars[j]) {
-                j += 1;
+        } else if !is_word(c) || after_path {
+            i += 1;
+        } else {
+            let start = i;
+            while i < chars.len() && is_word(chars[i].1) {
+                i += 1;
             }
-            out.push((
-                chars[start..i].iter().collect(),
-                chars[i + 1..j].iter().collect(),
-            ));
-            i = j;
+            if i + 1 < chars.len() && chars[i].1 == '.' && is_word(chars[i + 1].1) {
+                let mut j = i + 1;
+                while j < chars.len() && is_word(chars[j].1) {
+                    j += 1;
+                }
+                let root = chars[start..i].iter().map(|c| c.1).collect();
+                let name = chars[i + 1..j].iter().map(|c| c.1).collect();
+                out.push((chars[start].0, root, name));
+                i = j;
+            }
         }
     }
     out
@@ -263,5 +294,20 @@ mod tests {
     fn other_variables_and_the_core_partial_are_left_alone() {
         let t = "{{ post.title }}{% for p in posts %}{{ p.nope }}{% endfor %}{% include \"core/comments.html\" %}";
         assert!(unknown_fields([("templates/post.html", t)]).is_empty());
+    }
+
+    #[test]
+    fn quoted_text_and_other_loops_are_not_comment_reads() {
+        // What a v0.1.1 theme has: a locale key in a string, and a `c` over the contents list.
+        let t = "{% for c in toc %}{{ c.text }}{% endfor %}\n<h2>{{ t(\"comments.title\") }}</h2>\n{% for c in comments.items %}{{ c.author }}{% endfor %}{{ c.text }}";
+        assert!(unknown_fields([("templates/post.html", t)]).is_empty());
+    }
+
+    #[test]
+    fn a_read_after_a_loop_closes_is_not_checked_and_the_line_is_right() {
+        let t = "{% for c in comments.items %}\n{{ c.html }}\n{{ c.nope }}\n{% endfor %}";
+        let out = unknown_fields([("templates/post.html", t)]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].line, Some(3));
     }
 }
