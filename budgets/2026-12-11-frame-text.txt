@@ -1,3 +1,0 @@
-# why: the frame's own text area and word-count split (#229) add a few bytes of chunk cross-references: the sign-in set measured 10462 B against main's 10458 and the shared chunk 106791 against 106790 (growth + 3); CI's numbers replace these.
-auth 7
-chunk 4

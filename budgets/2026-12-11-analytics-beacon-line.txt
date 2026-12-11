@@ -1,2 +1,0 @@
-# why: the analytics guide gained one line about the Cloudflare beacon (+22 B gzip); measured 45405 by CI run 48651580900 on a merge with main (cap 45383); +3 margin.
-guides-js 25

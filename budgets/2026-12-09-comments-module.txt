@@ -1,4 +1,0 @@
-# why: comments moved into crates/comments and worker/src/comments/ (pure move, no new function); measured 1645611 by CI on a merge with main 37459250 (cap was 1644304). Same-machine release builds of main vs this branch showed -1041 B gzip and no function growth, only data-segment layout shifts (twiggy diff), so local and CI deltas disagree; CI is the measure.
-wasm-gzip 1310
-# why: raw side of the same comments module move (pure move, no new function); measured 4195365 by CI on a merge with main e60eb0f3 (cap 4194304); gzip and raw both come from the data-segment layout shift (twiggy diff, same-machine builds showed -2111 B raw for the branch), so CI is the measure.
-wasm-raw 1064

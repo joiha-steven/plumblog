@@ -1,3 +1,0 @@
-# why: line numbers on code blocks of 3+ lines and keys that never cover code (decision 2026-12-07-spring-code): the gutter rules, the console opt-out and the key room are ~1.6 KB raw of theme CSS, which put spring + the demo-bar plugin at 44,659 B in its largest configuration against a 43,200 cap (+1,459); 1600 covers it. The renderer's code.rs (line spans, digit count) grows worker.wasm: CI measured 1,586,232 B gzip at 8baa6df2 against a cap of 1,585,408 B without this line (1,585,920 with an earlier 512 estimate, over by 312): +824 measured; 1024 covers it.
-theme-css 1600
-wasm-gzip 1024

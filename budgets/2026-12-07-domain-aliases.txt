@@ -1,2 +1,0 @@
-# why: the one-address redirect runs in entry.mjs before the wasm on every request: it compares the request's hostname with the PLUMBLOG_ORIGIN_HOST binding and, only on another host (an alias, or workers.dev once the domain served), answers a 301 to the same path and query on the domain. On the domain itself, and on a site with no custom domain, it is one string compare: no fetch, no D1 or R2 read, no wasm growth. CI measured entry.mjs at 3,688 B gzip against the 3,440 base at f07a8428; +248 B rounded up to 256.
-entry 256

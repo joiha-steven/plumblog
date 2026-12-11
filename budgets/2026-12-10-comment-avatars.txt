@@ -1,2 +1,0 @@
-# why: the initial avatar rule in core comments.css (round letter, six hues, replies a size smaller); the render test prints 60345 bytes (back-to-top, the largest) for the largest option set, deterministic, so CI prints the same.
-theme-css 750

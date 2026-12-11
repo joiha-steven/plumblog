@@ -1,3 +1,0 @@
-# why: two new error codes (media.type_refused, media.anonymity_files) in the generated admin types
-shell 17
-editor-load 18

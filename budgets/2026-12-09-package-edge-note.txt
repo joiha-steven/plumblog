@@ -1,2 +1,0 @@
-# why: a short note in the plugin-install guide that a removed package file can still be served from Cloudflare's edge (shown by a real-Cloudflare drill). Measured as scripts/check does (blog-release guides-module, scripts/worker-entry strip, Python zlib 9, guides-*.mjs summed) on this branch merged with main 41a10301: 43,962 B against the cap 43,851 (+111; +3 margin).
-guides-js 114

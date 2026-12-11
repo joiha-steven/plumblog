@@ -1,3 +1,0 @@
-# why: upload scrubbed=true (decision 2026-12-07-upload-stream): the shell's upload call takes one more argument; measured with it on main plus the onboarding checklist: 24495 / 184376 (on main alone 24051 / 183720 before the checklist) (gzip, Python zlib). The scrub module and wasm are in the encoder folder, outside both.
-shell 10
-editor-load 11

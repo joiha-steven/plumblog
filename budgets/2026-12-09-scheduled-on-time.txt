@@ -1,2 +1,0 @@
-# why: scheduled posts go live on the first page view after their time (decision 2026-12-09-version-triggers): the entry's site-row read also selects next_due_at, a due post skips the page cache so the wasm publishes it first (+29 B), and while a failed publish backs off the same due time is served from cache (+54 B). Measured as scripts/check does: main f74bc871 4,286 B, this branch 4,369 B gzip (+83; cap was 4,287).
-entry 84

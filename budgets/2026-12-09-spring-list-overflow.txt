@@ -1,2 +1,0 @@
-# why: long words in Spring lists (spring audit 2026-12-09, B1): minmax(0, 1fr) tracks and overflow-wrap on the list title and excerpt, +125 B raw. Spring + demo-bar measured 48139 against the cap 48128 (+11) on a merge with main 441f8a6f (CI on 37886381 measured the same); 14 is +11 plus the 3 B margin.
-theme-css 14

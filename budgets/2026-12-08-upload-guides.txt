@@ -1,2 +1,0 @@
-# why: the upload limit on the free plan is stated in the limits and media guides (#347), which the Worker serves over MCP. CI measured 41,857 B gzip on main 220fcd4b and 42,119 B on this branch (+262); cap was 42,000.
-guides-js 265

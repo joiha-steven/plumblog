@@ -1,4 +1,0 @@
-# why: dir="auto" on list items and table cells (#746) adds a little renderer code (list items, footnote items, table cells, comment list items) and two Spring rules that keep an item's alignment and marker inside it; the theme is embedded in the Worker. Measured by CI on a merge with main (run 48562811294): theme-css +136 B, wasm gzip +185 B, wasm raw +561 B.
-theme-css 139
-wasm-gzip 188
-wasm-raw 564

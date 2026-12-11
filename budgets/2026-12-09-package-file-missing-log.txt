@@ -1,2 +1,0 @@
-# why: the asset route writes a missing package file to the system log (decision 2026-12-09-package-file-missing-log): the escape, the one-statement insert and the per-isolate set, in packages.mjs because the asset path never loads the admin code. Measured as scripts/check does (worker-entry strip, Python zlib 9) on main 19e1bf7c plus this change: packages.mjs 3,177 B against a cap of 2,746 (+431).
-pkg-assets 440

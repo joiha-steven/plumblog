@@ -1,2 +1,0 @@
-# why: a browser sends back the weak ETag (W/"...") Cloudflare made of a compressed answer's strong one, and entry.mjs matched only the exact string, so every feed and sitemap revalidation was a full 200; the matcher (weak comparison, a list, `*`) is +~65 B gzip measured with comments stripped (4277 -> 4337 by a gzip -9 of the stripped file), rounded up to 96.
-entry 96

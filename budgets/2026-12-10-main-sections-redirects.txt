@@ -1,2 +1,0 @@
-# why: #692 (literal /x/* redirects) and #671 (sections) each fit the cap alone; together main is 8 B over; measured 4287776 by CI on main 2ceaaea5
-wasm-raw 11
