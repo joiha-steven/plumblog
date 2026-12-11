@@ -91,6 +91,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PageCleanupFailed
         | ErrorCode::StatsJobFailed
         | ErrorCode::PackageUpdatesFailed
+        | ErrorCode::PackageRevertFailed
         | ErrorCode::UpdateStateUnreadable => 500,
         ErrorCode::UpdateNotReady => 501,
         // The receiver (or the Cloudflare API) failed, not this server.

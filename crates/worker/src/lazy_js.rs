@@ -200,7 +200,7 @@ fn keep_members(
 
 /// The module's records (`{kind, subject?, fields: [[key, value]...]}`) as system log events
 /// by this principal; one naming an unknown kind or holding a secret is dropped and logged.
-async fn write_logs(ctx: &Ctx, p: &Principal, logs: &JsValue, secrets: &[String]) {
+pub(crate) async fn write_logs(ctx: &Ctx, p: &Principal, logs: &JsValue, secrets: &[String]) {
     if !Array::is_array(logs) {
         return;
     }
