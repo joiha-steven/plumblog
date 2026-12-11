@@ -14,6 +14,12 @@ stable_codes! {
         // A summary of comments waiting for the owner, at most one per webhook per cron run
         // (`comments::plan`); never sent from the reader's request.
         CommentPending => "comment.pending",
+        // A comment became visible on its post (approved by a moderator, or posted by a trusted
+        // browser); and, for a reply, which comment it answers. Queued by the cron from the
+        // `comment_events` rows a trigger leaves (`webhooks::comment_events`), never from the
+        // reader's request.
+        CommentApproved => "comment.approved",
+        CommentReplied => "comment.replied",
     }
 }
 
@@ -56,6 +62,8 @@ mod tests {
                 (WebhookEvent::PostUpdated, "post.updated"),
                 (WebhookEvent::PostDeleted, "post.deleted"),
                 (WebhookEvent::CommentPending, "comment.pending"),
+                (WebhookEvent::CommentApproved, "comment.approved"),
+                (WebhookEvent::CommentReplied, "comment.replied"),
             ]
         );
     }

@@ -2,7 +2,7 @@
 # and what the typography profile calls it. The admin's editor reads the same `--ty-*` names
 # (web/admin/css/pages/editor.css), so nothing else lists them.
 #
-# kind: font (a font-family stack), ramp (the fluid body size), measure (a column width in body
+# kind: css (a CSS value as it is), font (a font-family stack), ramp (the fluid body size), measure (a column width in body
 # sizes), number (unitless), em (a length in em), weight (100-900). `source` says where the value comes from: the font set, a theme
 # override, or the text sheet's own default.
 
@@ -71,3 +71,71 @@ var = "--ty-head"
 profile = "weights.head"
 kind = "weight"
 source = "set"
+
+# What a style may do to a few elements (the `h2_size`, `h3_*`, `quote_*` and `caption_font` keys of
+# a declaration). Each is a plain CSS value; the text sheet's defaults change nothing.
+[[token]]
+var = "--ty-lg"
+profile = "elements.h2_size"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-h3-style"
+profile = "elements.h3_style"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-h3-weight"
+profile = "elements.h3_weight"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-h3-font"
+profile = "elements.h3_font"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-quote-font"
+profile = "elements.quote_font"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-quote-style"
+profile = "elements.quote_style"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-quote-weight"
+profile = "elements.quote_weight"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-quote-size"
+profile = "elements.quote_size"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-quote-lh"
+profile = "elements.quote_lh"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-caption-font"
+profile = "elements.caption_font"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-caption-style"
+profile = "elements.caption_style"
+kind = "css"
+source = "override"

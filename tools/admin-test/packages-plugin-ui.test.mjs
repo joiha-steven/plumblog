@@ -74,7 +74,9 @@ async function mount(rows = ROWS, answers = {}, { remount = false, offline = fal
     call: async (method, path, body) => {
       calls.push([method, path, body]);
       const a = answers[`${method} ${path}`];
-      if (a) return typeof a === "function" ? a() : a;
+      // A function answer gets the body; answering nothing lets the request through as the server would.
+      const got = typeof a === "function" ? await a(body) : a;
+      if (got) return got;
       if (method === "GET") return { ok: true, value: { packages: current } };
       // As the server (0040): a stop marks the active row stopped and keeps the previous one; a use makes the version that
       // ran last (active, or the stopped one) previous, and the old previous gives way to it.
@@ -173,6 +175,47 @@ test("roll back activates the previous version in one click", async () => {
   await settle();
   assert.deepEqual(puts(calls).at(-1), ["PUT", "/api/v1/packages/plugins/active", { id: "acme/lightbox", version: "1.0.0" }]);
   assert.deepEqual(rowsOf(box)[1].filter((_, i) => i !== 2), ["acme/lightbox1.0.0", "Active", "Stop using"]);
+});
+
+const ADDED = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
+const asksHosts = (body) => (body?.accept_hosts ? undefined : { ok: false, error: { code: "package.hosts_added", status: 409, hosts: ADDED } });
+
+test("roll back to a version adding outside hosts asks with them as text; Cancel changes nothing; the yes re-sends with them", async () => {
+  const { box, calls, changed } = await mount(ROWS, { [ACTIVE]: asksHosts });
+  const before = rowsOf(box);
+  button(box, "Roll back").click();
+  await settle();
+  assert.deepEqual(puts(calls).map((c) => c[2]), [{ id: "acme/lightbox", version: "1.0.0" }]);
+  assert.match(box.querySelector(".confirm").textContent, /Let acme\/lightbox 1\.0\.0 talk to new sites\?/);
+  assert.match(box.querySelector(".confirm").textContent, /This version talks to outside sites/);
+  assert.deepEqual([...box.querySelectorAll(".confirm .pk-hosts li")].map((li) => li.textContent), ADDED);
+  assert.deepEqual(rowsOf(box), before, "nothing switched");
+  confirmBtn(box, "Cancel").click();
+  await settle();
+  assert.equal(box.querySelector(".confirm"), null);
+  assert.equal(puts(calls).length, 1, "Cancel sends nothing");
+  assert.equal(changed.n, 0);
+  button(box, "Roll back").click();
+  await settle();
+  confirmBtn(box, "Allow and use").click();
+  await settle();
+  assert.deepEqual(puts(calls).at(-1)[2], { id: "acme/lightbox", version: "1.0.0", accept_hosts: ADDED });
+  assert.deepEqual(rowsOf(box)[1].filter((_, i) => i !== 2), ["acme/lightbox1.0.0", "Active", "Stop using"]);
+  assert.equal(changed.n, 1);
+});
+
+test("an unsigned version adding hosts: the unsigned question, then the hosts one, then one send with them", async () => {
+  const { box, calls } = await mount(ROWS, { [ACTIVE]: asksHosts });
+  button(box, "Use").click();
+  await settle();
+  confirmBtn(box, "Use it anyway").click();
+  await settle();
+  assert.deepEqual([...box.querySelectorAll(".confirm .pk-hosts li")].map((li) => li.textContent), ADDED);
+  assert.equal(box.querySelectorAll(".confirm").length, 1, "one question at a time");
+  confirmBtn(box, "Allow and use").click();
+  await settle();
+  assert.deepEqual(puts(calls).map((c) => c[2]), [{ id: LONGID, version: "2.0.0" }, { id: LONGID, version: "2.0.0", accept_hosts: ADDED }]);
+  assert.equal(box.querySelector(".confirm"), null);
 });
 
 test("stop is at once with no question; the stopped row offers Use again, the previous one still Roll back", async () => {

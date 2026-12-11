@@ -18,6 +18,17 @@
   --ty-h3-track: 0em;
   --ty-strong: 600;
   --ty-head: 650;
+  /* Element treatments a style may declare (h2_size, h3_*, quote_*, caption_*); the defaults change nothing. */
+  --ty-h3-style: normal;
+  --ty-h3-weight: var(--ty-head);
+  --ty-h3-font: inherit;
+  --ty-quote-font: inherit;
+  --ty-quote-style: inherit;
+  --ty-quote-weight: inherit;
+  --ty-quote-size: inherit;
+  --ty-quote-lh: inherit;
+  --ty-caption-font: inherit;
+  --ty-caption-style: inherit;
 }
 :where(.prose, .comment-body) { font-family: var(--ty-font); font-size: var(--ty-size); line-height: var(--ty-lh); letter-spacing: var(--ty-track); overflow-wrap: break-word; }
 :where(.prose, .comment-body) :where(p, ul, ol, blockquote, dl, figure) { margin: 0 0 var(--ty-gap); }
@@ -29,7 +40,9 @@ sub, sup { line-height: 0; }
 /* Headings sit on body lines, with four times the space above as below. */
 .prose :is(h2, h3, h4) { margin: 0; font-weight: var(--ty-head); line-height: var(--ty-line); text-wrap: balance; }
 .prose h2 { font-family: var(--ty-head-font); font-size: var(--ty-lg); letter-spacing: var(--ty-h2-track); margin: calc(var(--ty-line) * 2) 0 calc(var(--ty-line) * .5); }
-.prose h3 { font-size: var(--ty-md); letter-spacing: var(--ty-h3-track); margin: calc(var(--ty-line) * 1.5) 0 calc(var(--ty-line) * .25); }
+/* No specificity: a theme's own h3 look wins. */
+:where(.prose h3) { font-family: var(--ty-h3-font); font-style: var(--ty-h3-style); }
+.prose h3 { font-weight: var(--ty-h3-weight); font-size: var(--ty-md); letter-spacing: var(--ty-h3-track); margin: calc(var(--ty-line) * 1.5) 0 calc(var(--ty-line) * .25); }
 .prose h4 { font-size: var(--ty-size); margin: var(--ty-line) 0 0; }
 .prose h2 + h3 { margin-top: calc(var(--ty-line) * .5); }
 
@@ -53,8 +66,9 @@ code, kbd { font-family: var(--ty-mono); letter-spacing: 0; font-feature-setting
 html mark code { background: color-mix(in srgb, var(--c-bg) 55%, transparent); }
 kbd { padding: .05em .4em; border: 1px solid var(--c-rule); border-bottom-width: 2px; border-radius: .25em; }
 
-blockquote { margin-inline: 0; padding-inline-start: 1.2em; border-inline-start: 2px solid var(--c-text); }
+blockquote { font-family: var(--ty-quote-font); font-style: var(--ty-quote-style); font-weight: var(--ty-quote-weight); font-size: var(--ty-quote-size); line-height: var(--ty-quote-lh); margin-inline: 0; padding-inline-start: 1.2em; border-inline-start: 2px solid var(--c-text); }
 blockquote > :last-child { margin-bottom: 0; }
+figcaption { font-family: var(--ty-caption-font); font-style: var(--ty-caption-style); }
 
 :is(.prose, .comment-body) :is(ul, ol) { margin-block: 0 var(--ty-gap); padding-inline-start: 1.4em; }
 .prose li { margin-block: .35em; padding-inline-start: 0; }

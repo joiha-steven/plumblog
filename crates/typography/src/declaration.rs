@@ -51,6 +51,39 @@ pub struct Declaration {
     pub strong: Option<u32>,
     #[serde(default)]
     pub head: Option<u32>,
+    /// h2 size in body sizes (`1.45`).
+    #[serde(default)]
+    pub h2_size: Option<f64>,
+    /// `normal` or `italic`.
+    #[serde(default)]
+    pub h3_style: Option<String>,
+    #[serde(default)]
+    pub h3_weight: Option<u32>,
+    /// `text` or `head`.
+    #[serde(default)]
+    pub h3_font: Option<String>,
+    /// `text` or `head`.
+    #[serde(default)]
+    pub quote_font: Option<String>,
+    /// `normal` or `italic`.
+    #[serde(default)]
+    pub quote_style: Option<String>,
+    #[serde(default)]
+    pub quote_weight: Option<u32>,
+    /// Quote size in px: `[min, max]`, over `quote_size_ramp` (the body's widths when absent).
+    #[serde(default)]
+    pub quote_size: Option<[f64; 2]>,
+    #[serde(default)]
+    pub quote_size_ramp: Option<[f64; 2]>,
+    /// Quote line height, unitless.
+    #[serde(default)]
+    pub quote_lh: Option<f64>,
+    /// `text`, `head` or `label` (the set's label stack).
+    #[serde(default)]
+    pub caption_font: Option<String>,
+    /// `normal` or `italic`.
+    #[serde(default)]
+    pub caption_style: Option<String>,
 }
 
 impl Declaration {
@@ -99,6 +132,18 @@ impl Declaration {
                 ("h3_track", self.h3_track.is_some()),
                 ("strong", self.strong.is_some()),
                 ("head", self.head.is_some()),
+                ("h2_size", self.h2_size.is_some()),
+                ("h3_style", self.h3_style.is_some()),
+                ("h3_weight", self.h3_weight.is_some()),
+                ("h3_font", self.h3_font.is_some()),
+                ("quote_font", self.quote_font.is_some()),
+                ("quote_style", self.quote_style.is_some()),
+                ("quote_weight", self.quote_weight.is_some()),
+                ("quote_size", self.quote_size.is_some()),
+                ("quote_size_ramp", self.quote_size_ramp.is_some()),
+                ("quote_lh", self.quote_lh.is_some()),
+                ("caption_font", self.caption_font.is_some()),
+                ("caption_style", self.caption_style.is_some()),
             ];
             if let Some((name, _)) = own.iter().find(|(_, set)| *set) {
                 return Err(Error::Level0Field(name));

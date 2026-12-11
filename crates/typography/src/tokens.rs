@@ -51,7 +51,8 @@ mod tests {
     fn kinds_and_sources_are_known() {
         for t in tokens() {
             assert!(
-                ["font", "ramp", "measure", "number", "em", "weight"].contains(&t.kind.as_str()),
+                ["font", "ramp", "measure", "number", "em", "weight", "css"]
+                    .contains(&t.kind.as_str()),
                 "{}",
                 t.var
             );

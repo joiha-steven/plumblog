@@ -6,6 +6,7 @@
 
 mod core;
 mod declaration;
+mod elements;
 mod error;
 mod faces;
 mod floor;
@@ -103,6 +104,7 @@ impl Prepared {
             let name = decl.font_set.as_deref().ok_or(Error::NoSet)?;
             let set = set::load(name).ok_or_else(|| Error::UnknownSet(name.to_owned()))?;
             apply_set(&mut prepared.profile, decl, name, &set);
+            elements::apply(&mut prepared.profile, decl, &set)?;
             prepared.vars_css = format!(
                 "{}{}{}",
                 vars::vars_css(&prepared.profile, &core_profile()),
@@ -137,7 +139,12 @@ impl Prepared {
             profile.families.head.clone_from(&core.families.head);
         }
         match &self.set {
-            Some(set) => format!("{}{}", vars::vars_all(&profile), vars::script_css(set)),
+            Some(set) => format!(
+                "{}{}{}",
+                vars::vars_all(&profile),
+                vars::label_css(set),
+                vars::script_css(set)
+            ),
             None if vars::vars_css(&profile, &core) == ":root{}" => String::new(),
             None => vars::vars_all(&profile),
         }

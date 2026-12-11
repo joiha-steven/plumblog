@@ -17,6 +17,9 @@
  * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
  * `hash` / `size` (`package.invalid` with that reason), `download` (`package.download_failed`), `hosts` (a plugin only:
  * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them).
+ * PUT `/packages/plugins/active` asks as the server does: a version declaring hosts the id's active (else stopped, else previous)
+ * version did not is `package.hosts_added` until `accept_hosts` is exactly them. `?use=hosts`: acme/lightbox 1.0.0 (previous)
+ * declares those two long hosts, so Roll back asks.
  * `?role=writer`: 403 on every route.
  */
 
@@ -70,7 +73,7 @@ export function packagesMock(params: URLSearchParams) {
       ? []
       : [
           { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), ...(flag === "active" ? { update: PLUGIN_UPDATE } : {}) },
-          plugin("acme/lightbox", "1.0.0", "previous", 12, true, []),
+          plugin("acme/lightbox", "1.0.0", "previous", 12, true, params.get("use") === "hosts" ? ["cdn.acme.example", ...ADDED_HOSTS] : []),
           plugin("studio/analytics-and-very-long-plugin-identifier-for-wrapping", "2.0.0-beta.1", "installed", 20, false, LONG),
           plugin("acme/seo", "0.4.0", "installed", 30),
           plugin("other/lightbox", "1.0.0", "installed", 40),
@@ -119,7 +122,7 @@ export function packagesMock(params: URLSearchParams) {
     const { update: offer, ...old } = from;
     const hosts = from.kind === "plugin" ? [...(from.hosts ?? []), ...added] : undefined;
     rows = [...rows.map((r) => (r === from ? old : r)), row(from.id, offer.version, "installed", 0, from.signed, from.kind, hosts)];
-    return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version });
+    return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version, accept_hosts: added });
   }
 
   function upload<T>(file: Blob): Result<T> {
@@ -163,6 +166,8 @@ export function packagesMock(params: URLSearchParams) {
       const name = (x: string): string => x.split("/")[1] ?? x;
       if (rows.some((r) => r.kind === "plugin" && r.status === "active" && r.id !== id && name(r.id) === name(to.id))) return fail("store.conflict", 409);
       if (to.status === "active") return list<T>();
+      const added = addedHosts(to, body?.["accept_hosts"]);
+      if (added) return fail("package.hosts_added", 409, { hosts: added });
     }
     // As the server (0040): a stop marks the active row stopped and keeps the previous one; the next use makes the version
     // that ran last (active, or the stopped one) previous, and the old previous gives way to it.
@@ -180,5 +185,16 @@ export function packagesMock(params: URLSearchParams) {
       return r;
     });
     return list<T>();
+  }
+
+  /** The hosts `to` adds to its id's baseline when `accept` is not exactly them (sorted), else null; no baseline asks nothing. */
+  function addedHosts(to: Row, accept: unknown): string[] | null {
+    const mine = rows.filter((r) => r.kind === "plugin" && r.id === to.id);
+    const base = mine.find((r) => r.status === "active") ?? mine.find((r) => r.stopped === true) ?? mine.find((r) => r.status === "previous");
+    if (!base || base === to) return null;
+    const added = [...new Set((to.hosts ?? []).filter((host) => !(base.hosts ?? []).includes(host)))].sort();
+    const got = Array.isArray(accept) ? [...new Set(accept)].sort() : null;
+    const same = got !== null && got.length === added.length && added.every((host, i) => got[i] === host);
+    return added.length && !same ? added : null;
   }
 }

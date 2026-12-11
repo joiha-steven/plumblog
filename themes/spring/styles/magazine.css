@@ -103,11 +103,10 @@ h1{font-family:var(--ty-head-font);font-weight:700;font-size:clamp(2.4rem, 1.4re
 .lang-chips a{font-family:var(--label)}
 .cover{margin:1.75rem 0 0}
 .cover img, .prose figure img{border-radius:var(--r-md)}
-figcaption{margin-top:.6rem;padding-top:.5rem;border-top:1px solid var(--c-text);font:var(--t-sm)/1.5 var(--label)}
+figcaption{margin-top:.6rem;padding-top:.5rem;border-top:1px solid var(--c-text);font-size:var(--t-sm);line-height:1.5}
 .prose h2{margin-top:2.2em;padding-top:.45em;border-top:3px solid var(--c-text)}
-.prose h3{font-family:var(--ty-head-font)}
-/* Block quotes are pull quotes: the headline face under a short accent rule. */
-blockquote{margin-block:2rem;padding:1rem 0 0;border:0;border-top:4px solid var(--c-accent);font-family:var(--ty-head-font);font-weight:700;font-size:clamp(1.5rem, 1.2rem + 1.4vw, 2.05rem);line-height:1.2;letter-spacing:-.02em;color:var(--c-text)}
+/* Block quotes are pull quotes: the headline face under a short accent rule (the face, weight, size and line come from the style's quote_* tokens). */
+blockquote{margin-block:2rem;padding:1rem 0 0;border:0;border-top:4px solid var(--c-accent);letter-spacing:-.02em;color:var(--c-text)}
 blockquote p:last-child{margin-bottom:0}
 .code{border:1px solid var(--c-rule)}
 .footnotes{border-top:3px solid var(--c-text)}

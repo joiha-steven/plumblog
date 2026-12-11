@@ -29,12 +29,14 @@ of the same name, at most 16.
 The site refuses a zip that is not a plugin, has server code (`requires`), loads from or sends
 to a host it does not declare, takes a bundled plugin's name, or needs another contract API
 (`package.invalid`, `blog plugin check` says why). `use` answers 409 when another active plugin
-has the same name or 16 are active: stop one with `--off` first.
+has the same name or 16 are active: stop one with `--off` first. A version that adds outside hosts
+to the one in use (or stopped) is 409 `package.hosts_added`: tell the owner those hosts, and only
+on their yes run it again with `--accept-hosts` and exactly them; a first activation is not asked.
 
 If an installed plugin cannot load later (its file gone, a core update outside its API range),
 pages render without it, still 200, and the log says `plugin.package_invalid`: install it again
 or a newer version. The API behind these commands: `POST /api/v1/packages/zip`,
-`PUT /api/v1/packages/plugins/active` (`{id, version}` or `{id, off: true}`),
+`PUT /api/v1/packages/plugins/active` (`{id, version, accept_hosts?}` or `{id, off: true}`),
 `DELETE /api/v1/packages/{themes|plugins}/{author}/{name}/{version}` (removes a version that is
 neither active nor previous, else 409 `package.in_use`; its files go unless another version uses them),
 `GET /api/v1/packages` (`blog guide api` for the fields; each plugin row has `hosts`, read from its
