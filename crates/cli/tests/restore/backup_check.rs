@@ -189,3 +189,20 @@ fn a_scratch_database_that_cannot_be_deleted_is_named_with_how_to_remove_it() {
         r.out
     );
 }
+
+#[test]
+fn a_login_that_may_not_make_a_database_is_told_plainly_and_nothing_is_left() {
+    let (fake, dir, _) = site_with_run();
+    let before = databases(&fake);
+    fake.fail_on("POST /accounts", Failure::Status(403));
+    let r = check_run(&fake, &dir, RUN);
+    assert!(r.result.is_err(), "{}", r.out);
+    assert!(!r.out.contains("restores cleanly"), "{}", r.out);
+    assert!(!message(&r).is_empty());
+    assert_eq!(databases(&fake), before, "no scratch database was made");
+    assert!(
+        !r.sent.iter().any(|r| r.method == "DELETE"),
+        "nothing to delete when none was made"
+    );
+    live_untouched(&r, &dir);
+}
