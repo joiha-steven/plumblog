@@ -497,8 +497,48 @@ async function updateFinish({ json: j }, { DB, MEDIA }) {
   const r = row && packageRef(kind, row.id, row.version, row.hash);
   if (!r) throw storage("package", `${kind} ${id}@${version} missing after its install`);
   const wasActive = (await packageRow(DB, kind, id, from))?.status === "active";
+  // The theme in the rollback slot before this update pushes it out: `update_revert` puts it back.
+  const pushed = wasActive && kind === "theme" ? await DB.prepare("SELECT id, version FROM packages WHERE kind = 'theme' AND status = 'previous'").first() : null;
   if (wasActive) await (kind === "theme" ? activateTheme(DB, id, version) : activatePlugin(DB, id, version));
-  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind) };
+  // `activated`: the wasm tries a theme it made active on the site's pages (package_smoke.rs); `pushed_*` is what to hand back to `update_revert`.
+  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind), ...(wasActive ? { activated: r.value } : {}), ...(pushed ? { pushed_id: pushed.id, pushed_version: pushed.version } : {}) };
+}
+
+// Back to `from` after the update failed to render (decision 2026-12-10-update-auto-revert): the
+// state before the update comes back, each move held to the site row still naming the update
+// (`failing`), so an owner's switch in between is never undone. The update goes back to plain
+// `installed`, `from` is active again, and the version the update pushed out of the rollback
+// slot returns to it, so a Roll back still leads where it did and the broken one can be removed.
+// The site row moves last, as the others read it, and says whether the batch took effect. Each
+// takes only the bindings it uses (D1 refuses more).
+const NAMES = (n) => `EXISTS (SELECT 1 FROM site WHERE id = 1 AND theme_package = ?${n})`;
+// [sql, bindings(id, from, failing, pushed)]: `pushed` is [id, version] or null.
+const REVERT = [
+  [`UPDATE packages SET status = 'installed' WHERE kind = 'theme' AND id = ?1 AND status = 'active' AND ${NAMES(2)}`, (id, _from, failing) => [id, failing]],
+  [`UPDATE packages SET status = 'active' WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND status = 'previous' AND ${NAMES(3)}`, (id, from, failing) => [id, from, failing]],
+];
+const REVERT_PUSHED = [
+  `UPDATE packages SET status = 'previous' WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND status = 'installed' AND ${NAMES(3)} AND EXISTS (SELECT 1 FROM packages WHERE kind = 'theme' AND id = ?4 AND version = ?5 AND status = 'active')`,
+  (id, from, failing, pushed) => [...pushed, failing, id, from],
+];
+const REVERT_SITE = ["UPDATE site SET theme_package = ?2, content_version = content_version + 1 WHERE id = 1 AND theme_package = ?1", (_id, _from, failing, _pushed, ref) => [failing, ref]];
+
+/** `update_revert` `{id, from, failing, pushed_id?, pushed_version?}`: answers the list and whether `from` is active again. */
+async function updateRevert({ json: j }, { DB, MEDIA }) {
+  const [id, from, failing] = [j?.id, j?.from, j?.failing];
+  if (![id, from, failing].every((v) => typeof v === "string")) throw new Fail("internal", "packages: update_revert needs id, from and failing");
+  const row = await packageRow(DB, "theme", id, from);
+  const r = row && packageRef("theme", row.id, row.version, row.hash);
+  if (!r) throw new Fail("package.revert_failed", `theme ${id}@${from} is not installed`);
+  const pushed = typeof j.pushed_id === "string" && typeof j.pushed_version === "string" ? [j.pushed_id, j.pushed_version] : null;
+  const stmts = [...REVERT, ...(pushed ? [REVERT_PUSHED] : []), REVERT_SITE].map(([sql, bind]) => DB.prepare(sql).bind(...bind(id, from, failing, pushed, r.value)));
+  let out;
+  try {
+    out = await DB.batch(stmts);
+  } catch (e) {
+    throw new Fail("package.revert_failed", `switching back to ${id}@${from}: ${e?.message ?? e}`);
+  }
+  return { body: await listJson(DB, MEDIA), reverted: out.at(-1)?.meta?.changes === 1 };
 }
 
 // --- Remove -------------------------------------------------------------------------------
@@ -694,6 +734,7 @@ const ROUTES = {
   remove,
   update_plan: updatePlan,
   update_finish: updateFinish,
+  update_revert: updateRevert,
 };
 
 /**

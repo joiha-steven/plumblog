@@ -2223,6 +2223,8 @@ update_unsigned = "Este paquete no está firmado, así que nada prueba que la ac
 update_yes = "Actualizar"
 update_anyway = "Actualizar de todos modos"
 updated = "{id} se actualizó a {version}."
+update_reverted = "La actualización a {id} {version} no pudo mostrar tu sitio, así que {back} vuelve a estar en uso. Los detalles están en el registro del sistema."
+update_err_revert = "La actualización no pudo mostrar tu sitio y no se pudo volver a la versión anterior. Usa Volver atrás en la versión anterior. Los detalles están en el registro del sistema."
 update_err_none = "Ya no hay una actualización para esta versión. Recarga la página para ver la lista actual."
 update_err_key = "Esta actualización no está firmada con la misma clave que tu versión, así que se rechazó. No cambió nada."
 update_err_hash = "El archivo descargado no coincide con lo que publicó el autor, así que se rechazó. No cambió nada."
@@ -3212,6 +3214,7 @@ media_missing_sizes = "Imágenes sin tamaños"
 api_limit_refused = "Límite alcanzado"
 package_file_missing = "Falta un archivo de tema o plugin"
 theme_engine_output_missing = "Faltan las fuentes del tema: súbelo de nuevo con un blog actual"
+theme_update_reverted = "Actualización de tema deshecha: no pudo mostrar el sitio"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3278,6 +3281,7 @@ package_no_update = "Se rechazó una actualización: no había una para la versi
 package_update_unsigned = "Una actualización esperó la confirmación del propietario: el paquete no está firmado"
 package_download_failed = "Se rechazó una actualización: no se pudo descargar su archivo"
 package_hosts_added = "Una actualización de plugin esperó el visto bueno del dueño: se conecta a sitios externos nuevos"
+package_revert_failed = "Una actualización de tema no pudo mostrar el sitio y no se pudo volver atrás: vuelve a la versión anterior a mano"
 settings_languages_over_budget = "Se rechazó un cambio de idiomas del sitio: superaría el límite diario de escritura de un token o una cuenta"
 settings_languages_over_d1 = "Se rechazó un cambio de idiomas del sitio: superaría las escrituras diarias de la base de datos del plan gratuito"
 settings_languages_over_save = "Se rechazó un cambio de idiomas del sitio: su reconstrucción leería o escribiría demasiadas filas de la base de datos en un solo guardado"

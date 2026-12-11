@@ -2223,6 +2223,8 @@ update_unsigned = "このパッケージは署名されていないため、更�
 update_yes = "更新"
 update_anyway = "それでも更新"
 updated = "{id}を{version}に更新しました。"
+update_reverted = "{id} {version} への更新ではサイトを表示できなかったため、{back} に戻しました。詳しくはシステムログをご覧ください。"
+update_err_revert = "更新ではサイトを表示できず、元のバージョンへの切り替えにも失敗しました。元のバージョンで「元に戻す」を使ってください。詳しくはシステムログをご覧ください。"
 update_err_none = "このバージョン向けの更新はもうありません。ページを再読み込みして、最新の一覧を確認してください。"
 update_err_key = "この更新は今のバージョンと同じ鍵で署名されていないため、拒否しました。何も変わっていません。"
 update_err_hash = "ダウンロードしたファイルが作者の公開した内容と一致しないため、拒否しました。何も変わっていません。"
@@ -3212,6 +3214,7 @@ media_missing_sizes = "サイズのない画像"
 api_limit_refused = "上限に達しました"
 package_file_missing = "テーマまたはプラグインのファイルがありません"
 theme_engine_output_missing = "テーマのフォントがありません。最新の blog でテーマをもう一度プッシュしてください"
+theme_update_reverted = "テーマの更新を取り消しました：サイトを表示できませんでした"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3278,6 +3281,7 @@ package_no_update = "更新を拒否しました：今のバージョン向け�
 package_update_unsigned = "更新はオーナーの確認待ちです：パッケージが署名されていません"
 package_download_failed = "更新を拒否しました：ファイルをダウンロードできませんでした"
 package_hosts_added = "プラグインの更新がオーナーの承認待ちになりました：新しい外部サイトと通信します"
+package_revert_failed = "テーマの更新でサイトを表示できず、元に戻すのにも失敗しました：手動で戻してください"
 settings_languages_over_budget = "サイトの言語の変更は拒否されました。トークンまたはアカウントの1日の書き込み上限を超えるためです"
 settings_languages_over_d1 = "サイトの言語の変更は拒否されました。無料プランの1日あたりのデータベース書き込み数を超えるためです"
 settings_languages_over_save = "サイトの言語の変更は拒否されました。再構築で、1回の保存に対してデータベースの読み書きが多すぎるためです"
