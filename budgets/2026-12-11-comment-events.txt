@@ -10,3 +10,5 @@ appjs 9
 # why (wasm-gzip +3849): CI job 149617198514 measured 1703168 against 1699322 on a merge with current main.
 # why (entry): the comment events gate in the entry script; CI job 149632381375 measured 5319 against 5311 on a merge with current main.
 entry 11
+# why (guides-js): the comments guide gains the webhook events paragraph; CI job 149665125616 measured 45998 against 45838 on a merge with current main.
+guides-js 163
