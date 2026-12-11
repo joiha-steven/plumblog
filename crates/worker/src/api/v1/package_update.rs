@@ -35,6 +35,8 @@ struct Plan {
     from: String,
     offer: Offer,
     pinned: bool,
+    /// The offered version already has a row (installed before, e.g. rolled back).
+    tried: bool,
 }
 
 fn no_update(detail: impl Into<String>) -> Error {
@@ -118,11 +120,44 @@ fn plan_of(kind: PackageKind, id: &str, out: &JsValue) -> Result<Plan> {
         changelog: String::new(),
     };
     let offer = offer_for(kind, id, &from, now.as_deref(), &raw)?;
+    let tried = worker::js_sys::Array::from(&lazy_js::field(out, "rows"))
+        .iter()
+        .any(|r| text(&r, "version").as_deref() == Some(offer.version_text.as_str()));
     Ok(Plan {
+        tried,
         from,
         offer,
         pinned: lazy_js::field(out, "pinned").as_bool() == Some(true),
     })
+}
+
+/// The rule that lets an update install without a click: the owner's yes cannot be asked, so
+/// only a patch of the version in place (same major and minor) from the pinned author key. Both
+/// refusals leave the update for a click (`package.no_update`, `package.update_unsigned`).
+fn auto_rule(id: &str, plan: &Plan) -> Result<()> {
+    if !plan.pinned {
+        return Err(Error::new(
+            ErrorCode::PackageUpdateUnsigned,
+            format!("{id}: no author key is pinned to it, so it is updated by hand only"),
+        ));
+    }
+    let patch = Version::parse(&plan.from)
+        .is_ok_and(|from| plumblog_model::package_auto::patch_only(&from, &plan.offer.version));
+    if !patch {
+        return Err(no_update(format!(
+            "{id}: {} is not a patch of {}, so it is updated by hand only",
+            plan.offer.version_text, plan.from
+        )));
+    }
+    // A version that has a row was installed before: if it was rolled back, installing it again
+    // every day would flap the live theme. Only a click installs it again.
+    if plan.tried {
+        return Err(no_update(format!(
+            "{id}: {} was installed before, so it is updated by hand only",
+            plan.offer.version_text
+        )));
+    }
+    Ok(())
 }
 
 /// A failed download as the API's error: a size the offer does not state is the zip's fault
@@ -227,8 +262,6 @@ fn call(route: &str, json: &Object) -> Object {
 /// without `plugin.manage`, `package.revert_failed` when a theme update failed its smoke render
 /// and switching back failed, or what the module and the install answer.
 pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
-    #[cfg(feature = "contract-tests")]
-    worker::console_log!("package.update_calls start={}", crate::subrequests::total());
     let kind = input
         .str("kind")
         .and_then(PackageKind::parse)
@@ -236,7 +269,83 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if kind == PackageKind::Plugin {
         p.require(Permission::ManagePlugins)?;
     }
-    let accept_hosts = accepted_hosts(input)?;
+    let req = Req {
+        kind,
+        id: input.str("id").unwrap_or_default(),
+        accept_unsigned: input.bool("accept_unsigned") == Some(true),
+        accept_hosts: accepted_hosts(input)?,
+        auto: false,
+        planned: std::cell::RefCell::default(),
+    };
+    run(ctx, p, &req).await
+}
+
+/// What one update asks for. `auto`: the scheduled run's own call (decision
+/// 2026-12-11-package-auto-update), which holds the update to the automatic rule first.
+struct Req<'a> {
+    kind: PackageKind,
+    id: &'a str,
+    accept_unsigned: bool,
+    accept_hosts: JsValue,
+    auto: bool,
+    /// An automatic update's `(from, version)`, set once its plan is read, for the log line.
+    planned: std::cell::RefCell<Option<(String, String)>>,
+}
+
+/// How a scheduled update ended.
+pub enum Auto {
+    /// Installed and in use (`reverted`: it failed its smoke render and the replaced version is
+    /// in use again).
+    Installed {
+        from: String,
+        version: String,
+        reverted: bool,
+    },
+    /// Not the automatic kind of update (none cached, not a patch, no pinned key): left for a click.
+    Manual,
+    /// Refused, nothing changed.
+    Refused(Error),
+}
+
+/// The scheduled run's update of one package (a plugin only with no new hosts: `accept_hosts`
+/// is the empty set), as a click would make it, through the same checks, load, activation and
+/// smoke render ([`run`]). `p` is [`Principal::Auto`].
+pub async fn install_auto(ctx: &Ctx, p: &Principal, kind: PackageKind, id: &str) -> Auto {
+    let req = Req {
+        kind,
+        id,
+        accept_unsigned: false,
+        accept_hosts: worker::js_sys::Array::new().into(),
+        auto: true,
+        planned: std::cell::RefCell::default(),
+    };
+    let ran = run(ctx, p, &req).await;
+    let (from, version) = req.planned.take().unwrap_or_default();
+    match ran {
+        Ok(reply) => Auto::Installed {
+            from,
+            version,
+            reverted: reply
+                .body
+                .as_deref()
+                .is_some_and(|b| b.contains("\"reverted\":{")),
+        },
+        Err(e)
+            if matches!(
+                e.code,
+                ErrorCode::PackageNoUpdate | ErrorCode::PackageUpdateUnsigned | ErrorCode::NotFound
+            ) =>
+        {
+            Auto::Manual
+        }
+        Err(e) => Auto::Refused(e),
+    }
+}
+
+async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
+    #[cfg(feature = "contract-tests")]
+    worker::console_log!("package.update_calls start={}", crate::subrequests::total());
+    let (kind, id) = (req.kind, req.id);
     // The zip is fetched from the publisher's own host: that call would tell it this site exists,
     // which anonymity mode never allows (the daily check is off then too).
     let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;
@@ -246,7 +355,6 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             "updates of installed packages are fetched from their publisher: off in anonymity mode",
         ));
     }
-    let id = input.str("id").unwrap_or_default();
     let ask = Object::new();
     set(&ask, "kind", &kind.as_str().into());
     set(&ask, "id", &id.into());
@@ -255,7 +363,11 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         return lazy_js::answer(ctx, p, &out, 200, &[]).await;
     }
     let plan = plan_of(kind, id, &out)?;
-    if !plan.pinned && input.bool("accept_unsigned") != Some(true) {
+    if req.auto {
+        auto_rule(id, &plan)?;
+        *req.planned.borrow_mut() = Some((plan.from.clone(), plan.offer.version_text.clone()));
+    }
+    if !plan.pinned && !req.accept_unsigned {
         return Err(Error::new(
             ErrorCode::PackageUpdateUnsigned,
             format!("{id}: no author key is pinned to it; send accept_unsigned to update anyway"),
@@ -298,7 +410,7 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     // The module compares a plugin's declared hosts with those of `from` (the version replaced)
     // before it stores a file: added hosts need exactly this yes.
     set(&expect, "from", &plan.from.as_str().into());
-    set(&expect, "accept_hosts", &accept_hosts);
+    set(&expect, "accept_hosts", &req.accept_hosts);
     let json = Object::new();
     set(&json, "expect", &expect);
     let out = module(ctx, &call("zip_open", &json), Some(stream)).await?;

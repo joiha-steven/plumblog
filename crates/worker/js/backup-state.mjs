@@ -20,7 +20,8 @@ export const runTime = (id) => {
   return m ? Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]) / 1000 : NaN;
 };
 export const partKey = (run, name) => `${PREFIX}${run}/${name}`;
-export const partName = (no) => `part-${String(no).padStart(5, "0")}.sql`;
+/** Part `no`'s name; a part sealed for the owner's key ends `.sql.enc`. */
+export const partName = (no, sealed = false) => `part-${String(no).padStart(5, "0")}.sql${sealed ? ".enc" : ""}`;
 
 /** Whether a run is under way (dumping or verifying). */
 export const inProgress = (st) => st?.phase === "dump" || st?.phase === "verify";
@@ -68,16 +69,24 @@ export class Fatal extends Error {
 export const READ =
   `SELECT (SELECT value_json FROM settings WHERE key = '${KEY}') s, (SELECT enabled FROM plugins WHERE id = '${PLUGIN}') e, ` +
   `(SELECT value_json FROM extension_options WHERE owner_kind = 'plugin' AND owner_id = '${PLUGIN}' AND key = 'keep') k, ` +
-  "(SELECT value_json FROM settings WHERE key = 'site_id') id";
+  "(SELECT value_json FROM settings WHERE key = 'site_id') id, (SELECT value_json FROM settings WHERE key = 'backup_recipient') r";
 
-/** Reads the state, the switch, `keep` and the site id (one call). */
+/** Reads the state, the switch, `keep`, the site id and the owner's public key, if any (one call). */
 export async function load(env, calls) {
   const r = (await calls.do(() => env.DB.prepare(READ).first())) ?? {};
-  let site = null;
+  let site = null, to = null;
   try {
     site = JSON.parse(r.id);
   } catch {}
-  return { old: r.s ?? null, st: r.s ? JSON.parse(r.s) : null, on: r.e === 1, keep: keepOf(r.k), site };
+  // A key row that is there but not a JSON string still means "encrypt": kept as text that
+  // recipient() refuses, so the run ends in Fatal instead of quietly writing plain parts.
+  if (r.r != null) {
+    try {
+      to = JSON.parse(r.r);
+    } catch {}
+    if (typeof to !== "string" || to === "") to = `invalid:${r.r}`;
+  }
+  return { old: r.s ?? null, st: r.s ? JSON.parse(r.s) : null, on: r.e === 1, keep: keepOf(r.k), site, to };
 }
 
 const CAS = `UPDATE settings SET value_json = ?1, updated_at = ?2 WHERE key = '${KEY}' AND value_json = ?3`;

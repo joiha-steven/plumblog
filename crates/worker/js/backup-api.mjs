@@ -5,7 +5,10 @@
 import { KEY, PLUGIN, inProgress, stale } from "./backup-state.mjs";
 
 const READ = `SELECT (SELECT value_json FROM settings WHERE key = '${KEY}') s, (SELECT enabled FROM plugins WHERE id = '${PLUGIN}') e, (SELECT updated_at FROM plugins WHERE id = '${PLUGIN}') u`;
-/** The reasons the admin words; any other stored reason is answered as the plain failure. */
+/**
+ * The reasons the admin words; any other stored reason (`backup.key_invalid`, named in the
+ * system log) is answered as the plain failure.
+ */
 const CODES = new Set(["backup.failed", "backup.schema_changed", "backup.verify_failed", "backup.row_too_large"]);
 const int = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
 const when = (v) => Number.isSafeInteger(v) && v > 0;
@@ -23,7 +26,7 @@ function progress(st) {
  * stale, so the admin shows nothing.
  */
 export function status(st, on, onSinceMs, nowMs) {
-  const ok = st?.last_ok && when(st.last_ok_at) ? { at: st.last_ok_at, run: String(st.last_ok.run ?? ""), bytes: int(st.last_ok.bytes), parts: int(st.last_ok.parts) } : null;
+  const ok = st?.last_ok && when(st.last_ok_at) ? { at: st.last_ok_at, run: String(st.last_ok.run ?? ""), bytes: int(st.last_ok.bytes), parts: int(st.last_ok.parts), encrypted: st.last_ok.encrypted === true } : null;
   const e = st?.last_error;
   const error = e && when(e.at) ? { at: e.at, code: CODES.has(e.reason) ? e.reason : "backup.failed" } : null;
   return {

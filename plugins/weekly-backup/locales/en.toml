@@ -1,6 +1,6 @@
 [meta]
 name = "Weekly backup"
-description = "Once a week, saves a copy of the whole database (posts, pages, settings) in the site's own storage. Photos are not in it."
+description = "Once a week, saves a copy of the whole database (posts, pages, settings) in the site's own storage. Photos are not in it. With a backup key the copies are encrypted, and losing that key makes them unreadable for good."
 
 [options]
 keep = "Backups to keep"

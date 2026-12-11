@@ -22,6 +22,7 @@ use crate::api::v1::media_upload::UPLOADS_JOB;
 use crate::d1::D1Store;
 use crate::mail::{MAIL_JOB, REPLY_JOB, SUBSCRIBE_JOB};
 use crate::package_updates::PACKAGE_UPDATES_JOB;
+use crate::package_updates::auto::AUTO_JOB;
 use crate::pages::PRERENDER_JOB;
 use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
 use crate::webhooks::{self, EVENTS_JOB, NOTICE_JOB, PUBLISH_JOB};
@@ -70,11 +71,67 @@ pub(crate) async fn record_failure(
     plumblog_syslog::record(store, event, |m| console_error!("{m}")).await;
 }
 
+/// The comment-driven jobs of a non-daily run: the owner's notices, the mail digest and the
+/// comment events, in what the run has left. Returns the calls they counted.
+async fn comment_jobs(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
+    let mut used = 0;
+    let noticed = webhooks::notice_job(store, scope).await;
+    crate::subrequests::lap(NOTICE_JOB, noticed);
+    used += noticed;
+    // The owner's mail digest, in the same slot and gate: off by default, one D1 read when off.
+    let mailed = crate::mail::mail_job(env, store, scope).await;
+    crate::subrequests::lap(MAIL_JOB, mailed);
+    used += mailed;
+    // Readers' subscription confirmations, in the same slot and gate (entry.mjs `due`). Only on
+    // the gate's "yes" (`gate_says_yes`): a failed or unknown gate leaves them for the next run.
+    let confirmed = if webhooks::gate_says_yes() {
+        crate::mail::subscribe_job(env, store, scope).await
+    } else {
+        0
+    };
+    crate::subrequests::lap(SUBSCRIBE_JOB, confirmed);
+    used += confirmed;
+    // Reply notices to subscribers (the outbox a trigger fills), behind the same gate and "yes".
+    let replied = if webhooks::gate_says_yes() {
+        crate::mail::reply_job(env, store, scope).await
+    } else {
+        0
+    };
+    crate::subrequests::lap(REPLY_JOB, replied);
+    used += replied;
+    // Comment events (approved, replied) from the outbox a trigger fills; same gate flag.
+    let events = webhooks::events_job(store, scope).await;
+    crate::subrequests::lap(EVENTS_JOB, events);
+    used += events;
+    used
+}
+
+/// The automatic package updates' step (`package_updates::auto`), in what `used` left.
+async fn auto_updates(env: &Env, store: &D1Store, scope: &Scope, used: u32) -> u32 {
+    let left = webhooks::SUBREQUESTS.saturating_sub(used);
+    let counted = crate::package_updates::auto::run(env, store, scope, left).await;
+    crate::subrequests::lap(AUTO_JOB, counted);
+    counted
+}
+
 const DAY_MS: f64 = 86_400_000.0;
 /// The daily jobs' slot: minutes 190..200 of the UTC day (03:10-03:19), which holds exactly
 /// one `*/10` run. A missed run skips one day; retention catches up the next.
 const DAILY_FROM_MIN: f64 = 190.0;
 const DAILY_TO_MIN: f64 = 200.0;
+
+/// The automatic updates' slot: minutes 200..210 (03:20-03:29), the run after the daily one
+/// (`package_updates::auto`: it needs a run's calls of its own). entry.mjs `due` wakes the wasm
+/// for it when the owner switched an automatic update on.
+const AUTO_FROM_MIN: f64 = 200.0;
+const AUTO_TO_MIN: f64 = 210.0;
+
+/// Whether the run scheduled at `scheduled_ms` (UTC) is the automatic updates' slot.
+#[must_use]
+pub fn is_auto_slot(scheduled_ms: f64) -> bool {
+    let minute = (scheduled_ms.rem_euclid(DAY_MS) / 60_000.0).floor();
+    (AUTO_FROM_MIN..AUTO_TO_MIN).contains(&minute)
+}
 
 /// Whether the run scheduled at `scheduled_ms` (UTC) also runs the daily jobs.
 #[must_use]
@@ -133,6 +190,10 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         let salts = rollup::salt_cleanup(env, &store, &scope, rollup::left(used)).await;
         crate::subrequests::lap(SALT_JOB, salts);
         used += salts;
+    }
+    // Before the deliveries, which take what is left: an install is one big run of calls.
+    if is_auto_slot(scheduled_ms) {
+        used += auto_updates(env, &store, &scope, used).await;
     }
     if rollup::in_window(scheduled_ms) {
         let rolled =
@@ -194,31 +255,6 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
     );
     #[cfg(not(feature = "contract-tests"))]
     let _ = used;
-}
-
-/// The jobs behind the gate's comment flag (`webhooks::gate_says_none`), in order; their calls.
-async fn comment_jobs(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
-    let mut used = 0;
-    let noticed = webhooks::notice_job(store, scope).await;
-    crate::subrequests::lap(NOTICE_JOB, noticed);
-    used += noticed;
-    // The owner's mail digest, then readers' subscription confirmations, in the same slot
-    // and gate (entry.mjs `due`): off by default, one D1 read each when off.
-    let mailed = crate::mail::mail_job(env, store, scope).await;
-    crate::subrequests::lap(MAIL_JOB, mailed);
-    used += mailed;
-    let confirmed = crate::mail::subscribe_job(env, store, scope).await;
-    crate::subrequests::lap(SUBSCRIBE_JOB, confirmed);
-    used += confirmed;
-    // Reply notices to subscribers (the outbox a trigger fills), behind the same gate.
-    let replied = crate::mail::reply_job(env, store, scope).await;
-    crate::subrequests::lap(REPLY_JOB, replied);
-    used += replied;
-    // Comment events (approved, replied) from the outbox a trigger fills; same gate flag.
-    let events = webhooks::events_job(store, scope).await;
-    crate::subrequests::lap(EVENTS_JOB, events);
-    used += events;
-    used
 }
 
 /// The daily upkeep: system log retention, delivery prune, expired sessions. Each repeats

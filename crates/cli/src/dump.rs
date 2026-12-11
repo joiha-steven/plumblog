@@ -1155,7 +1155,15 @@ pub(crate) fn export(
     } else {
         run.line(key!("cli.backup.exporting"), &[("dir", dir.to_string())]);
     }
-    let rel = format!("{dir}/{stamp}-{}.sql", site.db_name);
+    // Sealed when the owner made a key, deploy's own copy too; a broken key stops here rather
+    // than write the file plain.
+    let to = crate::backup::key::configured(run)?;
+    // A sealed file's name carries the key's fingerprint, as a weekly run's manifest does, so a
+    // restore can say which key it needs (restore/sealed.rs `name_fingerprint`).
+    let rel = match &to {
+        Some(k) => format!("{dir}/{stamp}-{}.{}.sql.enc", site.db_name, k.fingerprint()),
+        None => format!("{dir}/{stamp}-{}.sql", site.db_name),
+    };
     let path = run.cx.dir.join(&rel);
     let part = run.cx.dir.join(format!("{rel}.blog-part"));
     let text = run.cx.text;
@@ -1180,14 +1188,7 @@ pub(crate) fn export(
     // A part left by a run that was killed is ours to replace.
     let _ = fs::remove_file(&part);
     let file = create(&part).map_err(|e| unwritable(&part, e.to_string()))?;
-    let mut w = std::io::BufWriter::new(file);
-    let written = write(db, bookmark, &mut w).and_then(|counts| {
-        let f = w
-            .into_inner()
-            .map_err(std::io::IntoInnerError::into_error)?;
-        f.sync_all()?;
-        Ok(counts)
-    });
+    let written = crate::seal::write_file(file, to.as_ref(), |w| write(db, bookmark, w));
     let written = match written {
         Ok(c) => c,
         Err(e) => {
@@ -1238,6 +1239,14 @@ pub(crate) fn export(
             ("rows", counts.iter().map(|c| c.1).sum::<u64>().to_string()),
         ],
     );
+    match to {
+        Some(k) => run.line(
+            key!("cli.backup.sealed"),
+            &[("fingerprint", k.fingerprint())],
+        ),
+        None if !deploy => run.line(key!("cli.backup.plain"), &[]),
+        None => {}
+    }
     Ok(rel)
 }
 

@@ -6,7 +6,9 @@
 
 import { FIRST_PAGE_ROWS, MAX_PAGE_ROWS, OBJECTS_SQL, extras, header, objects, pageSql, plan, pragmas, reconcile, rowOf, trailer } from "./backup-sql.mjs";
 import { Writer } from "./backup-rows.mjs";
+import { recipient, seal } from "./backup-seal.mjs";
 import { Fatal, partKey, partName, save, sha256 } from "./backup-state.mjs";
+import { scan, trailerRows } from "./backup-verify.mjs";
 
 /** About this much SQL per part (spec: parts of at most ~1 MiB). */
 export const PART_BYTES = 1024 * 1024;
@@ -68,13 +70,37 @@ async function page(ctx, tables, w, cur) {
   return read;
 }
 
+/**
+ * A part sealed for the owner's key (`st.seal`), and what the end-of-run check needs since the
+ * Worker cannot read it back: the INSERT rows and statements counted on the plaintext now, and
+ * the last part's trailer.
+ */
+async function sealed(st, text, body, last) {
+  const to = recipient(st.seal);
+  // Its own reason, so the system log names the key; the admin words it as a plain failure.
+  if (!to) throw new Fatal("backup.key_invalid", "backup_recipient is not a public key");
+  const sc = { counts: { ...st.scan?.counts }, reconciled: st.scan?.reconciled ?? false };
+  const tally = { statements: 0 };
+  if (!sc.reconciled) sc.reconciled = scan(text, sc.counts, tally);
+  if (last) sc.trailer = trailerRows(text);
+  return { body: await seal(body, to), scan: sc, statements: tally.statements };
+}
+
 /** Puts `text` as the next part and saves the state past it (2 calls). */
 async function flush(ctx, st, w, cur, more = {}) {
-  const body = enc.encode(w.text());
-  const name = partName(st.part_no + 1);
+  const text = w.text();
+  let body = enc.encode(text);
+  const name = partName(st.part_no + 1, Boolean(st.seal));
+  let extra = {};
+  if (st.seal) {
+    const s = await sealed(st, text, body, more.phase === "verify");
+    [body, extra] = [s.body, { statements: s.statements }];
+    more = { ...more, scan: s.scan };
+  }
   const sha = await sha256(body);
-  await ctx.calls.do(() => ctx.env.MEDIA.put(partKey(st.run, name), body, { sha256: sha, httpMetadata: { contentType: "application/sql; charset=utf-8" } }));
-  const parts = [...st.parts, { name, bytes: body.length, sha256: sha }];
+  const type = st.seal ? "application/octet-stream" : "application/sql; charset=utf-8";
+  await ctx.calls.do(() => ctx.env.MEDIA.put(partKey(st.run, name), body, { sha256: sha, httpMetadata: { contentType: type } }));
+  const parts = [...st.parts, { name, bytes: body.length, sha256: sha, ...extra }];
   const next = { ...st, table_idx: cur.ti, cursor: cur.cursor, n: cur.n, part_no: st.part_no + 1, rows: sum(st.rows, w.rows), parts, attempts: 0, ...more };
   return save(ctx, next);
 }
@@ -82,6 +108,8 @@ async function flush(ctx, st, w, cur, more = {}) {
 /** One cron run of the dump phase. */
 export async function dump(ctx, st) {
   const lim = ctx.limits;
+  // A sealed part is also scanned and encrypted in the run that writes it: half the reading.
+  const runBytes = st.seal ? lim.run / 2 : lim.run;
   const s = await schema(ctx);
   if (st.part_no === 0) st = { ...st, schema: s.hash };
   else if (st.schema !== s.hash) throw new Fatal("backup.schema_changed");
@@ -95,7 +123,7 @@ export async function dump(ctx, st) {
   let read = 0;
   skip(cur);
   // Each page needs its call, then a flush (put, save) and the spare call a failure records with.
-  while (cur.ti < tables.length && ctx.calls.left >= 4 && read < lim.run) {
+  while (cur.ti < tables.length && ctx.calls.left >= 4 && read < runBytes) {
     read += await page(ctx, tables, w, cur);
     skip(cur);
     if (w.size >= lim.part) [st, w] = [await flush(ctx, st, w, cur), new Writer()];

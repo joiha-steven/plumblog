@@ -4,3 +4,8 @@ core-js-comments 322
 theme-css 303
 # why (appjs +10): the Settings section title for the reply-email switch; measured by scripts/admin-build, 21461 over the cap before this line, after merging main; CI numbers replace this if they differ.
 appjs 10
+# why (wasm +20865 gzip, +53918 raw): the reply-subscription code (insert with caps and the active-address rule, confirm and unsubscribe links, the themed link pages, the confirmation job); measured 1755031 gzip and 4530258 raw by CI on a merge with main 78f8a408's parent state (run on head 2107a7f8).
+wasm-gzip 20868
+wasm-raw 53921
+# why (entry +70): the cron gate's wake check for unsent and expired subscription rows; measured 5762 by CI (run on head 2107a7f8).
+entry 73
