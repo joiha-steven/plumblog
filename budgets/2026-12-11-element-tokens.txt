@@ -1,3 +1,4 @@
-# why: element tokens (h2 size, h3 look, quote, caption font) move from the Book and Magazine stylesheets into the engine so the editor reads the same values; the text sheet carries their defaults and the four rules that read them. Copied from the budget test run on this tree.
-typography-sheet-text 817
-theme-css 596
+# why: element tokens (h2 size, h3/quote/caption look) move from the Book and Magazine stylesheets into the engine so the editor reads the same values; the text sheet carries their defaults and the rules that read them (+831 B raw, +600 B inlined), and the engine's element code and tokens ship in the wasm (+8.7 KB gzip); numbers as printed by CI on a merge with main 8df19951.
+typography-sheet-text 834
+theme-css 603
+wasm-gzip 8742
