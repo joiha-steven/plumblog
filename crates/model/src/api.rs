@@ -45,10 +45,20 @@ pub const MAX_POST_SEARCH: usize = 100;
 /// The anonymity switch joins them: a leaked owner token must not turn it off and start
 /// collecting again. So does the admin-update switch: a leaked owner token must not turn on
 /// the updater that can change the running Worker.
+/// The owner's comment digest by email (docs/architecture/mail.md): the switch, the address it
+/// goes to, and the sender address. Off until the owner turns it on.
+pub const MAIL_COMMENTS_SETTING: &str = "mail_comments";
+pub const MAIL_TO_SETTING: &str = "mail_to";
+pub const MAIL_FROM_SETTING: &str = "mail_from";
+
 pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     "origin",
     ANONYMITY_SETTING,
     ADMIN_UPDATES_SETTING,
+    // Where the owner's comment digest goes: a leaked token must not point it at someone else.
+    MAIL_COMMENTS_SETTING,
+    MAIL_TO_SETTING,
+    MAIL_FROM_SETTING,
     "turnstile_site_key",
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,
