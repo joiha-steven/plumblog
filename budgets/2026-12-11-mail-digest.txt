@@ -5,3 +5,5 @@ wasm-raw 28779
 # why (appjs): the comment digest settings in the admin shell; CI job 149611051320 measured app.js gzip 21301 against 21300 on a merge with current main.
 appjs 4
 # why (wasm-gzip +2128): CI job 149620756857 measured 1709314 against 1707189 on a merge with current main.
+# why (entry): the mail digest gate in the entry script; CI job 149634545940 measured 5374 against 5311 on a merge with current main.
+entry 66
