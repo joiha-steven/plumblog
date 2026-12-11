@@ -165,7 +165,7 @@ A new custom domain may need a few minutes to get its certificate. A warning fro
 - **Sign in.** Go to `<your address>/admin`. Add a passkey if you can: it is faster and safer than a password.
 - **Invite writers.** Others can join from the People section of the admin, by invite.
 - **Back up.** Run `./blog backup` now and then. It saves the database and every image to the `backups/` folder. Every `blog deploy` also takes a safety bookmark first. More in `blog guide backup`.
-- **Update.** Run `./blog update`, then `./blog deploy`. `blog update` downloads a signed release and checks it before it replaces `blog`. Add `--check` to only ask whether there is a newer one.
+- **Update.** Run `./blog update`, then `./blog deploy`. `blog update` downloads a signed release and checks it before it replaces `blog`. Add `--check` to only ask whether there is a newer one. If you turn on "Allow updates from the admin" in Settings, give the blog a Cloudflare account of its own: the token you give it reaches every Worker in its account.
 - **Anonymity.** There is one switch in Settings (owner only). When it is on, plumblog keeps no sign-in history, strips and renames uploaded pictures, and refuses PDF, Office, video and archive uploads. The daily update check (0.1.2) still runs. Read the README before turning it on, and use a custom domain, because the `workers.dev` address stays reachable until you have one.
 - **Connect an AI.** Your blog speaks MCP at `<your address>/mcp`, so an AI can write posts for you with a token from the admin. Steps are in [guides/connect.md](../guides/connect.md).
 

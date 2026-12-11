@@ -1,7 +1,8 @@
-# Self-update from the admin and a Deploy button: drill results (draft)
+# Self-update from the admin and a Deploy button: drill results
 
-Status: draft for the owner's decision on issue #457. Nothing here is built yet; the drill code
-was throwaway and is not in the repo.
+Status: Final. These are the measurements behind issue #457; what was built from them is in
+`2026-12-07-update-pack.md`, `2026-12-07-admin-update.md` and `2026-12-08-deploy-button.md`. The drill
+code was throwaway and is not in the repo.
 
 ## What ran
 
