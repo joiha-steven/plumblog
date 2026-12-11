@@ -1,0 +1,2 @@
+# why: one sentence each in guides/setup.md (deploy and restore name blog posts rerender); CI measured 45644 against cap 45614 (+30 B), growth against main +33.
+guides-js 36

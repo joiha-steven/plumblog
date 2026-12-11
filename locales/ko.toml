@@ -806,6 +806,10 @@ about = "글 도구"
 rerender_about = "글 모양이 바뀌는 업데이트를 한 뒤, 이번 릴리스의 렌더러로 모든 글을 Markdown에서 다시 렌더링해요. 페이지가 바뀌는 글만 저장하고, 수정 날짜, 기록, 피드, 웹훅은 그대로 둬요. 중간에 멈췄다가 다시 실행해도 괜찮아요"
 dry_run_help = "바뀔 글 수만 세고, 아무것도 저장하지 않아요"
 
+[cli.rerender_hint]
+stale = "확인한 저장된 글 {read}개 중 {count}개는 이 릴리스에서 다르게 보입니다. `blog posts rerender`를 실행하면 최신 상태가 됩니다. 수정 날짜는 바뀌지 않습니다."
+check_failed = "저장된 글을 업데이트해야 하는지 확인하지 못했습니다: {detail}. 업데이트 후에는 `blog posts rerender --dry-run`으로 확인하세요."
+
 [cli.posts_rerender]
 batch = "글 {read}개를 읽었고, 이번 묶음에서 {changed}개를 업데이트해요."
 dry_run = "시험 실행: 글 {read}개 중 {count}개가 바뀌어요. 아무것도 저장하지 않았어요."

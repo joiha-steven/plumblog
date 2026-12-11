@@ -10,6 +10,7 @@
 //! until `complete` or `error`.
 
 pub mod media;
+mod notes;
 mod redirects;
 pub mod site_backup;
 
@@ -1405,26 +1406,6 @@ fn raise_sequences(run: &mut Run, db: &Database, live: &[(String, i64)], dumped:
     log_events(run, db, &[event]);
 }
 
-/// After an allowed restore of another site's backup: the database carries that site's id and
-/// address, so the folder's marks no longer match it and nothing that checks them (tokens,
-/// deploy) works until `blog setup --change-origin` puts this site's address back.
-fn restored_notes(run: &mut Run, (shown, undo): (String, String), other_site: bool) {
-    run.line(key!("cli.restore.done"), &[("file", shown)]);
-    run.line(key!("cli.restore.undo"), &[("command", undo)]);
-    if !other_site {
-        return;
-    }
-    let domain = run
-        .state
-        .domain
-        .as_ref()
-        .map_or(String::new(), |d| format!(" --domain {d}"));
-    run.line(
-        key!("cli.restore.other_site_next"),
-        &[("command", format!("blog setup --change-origin{domain}"))],
-    );
-}
-
 /// `blog restore`. Progress goes to `out` as each step finishes.
 ///
 /// # Errors
@@ -1546,7 +1527,7 @@ pub fn run(
         return Err(s.failure);
     }
     saved?;
-    restored_notes(&mut run, (shown, undo), other_site);
+    notes::restored(&mut run, &db, (shown, undo), other_site);
     Ok(())
 }
 
