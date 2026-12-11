@@ -417,7 +417,7 @@ test("Undo after a block puts the browser's previous state back (status only, no
 // The counts widen the tab keys when they land (a layout shift, Lighthouse CLS 0.0006): the row is laid out but hidden until they settle.
 test("the tab keys stay hidden until the counts have answered", async () => {
   const s = setup({});
-  assert.ok(s.box.querySelector(".seg.wait"), "hidden while the counts are unread");
+  assert.ok(s.box.querySelector(".filters.wait"), "hidden while the counts are unread");
   await settle();
-  assert.equal(s.box.querySelector(".seg.wait"), null, "shown once they answered");
+  assert.equal(s.box.querySelector(".filters.wait"), null, "shown once they answered");
 });

@@ -34,7 +34,7 @@ export interface CommentsOptions {
   offline: () => boolean;
 }
 
-/** The tab keys stay hidden (`.seg.wait`) until the counts answer: they widen the keys when they land, a layout shift. */
+/** The filter row (tab keys and view switch) stays hidden (`.filters.wait`) until the counts answer: they widen the keys when they land, a layout shift. */
 export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): void {
   let tab = tabOf(location.search);
   let view: View = viewOf(location.search);
@@ -74,14 +74,14 @@ export function mountComments(box: HTMLElement, api: Api, o: CommentsOptions): v
     view = next;
     void load(false);
   });
-  const seg = h("div", { class: "seg snug wait", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values());
-  const filters = h("div", { class: "filters wrap" }, seg, views);
+  const seg = h("div", { class: "seg snug", role: "group", "aria-label": t("admin.comments.filter") }, ...buttons.values());
+  const filters = h("div", { class: "filters wrap wait" }, seg, views);
   paintTabs();
   box.replaceChildren(filters, body);
 
   const refreshCounts = async (): Promise<void> => {
     const r = await getOnce<CommentCounts>(api, "/api/v1/comments/counts");
-    seg.classList.remove("wait");
+    filters.classList.remove("wait");
     if (!r.ok) return;
     counts = r.value;
     setPending(counts.pending, counts.cap);
