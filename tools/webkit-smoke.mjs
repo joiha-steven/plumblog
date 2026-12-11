@@ -76,6 +76,19 @@ await page.setViewportSize({ width: 466, height: 700 });
 const routed = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
 const rp = await routed.newPage();
 rp.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+const seen = [];
+rp.on("console", (m) => seen.push(`${m.type()}: ${m.text()}`));
+rp.on("requestfailed", (r) => seen.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));
+// The editor of an in-app open. A flake here (CI runs 48803463164, 48833915629: no .cm-content in 30 s, passed on rerun)
+// left only the timeout in the log, so a miss now says what the page showed and logged.
+const editorOpen = async () => {
+  try {
+    await rp.waitForSelector(".cm-content", { timeout: 30000 });
+  } catch (e) {
+    const shown = await rp.locator("body").innerText().catch(() => "(unreadable)");
+    throw new Error(`${e.message.split("\n")[0]}\n  page: ${rp.url()}\n  text: ${shown.slice(0, 300).replace(/\n/g, " / ")}\n  console and failed requests:\n    ${seen.slice(-15).join("\n    ")}`);
+  }
+};
 let sheets = 0;
 await rp.route("**/admin/editor-type.css*", (route) => {
   sheets++;
@@ -85,13 +98,13 @@ const measure = () => rp.evaluate(() => getComputedStyle(document.documentElemen
 await rp.goto(`${base}/admin/`);
 await rp.waitForSelector("a.row");
 await rp.locator("a.row").first().click();
-await rp.waitForSelector(".cm-content");
+await editorOpen();
 const first = await measure();
 check(/^4\dch$/.test(first), `the editor opened from the list has the theme's type (${first})`);
 await rp.goBack();
 await rp.waitForSelector("a.row");
 await rp.locator("a.row").first().click();
-await rp.waitForSelector(".cm-content");
+await editorOpen();
 const second = await measure();
 check(/^4\dch$/.test(second) && second !== first, `after a theme switch the next open shows the new type (${first} then ${second})`);
 check((await rp.locator("link[data-editor-type]").count()) === 1, "one theme-type link in the page after two opens");

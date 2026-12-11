@@ -115,7 +115,7 @@ networks. That is a platform property we do not control. Decision 2026-12-10-ssr
 
 | Control | Where | Test |
 |---|---|---|
-| Type sniffed from the bytes, size caps | `crates/model/src/image.rs`, `crates/model/src/api.rs` | `tools/worker-test/media-files.test.mjs` "text over its 5 MiB cap is 413...", `tools/worker-test/media-chunked.test.mjs` |
+| Type sniffed from the bytes, size caps | `crates/model/src/image.rs`, `crates/model/src/api/` | `tools/worker-test/media-files.test.mjs` "text over its 5 MiB cap is 413...", `tools/worker-test/media-chunked.test.mjs` |
 | Served with `nosniff` and `CSP: sandbox`; other files as attachments | `crates/worker/src/media.rs` | `tools/worker-test/media-files.test.mjs` "a file used by a published post: anonymous 200 as an attachment, sniffing and scripts off"; `tools/worker-test/media-serve.test.mjs` |
 | Unused files private | `crates/worker/src/media.rs` | `tools/worker-test/media-files.test.mjs` "an unused file is a plain 404 to a stranger..." |
 | Location stripped; everything under anonymity mode | `crates/model/src/image_strip.rs`, `crates/worker/src/api/v1/media.rs` | `crates/model/src/image_strip.rs` `real_photos_lose_gps_and_keep_orientation`; `tools/worker-test/anonymity.test.mjs` "on: an upload loses every metadata block..." |
