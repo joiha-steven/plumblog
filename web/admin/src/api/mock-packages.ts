@@ -12,10 +12,11 @@
  * `plugins-empty` (no uploaded plugins).
  * DELETE `/packages/{themes|plugins}/<author>/<name>/<version>` removes an installed version, as the server does: 404 when unknown, 409
  * `package.in_use` for one in use or previous, and answers the list.
- * With `active`, ink/paper 1.2.0 has an update to 1.3.0 (a changelog with line breaks and markup that must stay text);
- * POST `/packages/update` installs and uses it, or `?update=` refuses: `none` (`package.no_update`), `unsigned`
- * (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`), `hash` / `size` (`package.invalid`
- * with that reason), `download` (`package.download_failed`).
+ * With `active`, ink/paper 1.2.0 has an update to 1.3.0 (a changelog with line breaks and markup that must stay text), and
+ * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
+ * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
+ * `hash` / `size` (`package.invalid` with that reason), `download` (`package.download_failed`), `hosts` (a plugin only:
+ * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them).
  * `?role=writer`: 403 on every route.
  */
 
@@ -51,6 +52,9 @@ const UPDATE = {
   size: 1_843_200,
   changelog: "New: a dark mode that follows the reader's system setting.\nFixed: long titles no longer overflow on phones.\n\n<script>alert('this stays text')</script>",
 };
+const PLUGIN_UPDATE = { version: "1.2.0", size: 48_000, changelog: "New: swipe between photos on phones." };
+// Sorted, as the server sends them.
+const ADDED_HOSTS = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
 const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
 export function packagesMock(params: URLSearchParams) {
@@ -65,7 +69,7 @@ export function packagesMock(params: URLSearchParams) {
     flag === "plugins-empty"
       ? []
       : [
-          plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]),
+          { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), ...(flag === "active" ? { update: PLUGIN_UPDATE } : {}) },
           plugin("acme/lightbox", "1.0.0", "previous", 12, true, []),
           plugin("studio/analytics-and-very-long-plugin-identifier-for-wrapping", "2.0.0-beta.1", "installed", 20, false, LONG),
           plugin("acme/seo", "0.4.0", "installed", 30),
@@ -108,8 +112,13 @@ export function packagesMock(params: URLSearchParams) {
     if (refuse === "key") return fail("package.key_changed", 409);
     if (refuse === "hash" || refuse === "size") return fail("package.invalid", 400, { reason: refuse });
     if (refuse === "download") return fail("package.download_failed", 502, { reason: "status_404" });
+    const added = from.kind === "plugin" && refuse === "hosts" ? ADDED_HOSTS : [];
+    const accepted = body?.["accept_hosts"];
+    const same = Array.isArray(accepted) && accepted.length === added.length && added.every((host, i) => accepted[i] === host);
+    if (added.length && !same) return fail("package.hosts_added", 409, { hosts: added });
     const { update: offer, ...old } = from;
-    rows = [...rows.map((r) => (r === from ? old : r)), row(from.id, offer.version, "installed", 0, from.signed, from.kind)];
+    const hosts = from.kind === "plugin" ? [...(from.hosts ?? []), ...added] : undefined;
+    rows = [...rows.map((r) => (r === from ? old : r)), row(from.id, offer.version, "installed", 0, from.signed, from.kind, hosts)];
     return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version });
   }
 

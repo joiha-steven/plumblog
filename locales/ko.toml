@@ -818,6 +818,10 @@ about = "글 도구"
 rerender_about = "글 모양이 바뀌는 업데이트를 한 뒤, 이번 릴리스의 렌더러로 모든 글을 Markdown에서 다시 렌더링해요. 페이지가 바뀌는 글만 저장하고, 수정 날짜, 기록, 피드, 웹훅은 그대로 둬요. 중간에 멈췄다가 다시 실행해도 괜찮아요"
 dry_run_help = "바뀔 글 수만 세고, 아무것도 저장하지 않아요"
 
+[cli.rerender_hint]
+stale = "확인한 저장된 글 {read}개 중 {count}개는 이 릴리스에서 다르게 보입니다. `blog posts rerender`를 실행하면 최신 상태가 됩니다. 수정 날짜는 바뀌지 않습니다."
+check_failed = "저장된 글을 업데이트해야 하는지 확인하지 못했습니다: {detail}. 업데이트 후에는 `blog posts rerender --dry-run`으로 확인하세요."
+
 [cli.posts_rerender]
 batch = "글 {read}개를 읽었고, 이번 묶음에서 {changed}개를 업데이트해요."
 dry_run = "시험 실행: 글 {read}개 중 {count}개가 바뀌어요. 아무것도 저장하지 않았어요."
@@ -2223,6 +2227,9 @@ update_err_hash = "내려받은 파일이 작성자가 공개한 내용과 맞�
 update_err_size = "내려받은 파일 크기가 작성자가 공개한 크기와 달라서 거부했어요. 바뀐 것은 없어요."
 update_err_invalid = "이 업데이트는 이 블로그에 설치할 수 있는 패키지가 아니라서 거부했어요. 바뀐 것은 없어요."
 update_err_download = "작성자의 사이트에서 업데이트를 내려받지 못했어요. 나중에 다시 해 보세요. 바뀐 것은 없어요."
+update_hosts_q = "{id} {version}이(가) 새 사이트와 통신하도록 허용할까요?"
+update_hosts_hint = "이 업데이트는 지금 버전이 쓰지 않는 외부 사이트와 통신해요. 사용하기 시작하면 블로그 페이지가 이 사이트들에서 내용을 불러오고 데이터를 보내요. 로그인해 있을 때도 마찬가지예요. 믿을 수 있을 때만 업데이트하세요."
+update_hosts_yes = "허용하고 업데이트"
 
 [admin.status]
 draft = "초안"
@@ -3264,6 +3271,7 @@ package_in_use = "테마 또는 플러그인 버전을 삭제하지 않았어요
 package_no_update = "업데이트를 거부했어요: 지금 버전의 업데이트를 찾지 못했어요"
 package_update_unsigned = "업데이트가 소유자의 확인을 기다렸어요: 패키지가 서명되지 않았어요"
 package_download_failed = "업데이트를 거부했어요: 파일을 내려받지 못했어요"
+package_hosts_added = "플러그인 업데이트가 소유자의 허락을 기다렸어요: 새 외부 사이트와 통신해요"
 settings_languages_over_budget = "사이트 언어 변경이 거부됐어요. 토큰이나 계정의 하루 쓰기 한도를 넘게 돼요"
 settings_languages_over_d1 = "사이트 언어 변경이 거부됐어요. 무료 요금제의 하루 데이터베이스 쓰기 한도를 넘게 돼요"
 settings_languages_over_save = "사이트 언어 변경이 거부됐어요. 다시 만드는 과정에서 한 번에 너무 많은 데이터베이스 행을 읽거나 써야 해요"

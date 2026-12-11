@@ -818,6 +818,10 @@ about = "Herramientas para entradas"
 rerender_about = "Vuelve a generar cada entrada desde su Markdown con el renderizador de esta versión, tras una actualización que cambió el aspecto de las entradas. Solo escribe las entradas cuya página cambiaría; las fechas de edición, el historial, los feeds y los webhooks quedan como están. Puedes detenerlo y volver a ejecutarlo sin riesgo"
 dry_run_help = "Cuenta las entradas que cambiarían, sin escribir nada"
 
+[cli.rerender_hint]
+stale = "{count} de las {read} entradas guardadas revisadas se verían distintas con esta versión. Ejecuta `blog posts rerender` para actualizarlas; no cambia las fechas de edición."
+check_failed = "No se pudo comprobar si las entradas guardadas necesitan actualizarse: {detail}. Tras una actualización, ejecuta `blog posts rerender --dry-run` para verlo."
+
 [cli.posts_rerender]
 batch = "{read} entradas leídas; en este lote se actualizan {changed}."
 dry_run = "Simulación: cambiarían {count} de {read} entradas. No se escribió nada."
@@ -2223,6 +2227,9 @@ update_err_hash = "El archivo descargado no coincide con lo que publicó el auto
 update_err_size = "El archivo descargado no tiene el tamaño que publicó el autor, así que se rechazó. No cambió nada."
 update_err_invalid = "La actualización no es un paquete que este blog pueda instalar, así que se rechazó. No cambió nada."
 update_err_download = "No se pudo descargar la actualización del sitio del autor. Inténtalo más tarde. No cambió nada."
+update_hosts_q = "¿Dejar que {id} {version} se conecte a sitios nuevos?"
+update_hosts_hint = "Esta actualización se conecta a sitios externos que tu versión actual no usa. Cuando esté en uso, las páginas de tu blog cargarán contenido de ellos y les enviarán datos, también mientras tienes la sesión iniciada. Actualiza solo si confías en ellos."
+update_hosts_yes = "Permitir y actualizar"
 
 [admin.status]
 draft = "Borrador"
@@ -3264,6 +3271,7 @@ package_in_use = "No se quitó una versión de tema o plugin: está en uso o se 
 package_no_update = "Se rechazó una actualización: no había una para la versión instalada"
 package_update_unsigned = "Una actualización esperó la confirmación del propietario: el paquete no está firmado"
 package_download_failed = "Se rechazó una actualización: no se pudo descargar su archivo"
+package_hosts_added = "Una actualización de plugin esperó el visto bueno del dueño: se conecta a sitios externos nuevos"
 settings_languages_over_budget = "Se rechazó un cambio de idiomas del sitio: superaría el límite diario de escritura de un token o una cuenta"
 settings_languages_over_d1 = "Se rechazó un cambio de idiomas del sitio: superaría las escrituras diarias de la base de datos del plan gratuito"
 settings_languages_over_save = "Se rechazó un cambio de idiomas del sitio: su reconstrucción leería o escribiría demasiadas filas de la base de datos en un solo guardado"

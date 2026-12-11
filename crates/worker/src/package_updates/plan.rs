@@ -1,27 +1,59 @@
-//! The pure parts of the daily package update check: which version of each installed theme is
-//! the one to check, in what order, what the cache says, and the UTC day.
+//! The pure parts of the daily package update check: which version of each installed theme or
+//! plugin is the one to check, in what order, what the cache says, and the UTC day.
 
 use std::collections::BTreeMap;
 
 use plumblog_model::package::Version;
 use plumblog_model::package_index::{Offer, Skip};
+use plumblog_model::package_store::PackageKind;
+use plumblog_render::{API, THEME_API};
 use serde_json::{Map, Value, json};
 
 use super::fetch::reason_code;
 use crate::d1::ThemeRow;
 
-/// The installed version of a theme the check compares offers with.
+/// The installed version of a package the check compares offers with.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Head {
+    pub kind: PackageKind,
     pub id: String,
     pub version: String,
     pub hash: String,
 }
 
-/// Per theme id: the active version, else the newest installed one. A row whose version is not
+impl Head {
+    /// The package's entry in the cache.
+    #[must_use]
+    pub fn key(&self) -> String {
+        cache_key(self.kind, &self.id)
+    }
+}
+
+/// The cache entry's key: a theme by its bare id (as before plugins joined), a plugin as
+/// `plugin:<id>` (ids never hold a colon). packages-update.mjs `cacheKey` reads the same.
+#[must_use]
+pub fn cache_key(kind: PackageKind, id: &str) -> String {
+    match kind {
+        PackageKind::Theme => id.to_owned(),
+        PackageKind::Plugin => format!("plugin:{id}"),
+    }
+}
+
+/// The api an offer's `api {min, max}` must hold: a theme's is the pushed theme format's
+/// (`THEME_API`, as the check has used since it began), a plugin's the contract API its
+/// `plugin.toml` `api` range is checked against at load (`plumblog_render::API`).
+#[must_use]
+pub const fn api(kind: PackageKind) -> u32 {
+    match kind {
+        PackageKind::Theme => THEME_API,
+        PackageKind::Plugin => API,
+    }
+}
+
+/// Per `kind` id: the active version, else the newest installed one. A row whose version is not
 /// semver is ignored (the install path never writes one).
 #[must_use]
-pub fn heads(rows: &[ThemeRow]) -> Vec<Head> {
+pub fn heads(kind: PackageKind, rows: &[ThemeRow]) -> Vec<Head> {
     let mut best: BTreeMap<&str, (bool, Version, &ThemeRow)> = BTreeMap::new();
     for row in rows {
         let (id, version, _, status) = row;
@@ -38,6 +70,7 @@ pub fn heads(rows: &[ThemeRow]) -> Vec<Head> {
     }
     best.into_values()
         .map(|(_, _, (id, version, hash, _))| Head {
+            kind,
             id: id.clone(),
             version: version.clone(),
             hash: hash.clone(),
@@ -45,12 +78,16 @@ pub fn heads(rows: &[ThemeRow]) -> Vec<Head> {
         .collect()
 }
 
-/// `update_url` of a stored theme document (`files["theme.toml.json"]` is theme.toml as JSON).
+/// `update_url` of a stored package document (`files["theme.toml.json"]` is theme.toml as JSON,
+/// `files["plugin.toml.json"]` plugin.toml).
 #[must_use]
-pub fn update_url(document: &str) -> Option<String> {
+pub fn update_url(document: &str, kind: PackageKind) -> Option<String> {
+    let file = match kind {
+        PackageKind::Theme => "theme.toml.json",
+        PackageKind::Plugin => "plugin.toml.json",
+    };
     let doc: Value = serde_json::from_str(document).ok()?;
-    let manifest: Value =
-        serde_json::from_str(doc.get("files")?.get("theme.toml.json")?.as_str()?).ok()?;
+    let manifest: Value = serde_json::from_str(doc.get("files")?.get(file)?.as_str()?).ok()?;
     manifest
         .get("update_url")?
         .as_str()
@@ -58,7 +95,7 @@ pub fn update_url(document: &str) -> Option<String> {
         .filter(|u| !u.is_empty())
 }
 
-/// The packages cache a previous run wrote, as ids to entries; anything unreadable is empty.
+/// The packages cache a previous run wrote, as keys ([`cache_key`]) to entries; anything unreadable is empty.
 #[must_use]
 pub fn previous(cache: Option<&str>) -> Map<String, Value> {
     cache
@@ -70,12 +107,13 @@ pub fn previous(cache: Option<&str>) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-/// At most `max` of `heads`, those checked longest ago first (never checked: first), then by id.
+/// At most `max` of `heads`, themes and plugins together (one budget), those checked longest ago
+/// first (never checked: first), then by key.
 #[must_use]
 pub fn oldest_first<'a>(heads: &'a [Head], prev: &Map<String, Value>, max: usize) -> Vec<&'a Head> {
     // An entry made for another version (the owner moved on since) counts as never checked.
     let at = |h: &Head| {
-        prev.get(&h.id)
+        prev.get(&h.key())
             .filter(|e| e.get("from").and_then(Value::as_str) == Some(h.version.as_str()))
             .and_then(|e| e.get("checked_at")?.as_u64())
             .unwrap_or(0)
@@ -84,7 +122,7 @@ pub fn oldest_first<'a>(heads: &'a [Head], prev: &Map<String, Value>, max: usize
     let mut all: Vec<&Head> = heads.iter().collect();
     let mut out = Vec::new();
     while out.len() < max && !all.is_empty() {
-        let first = (0..all.len()).min_by_key(|&i| (at(all[i]), all[i].id.as_str()));
+        let first = (0..all.len()).min_by_key(|&i| (at(all[i]), all[i].key()));
         out.push(all.swap_remove(first.unwrap_or(0)));
     }
     out
@@ -125,7 +163,7 @@ impl Found {
     }
 }
 
-/// The cache document (`installed`: id to its checked version): the entries just found, the
+/// The cache document (`installed`: key to its checked version): the entries just found, the
 /// earlier ones of ids still installed at the same version, and nothing for any other. `None` when it would equal what is stored (no write).
 #[must_use]
 pub fn merge(
@@ -191,7 +229,10 @@ mod tests {
     }
 
     fn head_versions(rows: &[ThemeRow]) -> Vec<(String, String)> {
-        heads(rows).into_iter().map(|h| (h.id, h.version)).collect()
+        heads(PackageKind::Theme, rows)
+            .into_iter()
+            .map(|h| (h.id, h.version))
+            .collect()
     }
 
     #[test]
@@ -212,7 +253,18 @@ mod tests {
                 ("a/two".into(), "1.10.0".into())
             ]
         );
-        assert!(heads(&[]).is_empty());
+        assert!(heads(PackageKind::Theme, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_plugin_head_has_its_own_cache_key_and_api() {
+        let rows = [row("a/one", "1.0.0", "active")];
+        let plugin = &heads(PackageKind::Plugin, &rows)[0];
+        let theme = &heads(PackageKind::Theme, &rows)[0];
+        assert_eq!(plugin.key(), "plugin:a/one");
+        assert_eq!(theme.key(), "a/one", "themes keep their bare id key");
+        assert_eq!(api(PackageKind::Plugin), API);
+        assert_eq!(api(PackageKind::Theme), THEME_API);
     }
 
     fn document(manifest: &str) -> String {
@@ -221,8 +273,17 @@ mod tests {
 
     #[test]
     fn update_url_comes_from_the_stored_manifest() {
-        let got = update_url(&document(r#"{"update_url":"https://x.example/i.json"}"#));
+        let url = r#"{"update_url":"https://x.example/i.json"}"#;
+        let got = update_url(&document(url), PackageKind::Theme);
         assert_eq!(got.as_deref(), Some("https://x.example/i.json"));
+        // A plugin's address is in plugin.toml, and a theme.toml never stands in for it.
+        let plugin = json!({"files": {"plugin.toml.json": url}}).to_string();
+        assert_eq!(
+            update_url(&plugin, PackageKind::Plugin).as_deref(),
+            Some("https://x.example/i.json")
+        );
+        assert_eq!(update_url(&plugin, PackageKind::Theme), None);
+        assert_eq!(update_url(&document(url), PackageKind::Plugin), None);
         for none in [
             document(r#"{"name":"paper"}"#),
             document(r#"{"update_url":""}"#),
@@ -231,12 +292,13 @@ mod tests {
             "{}".to_owned(),
             "nope".to_owned(),
         ] {
-            assert_eq!(update_url(&none), None, "{none}");
+            assert_eq!(update_url(&none, PackageKind::Theme), None, "{none}");
         }
     }
 
     fn head(id: &str) -> Head {
         Head {
+            kind: PackageKind::Theme,
             id: id.into(),
             version: "1.0.0".into(),
             hash: "h".into(),

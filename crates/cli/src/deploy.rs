@@ -433,7 +433,10 @@ fn steps(
     crate::generated_keys::for_deploy(run, &site.worker, db)?;
     crate::plan::save(run, db, flow.seen);
     crate::markers::reconcile_with(run, site, &flow.plugins_on);
-    release(run, site, b, rec, flow)
+    release(run, site, b, rec, flow)?;
+    // After the site is switched, so the hint is the last thing the owner reads.
+    crate::rerender::hint(run, db);
+    Ok(())
 }
 
 /// Upload, switch, smoke check (rolling back on failure), cron: what every new version goes

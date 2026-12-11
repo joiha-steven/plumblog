@@ -805,6 +805,10 @@ about = "Công cụ cho bài viết"
 rerender_about = "Dựng lại mọi bài từ Markdown của nó bằng bộ dựng của bản này, sau một lần cập nhật làm đổi cách bài hiển thị. Chỉ ghi những bài mà trang sẽ khác đi; ngày sửa, lịch sử, feed và webhook giữ nguyên. Dừng giữa chừng rồi chạy lại vẫn an toàn"
 dry_run_help = "Chỉ đếm số bài sẽ đổi, không ghi gì"
 
+[cli.rerender_hint]
+stale = "{count} trong {read} bài đã lưu được kiểm tra sẽ hiển thị khác với bản này. Chạy `blog posts rerender` để cập nhật chúng; lệnh không đổi ngày sửa."
+check_failed = "Không kiểm tra được các bài đã lưu có cần cập nhật không: {detail}. Sau khi nâng cấp, chạy `blog posts rerender --dry-run` để xem."
+
 [cli.posts_rerender]
 batch = "Đã đọc {read} bài, đợt này có {changed} bài cần cập nhật."
 dry_run = "Chạy thử: {count} trên {read} bài sẽ đổi. Chưa ghi gì."
@@ -2189,6 +2193,9 @@ update_err_hash = "Tệp tải về không khớp với bản tác giả đã c�
 update_err_size = "Tệp tải về không đúng dung lượng tác giả đã công bố, nên đã bị từ chối. Chưa có gì thay đổi."
 update_err_invalid = "Bản cập nhật không phải gói mà blog này cài được, nên đã bị từ chối. Chưa có gì thay đổi."
 update_err_download = "Không tải được bản cập nhật từ trang của tác giả. Hãy thử lại sau. Chưa có gì thay đổi."
+update_hosts_q = "Cho {id} {version} kết nối tới trang mới?"
+update_hosts_hint = "Bản cập nhật này kết nối tới những trang bên ngoài mà phiên bản bạn đang có không dùng. Khi được dùng, các trang blog của bạn sẽ tải từ đó và gửi dữ liệu tới đó, kể cả lúc bạn đang đăng nhập. Chỉ cập nhật khi bạn tin các trang này."
+update_hosts_yes = "Cho phép và cập nhật"
 [admin.status]
 draft = "Bản nháp"
 scheduled = "Đã hẹn giờ"
@@ -3227,6 +3234,7 @@ package_in_use = "Chưa gỡ bỏ một phiên bản giao diện hoặc tiện �
 package_no_update = "Một bản cập nhật bị từ chối: không có bản cập nhật cho phiên bản đang dùng"
 package_update_unsigned = "Một bản cập nhật chờ chủ blog đồng ý: gói chưa được ký"
 package_download_failed = "Một bản cập nhật bị từ chối: không tải được tệp của nó"
+package_hosts_added = "Một bản cập nhật tiện ích chờ chủ blog đồng ý: nó kết nối tới trang bên ngoài mới"
 settings_languages_over_budget = "Một thay đổi ngôn ngữ của blog bị từ chối: nó sẽ vượt giới hạn ghi trong ngày của một token hay tài khoản"
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của blog bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
 settings_languages_over_save = "Một thay đổi ngôn ngữ của blog bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"

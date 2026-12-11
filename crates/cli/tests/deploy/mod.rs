@@ -459,6 +459,53 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
     );
 }
 
+/// A post row, stored by an older renderer (`stale`) or as this one stores it.
+fn add_post(fake: &Fake, id: i64, stale: bool) {
+    let md = "# Hi\n\n```rust\nfn main() {}\n```\n";
+    let s = plumblog_markdown::stored::stored(md);
+    let html = if stale { "<p>old</p>" } else { &s.html };
+    fake.exec(
+        "db-1",
+        &format!(
+            "INSERT OR IGNORE INTO users (id, login, slug, display_name, role, created_at, \
+             updated_at) VALUES (1, 'u', 'u', 'U', 'owner', 0, 0); \
+             INSERT INTO posts (id, kind, translation_group, lang, slug, status, author_id, \
+             title, markdown, html, toc_json, excerpt, excerpt_auto, word_count, \
+             reading_minutes, created_at, updated_at, version) VALUES ({id}, 'post', {id}, \
+             'en', 's{id}', 'draft', 1, 't', '{}', '{}', '{}', '', 0, {}, {}, 1, 7, 3);",
+            md.replace('\'', "''"),
+            html.replace('\'', "''"),
+            s.toc_json.replace('\'', "''"),
+            s.word_count,
+            s.reading_minutes,
+        ),
+    );
+}
+
+/// After a deploy, saved posts that this release stores differently are named once, with the
+/// command that brings them up to date (0.1.2 upgrade drill: nothing said so before).
+#[test]
+fn deploy_names_blog_posts_rerender_when_saved_posts_look_different() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    add_post(&fake, 1, true);
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(r.out.contains("`blog posts rerender`"), "{}", r.out);
+    assert!(r.out.contains("1 of the 1 saved posts"), "{}", r.out);
+}
+
+#[test]
+fn deploy_says_nothing_of_rerender_when_posts_are_current_or_absent() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(!r.out.contains("rerender"), "{}", r.out);
+    add_post(&fake, 1, false);
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(!r.out.contains("rerender"), "{}", r.out);
+}
+
 #[test]
 fn no_pending_migration_takes_a_bookmark_but_no_export() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());

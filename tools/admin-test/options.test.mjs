@@ -94,6 +94,7 @@ const opt = (key, type, extra = {}) => ({
   group: null,
   icon: null,
   token: null,
+  was: null,
   min: null,
   max: null,
   step: null,
@@ -282,6 +283,27 @@ test("Appearance: neighbours of one kind pair up two by two in declared order; a
   const field = (k) => s.$(`#app-${k}`).closest(".field");
   assert.equal(field("style").nextElementSibling, field("width"), "no field moves");
   assert.equal(field("width").nextElementSibling, field("accent"));
+});
+
+test("Appearance: a renamed option shows what the server resolved: the carried value as its own, an invalid old value as the default", async () => {
+  const renamed = DECLS("spring", [opt("size", "number", { default: 55, min: 0, max: 120, step: 5, was: ["width"] })]);
+  // The options answer already carries the validated old value under the new key (the page's own lookup).
+  const carried = await mount("appearance", { decls: renamed, stored: { size: 20 } });
+  assert.equal(carried.$("#app-size").value, "20");
+  assert.equal(carried.save().disabled, true, "nothing to save: the page already uses it");
+  const bar = () => carried.$("form .save-bar");
+  assert.equal(bar().hidden, true, "opening with a carried value is not an edit: no Save bar, no leave prompt");
+  assert.equal(carried.$("form").dispatchEvent(new win.Event("pb-leaving", { cancelable: true })), true, "a link goes");
+  // Discard puts back the value the page uses.
+  carried.type("#app-size", "35");
+  assert.equal(bar().hidden, false);
+  const discard = [...bar().querySelectorAll("button")].find((b) => b.textContent === "Discard");
+  discard.click();
+  await tick();
+  assert.equal(carried.$("#app-size").value, "20", "Discard keeps the carried value");
+  // An old value the new declaration refuses is not returned: the form shows the default, never a value the server would refuse.
+  const invalid = await mount("appearance", { decls: renamed, stored: { width: 999 } });
+  assert.equal(invalid.$("#app-size").value, "55");
 });
 
 test("Appearance: only changed keys are sent, with typed values", async () => {
