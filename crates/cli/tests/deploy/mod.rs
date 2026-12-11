@@ -287,7 +287,11 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
     want.push(json!({"type": "inherit", "name": "WEBHOOK_KEY"}));
     want.push(json!({"type": "inherit", "name": "TURNSTILE_SECRET"}));
     assert_eq!(meta["bindings"], Value::Array(want));
-    assert_eq!(meta["keep_bindings"], json!(["secret_text", "secret_key"]));
+    // send_email: a hand-added Email binding (mail.md) survives the deploy.
+    assert_eq!(
+        meta["keep_bindings"],
+        json!(["secret_text", "secret_key", "send_email"])
+    );
     assert!(
         meta["assets"]["jwt"]
             .as_str()
