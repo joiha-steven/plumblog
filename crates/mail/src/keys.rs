@@ -26,3 +26,12 @@ pub const SUB_CONFIRM: Key = key!("mail.subscription.confirm");
 pub const SUB_IGNORE: Key = key!("mail.subscription.ignore");
 /// The unsubscribe link (`{url}`).
 pub const SUB_STOP: Key = key!("mail.subscription.stop");
+
+/// A reply notice (`build_reply_notice`): subject, with `{site}`, `{post}` and the replier's `{name}`.
+pub const REPLY_SUBJECT: Key = key!("mail.reply.subject");
+/// What happened, with `{name}`, `{post}` and `{site}`; the reply's excerpt follows.
+pub const REPLY_INTRO: Key = key!("mail.reply.intro");
+/// The line with the link to the reply (`{url}`).
+pub const REPLY_READ: Key = key!("mail.reply.read");
+/// The one-click unsubscribe link (`{url}`).
+pub const REPLY_STOP: Key = key!("mail.reply.stop");

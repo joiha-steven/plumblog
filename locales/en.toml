@@ -64,6 +64,13 @@ confirm = "To get those emails, open this link and press the button:"
 ignore = "If this wasn’t you, ignore this email. Nothing happens and you won’t hear from us again about it."
 stop = "Changed your mind later? Unsubscribe here: {url}"
 
+[mail.reply]
+# The notice of a reply to a subscriber's comment (plain-text email). {site} is the site title, {post} the post title, {name} the replier, {url} the reply's page or the unsubscribe link.
+subject = "[{site}] {name} replied to you on “{post}”"
+intro = "{name} replied to your comment on “{post}” at {site}:"
+read = "Read the reply: {url}"
+stop = "You get this email because you asked to hear about replies. Stop it with one click: {url}"
+
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "Confirm reply emails"

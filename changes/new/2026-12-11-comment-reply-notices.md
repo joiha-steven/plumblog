@@ -1,0 +1,1 @@
+- Readers who confirmed reply emails now get one when someone answers their comment: the replier's name, a short excerpt, a link to the reply and a one-click unsubscribe. They are never mailed about their own replies, nothing is sent while the switch is off, and at most three go out per run of the background job.

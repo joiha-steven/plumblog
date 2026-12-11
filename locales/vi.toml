@@ -62,6 +62,13 @@ confirm = "Muốn nhận các email đó, bạn mở link này rồi bấm nút:
 ignore = "Nếu không phải bạn, cứ bỏ qua email này. Sẽ không có gì xảy ra và bạn sẽ không nhận thêm email nào về việc này."
 stop = "Sau này đổi ý? Huỷ đăng ký ở đây: {url}"
 
+[mail.reply]
+# The notice of a reply to a subscriber's comment (plain-text email). {site} is the site title, {post} the post title, {name} the replier, {url} the reply's page or the unsubscribe link.
+subject = "[{site}] {name} đã trả lời bạn ở “{post}”"
+intro = "{name} đã trả lời bình luận của bạn ở bài “{post}” trên {site}:"
+read = "Đọc câu trả lời: {url}"
+stop = "Bạn nhận email này vì đã chọn nhận email khi có trả lời. Muốn dừng, bấm một lần: {url}"
+
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "Xác nhận nhận email trả lời"

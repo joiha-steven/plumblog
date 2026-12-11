@@ -20,6 +20,9 @@ mod own;
 #[cfg(test)]
 pub(crate) mod plan_tests;
 mod rate;
+pub(crate) mod reply_mail;
+#[cfg(test)]
+mod reply_mail_tests;
 pub(crate) mod subscribe;
 mod target;
 #[cfg(test)]

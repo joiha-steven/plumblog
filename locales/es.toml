@@ -64,6 +64,13 @@ confirm = "Para recibir esos correos, abre este enlace y pulsa el botón:"
 ignore = "Si no fuiste tú, ignora este correo. No pasará nada y no volverás a saber de nosotros por esto."
 stop = "¿Cambias de idea más adelante? Date de baja aquí: {url}"
 
+[mail.reply]
+# The notice of a reply to a subscriber's comment (plain-text email). {site} is the site title, {post} the post title, {name} the replier, {url} the reply's page or the unsubscribe link.
+subject = "[{site}] {name} te respondió en «{post}»"
+intro = "{name} respondió a tu comentario en «{post}» de {site}:"
+read = "Lee la respuesta: {url}"
+stop = "Recibes este correo porque pediste que te avisáramos de las respuestas. Para dejar de recibirlo, un clic: {url}"
+
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "Confirmar correos de respuestas"

@@ -306,6 +306,8 @@ async function due(t, env, c) {
       "OR ((SELECT value_json FROM settings WHERE key = 'mail_replies') = 'true' AND EXISTS (SELECT 1 FROM comment_subscriptions INDEXED BY comment_subscriptions_unsent " +
       "WHERE status = 'pending' AND confirm_sent_at IS NULL)) " +
       "OR EXISTS (SELECT 1 FROM comment_subscriptions WHERE status = 'pending' AND created_at < ?1 - 604800000) " +
+      // Or a reply to a subscribed comment waits in its outbox (mail::reply_job; a trigger fills it only while the switch is on).
+      "OR EXISTS (SELECT 1 FROM comment_reply_mail) " +
       // Or the outbox of comment events has a row (webhooks::events_job; a trigger fills it only while a webhook listens).
       "OR EXISTS (SELECT 1 FROM comment_events) n, (SELECT value_json FROM settings WHERE key = 'this_year') y, " +
       "(SELECT enabled FROM plugins WHERE id = 'weekly-backup') be, (SELECT json_extract(value_json, '$.phase') || ' ' || " +

@@ -1396,11 +1396,30 @@ CREATE TRIGGER comment_subscriptions_hidden AFTER UPDATE OF status ON comments
 BEGIN
   DELETE FROM comment_subscriptions WHERE comment_id = NEW.id;
 END;
--- sequence "d1_migrations" 45
+CREATE TRIGGER comment_reply_mail_insert AFTER INSERT ON comments
+  WHEN NEW.status = 'approved' AND NEW.parent_id IS NOT NULL
+    AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_replies' AND value_json = 'true')
+    AND EXISTS (SELECT 1 FROM comment_subscriptions s
+      WHERE s.comment_id = COALESCE(NEW.reply_to_id, NEW.parent_id) AND s.status = 'active')
+BEGIN
+  INSERT INTO comment_reply_mail (comment_id, created_at)
+    VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+END;
+CREATE TRIGGER comment_reply_mail_update AFTER UPDATE OF status ON comments
+  WHEN NEW.status = 'approved' AND OLD.status IS NOT 'approved' AND NEW.parent_id IS NOT NULL
+    AND OLD.edit_locked = 0
+    AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_replies' AND value_json = 'true')
+    AND EXISTS (SELECT 1 FROM comment_subscriptions s
+      WHERE s.comment_id = COALESCE(NEW.reply_to_id, NEW.parent_id) AND s.status = 'active')
+BEGIN
+  INSERT INTO comment_reply_mail (comment_id, created_at)
+    VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+END;
+-- sequence "d1_migrations" 46
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 45
+-- rows "d1_migrations" 46
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0
@@ -1448,5 +1467,6 @@ END;
 -- rows "mail_state" 0
 -- rows "comment_events" 0
 -- rows "comment_subscriptions" 0
+-- rows "comment_reply_mail" 0
 -- rows "posts_fts" 10
 -- end of plumblog dump

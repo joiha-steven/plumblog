@@ -54,6 +54,7 @@ One plain-text email when comments wait for you, through Cloudflare Email. Only 
 switch on "Let readers subscribe to replies". The form offers a box and an address field. The reader
 gets one mail naming the site and post (never the comment) and must open its link and press the
 button. Unconfirmed requests are deleted after 7 days; an address gets at most one such mail a day.
-Its unsubscribe link (also one click in mail apps) deletes the address. Switching off deletes the
-unconfirmed ones, anonymity mode all. Addresses live only in the database: `blog backup` keeps them,
-no page, export, log or webhook shows them. Mail about the replies themselves is not built yet.
+Once confirmed, each approved reply to that comment mails the replier's name, an excerpt, a link and
+a one-click unsubscribe (3 a run; never to the replier; none while off). Unsubscribing deletes the
+address, so does switching off (unconfirmed) or anonymity mode (all). Addresses live only in the
+database: `blog backup` keeps them, no page, export, log or webhook shows them.
