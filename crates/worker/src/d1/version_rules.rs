@@ -70,7 +70,8 @@ macro_rules! hidden_settings {
     () => {
         "('setup_code_hash', 'setup_code_expires_at', 'last_backup', 'owner_reset_hash', \
          'owner_reset_user', 'owner_reset_expires_at', 'owner_reset_at', \
-         'owner_reset_keep_tokens', 'device_key', 'limit_key_epoch', 'update_probe', 'site_id')"
+         'owner_reset_keep_tokens', 'device_key', 'limit_key_epoch', 'update_probe', 'weekly_backup', \
+         'site_id')"
     };
 }
 pub const HIDDEN_SETTINGS: &str = hidden_settings!();

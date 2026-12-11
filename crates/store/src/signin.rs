@@ -61,6 +61,11 @@ pub const LAST_BACKUP_KEY: &str = "last_backup";
 /// proof that the new version answered for this run (crates/worker/js/update-steps-deploy.mjs
 /// `PROBE_KEY`). Internal: a client that could write it could promote a broken version.
 pub const UPDATE_PROBE_KEY: &str = "update_probe";
+/// Settings key of the weekly backup plugin's job (crates/worker/js/backup-state.mjs `KEY`):
+/// the run under way, its cursor and parts, the last good run and the last error. Internal: a
+/// client that could write it could point the job at another run's objects; it changes every
+/// cron run while a backup is made, so it must never move the content version either.
+pub const WEEKLY_BACKUP_KEY: &str = "weekly_backup";
 /// Settings key holding the per-site key of the known-device cookie (a JSON string, base64url
 /// of 32 random bytes; `plumblog_auth::device`), created at the first sign-in. Internal: whoever
 /// reads it can mint cookies that skip the site-wide sign-in cap.
@@ -95,6 +100,7 @@ pub const INTERNAL_SETTING_KEYS: &[&str] = &[
     DEVICE_KEY_KEY,
     LIMIT_KEY_EPOCH_KEY,
     UPDATE_PROBE_KEY,
+    WEEKLY_BACKUP_KEY,
 ];
 
 /// Whether `key` is in [`INTERNAL_SETTING_KEYS`].

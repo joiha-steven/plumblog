@@ -3254,6 +3254,7 @@ redirect_from_live = "La dirección antigua de una redirección era una página 
 redirect_loop = "Una redirección habría hecho que los visitantes dieran vueltas en círculo"
 redirect_limit_reached = "Este sitio ya tiene el máximo de redirecciones de carpeta permitido; elimina una primero"
 section_limit_reached = "Este sitio ya tiene el máximo de secciones permitido (12); quita una primero"
+backup_failed = "La copia de seguridad semanal se abandonó por un error; se intentará de nuevo mañana"
 stats_job_failed = "Falló una tarea nocturna de estadísticas de visitas; las cifras de hoy no se ven afectadas y se vuelve a intentar"
 package_updates_failed = "Falló la comprobación diaria de actualizaciones de temas; tus temas siguen como estaban y se vuelve a intentar mañana"
 comments_unavailable = "Los comentarios no están disponibles"
@@ -3363,6 +3364,23 @@ restore_reserved = "No se restauró: el blog se reserva ahora el enlace de esta 
 # The posts list's tag filter, a type-to-search field in the filter row.
 find = "Filtrar por etiqueta"
 find_ph = "Filtrar por etiqueta"
+
+[admin.backup]
+note_none = "Todavía no hay ninguna copia. La primera empieza después de las 03:20 UTC y tarda unas horas, poco a poco."
+note_dump = "Haciendo la copia (empezó {when}): {n} partes guardadas por ahora."
+note_verify = "Comprobando la copia nueva: {done} de {total} partes leídas."
+note_ok = "Última copia: {when}, {size}."
+note_failed = "La última copia falló ({when})."
+note_stale = "Ninguna copia ha terminado en más de 9 días."
+note_unread = "No se pudo leer el estado de la copia. Recarga la página para intentarlo de nuevo."
+reason_failed = "Se detuvo por un error."
+reason_schema_changed = "La base de datos cambió mientras se copiaba, seguramente por una actualización."
+reason_verify_failed = "Al leerla de nuevo, la copia no coincidía con el sitio."
+reason_row_too_large = "Hay una entrada demasiado grande para copiarla."
+banner_failed = "La copia semanal falló ({when})."
+banner_stale = "Ninguna copia semanal ha terminado en más de 9 días."
+banner_todo = "El registro del sistema tiene los detalles. Para tener una copia ahora mismo, ejecuta {command} en tu ordenador. Si no, mañana lo intenta de nuevo."
+banner_log = "Abrir el registro del sistema"
 
 [admin.update]
 title = "Actualización"

@@ -142,9 +142,10 @@ test("Pages needs only core text; a writer's Posts loads only the tags area", as
 
 test("an owner's Posts loads the tags area, and the onboarding area only while the checklist is not stored hidden", async () => {
   store.clear();
-  assert.deepEqual(await areasFor("posts", ME), ["en/onboarding", "en/tags"]);
+  // The weekly backup's status line (screens.ts backupSlot) brings its own small text area for an owner.
+  assert.deepEqual(await areasFor("posts", ME), ["en/backup", "en/onboarding", "en/tags"]);
   store.set(`pb.onboarding.${ME.id}`, JSON.stringify({ skipped: [], hidden: true }));
-  assert.deepEqual(await areasFor("posts", ME), ["en/tags"], "hidden for good: only the filter field's text");
+  assert.deepEqual(await areasFor("posts", ME), ["en/backup", "en/tags"], "hidden for good: the filter field's text and the backup line's");
 });
 
 test("offline: the code chunk loads but its text does not, so the screen says it could not load, with Try again", async () => {

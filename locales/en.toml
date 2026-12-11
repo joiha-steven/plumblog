@@ -3256,6 +3256,7 @@ redirect_from_live = "A redirect's old address was a published page"
 redirect_loop = "A redirect would have sent visitors in a circle"
 redirect_limit_reached = "This site has the most folder redirects it can have; delete one first"
 section_limit_reached = "This site has the most sections it can have (12); remove one first"
+backup_failed = "The weekly backup was given up after it failed; it tries again tomorrow"
 stats_job_failed = "A nightly visit-statistics task failed; today's numbers are not affected, and it tries again"
 package_updates_failed = "The daily check for theme updates failed; your themes are untouched, and it tries again tomorrow"
 comments_unavailable = "Comments are not available"
@@ -3365,6 +3366,23 @@ restore_reserved = "Not restored: the blog keeps this post's link for itself now
 # The posts list's tag filter, a type-to-search field in the filter row.
 find = "Filter by tag"
 find_ph = "Filter by tag"
+
+[admin.backup]
+note_none = "No backup yet. The first one starts after 03:20 UTC and takes a few hours, a little at a time."
+note_dump = "Backing up now (started {when}): {n} parts saved so far."
+note_verify = "Checking the new backup: {done} of {total} parts read back."
+note_ok = "Last backup: {when}, {size}."
+note_failed = "The last backup failed ({when})."
+note_stale = "No backup has finished in more than 9 days."
+note_unread = "The backup status could not be read. Reload the page to try again."
+reason_failed = "It stopped on an error."
+reason_schema_changed = "The database changed while it was being copied, most likely an update."
+reason_verify_failed = "The copy did not match the site when it was read back."
+reason_row_too_large = "One entry is too large to copy."
+banner_failed = "The weekly backup failed ({when})."
+banner_stale = "No weekly backup has finished in more than 9 days."
+banner_todo = "The system log has the details. For a copy right now, run {command} on your computer. Otherwise it tries again tomorrow."
+banner_log = "Open the system log"
 
 [admin.update]
 title = "Update"

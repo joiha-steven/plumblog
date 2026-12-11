@@ -30,15 +30,16 @@ token`). Each run records itself in the `last_backup` setting and in `site.local
 - **Weekly backup plugin** (Settings > Plugins): the site dumps its own database once a week into
   its media bucket (`_plumblog/backups/<run>/`, the newest 4 kept), no computer needed; the database
   only, not the media. `blog restore --from-site-backup` brings one back (`blog guide restore`).
+  A copy takes 1 to 4 days at 15,000 posts (free plan): each table is as of its own moment, rows
+  pointing to one added later are dropped, so it is consistent but may miss edits made meanwhile. The plugin's row
+  shows the last good copy; Posts warns when one failed or none finished in 9 days (`GET /api/v1/backup`).
 
-Copy `backups/` off this machine and keep it private: it holds password hashes and drafts.
-Moving to another account or domain starts with a backup: `blog guide move`.
+Copy `backups/` off this machine and keep it private (password hashes, drafts). Moving: `blog guide move`.
 
 ## Schedule it
 
-Weekly suits most blogs; Time Travel covers the days between. Use absolute paths for the folder and
-for `blog` (the folder's own file, or `command -v blog` when built from source). Exit code 1 is an
-incomplete copy: read the log, run again. Linux, or a Mac that stays awake: `crontab -e`, then add:
+Weekly suits most blogs; Time Travel covers the days between. Use absolute paths (`command -v blog`);
+exit code 1 is an incomplete copy: run again. Linux, or a Mac that stays awake: `crontab -e`, add:
 
 ```sh
 0 3 * * 0 cd /path/to/site && /path/to/blog backup >> backups/cron.log 2>&1
@@ -56,5 +57,3 @@ A Mac that sleeps skips cron; launchd runs a missed job on wake. Save as
   <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>3</integer></dict>
 </dict></plist>
 ```
-
-Restoring from a backup: `blog guide restore`.

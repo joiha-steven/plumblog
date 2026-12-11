@@ -3254,6 +3254,7 @@ redirect_from_live = "리디렉션의 이전 주소가 발행된 페이지였어
 redirect_loop = "리디렉션이 방문자를 맴돌게 할 뻔했어요"
 redirect_limit_reached = "이 사이트의 폴더 리디렉션이 최대치예요. 먼저 하나를 삭제해 주세요"
 section_limit_reached = "이 사이트의 섹션이 최대치(12개)예요. 먼저 하나를 빼 주세요"
+backup_failed = "주간 백업이 실패해서 중단했어요. 내일 다시 시도해요"
 stats_job_failed = "야간 방문 통계 작업이 실패했어요. 오늘 수치에는 영향이 없고, 다시 시도해요"
 package_updates_failed = "테마 업데이트를 확인하는 매일의 점검이 실패했어요. 테마는 그대로이고, 내일 다시 시도해요"
 comments_unavailable = "댓글을 쓸 수 없어요"
@@ -3363,6 +3364,23 @@ restore_reserved = "복원하지 못했어요. 블로그가 이 글의 링크를
 # The posts list's tag filter, a type-to-search field in the filter row.
 find = "태그로 필터"
 find_ph = "태그로 필터"
+
+[admin.backup]
+note_none = "아직 백업이 없습니다. 첫 백업은 03:20 UTC 이후에 시작되며, 조금씩 나누어 몇 시간 걸립니다."
+note_dump = "백업 중({when} 시작): 지금까지 {n}개 부분을 저장했습니다."
+note_verify = "새 백업 확인 중: {total}개 중 {done}개 부분을 다시 읽었습니다."
+note_ok = "마지막 백업: {when}, {size}."
+note_failed = "마지막 백업이 실패했습니다({when})."
+note_stale = "9일 넘게 완료된 백업이 없습니다."
+note_unread = "백업 상태를 읽지 못했습니다. 페이지를 새로 고쳐 다시 시도하세요."
+reason_failed = "오류로 멈췄습니다."
+reason_schema_changed = "복사하는 동안 데이터베이스가 바뀌었습니다. 업데이트 때문일 가능성이 큽니다."
+reason_verify_failed = "다시 읽은 사본이 사이트와 일치하지 않았습니다."
+reason_row_too_large = "복사하기에 너무 큰 항목이 있습니다."
+banner_failed = "주간 백업이 실패했습니다({when})."
+banner_stale = "9일 넘게 주간 백업이 완료되지 않았습니다."
+banner_todo = "자세한 내용은 시스템 로그에 있습니다. 지금 바로 사본이 필요하면 컴퓨터에서 {command}를 실행하세요. 그대로 두면 내일 다시 시도합니다."
+banner_log = "시스템 로그 열기"
 
 [admin.update]
 title = "업데이트"

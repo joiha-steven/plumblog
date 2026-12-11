@@ -989,6 +989,33 @@ fn a_dump_never_carries_generated_keys() {
     assert!(!restored["posts"].is_empty());
 }
 
+/// The weekly backup job's state: restored, it would point the job at an old run.
+#[test]
+fn a_dump_never_carries_the_weekly_backup_state() {
+    let (fake, dir) = set_up();
+    seed(&fake);
+    fake.exec(
+        DB,
+        "INSERT INTO settings (key, value_json, updated_at) VALUES \
+           ('weekly_backup', '{\"phase\":\"dump\",\"run\":\"weekly-state-marker\"}', 1)",
+    );
+    let text = dumped(&fake, &dir);
+    assert!(
+        !text.contains("weekly-state-marker"),
+        "the job state in the dump"
+    );
+    let restored = import_into_empty(&text);
+    let n: i64 = restored
+        .query_row(
+            "SELECT count(*) FROM settings WHERE key = 'weekly_backup'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 0);
+    assert!(!snapshot(&restored)["settings"].is_empty());
+}
+
 #[test]
 fn a_dump_never_carries_sessions_or_limiter_rows_and_still_restores() {
     let (fake, dir) = set_up();

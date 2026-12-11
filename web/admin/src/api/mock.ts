@@ -53,7 +53,7 @@
  * like the server (kind post, not trashed, at most 8, `more` when the site has others): `?tags=none` (no tags),
  * `many` (60 more, some with long names), `error` (the top list fails); `?counts=cap` puts published at the cap.
  * Webhooks (`/api/v1/webhooks`): mock-webhooks.ts, its own chunk (flags in its header). Update (`/api/v1/update`): mock-update.ts, the same.
- * Stats (`/api/v1/stats`): mock-stats.ts, its own chunk (`?stats=off|unconnected|empty|approx|gaps|loading|error|offline`).
+ * Stats (`/api/v1/stats`): mock-stats.ts, its own chunk (`?stats=off|unconnected|empty|approx|gaps|loading|error|offline`). Backup: mock-backup.ts (`?backup=`).
  *
  * Posts live in memory, from fixtures/posts.json, and reset on page load; the long post (id 1)
  * keeps its body in post-1.txt, so its `markdown` in the JSON is empty and is filled in here.

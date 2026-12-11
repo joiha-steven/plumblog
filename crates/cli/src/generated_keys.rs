@@ -129,7 +129,7 @@ pub(crate) fn for_deploy(run: &mut Run, worker: &str, db: &Database) -> Result<(
 }
 
 /// A restore's import: `drops`, the `dump`, then the rows. A dump never holds them
-/// (`dump::NO_ROWS`) and the import drops every table first, so without them a restore would
+/// (`dump::rows::NO_ROWS`) and the import drops every table first, so without them a restore would
 /// lose the keys the sealed webhook secrets and limiter counts depend on. One import: the rows
 /// are back exactly when the dump is. A backup older than migration 0035 has no such table, so
 /// the migration's own `CREATE TABLE IF NOT EXISTS` comes first (applying it after the import
