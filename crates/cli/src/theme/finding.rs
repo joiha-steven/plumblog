@@ -56,10 +56,11 @@ pub enum Kind {
     PackageHost,
     PackageRequires,
     PackageInlineScript,
+    ThemeCommentsField,
 }
 
 impl Kind {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::ThemeLoad,
         Self::ThemeTemplate,
         Self::ThemeTemplateDefault,
@@ -102,6 +103,7 @@ impl Kind {
         Self::PackageHost,
         Self::PackageRequires,
         Self::PackageInlineScript,
+        Self::ThemeCommentsField,
     ];
 
     /// How serious the kind usually is; `TextHard` is an error in a plugin partial.
@@ -168,6 +170,7 @@ impl Kind {
             Self::PackageHost => "package.host",
             Self::PackageRequires => "package.requires",
             Self::PackageInlineScript => "package.inline_script",
+            Self::ThemeCommentsField => "theme.comments_field",
         }
     }
 
@@ -315,6 +318,10 @@ impl Kind {
                 // stands for the kind.
                 key!("typography.finding.size_out_of_range.what"),
                 key!("cli.finding.theme_readability.fix"),
+            ),
+            Self::ThemeCommentsField => (
+                key!("cli.finding.theme_comments_field.what"),
+                key!("cli.finding.theme_comments_field.fix"),
             ),
             Self::FileSecretName => (
                 key!("cli.finding.file_secret_name.what"),
@@ -560,6 +567,7 @@ mod tests {
             Kind::PackageHost => 39,
             Kind::PackageRequires => 40,
             Kind::PackageInlineScript => 41,
+            Kind::ThemeCommentsField => 42,
         }
     }
 
@@ -568,6 +576,6 @@ mod tests {
         for (i, k) in Kind::ALL.into_iter().enumerate() {
             assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
         }
-        assert_eq!(Kind::ALL.len(), 42);
+        assert_eq!(Kind::ALL.len(), 43);
     }
 }

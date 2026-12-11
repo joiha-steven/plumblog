@@ -417,6 +417,45 @@ pub(crate) struct CommentItemData<'a> {
     pub replies: Vec<CommentItemData<'a>>,
 }
 
+/// The names a template may read on `comments` and on one comment, read off the serialized view
+/// model itself so a new field is known to `blog theme check` the moment it exists.
+#[must_use]
+pub fn comments_fields() -> (Vec<String>, Vec<String>) {
+    let item = || CommentItemData {
+        id: 0,
+        author: "",
+        owner: false,
+        initial: String::new(),
+        tone: 0,
+        date_iso: String::new(),
+        date_display: String::new(),
+        html: String::new(),
+        edited: false,
+        reply_to: "",
+        replies: Vec::new(),
+    };
+    let comments = CommentsData {
+        open: false,
+        items: vec![item()],
+        count: 0,
+        action_url: "",
+        turnstile_key: "",
+        subscribe: false,
+        max_length: 0,
+        name_max_length: 0,
+        max_links: 0,
+        more: false,
+    };
+    let keys = |v: serde_json::Value| -> Vec<String> {
+        v.as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default()
+    };
+    let value = serde_json::to_value(&comments).unwrap_or_default();
+    let item_value = value["items"][0].clone();
+    (keys(value), keys(item_value))
+}
+
 /// One post row (`entry.html`).
 #[derive(Serialize)]
 pub(crate) struct EntryData<'a> {

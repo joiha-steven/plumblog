@@ -1835,6 +1835,11 @@ fix = "在主题附带的每个语言文件中，把 `{old}` 改为 `{new}`。"
 what = "模板遍历了 `comments.items`，但没有任何地方读取 `replies`。`items` 现在只包含根评论，所以所有回复都会从页面上消失。"
 fix = "在每条评论里遍历 `c.replies`，或者用 include `core/comments.html` 代替自己写的循环。"
 
+[cli.finding.theme_comments_field]
+what = "模板读取了 `{field}`，但评论数据没有这个字段。可用字段：{known}。"
+what_near = "模板读取了 `{field}`，但评论数据没有这个字段。你是不是想写 `{near}`？"
+fix = "改正字段名，或删掉这一行；可用字段已列在消息里。"
+
 [cli.finding.theme_page_problem]
 what = "有一个页面没有渲染完整：{detail}"
 fix = "请修复提示中指出的部分。"

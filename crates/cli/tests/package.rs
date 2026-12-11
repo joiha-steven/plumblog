@@ -549,6 +549,13 @@ fn locale_fixtures() -> Vec<Fixture> {
             )
             .unwrap();
         }),
+        (Kind::ThemeCommentsField, Target::Theme, |d| {
+            std::fs::write(
+                d.join("templates/post.html"),
+                "<h1>{{ post.title }}</h1>{{ post.html }}\n{% if comments %}{{ comments.bogus }}{% endif %}",
+            )
+            .unwrap();
+        }),
     ]
 }
 
