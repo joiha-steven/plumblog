@@ -13,7 +13,7 @@ import { readdirSync, rmSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
 import { diff, packagesAppeared, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
-import { RELEASES, UPGRADE_ADDS, buildHeadCli, fakeCloudflare, released, setUpSite, startRelease } from "./golden-release.mjs";
+import { BACKFILLED, RELEASES, UPGRADE_ADDS, buildHeadCli, fakeCloudflare, released, setUpSite, startRelease } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub, uploadMedia } from "./golden-site.mjs";
 import { d1Query, makeStateDir, wrangler } from "./harness.mjs";
 
@@ -31,7 +31,7 @@ const WINDOW_TABLES = {
 
 for (const release of RELEASES) {
   describe(`v${release.version}'s Worker on this tree's migrations`, () => {
-    let stub, rel, stateDir, fake, site, first, old, built, beforeSnap, windowSnap, siteId, applied, api, post, media, tag, tablesBefore, tablesAfter;
+    let stub, rel, stateDir, fake, site, first, old, built, beforeSnap, windowSnap, siteId, applied, api, post, media, tag, tablesBefore, tablesAfter, idsBefore;
 
     before(async () => {
       stub = await turnstileStub();
@@ -47,6 +47,7 @@ for (const release of RELEASES) {
       await first.stop({ keepState: true });
       first = null;
       tablesBefore = tableDigests(stateDir.dir);
+      idsBefore = Object.fromEntries(Object.entries(BACKFILLED).map(([t, b]) => [t, d1Query(stateDir.dir, b.from).map((r) => r.k)]));
       // This tree's migrations on the release's D1, as the update's `migrate` step runs them.
       wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", stateDir.dir]);
       // Over the release's columns: one gone or renamed fails that test alone, not the rest.
@@ -76,7 +77,11 @@ for (const release of RELEASES) {
 
     test("the migrations change only the tables they say, and new tables start empty", () => {
       assert.ok(!(tablesAfter instanceof Error), `a column the release had is gone: ${tablesAfter.message}`);
-      const changed = tableDiff(tablesBefore, tablesAfter).filter((l) => !/^\w+: \(none\) -> 0 rows$/.test(l));
+      const changed = tableDiff(tablesBefore, tablesAfter).filter((l) => !/^\w+: \(none\) -> 0 rows$/.test(l) && !(l.split(":")[0] in BACKFILLED));
+      for (const [n, b] of Object.entries(BACKFILLED)) {
+        assert.ok(idsBefore[n].length > 0, `${n}: the release's site has rows to backfill from, or the check proves nothing`);
+        assert.deepEqual(d1Query(stateDir.dir, b.rows).map((r) => r.k), idsBefore[n], `${n}: ${b.why}, exactly those`);
+      }
       console.log(`# tables changed by migrate: ${changed.join("; ") || "none"}`);
       assert.deepEqual(changed.map((l) => l.split(":")[0]).sort(), Object.keys(WINDOW_TABLES).sort());
     });
