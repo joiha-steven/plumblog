@@ -58,7 +58,10 @@ export function noteLines(s: BackupStatus): string[] {
   const out: string[] = [];
   const p = s.in_progress;
   if (p) out.push(p.phase === "verify" ? t("admin.backup.note_verify", { done: p.checked, total: p.parts }) : t("admin.backup.note_dump", { when: when(p.started_at), n: p.parts }));
-  if (s.last_ok) out.push(t("admin.backup.note_ok", { when: when(s.last_ok.at), size: size(s.last_ok.bytes) }));
+  if (s.last_ok) {
+    const args = { when: when(s.last_ok.at), size: size(s.last_ok.bytes) };
+    out.push(s.last_ok.encrypted ? t("admin.backup.note_ok_encrypted", args) : t("admin.backup.note_ok", args));
+  }
   else if (!p) out.push(t("admin.backup.note_none"));
   const bad = trouble(s);
   if (bad === "failed" && s.last_error) out.push(`${t("admin.backup.note_failed", { when: when(s.last_error.at) })} ${reason(s.last_error.code)}`);

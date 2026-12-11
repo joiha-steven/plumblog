@@ -3,6 +3,8 @@
 //! (SQLite), pending migrations re-applied, and failed uploads and imports.
 
 mod keys;
+mod recipient;
+mod sealed;
 mod site_backup;
 mod tag_order;
 

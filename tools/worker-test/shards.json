@@ -184,6 +184,7 @@
   "backup-dump.test.mjs": 40,
   "backup-life.test.mjs": 45,
   "backup-status.test.mjs": 15,
+  "backup-seal.test.mjs": 25,
   "webhooks-api.test.mjs": 50.5,
   "webhooks.test.mjs": 41.2
  },

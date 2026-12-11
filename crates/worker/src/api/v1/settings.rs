@@ -923,6 +923,7 @@ mod tests {
         for key in plumblog_store::INTERNAL_SETTING_KEYS.iter().chain(&[
             plumblog_store::SITE_ID_KEY,
             plumblog_store::LAST_BACKUP_KEY,
+            plumblog_store::BACKUP_RECIPIENT_KEY,
             plumblog_model::api::THIS_YEAR_SETTING,
         ]) {
             assert!(writable_key(key).is_err(), "{key}");

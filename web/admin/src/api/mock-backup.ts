@@ -1,6 +1,6 @@
 /**
  * The mock's weekly backup status (`GET /api/v1/backup`). `?backup=` picks the state: `healthy` (the default),
- * `off`, `never` (on, no copy yet), `progress` (writing parts), `verify` (reading them back), `failed`, `stale`,
+ * `off`, `never` (on, no copy yet), `progress` (writing parts), `verify` (reading them back), `failed`, `stale`, `encrypted`,
  * `error` (the read fails). `?mock=loading|error|offline` act as everywhere.
  */
 
@@ -10,7 +10,7 @@ import type { BackupStatus } from "./model.gen";
 const DAY = 86_400;
 
 function state(which: string | null, now: number): BackupStatus {
-  const ok = { at: now - 2 * DAY - 4000, run: "20261208T032000Z", bytes: 54_300_000, parts: 102 };
+  const ok = { at: now - 2 * DAY - 4000, run: "20261208T032000Z", bytes: 54_300_000, parts: 102, encrypted: which === "encrypted" };
   const base: BackupStatus = { enabled: true, in_progress: null, last_ok: ok, last_error: null, stale: false };
   switch (which) {
     case "off":

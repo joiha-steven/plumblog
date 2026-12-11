@@ -104,10 +104,11 @@ export function restore(text) {
 
 /**
  * Every row of every table `rows` names, by table, sorted, to compare two databases. The job's
- * own state row is left out: it moves on after the dump has read it.
+ * own state row (it moves on after the dump has read it) and the backup key (a copy never
+ * carries it) are left out.
  */
 export function rowsOf(db, tables) {
   const out = {};
-  for (const t of tables) out[t] = db.prepare(`SELECT ${t === "posts_fts" ? "rowid, *" : "*"} FROM "${t}"${t === "settings" ? " WHERE key <> 'weekly_backup'" : ""}`).all().map((r) => JSON.stringify(r, (_, v) => (typeof v === "bigint" ? String(v) : v))).sort();
+  for (const t of tables) out[t] = db.prepare(`SELECT ${t === "posts_fts" ? "rowid, *" : "*"} FROM "${t}"${t === "settings" ? " WHERE key NOT IN ('weekly_backup', 'backup_recipient')" : ""}`).all().map((r) => JSON.stringify(r, (_, v) => (typeof v === "bigint" ? String(v) : v))).sort();
   return out;
 }
