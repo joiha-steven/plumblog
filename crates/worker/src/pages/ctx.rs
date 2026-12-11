@@ -185,6 +185,15 @@ impl<S: ReaderSource> Pages<'_, S> {
                 canonical: format!("{}{}", info.origin, post.url),
                 ..info
             },
+            // A page of older comments is the post with other comments: the post is its canonical.
+            Body::Post {
+                post,
+                comments: Some(c),
+                ..
+            } if c.page > 1 => PageInfo {
+                canonical: format!("{}{}", info.origin, post.url),
+                ..info
+            },
             _ => info,
         };
         let report = self

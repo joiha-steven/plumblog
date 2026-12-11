@@ -69,6 +69,15 @@ fn comment_101_puts_the_oldest_on_a_second_page() {
     assert_eq!(shown(&second), vec![1], "the one comment before them");
     assert!(second.contains("<a rel=\"prev\" href=\"/first-post\">Newer comments</a>"));
     assert!(!second.contains("Older comments"));
+    // Older comments are the post with other comments: the post is the canonical, for both pages.
+    let canonical = |html: &str| {
+        html.split("rel=\"canonical\" href=\"")
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .map(str::to_owned)
+    };
+    assert_eq!(canonical(&second), canonical(&first), "{second}");
+    assert!(canonical(&second).is_some_and(|c| c.ends_with("/first-post")));
     // Past the last page, and page 1 is the post itself.
     assert_eq!(get(&db, "/first-post/comments/3").0, 404);
     assert_eq!(

@@ -1,2 +1,2 @@
-# why: the links to the older and newer pages of a post's comments need a rule (a flex row), measured with the plugin test: spring + demo-bar with every option on was 61341 B against the 61265 B base.
-theme-css 80
+# why: the links to the older and newer pages of a post's comments need a rule (a flex row), measured with the plugin test: spring + demo-bar with every option on was 61391 B against the 61265 B base (links need a 44 px tap area).
+theme-css 130

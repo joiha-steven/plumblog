@@ -48,10 +48,17 @@ describe("comment pages", () => {
       const got = shown(html);
       assert.equal(got.length, count, `page ${n}`);
       assert.match(html, />Newer comments</, `newer link on page ${n}`);
+      assert.match(html, new RegExp(`rel="canonical" href="[^"]*/${slug}"`), `page ${n} names the post as its canonical`);
       assert.equal(/>Older comments</.test(html), n === 2, `older link on page ${n}`);
       seen.unshift(...got);
     }
     assert.deepEqual(seen, Array.from({ length: 150 }, (_, i) => 1 + i), "comments 1..150 once each");
+  });
+
+  test("the sitemap lists the post, never its comment pages", async () => {
+    const { html } = await page("/sitemap.xml");
+    assert.match(html, new RegExp(`/${slug}</loc>`));
+    assert.doesNotMatch(html, /\/comments\//);
   });
 
   test("page 1 is the post, and a page past the last or an empty one is a 404", async () => {
