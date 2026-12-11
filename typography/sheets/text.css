@@ -32,6 +32,8 @@
 }
 :where(.prose, .comment-body) { font-family: var(--ty-font); font-size: var(--ty-size); line-height: var(--ty-lh); letter-spacing: var(--ty-track); overflow-wrap: break-word; }
 :where(.prose, .comment-body) :where(p, ul, ol, blockquote, dl, figure) { margin: 0 0 var(--ty-gap); }
+/* Compact context: comment text, one step down. */
+:where(.comment-body) { --ty-size: var(--ty-sm); --ty-line: calc(var(--ty-size) * var(--ty-lh)); --ty-gap: calc(var(--ty-line) * .75); }
 p, li, dd, blockquote, figcaption { text-wrap: pretty; }
 strong, b { font-weight: var(--ty-strong); }
 sub, sup { line-height: 0; }

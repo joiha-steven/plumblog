@@ -92,8 +92,8 @@ fn the_text_sheet_styles_what_the_renderer_writes() {
 fn the_text_sheet_stays_small() {
     let added = css("core_css = [\"text\"]").unwrap().len() - css("").unwrap().len();
     println!("text sheet inlined: {added} bytes");
-    // 5249 B on main; the element tokens (h3 look, quote, caption font) add their defaults and the rules that read them: 5849 B, +600 B.
-    assert!(added < 5860, "{added}");
+    // 5249 B on main; the element tokens (h3 look, quote, caption font) add their defaults and the rules that read them: 5849 B, +600 B; the compact context for comment text adds one rule: 5976 B.
+    assert!(added < 5990, "{added}");
 }
 
 /// A theme that opts into the text sheet and styles `h3` itself keeps its look: the sheet sets the
@@ -134,4 +134,19 @@ fn the_layout_sheet_stays_small() {
     let added = css("core_css = [\"layout\"]").unwrap().len() - css("").unwrap().len();
     println!("layout sheet inlined: {added} bytes");
     assert!(added < 1700, "{added}");
+}
+
+/// Comment text is the engine's compact context: one step down (`--ty-sm`), with the line and the
+/// gap recomputed from it so spacing follows the size. A theme no longer sets it by hand.
+#[test]
+fn comment_text_is_the_compact_context() {
+    let out = css("core_css = [\"text\", \"comments\"]").unwrap();
+    assert!(
+        out.contains(":where(.comment-body){--ty-size:var(--ty-sm);--ty-line:calc(var(--ty-size) * var(--ty-lh));--ty-gap:calc(var(--ty-line) * .75)}"),
+        "{out}"
+    );
+    assert!(
+        !out.contains(".comment-body{font-size:var(--ty-sm)}"),
+        "no hard-coded size"
+    );
 }
