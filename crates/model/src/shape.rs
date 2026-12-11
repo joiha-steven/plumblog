@@ -683,6 +683,7 @@ const STATS_POST_REPORT: &[Prop] = &[
     nullable("error", Ty::Str),
 ];
 
+mod backup;
 mod packages;
 mod update;
 
@@ -981,6 +982,10 @@ pub const SHAPES: &[Shape] = &[
     update::RUNNING,
     update::LATEST,
     update::TOKEN,
+    backup::STATUS,
+    backup::PROGRESS,
+    backup::OK,
+    backup::ERROR,
     packages::PACKAGE,
     packages::UPDATE,
     packages::LIST,

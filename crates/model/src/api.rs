@@ -4,11 +4,13 @@
 
 use crate::Permission;
 
+mod backup;
 mod caps;
 mod menu;
 mod packages;
 mod tool_name;
 mod update;
+use backup::BACKUP_STATUS_ROUTE;
 pub use caps::*;
 pub use menu::*;
 use packages::{
@@ -540,6 +542,7 @@ pub enum RouteId {
     UpdateToken,
     UpdateRun,
     UpdateProbe,
+    BackupStatus,
 }
 
 /// What a request body is.
@@ -1785,6 +1788,7 @@ pub const ROUTES: &[Route] = &[
     UPDATE_TOKEN_ROUTE,
     UPDATE_RUN_ROUTE,
     UPDATE_PROBE_ROUTE,
+    BACKUP_STATUS_ROUTE,
     PACKAGE_LIST_ROUTE,
     PACKAGE_BLOB_PUT_ROUTE,
     PACKAGE_THEME_INSTALL_ROUTE,

@@ -80,6 +80,8 @@ mod build {
         ("admin.find.", "find"),
         // The first-run checklist on Posts, loaded with its chunk.
         ("admin.onboarding.", "onboarding"),
+        // The weekly backup's status (Posts warning, Plugins row), loaded with its chunk.
+        ("admin.backup.", "backup"),
     ];
 
     /// The area files, each written for every language (empty ones too: an import never 404s).
@@ -107,6 +109,7 @@ mod build {
         "find",
         "onboarding",
         "packages",
+        "backup",
     ];
 
     /// Keys under an area prefix that the shell itself shows (before, or without, loading the

@@ -56,7 +56,7 @@ const run = async (ctx, env, what, call, again) => {
 // Lazy JS modules (docs/ARCHITECTURE.md; crates/worker/src/lazy_js.rs lists each name with the
 // only bindings it gets): the wasm calls this after routing and authorizing, with a plain object
 // it built (no headers), those bindings and maybe the request body. Each is imported only then.
-const LAZY = { guides: () => import("./guides-api.mjs"), update: () => import("./update-api.mjs"), packages: () => import("./packages-api.mjs") };
+const LAZY = { guides: () => import("./guides-api.mjs"), update: () => import("./update-api.mjs"), packages: () => import("./packages-api.mjs"), backup: () => import("./backup-api.mjs") };
 globalThis.__plumblogLazy = (name, input, bindings, body) => LAZY[name]().then((m) => m.handle(input, bindings, body));
 
 // Security headers on every answer, set here so cache and R2 hits carry them as wasm answers
@@ -276,6 +276,9 @@ async function stored(req, env, ctx, key, cacheKey) {
  * marker, which it writes only once pre-render and cleanup both finished. When unsure it names
  * a reason. `c.n` counts
  * its D1 and R2 calls, reserved in the wasm's budget as webhooks::GATE_SUBREQUESTS.
+ * The same D1 query reads the weekly backup plugin's switch and state; `c.backup` gets
+ * backupDue's verdict. That job is JS (backup-run.mjs), not wasm, and runs only when the wasm
+ * does not, so the two budgets never add up.
  */
 async function due(t, env, c) {
   const m = Math.floor((t % 864e5) / 6e4);
@@ -304,10 +307,14 @@ async function due(t, env, c) {
       "WHERE status = 'pending' AND confirm_sent_at IS NULL)) " +
       "OR EXISTS (SELECT 1 FROM comment_subscriptions WHERE status = 'pending' AND created_at < ?1 - 604800000) " +
       // Or the outbox of comment events has a row (webhooks::events_job; a trigger fills it only while a webhook listens).
-      "OR EXISTS (SELECT 1 FROM comment_events) n, (SELECT value_json FROM settings WHERE key = 'this_year') y FROM site WHERE id = 1",
+      "OR EXISTS (SELECT 1 FROM comment_events) n, (SELECT value_json FROM settings WHERE key = 'this_year') y, " +
+      "(SELECT enabled FROM plugins WHERE id = 'weekly-backup') be, (SELECT json_extract(value_json, '$.phase') || ' ' || " +
+      "ifnull(json_extract(value_json, '$.last_ok_at'), '') || ' ' || ifnull(json_extract(value_json, '$.last_error.at'), '') " +
+      "FROM settings WHERE key = 'weekly_backup') bs FROM site WHERE id = 1",
   ).bind(Date.now()).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
   c.comments = !!r.n; // the wasm skips its notice job on "no" (webhooks::gate_says_none)
+  c.backup = backupDue(t, m, r.be === 1, r.bs);
   const why = [r.p && "posts", r.d && "deliveries", r.n && "comments"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
@@ -317,6 +324,19 @@ async function due(t, env, c) {
   const bucket = env[(env.PLUMBLOG_CONTRACT_TESTS && env.PLUMBLOG_TEST_PAGE_BUCKET) || "MEDIA"];
   c.n++;
   return (await bucket.head(`pages/${id}/.done-v${r.v}${tag}`)) ? [] : ["pages"];
+}
+
+/**
+ * The weekly backup's share of the run at `t` (minute of day `m`): "run" while one is under
+ * way, "stop" when under way with the plugin off, "start" when the last good one is 7 UTC days
+ * old (or none) and no abandoned one failed the same day, from 03:20 UTC on (after the daily
+ * slot), else null. `bs` is "<phase> <last_ok_at> <last_error.at>" (seconds) or null.
+ */
+function backupDue(t, m, on, bs) {
+  const [phase, ok, err] = (bs ?? "").split(" ");
+  if (phase === "dump" || phase === "verify") return on ? "run" : "stop";
+  const day = Math.floor(t / 864e5), dayOf = (s) => Math.floor(Number(s) / 86400);
+  return on && m >= 200 && !(ok && day < dayOf(ok) + 7) && !(err && day <= dayOf(err)) ? "start" : null;
 }
 
 // Analytics (docs/ARCHITECTURE.md, Analytics) lives in ./stats.mjs, imported only for POST
@@ -440,5 +460,7 @@ export default class extends WorkerEntrypoint {
     console.log(`cron.gate ${why.length ? `due ${why}` : "idle"} calls=${c.n}`);
     globalThis.__plumblogCommentsDue = c.comments === undefined ? "" : c.comments ? "yes" : "no";
     if (why.length) return run(this.ctx, this.env, "cron", (app) => app.scheduled(event));
+    // A failed import is logged; the next run tries again (the state is in D1).
+    if (c.backup) return import("./backup-run.mjs").then((b) => b.backup(this.env, event.scheduledTime, c.n, c.backup), (e) => console.error(`backup.import_failed: ${e}`));
   }
 }

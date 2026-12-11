@@ -13,7 +13,7 @@ import { pagesList, postsList } from "./lists";
 import { HREF, type Screen } from "./router";
 import { statsScreen } from "./stats/load";
 import { syslogScreen } from "./syslog/load";
-import { chunkFailed, empty, head, loadingRows } from "./ui";
+import { afterPaint, chunkFailed, empty, head, loadingRows } from "./ui";
 
 /** In the header the label folds away on phones (`.new-label`); in an empty state it stays. */
 const newPost = (folding: boolean): HTMLElement =>
@@ -83,6 +83,19 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
   return box;
 }
 
+/**
+ * Where Posts warns that the weekly backup failed or fell behind (backup/index.ts, its own chunk, after the
+ * first paint). Empty in every other case, so a healthy site pays one small read and nothing moves.
+ */
+function backupSlot(me: Me, api: Api): HTMLElement {
+  const slot = h("div");
+  slot.hidden = true;
+  if (PERMISSION_ROLES["plugin.manage"].includes(me.role)) {
+    afterPaint(() => void Promise.all([import("./backup/index"), loadArea("backup")]).then(([m]) => m.mountBanner(slot, api)).catch((e: unknown) => console.error("admin: the backup warning did not load", e)));
+  }
+  return slot;
+}
+
 export function screen(name: Screen, me: Me, api: Api, section?: string, id?: number): Child[] {
   const owner = me.role === "owner";
   switch (name) {
@@ -91,7 +104,7 @@ export function screen(name: Screen, me: Me, api: Api, section?: string, id?: nu
       // The search field is the header's rightmost control; the list fills it.
       const find = h("div", { class: "find q" });
       return name === "posts"
-        ? [head(t("admin.nav.posts"), newPost(true), find), postsList(api, { user: me.id, find, newPost: () => newPost(false), owner })]
+        ? [head(t("admin.nav.posts"), newPost(true), find), backupSlot(me, api), postsList(api, { user: me.id, find, newPost: () => newPost(false), owner })]
         : [head(t("admin.nav.pages"), find), pagesList(api, find)];
     }
     case "tags":

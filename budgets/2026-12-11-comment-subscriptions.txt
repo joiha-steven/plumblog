@@ -2,5 +2,5 @@
 core-js-comments 322
 # why (theme-css +274): the reply-email address field in the comment form (core comments sheet, hidden until its box is ticked) grows the inlined CSS; measured by crates/render/tests/extensions.rs with spring + demo-bar, 61253 against 60953 (accent-color on the checkbox); CI numbers replace this if they differ.
 theme-css 303
-# why (appjs +7): the Settings section title for the reply-email switch; measured by scripts/admin-build, 21357 against 21353; CI numbers replace this if they differ.
-appjs 7
+# why (appjs +10): the Settings section title for the reply-email switch; measured by scripts/admin-build, 21461 over the cap before this line, after merging main; CI numbers replace this if they differ.
+appjs 10

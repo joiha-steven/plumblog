@@ -96,6 +96,7 @@ export const ERROR_CODES = [
   "update.admin_disabled",
   "setup.secret_weak",
   "section.limit_reached",
+  "backup.failed",
   "stats.job_failed",
   "package_updates.failed",
   "package.no_update",
@@ -731,6 +732,29 @@ export interface UpdateLatest {
 }
 export interface UpdateToken {
   remember_token: boolean;
+}
+export interface BackupStatus {
+  enabled: boolean;
+  in_progress: BackupProgress | null;
+  last_ok: BackupOk | null;
+  last_error: BackupError | null;
+  stale: boolean;
+}
+export interface BackupProgress {
+  phase: string;
+  parts: number;
+  checked: number;
+  started_at: number;
+}
+export interface BackupOk {
+  at: number;
+  run: string;
+  bytes: number;
+  parts: number;
+}
+export interface BackupError {
+  at: number;
+  code: string;
 }
 export interface Package {
   kind: string;
@@ -1386,6 +1410,29 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "update_token": {
     "remember_token": "boolean",
+  },
+  "backup_status": {
+    "enabled": "boolean",
+    "in_progress": "shape:backup_progress|null",
+    "last_ok": "shape:backup_ok|null",
+    "last_error": "shape:backup_error|null",
+    "stale": "boolean",
+  },
+  "backup_progress": {
+    "phase": "string",
+    "parts": "integer",
+    "checked": "integer",
+    "started_at": "integer",
+  },
+  "backup_ok": {
+    "at": "integer",
+    "run": "string",
+    "bytes": "integer",
+    "parts": "integer",
+  },
+  "backup_error": {
+    "at": "integer",
+    "code": "string",
   },
   "package": {
     "kind": "string",

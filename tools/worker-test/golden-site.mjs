@@ -2,6 +2,7 @@
 // on a site `blog setup` made (golden-release.mjs), as its owner and a reader would.
 import { createHash, pbkdf2, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { freemem } from "node:os";
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,7 +63,20 @@ export function client(w, cookie = null) {
       h["content-type"] = "application/json";
       payload = JSON.stringify(body);
     }
-    const res = await fetch(w.url + path, { method, headers: h, body: payload, redirect: "manual" });
+    // One connection per request: a pooled socket the Worker already closed (workerd sends no keep-alive
+    // hint, so undici keeps a socket idle for seconds) fails a POST with UND_ERR_SOCKET, and a POST is not
+    // retried. A setup call costs one TCP handshake on localhost; nothing here times connections.
+    h.connection = "close";
+    // A request that cannot reach the Worker says why: the cause, whether the Worker's process is still
+    // there, and the end of its own log (a bare "fetch failed" shows nothing).
+    const res = await fetch(w.url + path, { method, headers: h, body: payload, redirect: "manual" }).catch((e) => {
+      const gone = w.exited?.();
+      throw new Error(
+        `${method} ${path}: ${e.message} (${e.cause?.code ?? e.cause?.message ?? "no cause"}); the Worker process ${gone == null ? "is still running" : `ended (${gone})`}; ` +
+          `${Math.round(freemem() / 1048576)} MiB of memory free; the Worker's log, last 3000 characters:\n${w.log?.().slice(-3000)}`,
+        { cause: e }
+      );
+    });
     const text = await res.text();
     let json = null;
     try {
@@ -119,6 +133,8 @@ export async function uploadMedia(api, m) {
  */
 export async function buildSite(w, { code, siteId, packages, folders = false, scheduledAt = Date.now() + 86_400_000 }) {
   const { owner } = SITE;
+  // Built first: it runs `cargo` (seconds, minutes on a cold cache), which must not happen between two requests.
+  const themePackage = packages ? themeDoc(SITE.theme_package.version) : null;
   const setup = await client(w).call("POST", "/api/auth/setup", {
     body: { code, login: owner.login, slug: owner.slug, display_name: owner.display_name, password: await stretched(siteId), turnstile_token: "pass" },
   });
@@ -128,8 +144,8 @@ export async function buildSite(w, { code, siteId, packages, folders = false, sc
   for (const name of SITE.plugins) await api.ok("PUT", `/api/v1/plugins/${name}`, { body: { enabled: true } });
   // A theme package, installed and made active as an owner does, where the schema has packages
   // (migration 0033; v0.1.1 has none). The package is this tree's Spring theme as `test/paper`.
-  if (packages) {
-    const doc = themeDoc(SITE.theme_package.version);
+  if (themePackage) {
+    const doc = themePackage;
     await api.ok("POST", "/api/v1/packages/themes", { raw: Buffer.from(JSON.stringify(doc)) });
     await api.ok("PUT", "/api/v1/packages/themes/active", { body: { id: doc.id, version: doc.version } });
   }
