@@ -301,6 +301,11 @@ async function due(t, env, c) {
       // Both addresses stored (a write checks them; a clear deletes the key), so a missing one never wakes the wasm.
       "AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_to') AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_from') " +
       "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > m.comment_cursor)) " +
+      // Or a reader's subscription waits for its confirmation while replies mail is on, or an
+      // unconfirmed one is past its 7 days (mail::subscribe_job; plan twin in comments/plan_tests.rs).
+      "OR ((SELECT value_json FROM settings WHERE key = 'mail_replies') = 'true' AND EXISTS (SELECT 1 FROM comment_subscriptions INDEXED BY comment_subscriptions_unsent " +
+      "WHERE status = 'pending' AND confirm_sent_at IS NULL)) " +
+      "OR EXISTS (SELECT 1 FROM comment_subscriptions WHERE status = 'pending' AND created_at < ?1 - 604800000) " +
       // Or the outbox of comment events has a row (webhooks::events_job; a trigger fills it only while a webhook listens).
       "OR EXISTS (SELECT 1 FROM comment_events) n, (SELECT value_json FROM settings WHERE key = 'this_year') y, " +
       // An automatic package update is switched on (package_updates::auto; its slot is minutes 200-209).

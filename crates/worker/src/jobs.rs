@@ -20,7 +20,7 @@ use worker::{Env, console_error, console_log, js_sys};
 
 use crate::api::v1::media_upload::UPLOADS_JOB;
 use crate::d1::D1Store;
-use crate::mail::MAIL_JOB;
+use crate::mail::{MAIL_JOB, SUBSCRIBE_JOB};
 use crate::package_updates::PACKAGE_UPDATES_JOB;
 use crate::package_updates::auto::AUTO_JOB;
 use crate::pages::PRERENDER_JOB;
@@ -82,6 +82,15 @@ async fn comment_jobs(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
     let mailed = crate::mail::mail_job(env, store, scope).await;
     crate::subrequests::lap(MAIL_JOB, mailed);
     used += mailed;
+    // Readers' subscription confirmations, in the same slot and gate (entry.mjs `due`). Only on
+    // the gate's "yes" (`gate_says_yes`): a failed or unknown gate leaves them for the next run.
+    let confirmed = if webhooks::gate_says_yes() {
+        crate::mail::subscribe_job(env, store, scope).await
+    } else {
+        0
+    };
+    crate::subrequests::lap(SUBSCRIBE_JOB, confirmed);
+    used += confirmed;
     // Comment events (approved, replied) from the outbox a trigger fills; same gate flag.
     let events = webhooks::events_job(store, scope).await;
     crate::subrequests::lap(EVENTS_JOB, events);

@@ -56,6 +56,26 @@ more = { other = "…另有 {count} 則。" }
 review = "共有 {waiting} 則等待審核。點此查看：{url}"
 footer = "你收到這封郵件，是因為在「設定 > 留言」中開啟了郵件通知。想停止，請在那裡關閉。每小時最多一封。"
 
+[mail.subscription]
+# The confirmation of a reader's reply subscription (plain-text email). {site} is the site title, {post} the post title, {url} the unsubscribe link.
+subject = "[{site}] 確認接收《{post}》的回覆郵件"
+intro = "有人請 {site} 在《{post}》下的一則留言有回覆時，寄郵件到這個地址。"
+confirm = "如果想收到這些郵件，請打開下面的連結並按下按鈕："
+ignore = "如果不是你本人，請忽略這封郵件。什麼都不會發生，我們也不會再為此聯絡你。"
+stop = "之後改變主意了？在這裡取消訂閱：{url}"
+
+[subscription]
+# The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
+confirm_title = "確認回覆郵件"
+confirm_text = "按下按鈕，有人回覆你在本站的留言時會寄信給你。"
+confirm_button = "確認"
+confirmed = "完成。有人回覆你在本站的留言時，你會收到郵件。"
+unsubscribe_title = "取消訂閱"
+unsubscribe_text = "按下按鈕，不再收到本站的所有回覆郵件。"
+unsubscribe_button = "取消訂閱"
+unsubscribed = "完成。你不會再收到本站的回覆郵件。"
+gone = "此連結已失效，或你已經取消訂閱。"
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[已隱藏]"
@@ -390,6 +410,15 @@ mail_state_binding = "郵件已開啟，但本站還沒有 Cloudflare Email 綁�
 mail_state_failing = "上一封郵件沒有寄出成功。部落格稍後會重試。請檢查地址和 Cloudflare Email 的設定。"
 mail_state_anonymity = "匿名模式開啟期間，郵件維持關閉。"
 mail_guide = "如何設定郵件"
+replies_on = "允許讀者訂閱回覆"
+replies_title = "讀者回覆郵件"
+replies_help = "留言者會看到一個核取方塊，有人回覆時可以收到郵件。他們要先點郵件裡的連結確認，每封郵件都附一鍵取消訂閱。他們的地址不會顯示，也不會被匯出。這個開關一切換就會儲存；上面的儲存按鈕只用於兩個地址。"
+replies_state_off = "回覆郵件已關閉。"
+replies_state_on = "回覆郵件已開啟。讀者可以在留言表單下方訂閱。"
+replies_state_plan = "回覆郵件需要 Workers Paid 方案。請先在設定裡選擇你的方案。"
+replies_state_address = "回覆郵件需要在下方填寫有效的「寄件地址」。"
+replies_state_binding = "回覆郵件需要為本站新增 Cloudflare Email 繫結。郵件指南裡有新增方法。"
+replies_state_anonymity = "匿名模式開啟期間，回覆郵件保持關閉。"
 browser = "瀏覽器"
 browser_named = "信任或封鎖 {name} 的瀏覽器"
 browser_title = "該留言者的瀏覽器"
@@ -3352,6 +3381,7 @@ settings_languages_over_d1 = "網站語言的變更被拒絕：這會超出免�
 settings_languages_over_save = "網站語言的變更被拒絕：重建時，單次儲存會讀取或寫入過多資料庫列"
 settings_multilang_invalid = "語言設定被拒絕：它的值不是兩個選項之一"
 settings_anonymity_on = "時區的變更被拒絕：匿名模式已開啟，網站使用 UTC"
+settings_paid_plan_required = "回覆郵件被拒絕：需要 Workers Paid 方案"
 settings_multilang_slug_clash = "語言的變更被拒絕：關閉多語言後，列在主要語言下的文章會使用相同的網址"
 post_multilang_off = "其他語言的文章被拒絕：多語言已關閉"
 media_anonymity_off = "清理圖片被拒絕：匿名模式已關閉"

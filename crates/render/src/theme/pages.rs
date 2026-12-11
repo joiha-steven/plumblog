@@ -5,8 +5,8 @@ use super::{
     DateStyle, EntryData, IndexData, Json, LangLabel, LanguageLink, LinkData, MissingKeys,
     NotFoundData, PageKind, Post, PostData, PostPage, PrimaryTagData, RelatedData, RenderMissing,
     RenderProblems, Report, SearchData, SectionLink, Site, Theme, ThemeError, Value, YearsData,
-    archive_data, author_data, cut_words, home_data, keys, plain, ser, series_data, tag_data,
-    toc_tree,
+    archive_data, author_data, cut_words, home_data, keys, plain, ser, series_data,
+    subscription_data, tag_data, toc_tree,
 };
 
 impl Theme {
@@ -172,6 +172,7 @@ impl Theme {
                 site,
                 self.search_data(query, posts, *more, lang, zone),
             ),
+            Body::Subscription { page } => subscription_data(site, page),
         }
     }
 
@@ -402,6 +403,7 @@ impl Theme {
             count: c.count,
             action_url: &c.action_url,
             turnstile_key: &c.turnstile_key,
+            subscribe: c.subscribe,
             max_length: c.max_length,
             name_max_length: c.name_max_length,
             max_links: c.max_links,

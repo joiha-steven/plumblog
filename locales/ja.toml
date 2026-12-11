@@ -56,6 +56,26 @@ more = { other = "…ほか{count}件。" }
 review = "承認待ちは全部で{waiting}件です。こちらで確認できます：{url}"
 footer = "設定 > コメントでメール通知がオンになっているため、このメールが届いています。止めるにはそこでオフにしてください。送信は1時間に1通までです。"
 
+[mail.subscription]
+# The confirmation of a reader's reply subscription (plain-text email). {site} is the site title, {post} the post title, {url} the unsubscribe link.
+subject = "[{site}]「{post}」への返信メールの確認"
+intro = "「{post}」へのコメントに返信があったら、このアドレスにメールするよう {site} に依頼がありました。"
+confirm = "メールを受け取るには、このリンクを開いてボタンを押してください。"
+ignore = "心当たりがなければ、このメールは無視してください。何も起こらず、この件で再びメールが届くこともありません。"
+stop = "あとで停止したいときはこちら: {url}"
+
+[subscription]
+# The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
+confirm_title = "返信メールの確認"
+confirm_text = "ボタンを押すと、このサイトでのあなたのコメントに返信があったときにメールが届きます。"
+confirm_button = "確認する"
+confirmed = "完了しました。このサイトでのあなたのコメントに返信があると、メールでお知らせします。"
+unsubscribe_title = "配信停止"
+unsubscribe_text = "ボタンを押すと、このサイトからの返信メールがすべて止まります。"
+unsubscribe_button = "配信を停止する"
+unsubscribed = "完了しました。このサイトからの返信メールはもう届きません。"
+gone = "このリンクは使えなくなったか、すでに配信停止されています。"
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[非表示]"
@@ -390,6 +410,15 @@ mail_state_binding = "メールはオンですが、このサイトにはまだ 
 mail_state_failing = "直近のメールを送れませんでした。ブログは後でもう一度試します。アドレスと Cloudflare Email の設定を確認してください。"
 mail_state_anonymity = "匿名モードがオンの間、メールはオフのままです。"
 mail_guide = "メールの設定方法"
+replies_on = "読者が返信の通知を受け取れるようにする"
+replies_title = "読者への返信メール"
+replies_help = "コメントした人に、返信があったらメールで知らせるチェックボックスが表示されます。最初にメールのリンクで確認してもらい、どのメールにもワンクリックの配信停止が付きます。アドレスが表示やエクスポートに含まれることはありません。このスイッチは切り替えた時点で保存されます。上の保存ボタンは2つのアドレス用です。"
+replies_state_off = "返信メールはオフです。"
+replies_state_on = "返信メールはオンです。読者はコメント欄の下から登録できます。"
+replies_state_plan = "返信メールには Workers Paid プランが必要です。先に設定でプランを指定してください。"
+replies_state_address = "返信メールには、下の「送信元」に有効なアドレスが必要です。"
+replies_state_binding = "返信メールには、このサイトに Cloudflare Email のバインディングが必要です。追加方法はメールのガイドにあります。"
+replies_state_anonymity = "匿名モードがオンの間、返信メールはオフのままです。"
 browser = "ブラウザ"
 browser_named = "{name} のブラウザを信頼またはブロック"
 browser_title = "このコメント者のブラウザ"
@@ -3352,6 +3381,7 @@ settings_languages_over_d1 = "サイトの言語の変更は拒否されまし�
 settings_languages_over_save = "サイトの言語の変更は拒否されました。再構築で、1回の保存に対してデータベースの読み書きが多すぎるためです"
 settings_multilang_invalid = "言語の設定は拒否されました。値が2つの選択肢のどちらでもありませんでした"
 settings_anonymity_on = "タイムゾーンの変更は拒否されました。匿名モードがオンのため、サイトはUTCで動作します"
+settings_paid_plan_required = "返信メールは拒否されました。Workers Paid プランが必要です"
 settings_multilang_slug_clash = "言語の変更は拒否されました。多言語をオフにすると、メイン言語で表示される投稿のアドレスが重複するためです"
 post_multilang_off = "別の言語の投稿は拒否されました。多言語がオフです"
 media_anonymity_off = "画像のクリーニングは拒否されました。匿名モードがオフです"

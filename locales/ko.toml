@@ -56,6 +56,26 @@ more = { other = "…외 {count}개 더 있어요." }
 review = "기다리는 댓글은 모두 {waiting}개예요. 여기에서 확인하세요: {url}"
 footer = "설정 > 댓글에서 이메일 알림이 켜져 있어서 이 메일을 받았어요. 끄려면 그곳에서 끄세요. 한 시간에 최대 한 통만 보내요."
 
+[mail.subscription]
+# The confirmation of a reader's reply subscription (plain-text email). {site} is the site title, {post} the post title, {url} the unsubscribe link.
+subject = "[{site}] “{post}” 답글 이메일 확인"
+intro = "누군가 “{post}”의 댓글에 답글이 달리면 이 주소로 이메일을 보내 달라고 {site}에 요청했어요."
+confirm = "이메일을 받으려면 이 링크를 열고 버튼을 누르세요."
+ignore = "본인이 아니라면 이 이메일은 무시하세요. 아무 일도 일어나지 않고, 이 일로 다시 연락드리지 않아요."
+stop = "나중에 마음이 바뀌면 여기서 구독을 취소하세요: {url}"
+
+[subscription]
+# The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
+confirm_title = "답글 이메일 확인"
+confirm_text = "버튼을 누르면 이 사이트에 쓴 내 댓글에 답글이 달릴 때 이메일을 받습니다."
+confirm_button = "확인"
+confirmed = "완료되었습니다. 이 사이트에 쓴 댓글에 답글이 달리면 이메일로 알려 드립니다."
+unsubscribe_title = "수신 거부"
+unsubscribe_text = "버튼을 누르면 이 사이트의 답글 이메일을 더 이상 받지 않습니다."
+unsubscribe_button = "수신 거부"
+unsubscribed = "완료되었습니다. 이 사이트의 답글 이메일은 더 이상 보내지 않습니다."
+gone = "이 링크는 더 이상 작동하지 않거나 이미 수신 거부되었습니다."
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[숨김]"
@@ -390,6 +410,15 @@ mail_state_binding = "이메일이 켜져 있지만 이 사이트에 아직 Clou
 mail_state_failing = "마지막 이메일을 보내지 못했어요. 블로그가 나중에 다시 시도해요. 주소와 Cloudflare Email 설정을 확인하세요."
 mail_state_anonymity = "익명 모드가 켜져 있는 동안은 이메일이 꺼진 채로 있어요."
 mail_guide = "이메일 설정 방법"
+replies_on = "독자가 답글 알림을 구독할 수 있게 하기"
+replies_title = "독자 답글 이메일"
+replies_help = "댓글을 단 사람에게 누군가 답글을 달면 이메일로 알려 주는 체크박스가 보여요. 먼저 이메일 속 링크로 확인해야 하고, 모든 이메일에는 한 번에 구독을 취소하는 링크가 있어요. 주소는 화면에 보이거나 내보내기에 들어가지 않아요. 이 스위치는 바꾸는 즉시 저장돼요. 위의 저장 버튼은 두 주소에만 쓰여요."
+replies_state_off = "답글 이메일이 꺼져 있어요."
+replies_state_on = "답글 이메일이 켜져 있어요. 독자는 댓글 양식 아래에서 구독할 수 있어요."
+replies_state_plan = "답글 이메일에는 Workers Paid 요금제가 필요해요. 먼저 설정에서 요금제를 지정하세요."
+replies_state_address = "답글 이메일에는 아래 ‘보내는 주소’에 올바른 주소가 필요해요."
+replies_state_binding = "답글 이메일에는 이 사이트의 Cloudflare Email 바인딩이 필요해요. 추가하는 방법은 이메일 가이드에 있어요."
+replies_state_anonymity = "익명 모드가 켜져 있는 동안 답글 이메일은 꺼진 상태로 있어요."
 browser = "브라우저"
 browser_named = "{name}의 브라우저를 신뢰하거나 차단"
 browser_title = "이 댓글 작성자의 브라우저"
@@ -3352,6 +3381,7 @@ settings_languages_over_d1 = "사이트 언어 변경이 거부됐어요. 무료
 settings_languages_over_save = "사이트 언어 변경이 거부됐어요. 다시 만드는 과정에서 한 번에 너무 많은 데이터베이스 행을 읽거나 써야 해요"
 settings_multilang_invalid = "언어 설정이 거부됐어요. 두 선택지 중 하나가 아닌 값이었어요"
 settings_anonymity_on = "시간대 변경이 거부됐어요. 익명 모드가 켜져 있어서 사이트는 UTC로 동작해요"
+settings_paid_plan_required = "답글 이메일이 거부됐어요. Workers Paid 요금제가 필요해요"
 settings_multilang_slug_clash = "언어 변경이 거부됐어요. 다국어를 끄면 주 언어로 나열된 글들의 주소가 겹쳐요"
 post_multilang_off = "다른 언어로 쓴 글이 거부됐어요. 다국어가 꺼져 있어요"
 media_anonymity_off = "이미지 정리가 거부됐어요. 익명 모드가 꺼져 있어요"

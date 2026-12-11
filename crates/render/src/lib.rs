@@ -36,7 +36,7 @@ pub use core_js::core_js_len;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
     Link, NavItem, PageInfo, Paging, Post, PrimaryTag, RelatedPost, SectionLink, SeriesRef, Site,
-    SiteIndexes, SiteLanguage, UNSET_ORIGIN, YearItem,
+    SiteIndexes, SiteLanguage, SubscriptionPage, UNSET_ORIGIN, YearItem,
 };
 mod inline_scripts;
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
@@ -75,6 +75,8 @@ pub enum PageKind {
     ArchiveIndex,
     Search,
     NotFound,
+    /// A reply subscription mail link's page (`/comments/subscription/..`): never indexed.
+    Subscription,
 }
 
 impl PageKind {
@@ -92,6 +94,7 @@ impl PageKind {
             Self::ArchiveIndex => "archive-index.html",
             Self::Search => "search.html",
             Self::NotFound => "404.html",
+            Self::Subscription => "subscription.html",
         }
     }
 
@@ -110,6 +113,7 @@ impl PageKind {
             Self::ArchiveIndex => "archive_index",
             Self::Search => "search",
             Self::NotFound => "404",
+            Self::Subscription => "subscription",
         }
     }
 }

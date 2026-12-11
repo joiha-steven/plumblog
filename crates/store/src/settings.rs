@@ -34,6 +34,15 @@ pub trait SettingsStore {
     /// real change time, for a feed with no posts. 1 query.
     async fn settings_updated_at(&self) -> Result<Option<i64>>;
     async fn get_setting(&self, key: &str) -> Result<Option<String>>;
+    /// The `value_json` of each of `keys`, in that order (`None` when not set). One query on
+    /// D1; this default reads them one by one.
+    async fn get_settings(&self, keys: &[&str]) -> Result<Vec<Option<String>>> {
+        let mut out = Vec::with_capacity(keys.len());
+        for k in keys {
+            out.push(self.get_setting(k).await?);
+        }
+        Ok(out)
+    }
     /// Upsert; bumps the content version. `AnonymityOn` for `site_timezone` while anonymity
     /// mode is on (migration 0027's trigger; nothing written).
     async fn put_setting(&self, key: &str, value_json: &str, now: i64) -> Result<()>;

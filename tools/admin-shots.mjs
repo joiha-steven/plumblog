@@ -873,6 +873,15 @@ const STATES = [
     },
   ],
   [
+    "settings-comments-replies",
+    "/admin/settings/comments",
+    "#set-mail_replies",
+    async (page) => {
+      await page.locator("#set-mail_replies").scrollIntoViewIfNeeded();
+      await settle(page, ".sw");
+    },
+  ],
+  [
     "settings-field-error",
     "/admin/settings?settings=invalid",
     "#set-site_title",

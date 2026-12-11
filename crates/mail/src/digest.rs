@@ -25,7 +25,7 @@ pub struct Digest {
 
 /// Header-injection guard: no line break or control character may reach a header, whatever the
 /// reader typed in a name or a post title.
-fn one_line(s: &str) -> String {
+pub(crate) fn one_line(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect::<String>()

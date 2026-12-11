@@ -129,7 +129,7 @@ async fn signed_in(req: &Request, env: &Env, crypto: WebCrypto, id: &RequestId) 
 /// The language of a refusal without reading the site's settings: the path's (`/vi/search`),
 /// else the first `Accept-Language` tag the core locales have (nearest match, `zh-TW` is
 /// `zh-hant`), else English.
-fn refusal_lang(path_lang: Option<&str>, accept: Option<&str>) -> String {
+pub(crate) fn refusal_lang(path_lang: Option<&str>, accept: Option<&str>) -> String {
     refusal_lang_in(&crate::reader_locales::langs(), path_lang, accept)
 }
 

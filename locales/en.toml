@@ -56,6 +56,26 @@ more = { one = "…and {count} more.", other = "…and {count} more." }
 review = "{waiting} waiting in all. Review them here: {url}"
 footer = "You get this email because email notices are on in Settings > Comments. Turn them off there. You get at most one an hour."
 
+[mail.subscription]
+# The confirmation of a reader's reply subscription (plain-text email). {site} is the site title, {post} the post title, {url} the unsubscribe link.
+subject = "[{site}] Confirm reply emails for “{post}”"
+intro = "Someone asked {site} to email this address when there are replies to a comment on “{post}”."
+confirm = "To get those emails, open this link and press the button:"
+ignore = "If this wasn’t you, ignore this email. Nothing happens and you won’t hear from us again about it."
+stop = "Changed your mind later? Unsubscribe here: {url}"
+
+[subscription]
+# The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
+confirm_title = "Confirm reply emails"
+confirm_text = "Press the button to get an email when someone replies to your comments on this site."
+confirm_button = "Confirm"
+confirmed = "Done. You’ll get an email when someone replies to your comments on this site."
+unsubscribe_title = "Unsubscribe"
+unsubscribe_text = "Press the button to stop all reply emails from this site."
+unsubscribe_button = "Unsubscribe"
+unsubscribed = "Done. You won’t get any more reply emails from this site."
+gone = "This link no longer works, or you’re already unsubscribed."
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[hidden]"
@@ -390,6 +410,15 @@ mail_state_binding = "Email is on, but this site has no Cloudflare Email binding
 mail_state_failing = "The last email could not be sent. The blog tries again later. Check the addresses and the Cloudflare Email setup."
 mail_state_anonymity = "Email stays off while anonymity mode is on."
 mail_guide = "How to set up email"
+replies_on = "Let readers subscribe to replies"
+replies_title = "Reader reply emails"
+replies_help = "Commenters get a checkbox to be emailed when someone replies. They confirm by a link in an email first, and every email has a one-click unsubscribe. Their address is never shown or exported. This switch saves as soon as you flip it; the Save button above is only for the two addresses."
+replies_state_off = "Reply emails are off."
+replies_state_on = "Reply emails are on. Readers can subscribe under the comment form."
+replies_state_plan = "Reply emails need the Workers Paid plan. Set your plan under Settings first."
+replies_state_address = "Reply emails need a valid “Sent from” address below."
+replies_state_binding = "Reply emails need a Cloudflare Email binding on this site. The email guide shows how to add one."
+replies_state_anonymity = "Reply emails stay off while anonymity mode is on."
 browser = "Browser"
 browser_named = "Trust or block the browser of {name}"
 browser_title = "This commenter's browser"
@@ -3354,6 +3383,7 @@ settings_languages_over_d1 = "A change of site languages was refused: it would p
 settings_languages_over_save = "A change of site languages was refused: its rebuild would read or write too many database rows in one save"
 settings_multilang_invalid = "A languages setting was refused: its value was not one of the two choices"
 settings_anonymity_on = "A time zone change was refused: anonymity mode is on, so the site runs on UTC"
+settings_paid_plan_required = "Reply emails were refused: they need the Workers Paid plan"
 settings_multilang_slug_clash = "A change of languages was refused: with languages off, posts listed in the main language would share an address"
 post_multilang_off = "A post in another language was refused: multilingual is off"
 media_anonymity_off = "Cleaning an image was refused: anonymity mode is off"

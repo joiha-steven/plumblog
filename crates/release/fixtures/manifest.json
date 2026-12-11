@@ -4333,6 +4333,17 @@
     },
     {
       "expect": {
+        "count": 7,
+        "sha256": "fb685bdddd88ae483689c5a579fcd674a07d9563b8274dae25bba0c0ed6d5a56"
+      },
+      "input": {
+        "migration": "0047_comment_subscriptions.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0047_comment_subscriptions.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

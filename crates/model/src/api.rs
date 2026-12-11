@@ -52,6 +52,9 @@ pub const MAX_POST_SEARCH: usize = 100;
 pub const MAIL_COMMENTS_SETTING: &str = "mail_comments";
 pub const MAIL_TO_SETTING: &str = "mail_to";
 pub const MAIL_FROM_SETTING: &str = "mail_from";
+/// Readers may ask to be mailed about replies to their comment (docs/architecture/mail.md,
+/// subscriptions). Off until the owner turns it on; it sends from `mail_from`.
+pub const MAIL_REPLIES_SETTING: &str = "mail_replies";
 
 pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     "origin",
@@ -62,6 +65,8 @@ pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     MAIL_COMMENTS_SETTING,
     MAIL_TO_SETTING,
     MAIL_FROM_SETTING,
+    // Mail to readers' addresses: a leaked token must not start it.
+    MAIL_REPLIES_SETTING,
     "turnstile_site_key",
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,

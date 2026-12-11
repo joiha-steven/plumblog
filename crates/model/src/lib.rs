@@ -189,6 +189,10 @@ stable_codes! {
         // A setting anonymity mode turns off (the site time zone) was written while the mode
         // is on: the site runs on UTC until the owner turns the mode off.
         AnonymityOn => "settings.anonymity_on",
+        // Turning on mail to readers (`api::MAIL_REPLIES_SETTING`) needs the Workers Paid plan
+        // (setting `cloudflare_plan`): the free plan's subrequests and the sending reputation
+        // are too thin for mail to strangers. Nothing was saved.
+        PaidPlanRequired => "settings.paid_plan_required",
         // Turning `multilang` off, or changing `site_lang` while off, was refused: two posts
         // that would both be listed in the main language share a slug, and off serves every
         // listed post at `/<slug>`. Nothing was
@@ -709,6 +713,7 @@ mod tests {
         (ErrorCode::LanguagesOverSave, "settings.languages_over_save"),
         (ErrorCode::MultilangInvalid, "settings.multilang_invalid"),
         (ErrorCode::AnonymityOn, "settings.anonymity_on"),
+        (ErrorCode::PaidPlanRequired, "settings.paid_plan_required"),
         (
             ErrorCode::MultilangSlugClash,
             "settings.multilang_slug_clash",

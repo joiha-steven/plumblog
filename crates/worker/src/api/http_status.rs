@@ -48,6 +48,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::SectionLimit
         | ErrorCode::MultilangSlugClash
         | ErrorCode::AnonymityOn
+        | ErrorCode::PaidPlanRequired
         | ErrorCode::MediaAnonymityOff
         | ErrorCode::MediaAnonymityFiles
         | ErrorCode::MediaCleanConflict

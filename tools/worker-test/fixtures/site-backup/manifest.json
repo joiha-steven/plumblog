@@ -5,17 +5,17 @@
  "started_at": 1795840920,
  "finished_at": 1795846320,
  "keep_applied": 4,
- "bytes": 138707,
+ "bytes": 140343,
  "parts": [
   {
    "name": "part-00001.sql",
-   "bytes": 19823,
-   "sha256": "e07a5e7dce569b9136f349b2e42f797554915d420c62380833fac20379979b7f"
+   "bytes": 20280,
+   "sha256": "45c33c2b4b4a4d95693bcad2be2387070e9d062e04ae2d8ab2cd5ba701b1507a"
   },
   {
    "name": "part-00002.sql",
    "bytes": 25049,
-   "sha256": "c9756395641fd2256cec334ba80ed07c81025baad99f5a12f403c5e1143eeaa2"
+   "sha256": "c0adb5e224ab85c8af58c0a2a7110f3f5c5d84b2d20c31af7a5258361523ccf3"
   },
   {
    "name": "part-00003.sql",
@@ -24,12 +24,12 @@
   },
   {
    "name": "part-00004.sql",
-   "bytes": 92262,
-   "sha256": "320ba2b2a38a43f24cb3de36406921b7cc81185d23bf8acfbd598a8351b410ef"
+   "bytes": 93441,
+   "sha256": "5b6a9ad3f45cbfe2e1708085ce1462d17e1f8184e75055c10f9b6ace8ed62f18"
   }
  ],
  "rows": {
-  "d1_migrations": 44,
+  "d1_migrations": 45,
   "site": 1,
   "users": 1,
   "tags": 8,
@@ -44,13 +44,14 @@
   "listing_counts": 13
  },
  "sequences": {
-  "d1_migrations": 44,
+  "d1_migrations": 45,
   "posts": 11,
   "tags": 15,
   "users": 1
  },
  "verified": {
   "at": 1795846320,
-  "ok": true
+  "ok": true,
+  "scope": "content"
  }
 }

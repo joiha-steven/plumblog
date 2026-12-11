@@ -65,6 +65,18 @@ pub fn gate_says_none() -> bool {
         .is_some_and(|v| v == "no")
 }
 
+/// True only when the gate found comment work due. The reply subscriptions' jobs wait for it: with
+/// the gate failed or stopped early (unknown) they would each cost a read on every run, taken from
+/// the pre-render's share (`r2cron-budget.test.mjs` holds that), and their work is not urgent (a
+/// confirmation row lives 7 days).
+#[must_use]
+pub fn gate_says_yes() -> bool {
+    worker::js_sys::Reflect::get(&worker::js_sys::global(), &GATE_FLAG.into())
+        .ok()
+        .and_then(|v| v.as_string())
+        .is_some_and(|v| v == "yes")
+}
+
 fn item(q: &QueuedComment, url: &crate::pages::PostUrls) -> PendingItem {
     PendingItem {
         id: q.comment.id.0,

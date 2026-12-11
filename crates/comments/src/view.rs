@@ -22,6 +22,9 @@ pub struct Comments {
     pub action_url: String,
     /// Turnstile site key; empty until the site configures one.
     pub turnstile_key: String,
+    /// The form offers "Email me about replies" (an open form on a site whose owner turned
+    /// reply subscriptions on; docs/architecture/mail.md).
+    pub subscribe: bool,
     /// Longest comment, in characters.
     pub max_length: usize,
     /// Longest display name, in characters.
@@ -57,6 +60,8 @@ pub struct ViewInput {
     pub switched_on: bool,
     /// The Turnstile site key when it and the origin are set, else empty.
     pub turnstile_key: String,
+    /// Reply subscriptions are open on this site (settings only, so cached pages follow them).
+    pub subscribe: bool,
     /// Where the form posts.
     pub action_url: String,
     /// The newest approved comments, oldest first.
@@ -118,6 +123,7 @@ pub fn view(input: ViewInput) -> Option<Comments> {
         count,
         action_url: input.action_url,
         turnstile_key: input.turnstile_key,
+        subscribe: open && input.subscribe,
         max_length: BODY_MAX,
         name_max_length: NAME_MAX,
         max_links: LINKS_MAX,

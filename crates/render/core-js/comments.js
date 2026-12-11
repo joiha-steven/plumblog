@@ -43,7 +43,7 @@
   // Draft: kept in sessionStorage so a failed send never loses the text.
   function keepDraft(result) {
     S.key = "draft:" + S.form.action;
-    if (result === "pending" || result === "posted") store((s) => s.removeItem(S.key));
+    if (/^(pending|posted)(_nosub)?$/.test(result)) store((s) => s.removeItem(S.key));
     else if (!S.body.value) S.body.value = store((s) => s.getItem(S.key)) || "";
     S.body.addEventListener("input", () => store((s) => s.setItem(S.key, S.body.value)));
   }
@@ -123,6 +123,17 @@
     });
   }
 
+  // The reply-mail box, when the page has one: a ticked box needs an address (the browser says
+  // so before sending); after a sent comment both are cleared, so the next one asks again.
+  function startSubscribe() {
+    const box = S.form.querySelector('[name="subscribe"]'), mail = S.form.querySelector('[name="sub_email"]');
+    if (!box || !mail) { S.clearSubscribe = () => {}; return; }
+    const sync = () => { mail.required = box.checked; };
+    box.addEventListener("change", sync);
+    sync();
+    S.clearSubscribe = () => { box.checked = false; mail.value = ""; sync(); };
+  }
+
   // Send without leaving the page, then show the browser's own comments in place.
   function startSend() {
     const submit = S.form.querySelector("[type=submit]");
@@ -135,6 +146,7 @@
       S.rearm();
       if (!r.done) return;
       S.body.value = "";
+      S.clearSubscribe();
       store((s) => s.removeItem(S.key));
       if (S.pv) S.pv.hidden = true;
       closeReply();
@@ -295,6 +307,7 @@
     startReply();
     startPreview();
     startTurnstile();
+    startSubscribe();
     startSend();
     startOwnTools();
     startForget();

@@ -6,6 +6,7 @@ use super::search::SearchSource;
 use super::source::StoredPost;
 use super::{err, routes};
 use crate::api::body::json_string;
+use crate::d1::subscriptions::{GATE_KEYS, RepliesGate};
 use plumblog_comments::{COMMENTS_SHOWN, Comments, ViewInput};
 use plumblog_store::{
     CommentStatus, CommentStore, ORIGIN_KEY, PostStore, PostSummary, RenderOptions, SettingsStore,
@@ -32,23 +33,36 @@ pub trait ExtSource {
 pub struct Db<'a, S>(pub &'a S);
 
 impl<S: SettingsStore> Db<'_, S> {
-    /// The Turnstile site key when it and the site origin are both set, else empty (no widget).
-    async fn turnstile_key(&self) -> Result<String, String> {
-        let get = |k: &'static str| async move {
-            Ok::<_, String>(
-                self.0
-                    .get_setting(k)
-                    .await
-                    .map_err(err)?
-                    .and_then(|v| json_string(&v))
-                    .filter(|v| !v.is_empty()),
-            )
+    /// The comment form's settings, in one query: the Turnstile site key when it and the site
+    /// origin are both set (else empty: no widget), and whether readers may subscribe to replies
+    /// (docs/architecture/mail.md): the switch on, anonymity off, the paid plan and a sender
+    /// address. The Email binding is checked when a reader subscribes and by the job, not here (it
+    /// is no setting, so no page would follow it). One query, so a page render (and the
+    /// pre-render's per-post budget) pays one call, not one per setting.
+    async fn form_settings(&self) -> Result<(String, bool), String> {
+        let keys = [
+            TURNSTILE_SITE_KEY,
+            ORIGIN_KEY,
+            GATE_KEYS[0],
+            GATE_KEYS[1],
+            GATE_KEYS[2],
+            GATE_KEYS[3],
+        ];
+        let v = self.0.get_settings(&keys).await.map_err(err)?;
+        let text = |i: usize| {
+            v.get(i)
+                .cloned()
+                .flatten()
+                .and_then(|j| json_string(&j))
+                .filter(|s| !s.is_empty())
         };
-        let key = get(TURNSTILE_SITE_KEY).await?;
-        Ok(match (key, get(ORIGIN_KEY).await?) {
+        let key = match (text(0), text(1)) {
             (Some(key), Some(_)) => key,
             _ => String::new(),
-        })
+        };
+        let gate = RepliesGate::from_values(&v[2..]);
+        let open = !key.is_empty() && crate::mail::replies_word(&gate, true) == "on";
+        Ok((key, open))
     }
 }
 
@@ -98,8 +112,8 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
         self.0.render_options(theme, bundled).await.map_err(err)
     }
 
-    // 1 query for the site switch, 1 more for the post's approved comments, and 2 for the
-    // Turnstile key when both switches are on. The post comes from the page's own read.
+    // 1 query for the site switch, 1 more for the post's approved comments, 2 for the
+    // Turnstile key when both switches are on, and 1 for the reply box when the form shows. The post comes from the page's own read.
     async fn comments(
         &self,
         post: &StoredPost,
@@ -122,14 +136,15 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
         // cached pages follow them. A page with a widget but no secret says "unavailable" on
         // send, so the form shows only when the key (and origin) are set. Read only when both
         // switches are on; a read error fails the render, so it is never cached.
-        let turnstile_key = if switched_on {
-            self.turnstile_key().await?
+        let (turnstile_key, subscribe) = if switched_on {
+            self.form_settings().await?
         } else {
-            String::new()
+            (String::new(), false)
         };
         Ok(plumblog_comments::view(ViewInput {
             switched_on,
             turnstile_key,
+            subscribe,
             action_url: routes::comments(&post.lang, default_lang, &post.slug),
             rows,
             more,

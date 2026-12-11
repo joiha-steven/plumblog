@@ -1332,7 +1332,7 @@ mod tests {
         assert_eq!(
             text.matches(
                 "session only (API tokens get 403) for keys: origin, anonymity, \
-                 admin_updates, package_auto_update, mail_comments, mail_to, mail_from, turnstile_site_key, upload_daily_bytes, write_daily_rows, cloudflare_plan\n"
+                 admin_updates, package_auto_update, mail_comments, mail_to, mail_from, mail_replies, turnstile_site_key, upload_daily_bytes, write_daily_rows, cloudflare_plan\n"
             )
             .count(),
             2

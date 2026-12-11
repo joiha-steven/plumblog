@@ -64,6 +64,12 @@ async fn handle(mut req: Request, env: Env, ctx: &Context) -> Result<Response> {
         return api::handle(req, &env).await;
     }
     let path = req.path();
+    // A reply subscription mail's two links (comments::links): GET shows a button, POST acts.
+    if let Some(kind) = comments::subscription_kind(&path)
+        && matches!(req.method().as_ref(), "GET" | "HEAD" | "POST")
+    {
+        return comments::subscription_link(&req, &env, kind).await;
+    }
     if let ("POST", Some((lang, slug))) =
         (req.method().as_ref(), pages::routes::comment_form(&path))
     {

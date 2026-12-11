@@ -58,6 +58,7 @@ DELETE FROM "comments" WHERE "author_user_id" IS NOT NULL AND "author_user_id" N
 DELETE FROM "comments" WHERE "commenter_id" IS NOT NULL AND "commenter_id" NOT IN (SELECT "id" FROM "commenters");
 DELETE FROM "comments" WHERE "parent_id" IS NOT NULL AND "parent_id" NOT IN (SELECT "id" FROM "comments");
 DELETE FROM "comments" WHERE "post_id" IS NOT NULL AND "post_id" NOT IN (SELECT "id" FROM "posts");
+DELETE FROM "comment_subscriptions" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
 CREATE INDEX sessions_user ON sessions (user_id);
 CREATE INDEX sessions_expiry ON sessions (expires_at);
 CREATE INDEX passkeys_user ON passkeys (user_id);
@@ -141,6 +142,14 @@ CREATE INDEX post_tags_order ON post_tags (post_id, position, tag_id);
 CREATE INDEX tags_section ON tags (section_order, id)
   WHERE section_order IS NOT NULL;
 CREATE INDEX comments_pending_id ON comments (id) WHERE status = 'pending';
+CREATE INDEX comment_subscriptions_unsent ON comment_subscriptions (id)
+  WHERE status = 'pending' AND confirm_sent_at IS NULL;
+CREATE INDEX comment_subscriptions_pending_age ON comment_subscriptions (created_at)
+  WHERE status = 'pending';
+CREATE INDEX comment_subscriptions_sent_email
+  ON comment_subscriptions (email, confirm_sent_at)
+  WHERE confirm_sent_at IS NOT NULL;
+CREATE INDEX comment_subscriptions_email ON comment_subscriptions (email);
 CREATE VIEW listing_langs (v) AS
   SELECT CASE WHEN typeof(x) = 'text' AND x NOT GLOB '*[^a-z0-9-]*' AND x NOT GLOB '*--*'
       AND x NOT GLOB '-*' AND x NOT GLOB '*-'
@@ -1382,11 +1391,22 @@ BEGIN
   INSERT INTO comment_events (comment_id, created_at)
     VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 END;
--- sequence "d1_migrations" 44
+CREATE TRIGGER comment_subscriptions_hidden AFTER UPDATE OF status ON comments
+  WHEN NEW.status IN ('spam', 'trashed') AND OLD.status IS NOT NEW.status
+BEGIN
+  DELETE FROM comment_subscriptions WHERE comment_id = NEW.id;
+END;
+CREATE TRIGGER comment_subscriptions_uncover AFTER DELETE ON comment_subscriptions
+  WHEN OLD.status = 'pending' AND OLD.confirm_sent_at IS NOT NULL AND OLD.covered = 0
+BEGIN
+  UPDATE comment_subscriptions SET confirm_sent_at = NULL, covered = 0
+    WHERE email = OLD.email AND status = 'pending' AND confirm_sent_at = OLD.confirm_sent_at;
+END;
+-- sequence "d1_migrations" 45
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 44
+-- rows "d1_migrations" 45
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0
@@ -1433,5 +1453,6 @@ END;
 -- rows "comments" 0
 -- rows "mail_state" 0
 -- rows "comment_events" 0
+-- rows "comment_subscriptions" 0
 -- rows "posts_fts" 10
 -- end of plumblog dump

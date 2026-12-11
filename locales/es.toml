@@ -56,6 +56,26 @@ more = { one = "…y {count} más.", many = "…y {count} más.", other = "…y 
 review = "En total hay {waiting} en espera. Revísalos aquí: {url}"
 footer = "Recibes este correo porque los avisos por correo están activados en Ajustes > Comentarios. Desactívalos allí. Recibirás como máximo uno por hora."
 
+[mail.subscription]
+# The confirmation of a reader's reply subscription (plain-text email). {site} is the site title, {post} the post title, {url} the unsubscribe link.
+subject = "[{site}] Confirma los avisos de respuestas en «{post}»"
+intro = "Alguien pidió a {site} que avise a esta dirección cuando respondan a un comentario en «{post}»."
+confirm = "Para recibir esos correos, abre este enlace y pulsa el botón:"
+ignore = "Si no fuiste tú, ignora este correo. No pasará nada y no volverás a saber de nosotros por esto."
+stop = "¿Cambias de idea más adelante? Date de baja aquí: {url}"
+
+[subscription]
+# The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
+confirm_title = "Confirmar correos de respuestas"
+confirm_text = "Pulsa el botón para recibir un correo cuando alguien responda a tus comentarios en este sitio."
+confirm_button = "Confirmar"
+confirmed = "Listo. Recibirás un correo cuando alguien responda a tus comentarios en este sitio."
+unsubscribe_title = "Cancelar suscripción"
+unsubscribe_text = "Pulsa el botón para dejar de recibir todos los correos de respuestas de este sitio."
+unsubscribe_button = "Cancelar suscripción"
+unsubscribed = "Listo. No recibirás más correos de respuestas de este sitio."
+gone = "Este enlace ya no funciona, o ya cancelaste la suscripción."
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[oculto]"
@@ -390,6 +410,15 @@ mail_state_binding = "El correo está activado, pero este sitio aún no tiene el
 mail_state_failing = "No se pudo enviar el último correo. El blog lo reintentará más tarde. Revisa las direcciones y la configuración de Cloudflare Email."
 mail_state_anonymity = "El correo sigue desactivado mientras el modo anónimo esté activado."
 mail_guide = "Cómo configurar el correo"
+replies_on = "Permitir que los lectores se suscriban a las respuestas"
+replies_title = "Correos de respuesta para lectores"
+replies_help = "Quien comenta verá una casilla para recibir un correo cuando alguien le responda. Primero confirma con un enlace que le llega por correo, y cada correo trae una baja con un solo clic. Su dirección nunca se muestra ni se exporta. Este interruptor se guarda en cuanto lo cambias; el botón Guardar de arriba es solo para las dos direcciones."
+replies_state_off = "Los correos de respuestas están desactivados."
+replies_state_on = "Los correos de respuestas están activados. Los lectores pueden suscribirse bajo el formulario de comentarios."
+replies_state_plan = "Los correos de respuestas necesitan el plan Workers Paid. Indica tu plan en Ajustes primero."
+replies_state_address = "Los correos de respuestas necesitan una dirección válida en “Enviado desde”, más abajo."
+replies_state_binding = "Los correos de respuestas necesitan un enlace de Cloudflare Email en este sitio. La guía de correo explica cómo añadirlo."
+replies_state_anonymity = "Los correos de respuestas siguen desactivados mientras el modo anónimo esté activado."
 browser = "Navegador"
 browser_named = "Confiar o bloquear el navegador de {name}"
 browser_title = "El navegador de este comentarista"
@@ -3352,6 +3381,7 @@ settings_languages_over_d1 = "Se rechazó un cambio de idiomas del sitio: supera
 settings_languages_over_save = "Se rechazó un cambio de idiomas del sitio: su reconstrucción leería o escribiría demasiadas filas de la base de datos en un solo guardado"
 settings_multilang_invalid = "Se rechazó un ajuste de idiomas: su valor no era una de las dos opciones"
 settings_anonymity_on = "Se rechazó un cambio de zona horaria: el modo anónimo está activado, así que el sitio funciona en UTC"
+settings_paid_plan_required = "Se rechazaron los correos de respuestas: necesitan el plan Workers Paid"
 settings_multilang_slug_clash = "Se rechazó un cambio de idiomas: con los idiomas desactivados, las entradas del idioma principal compartirían una misma dirección"
 post_multilang_off = "Se rechazó una entrada en otro idioma: la opción Varios idiomas está desactivada"
 media_anonymity_off = "Se rechazó la limpieza de una imagen: el modo anónimo está desactivado"

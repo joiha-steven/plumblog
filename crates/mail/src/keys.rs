@@ -15,3 +15,14 @@ pub const MORE: Key = key!("mail.comments.more");
 pub const REVIEW: Key = key!("mail.comments.review");
 /// Why the owner gets this mail and how to stop it.
 pub const FOOTER: Key = key!("mail.comments.footer");
+
+/// Reply subscriptions' confirmation (`build_confirmation`): `{site}` the site title, `{post}` the post title.
+pub const SUB_SUBJECT: Key = key!("mail.subscription.subject");
+/// What was asked, naming `{site}` and `{post}` only (never the comment).
+pub const SUB_INTRO: Key = key!("mail.subscription.intro");
+/// The line above the confirm link.
+pub const SUB_CONFIRM: Key = key!("mail.subscription.confirm");
+/// Ignoring the mail does nothing.
+pub const SUB_IGNORE: Key = key!("mail.subscription.ignore");
+/// The unsubscribe link (`{url}`).
+pub const SUB_STOP: Key = key!("mail.subscription.stop");

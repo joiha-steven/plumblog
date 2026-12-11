@@ -4,7 +4,12 @@
 //! are built by `plumblog_mail`; comments never call this, the job reads the pending comments
 //! like the webhook notice does (`webhooks::notice_job`).
 
+mod replies;
 mod send;
+pub mod subscribe;
+
+pub use replies::replies_word;
+pub use subscribe::{SUBSCRIBE_JOB, subscribe_job};
 
 use plumblog_comments::excerpt;
 use plumblog_i18n::Catalog;
@@ -171,7 +176,7 @@ pub async fn mail_job(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
             return note(MAIL_FIXED - 1, &|ev| ev.error(e.code)).await;
         }
     }
-    match send::send(env, &from, &to, &digest.subject, &digest.text).await {
+    match send::send(env, &from, &to, &digest.subject, &digest.text, &[]).await {
         Ok(()) => {
             let moved = store
                 .mail_sent(row.cursor, last, now, now + SPACING_MS)

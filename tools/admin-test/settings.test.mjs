@@ -441,9 +441,67 @@ test("the addresses are checked before any write, then saved one key each; an em
   assert.equal(s.$("#set-mail-state").textContent, en["admin.comments.mail_state_address"], "no sender: nothing is sent");
 });
 
+// --- Settings > Comments > Email: readers' reply subscriptions ---
+
+const SETUP_REPLIES = (replies) => ({ ...SETUP_MAIL("off"), replies });
+const flipReplies = (s) => {
+  const sw = s.$("#set-mail_replies");
+  sw.checked = !sw.checked;
+  sw.dispatchEvent(new win.Event("change", { bubbles: true }));
+};
+
+test("the reply switch is off by default and cannot go on while something stands in the way; the reason is shown", async () => {
+  for (const why of ["plan", "address", "binding", "anonymity"]) {
+    const s = await mountComments({ setup: SETUP_REPLIES(why) });
+    assert.equal(s.$("#set-mail_replies").checked, false, why);
+    assert.equal(s.$("#set-mail_replies").disabled, true, why);
+    assert.equal(s.$("#set-replies-state").textContent, en[`admin.comments.replies_state_${why}`]);
+    assert.equal(s.$("label[for=set-mail_replies]").textContent, en["admin.comments.replies_on"]);
+  }
+});
+
+test("the reply switch has its own section and heading, apart from the digest's Save button", async () => {
+  const s = await mountComments({ setup: SETUP_REPLIES("off") });
+  const sec = s.$("#set-mail_replies").closest("section");
+  assert.equal(sec.getAttribute("aria-labelledby"), "set-replies-title");
+  assert.equal(s.$("#set-replies-title").textContent, en["admin.comments.replies_title"]);
+  assert.equal(sec.querySelector("button"), null, "no Save button in it: the switch saves at once");
+  assert.notEqual(s.$("#set-mail-title").closest("section"), sec);
+  assert.equal(s.$("#set-mail-title").closest("section").nextElementSibling, sec, "right after the digest");
+});
+
+test("an older Worker without the word: the switch stays disabled (read as the plan reason)", async () => {
+  const s = await mountComments({ setup: SETUP_MAIL("off") });
+  assert.equal(s.$("#set-mail_replies").disabled, true);
+});
+
+test("the reply switch saves a boolean at once; a refusal puts it back with the plain reason", async () => {
+  const s = await mountComments({ setup: SETUP_REPLIES("off") });
+  assert.equal(s.$("#set-mail_replies").disabled, false);
+  flipReplies(s);
+  await tick();
+  assert.deepEqual(s.writes().at(-1), { method: "PUT", path: "/api/v1/settings/mail_replies", body: { value: true } });
+  assert.equal(s.$("#set-replies-state").textContent, en["admin.comments.replies_state_on"]);
+  const bad = await mountComments({ setup: SETUP_REPLIES("off"), fail: { mail_replies: { code: "settings.paid_plan_required", status: 409 } } });
+  flipReplies(bad);
+  await tick();
+  assert.equal(bad.$("#set-mail_replies").checked, false, "back to the saved value");
+  assert.equal(bad.$("#set-replies-err").textContent, en["admin.comments.replies_state_plan"]);
+});
+
+test("a reply switch that is on can always be turned off, even when a reason now stands in the way", async () => {
+  const s = await mountComments({ settings: { ...STORED, mail_replies: true }, setup: SETUP_REPLIES("plan") });
+  assert.equal(s.$("#set-mail_replies").checked, true);
+  assert.equal(s.$("#set-mail_replies").disabled, false);
+  flipReplies(s);
+  await tick();
+  assert.deepEqual(s.writes().at(-1), { method: "PUT", path: "/api/v1/settings/mail_replies", body: { value: false } });
+  assert.equal(s.$("#set-mail_replies").disabled, true, "off now, and the plan still stands in the way");
+});
+
 test("offline, the Email controls are off", async () => {
   const s = await mountComments({ offline: true, setup: SETUP_MAIL("off") });
-  for (const id of ["#set-mail_comments", "#set-mail_to", "#set-mail_from"]) assert.equal(s.$(id).disabled, true, id);
+  for (const id of ["#set-mail_comments", "#set-mail_to", "#set-mail_from", "#set-mail_replies"]) assert.equal(s.$(id).disabled, true, id);
 });
 
 test("the how-it-works rows are text, not fields", async () => {

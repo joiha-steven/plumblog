@@ -244,6 +244,7 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     super::lang_guard::check(ctx, p, key, None).await?;
     ctx.store.delete_setting(key).await?;
     changed(ctx, p, "setting.delete", key).await;
+    super::mail_settings::dropped(ctx, key).await?;
     Ok(Reply::empty())
 }
 

@@ -2,6 +2,21 @@
 
 use super::*;
 
+/// The core's templates, added first so the theme (or the default one) may replace each: its
+/// partials under `core/`, which a theme includes or ships its own of, and the core pages,
+/// which speak the core's words.
+pub(super) fn add_core_templates(env: &mut Environment<'static>) -> Result<(), ThemeError> {
+    env.add_template(
+        "core/comments.html",
+        include_str!("../../core/comments.html"),
+    )?;
+    env.add_template(
+        PageKind::Subscription.template(),
+        include_str!("../../core/subscription.html"),
+    )?;
+    Ok(())
+}
+
 pub(super) fn add_templates(
     env: &mut Environment<'static>,
     files: &dyn ThemeFiles,
