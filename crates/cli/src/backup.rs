@@ -25,6 +25,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+pub mod check;
 pub mod key;
 /// Media rows read per D1 query.
 mod media;
