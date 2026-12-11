@@ -1,0 +1,1 @@
+- Leaving an admin page while its Home Screen card or UI text was still loading no longer logs a failed load or raises an unhandled error for the cut request.

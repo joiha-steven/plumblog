@@ -4,6 +4,7 @@ import { h } from "./dom";
 import { icon } from "./icons";
 import { loadArea, t } from "./i18n";
 import { type Route, current, isAuth } from "./router";
+import { logFailure } from "./leaving";
 import { type ToastOptions, expanded, toastBox } from "./ui";
 
 /** The one polite live region, made as this part loads (before any toast is shown) and never removed: a region that is new in the page is often missed by screen readers. */
@@ -164,5 +165,7 @@ export function pageTitle(route: Route, site: string): string {
 // iOS Safari in a tab (`navigator.standalone` is false only there): the one-time Home Screen card. It decides for itself in
 // its own chunk, which is asked for here, so the shell carries nothing for it. Not on the sign-in pages.
 if ((navigator as { standalone?: unknown }).standalone === false && !isAuth(current().screen)) {
-  void Promise.all([import("./install-hint"), loadArea("install")]).then(([m]) => m.maybeShow());
+  void Promise.all([import("./install-hint"), loadArea("install")])
+    .then(([m]) => m.maybeShow())
+    .catch((e: unknown) => logFailure("admin: Home Screen card failed to load", e));
 }

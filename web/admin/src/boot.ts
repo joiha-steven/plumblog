@@ -1,3 +1,4 @@
+import { logFailure } from "./leaving";
 /** What the Worker puts in the shell (crates/worker/src/admin.rs `boot_json`). */
 export interface Boot {
   lang: string;
@@ -38,7 +39,7 @@ export async function loadText(lang: string): Promise<Text> {
       const mod = (await import(url)) as { default: Text };
       return mod.default;
     } catch (e) {
-      console.error(`admin: UI text ${url} failed to load`, e);
+      logFailure(`admin: UI text ${url} failed to load`, e);
     }
   }
   return { messages: {}, fallback: {} };
@@ -73,7 +74,7 @@ export async function loadAreaText(
     try {
       return ((await load(url)) as { default: Text }).default;
     } catch (e) {
-      console.error(`admin: UI text ${url} failed to load`, e);
+      logFailure(`admin: UI text ${url} failed to load`, e);
       last = e;
     }
   }
