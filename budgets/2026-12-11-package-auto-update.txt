@@ -1,2 +1,8 @@
 # why: the package rows carry `auto_update` (model.gen.ts) and the packages mock and lazy-mock route name the new switch; measured 27491 locally on top of the unmerged update stack (cap 27490), CI's number on a merge with main replaces this
 shell 4
+# why: the Worker routes and wasm code for per-package auto-update (settings switch, the hourly check and its apply path); measured by CI on a merge with main 2f4cd6b5 (wasm-gzip 1732429, wasm-raw 4478837, entry 5423, packages 8241, packages-update 2543)
+wasm-gzip 4621
+wasm-raw 5026
+entry 38
+packages 32
+packages-update 157
