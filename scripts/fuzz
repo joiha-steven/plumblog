@@ -84,7 +84,12 @@ for t in "${targets[@]}"; do
     fi
   else
     crashed+=("$t")
-    if $quiet; then
+    if $quiet && [ -z "$(ls -A "$artifacts")" ]; then
+      # No input was saved, so the fuzzer never ran (a build or setup failure): nothing secret,
+      # and withholding it hid the real cause of a whole red night.
+      echo "fuzz: $t FAILED to run, no crash input saved; last lines of its log:" >&2
+      tail -n 25 "$log" >&2
+    elif $quiet; then
       echo "fuzz: $t CRASHED (details withheld from this public log)" >&2
     else
       echo "fuzz: $t CRASHED; input kept in $artifacts/ (reproduce: cargo +$FUZZ_NIGHTLY fuzz run --fuzz-dir fuzz $t <file>)" >&2
