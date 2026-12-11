@@ -60,6 +60,11 @@ fi
 export PATH="$PWD/$cf_dir/bin:$PATH"
 export CARGO_TARGET_DIR=$PWD/target/fuzz-build
 
+# The prebuilt cargo-fuzz is a musl binary and defaults to a musl target, which the nightly does not
+# have installed (every nightly run failed in under a second); build for the toolchain's own host.
+host=$(rustc "+$FUZZ_NIGHTLY" -vV | sed -n 's/^host: //p')
+[ -n "$host" ] || fail "could not read the host triple of $FUZZ_NIGHTLY"
+
 crashed=()
 for t in "${targets[@]}"; do
   [ -f "fuzz/fuzz_targets/$t.rs" ] || fail "no fuzz target $t (fuzz/fuzz_targets/)"
@@ -69,7 +74,7 @@ for t in "${targets[@]}"; do
   [ ! -d "fuzz/seeds/$t" ] || cp fuzz/seeds/"$t"/* "$corpus/"
   [ "$t" != markdown ] || cp crates/markdown/tests/fixtures/*.md "$corpus/"
   echo "fuzz: $t for $seconds s"
-  run=(cargo "+$FUZZ_NIGHTLY" fuzz run --fuzz-dir fuzz "$t" "$corpus" --
+  run=(cargo "+$FUZZ_NIGHTLY" fuzz run --fuzz-dir fuzz --target "$host" "$t" "$corpus" --
     -max_total_time="$seconds" -rss_limit_mb=2048 -artifact_prefix="$artifacts/" -print_final_stats=1)
   if $quiet; then
     mkdir -p target/fuzz-logs
