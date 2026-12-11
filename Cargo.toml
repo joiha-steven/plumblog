@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/model",
+  "crates/mail",
   "crates/strip-wasm",
   "crates/markdown",
   "crates/comments",
@@ -114,6 +115,7 @@ plumblog-model = { path = "crates/model" }
 plumblog-markdown = { path = "crates/markdown" }
 # Comment rules and the theme view model, no I/O; split out so no other crate owns them (issue #621).
 plumblog-comments = { path = "crates/comments" }
+plumblog-mail = { path = "crates/mail" }
 plumblog-i18n = { path = "crates/i18n" }
 plumblog-auth = { path = "crates/auth" }
 plumblog-syslog = { path = "crates/syslog" }
