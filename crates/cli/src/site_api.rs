@@ -29,6 +29,9 @@ pub enum SiteError {
     PackageInvalid { field: Option<String> },
     /// 409 `package.incomplete`: files the theme lists are not on the site yet (their SHA-256s).
     PackageIncomplete { missing: Vec<String> },
+    /// 409 `package.hosts_added`: the outside hosts a plugin version adds, sorted; sent back as
+    /// `accept_hosts` once the owner says yes.
+    HostsAdded { hosts: Vec<String> },
     /// 404 `api.not_found`: the site has no such route. A blog older than this `blog` answers so
     /// for an API it does not have yet; the owner's fix is to deploy, not to retry.
     RouteMissing,
@@ -49,6 +52,9 @@ impl fmt::Display for SiteError {
             Self::PackageInvalid { field } => write!(f, "400 package.invalid (field {field:?})"),
             Self::PackageIncomplete { missing } => {
                 write!(f, "409 package.incomplete ({} missing)", missing.len())
+            }
+            Self::HostsAdded { hosts } => {
+                write!(f, "409 package.hosts_added ({})", hosts.join(", "))
             }
             Self::RouteMissing => write!(f, "404 api.not_found"),
             Self::Refused { status, code } => write!(f, "{status} {code}"),
@@ -74,6 +80,19 @@ pub(crate) fn site_failure(text: &Text, e: &SiteError) -> Failure {
     )
 }
 
+/// The strings of list `key` in an error answer; none when absent.
+fn strings(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The typed error of an error answer.
 #[must_use]
 pub fn parse_error(status: u16, body: &str) -> SiteError {
@@ -89,16 +108,10 @@ pub fn parse_error(status: u16, body: &str) -> SiteError {
             field: v.get("field").and_then(Value::as_str).map(str::to_string),
         },
         Some(ErrorCode::PackageIncomplete) => SiteError::PackageIncomplete {
-            missing: v
-                .get("missing")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            missing: strings(&v, "missing"),
+        },
+        Some(ErrorCode::PackageHostsAdded) => SiteError::HostsAdded {
+            hosts: strings(&v, "hosts"),
         },
         Some(ErrorCode::RouteNotFound) => SiteError::RouteMissing,
         _ => SiteError::Refused {

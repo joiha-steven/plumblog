@@ -1619,6 +1619,8 @@ off = "已停用 {id}。用 `blog plugin use` 可以重新启用。"
 err_target = "\"{target}\" 不是 id@version 格式。请写成 you/my-plugin@1.2.0 这样。"
 err_not_installed = "站点上没有安装这个插件版本。见 `blog plugin installed`。"
 err_conflict = "无法启用:另一个已启用的插件同名,或者已经启用了 16 个插件。用 `blog plugin use --off <id>` 停用一个(见 `blog plugin installed`)。"
+accept_hosts_help = "允许这个版本新增的外部网站（用逗号分隔，与网站列出的完全一致）"
+err_hosts = "{target} 会连接你现在用的版本没有用到的外部网站：{hosts}。没有切换任何东西。如果你信任它们，请运行 `blog plugin use {target} --accept-hosts {list}`。"
 
 [cli.plugin.installed]
 about = "列出站点上已安装的插件"
@@ -2204,6 +2206,8 @@ update_err_download = "无法从作者的网站下载更新。请稍后再试。
 update_hosts_q = "允许 {id} {version} 连接新的网站吗？"
 update_hosts_hint = "这个更新会连接你现在的版本没有用到的外部网站。启用后，博客页面会从这些网站加载内容并向它们发送数据，你登录时也一样。只有信任它们时才更新。"
 update_hosts_yes = "允许并更新"
+use_hosts_hint = "这个版本会连接你现在用的版本没有用到的外部网站。启用后，博客页面会从这些网站加载内容并向它们发送数据，你登录时也一样。只有信任它们时才切换。"
+use_hosts_yes = "允许并使用"
 
 [admin.status]
 draft = "草稿"
