@@ -295,7 +295,9 @@ async function due(t, env, c) {
       "EXISTS (SELECT 1 FROM webhook_deliveries WHERE next_at_ms <= ?1) d, " +
       // A pending comment above an enabled `comment.pending` webhook's cursor (webhooks::notice_job; its plan twin is in comments/plan_tests.rs).
       "EXISTS (SELECT 1 FROM webhooks w WHERE w.enabled = 1 AND (',' || replace(w.events, ' ', '') || ',') LIKE '%,comment.pending,%' " +
-      "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > w.comment_cursor)) n, (SELECT value_json FROM settings WHERE key = 'this_year') y, " +
+      "AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id WHERE c.status = 'pending' AND c.id > w.comment_cursor)) " +
+      // Or the outbox of comment events has a row (webhooks::events_job; a trigger fills it only while a webhook listens).
+      "OR EXISTS (SELECT 1 FROM comment_events) n, (SELECT value_json FROM settings WHERE key = 'this_year') y, " +
       "(SELECT enabled FROM plugins WHERE id = 'weekly-backup') be, (SELECT json_extract(value_json, '$.phase') || ' ' || " +
       "ifnull(json_extract(value_json, '$.last_ok_at'), '') || ' ' || ifnull(json_extract(value_json, '$.last_error.at'), '') " +
       "FROM settings WHERE key = 'weekly_backup') bs FROM site WHERE id = 1",

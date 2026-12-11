@@ -226,7 +226,7 @@ function lineClasses(lines: string[]): string[] {
       fence = fence ? !closing : true;
     } else {
       const hd = /^ {0,3}(#{1,6})\s/.exec(l);
-      if (hd) c.push(`cm-h${Math.min(3, hd[1]?.length ?? 1)}`);
+      if (hd) c.push(`cm-h${Math.min(4, hd[1]?.length ?? 1)}`);
       else if (/^ {0,3}>/.test(l)) {
         if (!quote) quote = /^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.test(l) ? "cm-callout" : "cm-quote";
         c.push(quote);
