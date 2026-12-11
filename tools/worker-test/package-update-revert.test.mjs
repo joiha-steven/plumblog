@@ -158,3 +158,20 @@ test("a failed update after a good one: the rollback slot goes back to what it h
   const rm = await call(w, "DELETE", "/packages/themes/test/paper/1.3.0");
   assert.equal(rm.status, 200, rm.text);
 });
+
+test("another switch landed first and the broken update is still in use: nothing is half-switched, 500 package.revert_failed, logged", async () => {
+  const bad = zip("1.4.0", brokenPost);
+  await publish("1.4.0", bad);
+  // A change between the update's activation and the switch back, fired by the activation's own `theme.changed` line:
+  // the rollback slot (1.2.0's, the replaced version) is freed, as a second switch would have done.
+  w.exec("CREATE TRIGGER race AFTER INSERT ON system_log WHEN NEW.kind = 'theme.changed' AND NEW.detail LIKE '%1.4.0%' BEGIN UPDATE packages SET status = 'installed' WHERE kind = 'theme' AND status = 'previous'; END;");
+  const r = await call(w, "POST", "/packages/update", { kind: "theme", id: "test/paper" });
+  w.exec("DROP TRIGGER IF EXISTS race;");
+  assert.equal(r.status, 500, r.text);
+  assert.equal(r.json.error, "package.revert_failed", r.text);
+  assert.equal(statuses((await call(w, "GET", "/packages")).json.packages)["1.4.0"], "active", "the packages say what is in use");
+  assert.match(w.query("SELECT theme_package FROM site WHERE id = 1")[0].theme_package, /^test\/paper@1\.4\.0#/, "the site names it too");
+  const log = w.query("SELECT error_code, detail FROM system_log WHERE kind = 'theme.update_reverted' ORDER BY id DESC LIMIT 1");
+  assert.equal(log[0].error_code, "package.revert_failed");
+  assert.match(String(log[0].detail), /changed while it was tried/);
+});

@@ -53,8 +53,7 @@ One plain-text email when comments wait for you, through Cloudflare Email. Only 
 **Readers' reply emails** need the Workers Paid plan, steps 1 and 2, and a `Sent from` address; then
 switch on "Let readers subscribe to replies". The form offers a box and an address field. The reader
 gets one mail naming the site and post (never the comment) and must open its link and press the
-button. Unconfirmed requests are deleted after 7 days; an address gets at most one such mail a day.
-Once confirmed, each approved reply to that comment mails the replier's name, an excerpt, a link and
-a one-click unsubscribe (never to the replier; none while off; at most 100 a day and one an hour per
-reader; a refused send is tried 3 times). Unsubscribing deletes the address, so does switching
-off (unconfirmed) or anonymity mode (all). Addresses live only in the database: `blog backup` keeps them, no page, export, log or webhook shows them.
+button. Unconfirmed requests go after 7 days. Once confirmed, an approved reply to that comment mails the replier's name, an excerpt, a link and a one-click
+unsubscribe (never to the replier; none while off; at most 100 a day, one an hour per reader).
+Unsubscribing deletes the address, so does switching off (unconfirmed) or anonymity mode (all).
+Addresses live only in the database: `blog backup` keeps them, no page, export, log or webhook shows them.

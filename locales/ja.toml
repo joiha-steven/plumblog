@@ -1590,6 +1590,7 @@ err_invalid = "サイトがテーマを受け付けませんでした。`blog th
 err_incomplete = "サイトにテーマのファイルがまだ{count}個足りません。同じコマンドをもう一度実行してください。"
 err_conflict = "このバージョンは、すでに別の内容でインストールされています。theme.tomlのバージョンを上げて、もう一度インストールしてください。他の人が作ったテーマを変更した場合は、コピーに自分用の id(作者/名前)を付けてください。そうすると、元のテーマのアップデートは届かなくなります。"
 err_key_changed = "このテーマの以前のバージョンは別の鍵で署名されたzipで届いたか、このzipが署名されていません。作者の名前でテーマをすり替えられないよう、サイトはこれを拒否します。作者が本当に鍵を変えたのなら、新しいテーマidで公開してもらってください。"
+err_revert_failed = "サイトはこのテーマを表示できず、元に戻すのにも失敗したため、壊れたテーマが使われたままです。手動でテーマを選んでください：`blog theme use id@version`（`blog theme installed` で確認）、または `blog theme use --default`。"
 unsigned = "このzipは署名されていないため、誰が作ったかを証明するものがありません。信頼できる人のテーマだけをインストールしてください。"
 err_network = "サイトに接続できませんでした（{detail}）。接続を確認して、同じコマンドをもう一度実行してください。アップロード済みのファイルは再送されません。"
 
@@ -1601,6 +1602,8 @@ default_help = "plumblogに付属するデフォルトテーマに切り替え�
 default = "デフォルトテーマに切り替えました"
 err_target = "「{target}」はid@versionの形式ではありません。you/my-theme@1.2.0のように指定してください。"
 err_not_installed = "そのバージョンのテーマは、サイトにインストールされていません。`blog theme installed`で確認してください。"
+err_reverted = "{id} {version} ではサイトを表示できなかったため、{back} を引き続き使っています。詳しくはシステムログをご覧ください。"
+err_reverted_default = "{id} {version} ではサイトを表示できなかったため、引き続き標準のテーマを使っています。詳しくはシステムログをご覧ください。"
 
 [cli.theme.installed]
 about = "サイトにインストールされているテーマを一覧表示します"
@@ -2312,6 +2315,10 @@ update_yes = "更新"
 update_anyway = "それでも更新"
 updated = "{id}を{version}に更新しました。"
 update_reverted = "{id} {version} への更新ではサイトを表示できなかったため、{back} に戻しました。詳しくはシステムログをご覧ください。"
+use_reverted = "{id} {version} ではサイトを表示できなかったため、{back} を引き続き使っています。詳しくはシステムログをご覧ください。"
+use_reverted_default = "{id} {version} ではサイトを表示できなかったため、引き続き標準のテーマを使っています。詳しくはシステムログをご覧ください。"
+use_err_revert = "{id} {version} ではサイトを表示できず、元に戻すことにも失敗したため、そのまま使われています。使いたいテーマを選んで、手動で切り替えてください。詳しくはシステムログをご覧ください。"
+use_list_stale = "下の一覧は古い可能性があります。ページを再読み込みして、使用中のものを確認してください。"
 update_err_revert = "更新ではサイトを表示できず、元のバージョンへの切り替えにも失敗しました。元のバージョンで「元に戻す」を使ってください。詳しくはシステムログをご覧ください。"
 update_err_none = "このバージョン向けの更新はもうありません。ページを再読み込みして、最新の一覧を確認してください。"
 update_err_key = "この更新は今のバージョンと同じ鍵で署名されていないため、拒否しました。何も変わっていません。"
@@ -3308,6 +3315,7 @@ api_limit_refused = "上限に達しました"
 package_file_missing = "テーマまたはプラグインのファイルがありません"
 theme_engine_output_missing = "テーマのフォントがありません。最新の blog でテーマをもう一度プッシュしてください"
 theme_update_reverted = "テーマの更新を取り消しました：サイトを表示できませんでした"
+theme_use_reverted = "テーマの切り替えを取り消しました：サイトを表示できませんでした"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3374,7 +3382,7 @@ package_no_update = "更新を拒否しました：今のバージョン向け�
 package_update_unsigned = "更新はオーナーの確認待ちです：パッケージが署名されていません"
 package_download_failed = "更新を拒否しました：ファイルをダウンロードできませんでした"
 package_hosts_added = "プラグインの更新がオーナーの承認待ちになりました：新しい外部サイトと通信します"
-package_revert_failed = "テーマの更新でサイトを表示できず、元に戻すのにも失敗しました：手動で戻してください"
+package_revert_failed = "テーマでサイトを表示できず、元に戻すのにも失敗しました：手動でテーマを選んでください"
 settings_languages_over_budget = "サイトの言語の変更は拒否されました。トークンまたはアカウントの1日の書き込み上限を超えるためです"
 settings_languages_over_d1 = "サイトの言語の変更は拒否されました。無料プランの1日あたりのデータベース書き込み数を超えるためです"
 settings_languages_over_save = "サイトの言語の変更は拒否されました。再構築で、1回の保存に対してデータベースの読み書きが多すぎるためです"

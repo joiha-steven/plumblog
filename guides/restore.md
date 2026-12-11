@@ -22,6 +22,17 @@ then restored as a file; an encrypted run (`blog guide backup`) needs `--key-fil
 opened in memory, never saved. That dump was read over hours, so rows whose parent was deleted meanwhile
 are dropped at its end: fewer rows in those child tables only warn (`cli.restore.counts_reconciled`).
 
+A weekly copy holds the database only: photos and files need `blog backup` and `blog restore --media`. Into a brand-new site the copy is not there: it lives in the old site's bucket
+(`<old>-media`), so first copy the run's objects (`manifest.json` and each `part-NNNNN.sql[.enc]`) into the new site's bucket, then restore with the old site's key:
+
+```sh
+npx wrangler r2 object get <old>-media/_plumblog/backups/<run>/<file> --file <file> --remote
+npx wrangler r2 object put <new>-media/_plumblog/backups/<run>/<file> --file <file> --remote
+blog restore --from-site-backup <run> --key-file <key-file> --allow-other-site --yes
+```
+
+The new site has no backup key afterwards (restore removes it): run `blog backup key push` again before its weekly copies are encrypted.
+
 The first two overwrite the whole database and cancel running queries; ask the owner first,
 and keep the undo command they print. Without `--yes`, `blog restore` only checks and prints
 its plan. It refuses a file that is not a blog backup, another site's (`--allow-other-site`; the run then ends by printing `blog setup --change-origin`, which the folder needs before tokens or deploys work again),

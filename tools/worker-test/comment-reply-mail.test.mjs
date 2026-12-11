@@ -180,7 +180,8 @@ test("a refused send is tried again on later runs, then given up and logged", as
   await cron(w, NORMAL);
   assert.equal(states(), "failed:1", "three tries used");
   assert.match(w.log(), /gave up on notice \d+ after 3 tries/);
-  assert.match(w.log(), /sent=0 skipped=0 failed=1/);
+  assert.match(w.log(), /sent=0 skipped=0 retried=1 failed=0/, "a refusal that will be retried is not a failure");
+  assert.match(w.log(), /sent=0 skipped=0 retried=0 failed=1/, "the give-up is");
   await cron(w, NORMAL);
   assert.equal(box.got.length, 0);
   // One transient error only: the next run mails it.
@@ -204,6 +205,29 @@ test("one notice an hour per subscription: a busy thread mails once, the other r
   await cron(w, NORMAL);
   assert.equal(box.got.length, 1, "one mail for five replies");
   assert.equal(states(), "sent:1 skipped:4");
+});
+
+test("a notice queued over a day ago is dropped, not mailed late", async () => {
+  reset();
+  box.got.length = 0;
+  const r = comment({ commenter: 1, sub: "late@example.com" });
+  comment({ parent: r, commenter: 2, body: "Too late to tell" });
+  sql(`UPDATE comment_reply_mail SET created_at = ${Date.now() - 2 * DAY}`);
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 0);
+  assert.equal(states(), "skipped:1");
+});
+
+test("two cron runs at once send one notice an hour per subscription, not two", async () => {
+  reset();
+  box.got.length = 0;
+  const r = comment({ commenter: 1, sub: "race@example.com" });
+  comment({ parent: r, commenter: 2, body: "First of two" });
+  comment({ parent: r, commenter: 2, body: "Second of two" });
+  await Promise.all([cron(w, NORMAL), cron(w, NORMAL)]);
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 1, "one mail");
+  assert.equal(states(), "sent:1 skipped:1");
 });
 
 test("a reply stored approved is mailed once; trash and approve again adds nothing", async () => {

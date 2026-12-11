@@ -101,7 +101,10 @@ pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
 };
 
 /// `{id, version}` of an installed theme, or `{"default": true}` for the bundled one. The
-/// active theme becomes `previous` (activate it again to roll back) and pages roll over.
+/// active theme becomes `previous` (activate it again to roll back) and pages roll over. A
+/// package version that fails to render the site's pages once active is not kept: the theme in
+/// use before stays, still 200, with `reverted {id, version, back_id, back_version, reason}`
+/// (500 `package.revert_failed` when that fails); `{"default": true}` is not tried.
 pub(super) const PACKAGE_THEME_ACTIVATE_ROUTE: Route = route(
     RouteId::PackageThemeActivate,
     Method::Put,
@@ -113,7 +116,7 @@ pub(super) const PACKAGE_THEME_ACTIVATE_ROUTE: Route = route(
         opt("default", Type::Bool),
     ],
     200,
-    "package_list",
+    "package_used",
 );
 
 /// `{id, version}` of an installed plugin: that version becomes the plugin's active one (its

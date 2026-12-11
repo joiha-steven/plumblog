@@ -65,6 +65,11 @@ stable_codes! {
         // `path` (the first page that failed) and `detail`. With `package.revert_failed`: the
         // switch back failed and the update is still active.
         ThemeUpdateReverted => "theme.update_reverted",
+        // A theme version the owner switched to by hand (Use or Roll back) failed to render the
+        // site's pages, so the theme that was in use stays (decision 2026-12-11-use-auto-revert).
+        // Subject: the used package's reference; fields `version` and `id` (the one that failed),
+        // `back_id` and `back_version` (in use again, empty for the bundled theme), `path`, `detail`.
+        ThemeUseReverted => "theme.use_reverted",
     }
 }
 
@@ -133,6 +138,7 @@ impl EventKind {
             | Self::PackageFileMissing
             | Self::ThemeEngineOutputMissing
             | Self::ThemeUpdateReverted
+            | Self::ThemeUseReverted
             | Self::LimitRefused => Severity::Warning,
             Self::Error => Severity::Error,
         }
@@ -398,6 +404,7 @@ mod tests {
                     "theme.engine_output_missing"
                 ),
                 (EventKind::ThemeUpdateReverted, "theme.update_reverted"),
+                (EventKind::ThemeUseReverted, "theme.use_reverted"),
             ]
         );
         for k in EventKind::ALL {

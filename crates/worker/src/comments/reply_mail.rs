@@ -37,8 +37,9 @@ pub(crate) const STATE_SQL: &str = "SELECT \
 /// published post, the comment it answers is gone or hidden, its subscription is no longer
 /// active, the reply came from the same browser as the answered comment, or the reply's own
 /// subscription is for the same address: nobody is mailed about their own words. `recent`: that
-/// subscription got a notice since `?2`.
-pub(crate) const ROWS_SQL: &str = "SELECT o.id, o.attempts, \
+/// subscription got a notice since `?2`; `expired`: the row was queued before `?3`
+/// (a day: a notice that late is no use, so a burst past the daily cap does not mail days late).
+pub(crate) const ROWS_SQL: &str = "SELECT o.id, o.attempts, o.created_at < ?3, \
      EXISTS (SELECT 1 FROM comment_reply_mail t INDEXED BY comment_reply_mail_sub \
        WHERE t.sub_id = s.id AND t.state = 'sent' AND t.done_at > ?2), \
      r.id, r.author_name, r.body, p.title, p.lang, p.slug, s.id, s.email, s.created_at \
@@ -53,12 +54,19 @@ pub(crate) const ROWS_SQL: &str = "SELECT o.id, o.attempts, \
          WHERE own.comment_id = r.id AND own.email = s.email) \
      WHERE o.state = 'queued' ORDER BY o.id LIMIT ?1";
 
-/// Takes the right to mail row `?1` (`?2` now, `?3` the subscription): of two overlapping runs one
-/// changes a row, so a notice is not mailed twice at once. It counts as sent (cap, throttle)
-/// from here; a refused send gives the row back with [`RETRY_SQL`].
+/// Takes the right to mail row `?1` (`?2` now, `?3` the subscription), only while that
+/// subscription got no notice since `?4` and fewer than `?6` went out since `?5`: the hour and the
+/// day's cap are checked by the statement itself, so two overlapping runs cannot both pass them.
+/// Of two runs one changes a row, so a notice is not mailed twice at once. It counts as sent (cap,
+/// throttle) from here; a refused send gives the row back with [`RETRY_SQL`]. No change: another
+/// run has it, or the hour or the cap says wait; the row stays queued and the next run decides.
 pub(crate) const CLAIM_SQL: &str = "UPDATE comment_reply_mail \
      SET state = 'sent', attempts = attempts + 1, done_at = ?2, sub_id = ?3 \
-     WHERE id = ?1 AND state = 'queued'";
+     WHERE id = ?1 AND state = 'queued' \
+     AND NOT EXISTS (SELECT 1 FROM comment_reply_mail t INDEXED BY comment_reply_mail_sub \
+       WHERE t.sub_id = ?3 AND t.state = 'sent' AND t.done_at > ?4) \
+     AND (SELECT count(*) FROM comment_reply_mail c INDEXED BY comment_reply_mail_sent \
+       WHERE c.state = 'sent' AND c.done_at > ?5) < ?6";
 
 /// Closes row `?1` without a mail (`?2` now): nobody to tell, or throttled.
 pub(crate) const SKIP_SQL: &str = "UPDATE comment_reply_mail SET state = 'skipped', done_at = ?2 \
@@ -91,6 +99,8 @@ pub struct ReplyState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplyRow {
     pub id: i64,
+    /// Queued over a day ago: closed unsent.
+    pub expired: bool,
     /// Claims so far (a refused send is tried again, up to [`MAX_ATTEMPTS`]).
     pub attempts: i64,
     /// The subscription got a notice within [`THROTTLE_MS`].
@@ -138,11 +148,16 @@ impl D1Store {
 
     /// 1 query: [`ROWS_SQL`].
     pub(crate) async fn reply_rows(&self, n: u32, now: i64) -> Result<Vec<ReplyRow>> {
-        let s = self.stmt("reply_rows", ROWS_SQL, &[limit(n), int(now - THROTTLE_MS)?])?;
+        let s = self.stmt(
+            "reply_rows",
+            ROWS_SQL,
+            &[limit(n), int(now - THROTTLE_MS)?, int(now - DAY_MS)?],
+        )?;
         let mut out = Vec::new();
         for mut r in self.rows(s).await? {
             let id = r.int()?;
             let attempts = r.int()?;
+            let expired = r.flag()?;
             let recent = r.flag()?;
             let reply_id = r.opt_int()?;
             let name = r.opt_text()?;
@@ -189,6 +204,7 @@ impl D1Store {
             };
             out.push(ReplyRow {
                 id,
+                expired,
                 attempts,
                 recent,
                 notice,
@@ -199,7 +215,15 @@ impl D1Store {
 
     /// 1 query: [`CLAIM_SQL`]. `true`: this run has the row.
     pub(crate) async fn reply_claim(&self, id: i64, now: i64, sub: i64) -> Result<bool> {
-        let s = self.stmt("reply_claim", CLAIM_SQL, &[int(id)?, int(now)?, int(sub)?])?;
+        let args = [
+            int(id)?,
+            int(now)?,
+            int(sub)?,
+            int(now - THROTTLE_MS)?,
+            int(now - DAY_MS)?,
+            int(DAILY_CAP)?,
+        ];
+        let s = self.stmt("reply_claim", CLAIM_SQL, &args)?;
         let r = self.exec(s).await?;
         Ok(Self::changes("reply_claim", &r)? == 1)
     }
