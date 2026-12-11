@@ -192,7 +192,7 @@ test("?comment= pages are the cached page: same bytes, same cache headers", asyn
   assert.match(commentsOf(want), /<div class="comment-live" id="comment_live" role="status" aria-live="polite"><\/div>/);
 });
 
-test("a post lists the newest 100 approved comments, oldest first, with a note", async () => {
+test("a post lists the newest 100 approved comments, oldest first, with a link to older ones", async () => {
   // slow-mornings: closed to new comments, but approved ones still show.
   sql(
     "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 101) " +
@@ -207,8 +207,10 @@ test("a post lists the newest 100 approved comments, oldest first, with a note",
   assert.equal(shown.length, 100);
   assert.deepEqual(shown, Array.from({ length: 100 }, (_, i) => i + 2), "newest 100, oldest first");
   assert.match(section, /<span class="count">100<\/span>/);
-  assert.match(section, /Only the newest 100 comments are shown\./);
-  assert.ok(!commentsOf(await (await get(POST)).text()).includes("Only the newest"), "no note when all fit");
+  assert.match(section, /<a rel="next" href="\/slow-mornings\/comments\/2">Older comments<\/a>/);
+  const older = commentsOf(await (await get("/slow-mornings/comments/2")).text());
+  assert.deepEqual([...older.matchAll(/<p>bulk (\d+)<\/p>/g)].map((m) => Number(m[1])), [1], "the oldest is on page 2");
+  assert.ok(!commentsOf(await (await get(POST)).text()).includes("Older comments"), "no link when all fit");
 });
 
 test("limits are refused before anything is written", async () => {

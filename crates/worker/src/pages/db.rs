@@ -20,12 +20,14 @@ pub trait ExtSource {
     /// The theme's stored `(key, value_json)` options and the enabled plugins with theirs, in
     /// id order. One read: pages pay it on every miss.
     async fn render_options(&self, theme: &str, bundled: &[&str]) -> Result<RenderOptions, String>;
-    /// The comment section of a post; `None` when the site has comments off. The newest
-    /// [`COMMENTS_SHOWN`] approved comments, oldest first, with the HTML stored at submit.
+    /// The comment section of a post; `None` when the site has comments off. Its `page`th page
+    /// (1: the newest) of [`COMMENTS_SHOWN`] approved comments, oldest first, with the HTML
+    /// stored at submit.
     async fn comments(
         &self,
         post: &StoredPost,
         default_lang: &str,
+        page: usize,
     ) -> Result<Option<Comments>, String>;
 }
 
@@ -118,13 +120,19 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
         &self,
         post: &StoredPost,
         default_lang: &str,
+        page: usize,
     ) -> Result<Option<Comments>, String> {
         // Site switch off: no form, but the comments already approved stay readable.
         let site = comment::site_enabled(self.0).await.map_err(err)?;
         let switched_on = site && post.comments_enabled;
+        // Pages past the reader offset cap are not reachable (the page links stop there too).
+        let skip = u32::try_from(page.saturating_sub(1) * COMMENTS_SHOWN as usize)
+            .ok()
+            .filter(|s| *s < plumblog_store::READER_MAX_OFFSET)
+            .ok_or_else(|| "comments page out of range".to_owned())?;
         let (rows, more) = self
             .0
-            .latest_comments(post.id, CommentStatus::Approved, COMMENTS_SHOWN)
+            .latest_comments(post.id, CommentStatus::Approved, COMMENTS_SHOWN, skip)
             .await
             .map_err(err)?;
         // Closed with nothing approved: `plumblog_comments::view` owns this rule (it returns
@@ -148,6 +156,7 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
             action_url: routes::comments(&post.lang, default_lang, &post.slug),
             rows,
             more,
+            page,
         }))
     }
 }

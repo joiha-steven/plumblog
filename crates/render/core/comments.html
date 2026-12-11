@@ -28,8 +28,11 @@
   <ol class="comment-list">
     {%- for c in comments.items %}{{ item(c, false, comments.open) }}{% endfor %}
   </ol>
-  {%- if comments.more %}
-  <p class="comments-empty">{{ t("comments.latest_only", n=comments.count) }}</p>
+  {%- if comments.older_url or comments.newer_url %}
+  <p class="comments-pages">
+    {%- if comments.newer_url %}<a rel="prev" href="{{ comments.newer_url }}">{{ t("comments.new") }}</a>{% endif %}
+    {%- if comments.older_url %}<a rel="next" href="{{ comments.older_url }}">{{ t("comments.old") }}</a>{% endif %}
+  </p>
   {%- endif %}
   {%- elif comments.open %}
   {#- Closed and empty says "closed" once, below; "no comments yet" over it would cancel itself. #}

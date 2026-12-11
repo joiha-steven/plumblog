@@ -408,6 +408,9 @@ impl Theme {
             name_max_length: c.name_max_length,
             max_links: c.max_links,
             more: c.more,
+            page: c.page,
+            older_url: &c.older_url,
+            newer_url: &c.newer_url,
         }
     }
 

@@ -123,6 +123,7 @@ impl ExtSource for Flaky {
         &self,
         _: &super::source::StoredPost,
         _: &str,
+        _: usize,
     ) -> impl Future<Output = Result<Option<plumblog_render::Comments>, String>> {
         std::future::ready(Err("d1 timeout".to_owned()))
     }
@@ -278,9 +279,10 @@ impl ExtSource for Counting<'_> {
         &self,
         post: &super::source::StoredPost,
         lang: &str,
+        page: usize,
     ) -> Result<Option<plumblog_render::Comments>, String> {
         self.1.set(self.1.get() + 1);
-        self.0.comments(post, lang).await
+        self.0.comments(post, lang, page).await
     }
 }
 
