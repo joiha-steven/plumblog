@@ -16,6 +16,7 @@ This file is an index. Each area lives in its own file under `docs/architecture/
 | [`content.md`](architecture/content.md) | Posts, pages, Markdown rules, images. |
 | [`reader.md`](architecture/reader.md) | Home and listings, security headers, redirects, URLs, slugs, reading from D1. |
 | [`reader-comments-dates.md`](architecture/reader-comments-dates.md) | Comments and the comments module, installable web apps, dates. |
+| [`mail.md`](architecture/mail.md) | Outgoing email: the owner's comment digest, its settings, job and limits. |
 | [`themes.md`](architecture/themes.md) | Theme folders, options, templates, slots, core sheets, fonts. |
 | [`theme-tooling.md`](architecture/theme-tooling.md) | Footnotes as sidenotes, theme commands, pushed themes, the template reference. |
 | [`plugins.md`](architecture/plugins.md) | Plugin and option declarations, theme and plugin packages. |
@@ -41,6 +42,7 @@ This file is an index. Each area lives in its own file under `docs/architecture/
 | Users and auth | `architecture/auth.md` |
 | Content | `architecture/content.md` |
 | Reader site | `architecture/reader.md`, `architecture/reader-comments-dates.md` |
+| Mail | `architecture/mail.md` |
 | Themes | `architecture/themes.md`, `architecture/theme-tooling.md` |
 | Plugins and options | `architecture/plugins.md` |
 | Theme and plugin packages | `architecture/plugins.md` |
