@@ -94,30 +94,16 @@ fn dump_rtl_pages() {
                 .unwrap();
             std::fs::write(format!("{dir}/en-on-{lang}-{style}-post.html"), en_post).unwrap();
             let posts = [&a];
-            let home = theme
-                .render(
-                    &site(),
-                    &page(lang),
-                    &Body::Home {
-                        posts: &posts,
-                        older_url: None,
-                        newer_url: None,
-                    },
-                )
-                .unwrap();
+            let unpaged_home = Body::Home {
+                posts: &posts,
+                older_url: None,
+                newer_url: None,
+                paging: None,
+            };
+            let home = theme.render(&site(), &page(lang), &unpaged_home).unwrap();
             std::fs::write(format!("{dir}/{lang}-{style}-home.html"), home).unwrap();
             // The reverse: a right-to-left post listed on a left-to-right (English) site.
-            let on_en = theme
-                .render(
-                    &site(),
-                    &page("en"),
-                    &Body::Home {
-                        posts: &posts,
-                        older_url: None,
-                        newer_url: None,
-                    },
-                )
-                .unwrap();
+            let on_en = theme.render(&site(), &page("en"), &unpaged_home).unwrap();
             std::fs::write(format!("{dir}/{lang}-on-en-{style}-home.html"), on_en).unwrap();
         }
     }

@@ -120,6 +120,35 @@ pub async fn reader_posts_published_only<S: Store>(db: &S) -> Check {
     )
 }
 
+/// A listing row carries its author, read with the row: a list prints a byline without a
+/// query of its own, and each row names its own author.
+pub async fn reader_rows_carry_their_author<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
+    let a = user(db, "alice").await?;
+    let b = user(db, "bob").await?;
+    save(db, at(a, "vi", "by-a", 200)).await?;
+    save(db, at(b, "vi", "by-b", 100)).await?;
+    super::kit::one_language(db, "vi").await?;
+    let got = page(db, ReaderFilter::Home("vi"), 0, 10).await?;
+    let names: Vec<_> = got
+        .rows
+        .iter()
+        .map(|r| {
+            r.author
+                .as_ref()
+                .map(|x| (x.id, x.slug.clone(), x.display_name.clone()))
+        })
+        .collect();
+    eq!(
+        "Home rows name their authors, newest first",
+        names,
+        vec![
+            Some((a, "alice".to_owned(), "alice".to_owned())),
+            Some((b, "bob".to_owned(), "bob".to_owned())),
+        ]
+    )
+}
+
 /// OFFSET and LIMIT, the true total on every page, and nothing past the end or the cap.
 pub async fn reader_posts_offset_and_count<S: Store>(db: &S) -> Check {
     super::kit::site_languages(db).await?;

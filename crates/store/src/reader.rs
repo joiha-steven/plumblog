@@ -114,6 +114,9 @@ pub struct ReaderRow {
     pub post: PostSummary,
     pub tags: Vec<ReaderTag>,
     pub cover: Option<ReaderCover>,
+    /// Read with the row (a join on the user's primary key, no query of its own), so a list
+    /// can print a byline; `None` for a user that no longer exists.
+    pub author: Option<ReaderAuthor>,
 }
 
 /// One page of a listing.

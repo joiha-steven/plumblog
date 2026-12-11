@@ -8,6 +8,9 @@ slots = ["body_end"]
 # beacon stays off the page (docs/ARCHITECTURE.md, Plugins).
 requires = ["STATS"]
 
+[capabilities]
+inline_scripts = 1 # its own tiny script
+
 [options.respect_dnt]
 type = "toggle"
 label = "options.respect_dnt"

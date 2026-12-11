@@ -1,0 +1,3 @@
+# why: one sentence in guides/restore.md (restore --allow-other-site ends with the setup --change-origin line); CI measured 45644 against cap 45614 (+30 B), growth against main +33.
+guides-js 69
+# why (guides-js +33): CI job 149585053806 measured 45644 against 45614 on a merge with current main.

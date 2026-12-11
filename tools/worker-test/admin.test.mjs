@@ -175,10 +175,10 @@ test("each area's UI text is a hashed, immutable module per language, listed in 
   const core = await mod("/admin/i18n/en.js", "no-cache");
   const named = (l, a) => listed.find(([ll, aa]) => ll === l && aa === a)[2];
   const editor = await mod(named("en", "editor"), "public, max-age=31536000, immutable");
-  assert.equal(core.messages["admin.editor.pub.publish"], undefined, "an area's text is not in core");
-  assert.equal(editor.messages["admin.editor.pub.publish"], "Publish");
+  assert.equal(core.messages["admin.editor.pub.settings_tip"], undefined, "an area's text is not in core");
+  assert.equal(editor.messages["admin.editor.pub.settings_tip"], "Post settings (link, tags, cover, schedule)");
   assert.equal(core.messages["admin.editor.pub.restored"], "Restored from the trash", "a key the shell shows stays in core");
-  assert.equal((await mod(named("vi", "editor"), "public, max-age=31536000, immutable")).messages["admin.editor.pub.publish"] !== undefined, true);
+  assert.equal((await mod(named("vi", "editor"), "public, max-age=31536000, immutable")).messages["admin.editor.pub.settings_tip"] !== undefined, true);
   // The shell carries the hash of each file, and the old unhashed URL is gone: 404, never the shell.
   const html = await (await fetch(`${worker.url}/admin/`)).text();
   const shellFiles = ["/admin/app.js", ...[...html.matchAll(/rel="modulepreload" href="(\/admin\/chunks\/[^"]+)"/g)].map((m) => m[1])];

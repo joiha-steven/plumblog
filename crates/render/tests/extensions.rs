@@ -104,6 +104,7 @@ fn home(theme: &Theme) -> plumblog_render::Report {
                 posts: &[],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap()
@@ -797,6 +798,7 @@ fn whole_numbers_stored_as_floats_still_count() {
                 posts: &[&post],
                 older_url: None,
                 newer_url: None,
+                paging: None,
             },
         )
         .unwrap()
@@ -1508,6 +1510,18 @@ fn a_toggle_sheet_and_what_it_reads_are_checked() {
     for (from, to, want) in cases {
         let err = frame(from, &to).err().unwrap_or_default();
         assert!(err.contains(want), "{from:?}: want {want:?} in {err:?}");
+    }
+}
+
+#[test]
+fn a_wrong_typed_inline_scripts_declaration_never_stops_a_plugin_from_loading() {
+    // Only an install is held to the declaration (`package_problems`); one already installed
+    // must keep loading whatever the manifest says.
+    for bad in ["\"1\"", "1.5", "-1", "true", "99999999999"] {
+        let files = edit(&hello(), "plugin.toml", |t| {
+            format!("{t}\n[capabilities]\ninline_scripts = {bad}\n")
+        });
+        assert!(plugin(&files).is_ok(), "{bad}");
     }
 }
 

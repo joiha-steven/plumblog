@@ -16,6 +16,7 @@ mod log;
 mod media;
 mod media_uncleaned;
 pub(crate) mod media_upload;
+mod option_carry;
 mod package_smoke;
 mod package_update;
 mod packages;

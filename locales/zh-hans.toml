@@ -806,6 +806,10 @@ about = "文章工具"
 rerender_about = "更新改变了文章的显示效果后，用这个版本的渲染器从 Markdown 重新渲染每篇文章。只写入页面会变化的文章；编辑时间、历史记录、订阅源和 Webhook 都保持不变。可以随时中止，之后再运行也没问题"
 dry_run_help = "只统计会变化的文章数，不写入任何内容"
 
+[cli.rerender_hint]
+stale = "检查的 {read} 篇已保存文章中，有 {count} 篇在这个版本下会显示得不一样。运行 `blog posts rerender` 即可更新，不会改动编辑日期。"
+check_failed = "无法检查已保存的文章是否需要更新：{detail}。升级后请运行 `blog posts rerender --dry-run` 查看。"
+
 [cli.posts_rerender]
 batch = "已读取 {read} 篇文章，本批更新 {changed} 篇。"
 dry_run = "试运行：{read} 篇文章中有 {count} 篇会变化。没有写入任何内容。"
@@ -907,6 +911,7 @@ from_help = "配合 --media，读取媒体的备份文件夹（默认：当前�
 from_value = "DIR"
 from_site_backup_help = "从媒体存储桶中每周备份插件的副本恢复，而不是从文件恢复：最新一次完成的运行，或指定的运行（YYYYMMDDTHHMMSSZ）。会先校验并保存到 backups/"
 from_site_backup_value = "RUN"
+media_flags_unused = "--media 不使用 --bundle 和 --build：放回媒体文件不会运行迁移，所以没有要读取的安装包。忽略它们并继续。"
 media_start = "正在对照数据库检查 {dir}/media/ 中的媒体"
 media_plan = "媒体计划：备份中有 {ready} 个文件（{bytes} 字节）且已校验；备份中缺少 {missing} 个；{failed} 个失败。"
 media_unlisted = "备份中有 {count} 个文件数据库没有列出；它们不会被改动。"
@@ -934,6 +939,7 @@ plan_replace = "恢复会删除数据库 {database} 的所有表，并改为载�
 plan_pending = "导入后会再次运行这些迁移，使其与代码一致：{list}"
 plan_no_pending = "导入后没有需要运行的迁移。"
 other_site_allowed = "警告：{path} 是另一个站点的备份（它的站点 ID 为 {theirs}，本站为 {ours}）。仍按 --allow-other-site 恢复：它的文章、用户和设置（包括来源地址）将替换本站的。"
+other_site_next = "数据库现在带着另一个站点的 ID 和地址。要让这个文件夹和本站点重新一致，请运行 `{command}`，然后重新登录并创建新的 API 令牌。"
 bookmark = "恢复前的 Time Travel 书签：{bookmark}（已保存在 site.local.toml）。"
 undo = "要撤销这次恢复（7 天内）：`{command}`"
 cancels = "恢复会取消数据库上正在运行的查询，在完成之前站点可能返回错误。"
@@ -1301,6 +1307,8 @@ host_twice = "主机“{host}”重复列出了两次。"
 hosts_too_many = "capabilities.hosts 列出了 {count} 个主机，最多允许 {max} 个。"
 needs_bindings = "它需要 Worker 绑定（{bindings}），也就是需要服务器端代码；请改为内置提供。"
 host_undeclared = "{path}：用到了主机 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
+inline_scripts_undeclared = "{path}：有 {count} 个内联脚本；整个包共有 {total} 个，[capabilities] inline_scripts 中声明了 {declared} 个。"
+inline_scripts_invalid = "[capabilities] inline_scripts 必须是整数，例如 1。"
 name_bundled = "名称“{name}”属于一个内置插件，请换一个名称。"
 file_missing = "缺少 {path}。"
 api_malformed = "{file}：api 必须包含 min 和 max，且是从 1 开始的整数；当前是 {got}。"
@@ -1798,6 +1806,10 @@ fix = "请把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 what = "此插件不能作为包安装：它需要 Worker 绑定。"
 fix = "`requires` 意味着服务器代码，而包不会携带服务器代码。该插件仍可随博客一起内置发布。"
 
+[cli.finding.package_inline_script]
+what = "{file} 输出了 {count} 个内联脚本；整个包共输出 {total} 个，声明了 {declared} 个。"
+fix = "阅读页面会允许包输出的每个内联脚本，所以请声明数量：在清单中写 `[capabilities] inline_scripts = {total}`。或者把代码移到 `assets/` 中的文件，这样不需要声明。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必须是类似 \"jane/spring\" 的文本，但得到的是 {got}。"
@@ -1823,6 +1835,7 @@ update_url_control = "`update_url` 不能包含空格或控制字符：“{got}�
 update_url_fragment = "`update_url` 不能包含 #片段：“{got}”。"
 update_url_length = "`update_url` 超过了 512 个字符。"
 host_invalid = "`[capabilities] hosts` 无效：{detail}。"
+inline_scripts_invalid = "`[capabilities] inline_scripts` 必须是从 0 开始的整数，例如 1；当前为 {got}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the
