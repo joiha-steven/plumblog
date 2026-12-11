@@ -1,0 +1,4 @@
+# why: the package list now carries each update's url and sha256 (packages-api.mjs, packages-update.mjs) and hides stored updates under anonymity, for `blog theme update` / `blog plugin update`; the guides gained the update command. Numbers are CI's on run 48866808886, a merge with current main.
+packages 35
+packages-update 60
+guides-js 163
