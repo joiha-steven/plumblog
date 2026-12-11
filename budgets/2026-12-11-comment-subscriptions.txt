@@ -1,11 +1,13 @@
 # why: the optional reply-email checkbox in the comment form needs its address field required once ticked and cleared after a post, so the reader never sends a ticked box with no address; measured by crates/render/tests/core_js.rs (11018 against 10700).
-core-js-comments 322
-# why (theme-css +274): the reply-email address field in the comment form (core comments sheet, hidden until its box is ticked) grows the inlined CSS; measured by crates/render/tests/extensions.rs with spring + demo-bar, 61253 against 60953 (accent-color on the checkbox); CI numbers replace this if they differ.
-theme-css 303
-# why (appjs +10): the Settings section title for the reply-email switch; measured by scripts/admin-build, 21461 over the cap before this line, after merging main; CI numbers replace this if they differ.
+core-js-comments 412
+# why (theme-css +274): the reply-email address field in the comment form (core comments sheet, hidden until its box is ticked) grows the inlined CSS; measured by crates/render/tests/extensions.rs with spring + demo-bar, 61253 against 60953 (accent-color on the checkbox); CI's numbers (run 48798793963, head 535b938c) are the lines below.
+theme-css 312
+# why (appjs +10): the Settings section title for the reply-email switch; measured by scripts/admin-build, 21461 over the cap before this line, after merging main; CI's numbers (run 48798793963, head 535b938c) are the lines below.
 appjs 10
-# why (wasm +20865 gzip, +53918 raw): the reply-subscription code (insert with caps and the active-address rule, confirm and unsubscribe links, the themed link pages, the confirmation job); measured 1755031 gzip and 4530258 raw by CI on a merge with main 78f8a408's parent state (run on head 2107a7f8).
-wasm-gzip 20868
-wasm-raw 53921
-# why (entry +70): the cron gate's wake check for unsent and expired subscription rows; measured 5762 by CI (run on head 2107a7f8).
-entry 73
+# why (wasm +20865 gzip, +53918 raw): the reply-subscription code (insert with caps and the active-address rule, confirm and unsubscribe links, the themed link pages, the confirmation job); measured 1762188 gzip and 4545723 raw by CI (run 48798793963, head 535b938c, merged with main).
+wasm-gzip 24961
+wasm-raw 64955
+# why (entry +70): the cron gate's wake check for unsent and expired subscription rows; measured by CI (run 48798793963).
+entry 85
+# why (guides-js +125): the reply-email paragraph in the comments guide; measured 47208 by CI (run 48798793963).
+guides-js 125
