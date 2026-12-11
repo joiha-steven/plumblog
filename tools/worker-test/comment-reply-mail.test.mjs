@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 
 import { d1Sql, startWorker } from "./harness.mjs";
-import { NORMAL, assertWithinBudget, cron, jobRuns } from "./subreq.mjs";
+import { DAILY, NORMAL, assertWithinBudget, cron, gate, gateRuns, jobRuns } from "./subreq.mjs";
 
 const POST = "/first-post";
 const SUBSCRIBER = "answered.secret-3b7e@example.com";
@@ -21,7 +21,8 @@ const owner = { cookie: `__Host-plumblog_session=${OWNER_SESSION}` };
 let w, stub, box, root, postId;
 const sql = (s) => d1Sql(w.state, s);
 const setting = (key, json) => sql(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('${key}', '${json}', 0); UPDATE site SET content_version = content_version + 1`);
-const outbox = () => sql("SELECT id, comment_id FROM comment_reply_mail ORDER BY id");
+const outbox = () => sql("SELECT id, comment_id FROM comment_reply_mail WHERE state = 'queued' ORDER BY id");
+const states = () => sql("SELECT state, count(*) n FROM comment_reply_mail GROUP BY state ORDER BY state").map((r) => `${r.state}:${r.n}`).join(" ");
 
 /** A comment on the post; returns its id. `sub` gives it an active subscription for that address. */
 function comment({ status = "approved", parent = null, commenter = null, name = "Reader", body = "Words", sub = null } = {}) {
@@ -37,6 +38,7 @@ const mailbox = () => {
     let b = "";
     req.on("data", (c) => (b += c));
     req.on("end", () => {
+      if (got.fail) return res.writeHead(500).end("no");
       got.push(JSON.parse(b));
       res.writeHead(200).end("x");
     });
@@ -152,14 +154,104 @@ test("the gate shut at run time (switch off, anonymity) drops the rows unsent", 
 test("the send cap: three rows a run, the rest wait for the next run", async () => {
   reset();
   box.got.length = 0;
-  const r = comment({ commenter: 1, sub: SUBSCRIBER });
-  for (let i = 0; i < 5; i++) comment({ parent: r, commenter: 2, name: `N${i}`, body: `Reply ${i}` });
+  for (let i = 0; i < 5; i++) {
+    const r = comment({ commenter: 1, sub: `cap${i}@example.com` });
+    comment({ parent: r, commenter: 2, name: `N${i}`, body: `Reply ${i}` });
+  }
   assert.equal(outbox().length, 5);
   await cron(w, NORMAL);
   assert.equal(box.got.length, 3);
   assert.equal(outbox().length, 2);
   await cron(w, NORMAL);
   assert.equal(box.got.length, 5);
+  assert.deepEqual(outbox(), []);
+});
+
+test("a refused send is tried again on later runs, then given up and logged", async () => {
+  reset();
+  box.got.length = 0;
+  const r = comment({ commenter: 1, sub: "retry@example.com" });
+  comment({ parent: r, commenter: 2, body: "Reply that cannot be sent" });
+  box.got.fail = true;
+  await cron(w, NORMAL);
+  assert.equal(states(), "queued:1", "after one refusal the row waits");
+  assert.equal(sql("SELECT attempts FROM comment_reply_mail")[0].attempts, 1);
+  await cron(w, NORMAL);
+  await cron(w, NORMAL);
+  assert.equal(states(), "failed:1", "three tries used");
+  assert.match(w.log(), /gave up on notice \d+ after 3 tries/);
+  assert.match(w.log(), /sent=0 skipped=0 failed=1/);
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 0);
+  // One transient error only: the next run mails it.
+  reset();
+  const r2 = comment({ commenter: 1, sub: "retry2@example.com" });
+  comment({ parent: r2, commenter: 2, body: "Second try works" });
+  await cron(w, NORMAL);
+  assert.equal(states(), "queued:1");
+  box.got.fail = false;
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 1);
+  assert.equal(states(), "sent:1");
+});
+
+test("one notice an hour per subscription: a busy thread mails once, the other replies are skipped", async () => {
+  reset();
+  box.got.length = 0;
+  const r = comment({ commenter: 1, sub: "thread@example.com" });
+  for (let i = 0; i < 5; i++) comment({ parent: r, commenter: 2, name: `T${i}`, body: `Thread reply ${i}` });
+  await cron(w, NORMAL);
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 1, "one mail for five replies");
+  assert.equal(states(), "sent:1 skipped:4");
+});
+
+test("a reply stored approved is mailed once; trash and approve again adds nothing", async () => {
+  reset();
+  box.got.length = 0;
+  const r = comment({ commenter: 1, sub: "again@example.com" });
+  const reply = comment({ parent: r, commenter: 2, body: "Stored approved" });
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 1);
+  const headers = { "content-type": "application/json", origin: w.url, ...owner };
+  for (const status of ["trashed", "approved"]) {
+    const res = await fetch(`${w.url}/api/v1/comments/${reply}/status`, { method: "PUT", headers, body: JSON.stringify({ status }) });
+    assert.ok(res.ok, status);
+  }
+  assert.deepEqual(outbox(), [], "no second row");
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 1, "no second mail");
+});
+
+test("the daily cap: at 100 notices in 24 hours the rows wait and the gate stays idle; they go when the day rolls", async () => {
+  reset();
+  box.got.length = 0;
+  const r = comment({ commenter: 1, sub: "daily@example.com" });
+  const reply = comment({ parent: r, commenter: 2, body: "Over the cap" });
+  const done = Date.now();
+  sql(`WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 100) INSERT INTO comments (id, post_id, author_name, body, status, created_at) SELECT 500000 + i, ${postId}, 'x', 'filler', 'approved', ${done} FROM k`);
+  sql(`INSERT INTO comment_reply_mail (comment_id, created_at, state, attempts, sub_id, done_at) SELECT id, ${done}, 'sent', 1, id, ${done} FROM comments WHERE id > 500000`);
+  const k = gateRuns(w).length + 1;
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 0, "capped");
+  assert.ok(!(await gate(w, k)).why.includes("comments"), "the gate does not wake the job for rows it cannot send");
+  assert.equal(outbox().length, 1);
+  sql(`UPDATE comment_reply_mail SET done_at = ${done - 2 * DAY} WHERE state = 'sent'`);
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 1);
+  sql("DELETE FROM comments WHERE id > 500000");
+});
+
+test("the daily slot (the gate's answer unknown) leaves the job for the next run, once", async () => {
+  reset();
+  box.got.length = 0;
+  const r = comment({ commenter: 1, sub: "slot@example.com" });
+  comment({ parent: r, commenter: 2, body: "Waits for the next run" });
+  await cron(w, DAILY);
+  assert.equal(box.got.length, 0);
+  assert.equal(outbox().length, 1);
+  await cron(w, NORMAL);
+  assert.equal(box.got.length, 1);
   assert.deepEqual(outbox(), []);
 });
 

@@ -307,7 +307,9 @@ async function due(t, env, c) {
       "WHERE status = 'pending' AND confirm_sent_at IS NULL)) " +
       "OR EXISTS (SELECT 1 FROM comment_subscriptions WHERE status = 'pending' AND created_at < ?1 - 604800000) " +
       // Or a reply to a subscribed comment waits in its outbox (mail::reply_job; a trigger fills it only while the switch is on).
-      "OR EXISTS (SELECT 1 FROM comment_reply_mail) " +
+      // Only below the day's cap (comments/reply_mail.rs DAILY_CAP, repeated here: reply_mail_tests.rs holds the two equal), or the rows would wake it for nothing.
+      "OR (EXISTS (SELECT 1 FROM comment_reply_mail INDEXED BY comment_reply_mail_queued WHERE state = 'queued') " +
+      "AND (SELECT count(*) FROM comment_reply_mail INDEXED BY comment_reply_mail_sent WHERE state = 'sent' AND done_at > ?1 - 86400000) < 100) " +
       // Or the outbox of comment events has a row (webhooks::events_job; a trigger fills it only while a webhook listens).
       "OR EXISTS (SELECT 1 FROM comment_events) n, (SELECT value_json FROM settings WHERE key = 'this_year') y, " +
       // An automatic package update is switched on (package_updates::auto; its slot is minutes 200-209).

@@ -19,8 +19,12 @@ fn on() -> Connection {
 }
 
 fn queued(c: &Connection) -> i64 {
-    c.query_row("SELECT count(*) FROM comment_reply_mail", [], |r| r.get(0))
-        .unwrap()
+    c.query_row(
+        "SELECT count(*) FROM comment_reply_mail WHERE state = 'queued'",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
 }
 
 fn reply(c: &Connection, id: i64, status: &str, parent: i64, commenter: Option<i64>) {
@@ -75,8 +79,8 @@ fn the_first_approval_queues_a_reply_and_a_later_one_does_not() {
     )
     .unwrap();
     assert_eq!(queued(&c), 1);
-    c.execute("DELETE FROM comment_reply_mail", []).unwrap();
-    // As the app writes it: the first approval sets `edit_locked`, so spam -> approved is silent.
+    mark_all_sent(&c);
+    // The outbox remembers the notice, so spam -> approved is silent.
     c.execute("UPDATE comments SET status = 'spam' WHERE id = 6000", [])
         .unwrap();
     c.execute(
@@ -87,9 +91,41 @@ fn the_first_approval_queues_a_reply_and_a_later_one_does_not() {
     assert_eq!(queued(&c), 0);
 }
 
+/// A reply stored already approved (a trusted browser, the owner) never sets `edit_locked`, so
+/// the notice must be remembered by the outbox itself: trash and approve again queues nothing.
+#[test]
+fn a_reply_stored_approved_is_not_announced_again_after_trash_and_approve() {
+    let c = on();
+    reply(&c, 6000, "approved", 5000, None);
+    assert_eq!(queued(&c), 1);
+    mark_all_sent(&c); // the job mailed it
+    c.execute("UPDATE comments SET status = 'trashed' WHERE id = 6000", [])
+        .unwrap();
+    c.execute(
+        "UPDATE comments SET status = 'approved' WHERE id = 6000",
+        [],
+    )
+    .unwrap();
+    assert_eq!(queued(&c), 0, "no second notice");
+    assert_eq!(total(&c), 1);
+}
+
+fn total(c: &Connection) -> i64 {
+    c.query_row("SELECT count(*) FROM comment_reply_mail", [], |r| r.get(0))
+        .unwrap()
+}
+
+fn mark_all_sent(c: &Connection) {
+    c.execute(
+        "UPDATE comment_reply_mail SET state = 'sent', done_at = 1",
+        [],
+    )
+    .unwrap();
+}
+
 fn rows(c: &Connection) -> Vec<(i64, Option<String>)> {
     let mut st = c.prepare(ROWS_SQL).unwrap();
-    st.query_map([3], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(8)?)))
+    st.query_map([3, 0], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(10)?)))
         .unwrap()
         .map(Result::unwrap)
         .collect()
@@ -152,4 +188,51 @@ fn the_reads_seek_by_key() {
             );
         }
     }
+}
+
+/// A refused send goes back to the queue until it has used its claims, then it is `failed`.
+#[test]
+fn a_refused_send_is_tried_again_and_then_given_up() {
+    use super::reply_mail::{CLAIM_SQL, MAX_ATTEMPTS, RETRY_SQL};
+    let c = on();
+    reply(&c, 6000, "approved", 5000, None);
+    for n in 1..=MAX_ATTEMPTS {
+        assert_eq!(queued(&c), 1, "claim {n}: still queued");
+        assert_eq!(c.execute(CLAIM_SQL, params![1, 10, 1]).unwrap(), 1);
+        assert_eq!(queued(&c), 0, "claimed: nobody else takes it");
+        assert_eq!(c.execute(CLAIM_SQL, params![1, 10, 1]).unwrap(), 0);
+        c.execute(RETRY_SQL, params![1, MAX_ATTEMPTS]).unwrap();
+    }
+    let state: String = c
+        .query_row("SELECT state FROM comment_reply_mail", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(state, "failed");
+}
+
+/// A subscription that got a notice within the hour shows as `recent`; the cap counts the day.
+#[test]
+fn a_notice_within_the_hour_marks_the_subscription_recent() {
+    let c = on();
+    reply(&c, 6000, "approved", 5000, None);
+    reply(&c, 6001, "approved", 5000, None);
+    c.execute(
+        "UPDATE comment_reply_mail SET state = 'sent', done_at = 100, sub_id = 1 WHERE id = 1",
+        [],
+    )
+    .unwrap();
+    let recent = |since: i64| -> bool {
+        let mut st = c.prepare(ROWS_SQL).unwrap();
+        st.query_row([3, since], |r| r.get::<_, bool>(2)).unwrap()
+    };
+    assert!(recent(50), "sent at 100, window since 50");
+    assert!(!recent(150), "sent before the window");
+    let today: i64 = c.query_row(STATE_SQL, [50], |r| r.get(7)).unwrap();
+    assert_eq!(today, 1);
+}
+
+/// The cron gate (`entry.mjs`) repeats the day's cap; the two must agree.
+#[test]
+fn the_gate_repeats_the_daily_cap() {
+    let js = include_str!("../../js/entry.mjs");
+    assert!(js.contains(&format!("86400000) < {}", super::reply_mail::DAILY_CAP)));
 }

@@ -4344,8 +4344,8 @@
     },
     {
       "expect": {
-        "count": 3,
-        "sha256": "15ec9588660a5565d75d56e96755014fd2f98c4256ec85a589ad0f05f16b2dc5"
+        "count": 6,
+        "sha256": "30cf2d2318e91bd40b69f40269396e170fdf62031218a8bbb1735a28434c25ed"
       },
       "input": {
         "migration": "0048_comment_reply_mail.sql"

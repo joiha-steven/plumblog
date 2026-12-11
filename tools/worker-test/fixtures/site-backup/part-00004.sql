@@ -59,6 +59,7 @@ DELETE FROM "comments" WHERE "commenter_id" IS NOT NULL AND "commenter_id" NOT I
 DELETE FROM "comments" WHERE "parent_id" IS NOT NULL AND "parent_id" NOT IN (SELECT "id" FROM "comments");
 DELETE FROM "comments" WHERE "post_id" IS NOT NULL AND "post_id" NOT IN (SELECT "id" FROM "posts");
 DELETE FROM "comment_subscriptions" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
+DELETE FROM "comment_reply_mail" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
 CREATE INDEX sessions_user ON sessions (user_id);
 CREATE INDEX sessions_expiry ON sessions (expires_at);
 CREATE INDEX passkeys_user ON passkeys (user_id);
@@ -150,6 +151,9 @@ CREATE INDEX comment_subscriptions_sent_email
   ON comment_subscriptions (email, confirm_sent_at)
   WHERE confirm_sent_at IS NOT NULL;
 CREATE INDEX comment_subscriptions_email ON comment_subscriptions (email);
+CREATE INDEX comment_reply_mail_queued ON comment_reply_mail (id) WHERE state = 'queued';
+CREATE INDEX comment_reply_mail_sent ON comment_reply_mail (done_at) WHERE state = 'sent';
+CREATE INDEX comment_reply_mail_sub ON comment_reply_mail (sub_id, done_at) WHERE state = 'sent';
 CREATE VIEW listing_langs (v) AS
   SELECT CASE WHEN typeof(x) = 'text' AND x NOT GLOB '*[^a-z0-9-]*' AND x NOT GLOB '*--*'
       AND x NOT GLOB '-*' AND x NOT GLOB '*-'
@@ -1408,17 +1412,16 @@ CREATE TRIGGER comment_reply_mail_insert AFTER INSERT ON comments
     AND EXISTS (SELECT 1 FROM comment_subscriptions s
       WHERE s.comment_id = COALESCE(NEW.reply_to_id, NEW.parent_id) AND s.status = 'active')
 BEGIN
-  INSERT INTO comment_reply_mail (comment_id, created_at)
+  INSERT OR IGNORE INTO comment_reply_mail (comment_id, created_at)
     VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 END;
 CREATE TRIGGER comment_reply_mail_update AFTER UPDATE OF status ON comments
   WHEN NEW.status = 'approved' AND OLD.status IS NOT 'approved' AND NEW.parent_id IS NOT NULL
-    AND OLD.edit_locked = 0
     AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_replies' AND value_json = 'true')
     AND EXISTS (SELECT 1 FROM comment_subscriptions s
       WHERE s.comment_id = COALESCE(NEW.reply_to_id, NEW.parent_id) AND s.status = 'active')
 BEGIN
-  INSERT INTO comment_reply_mail (comment_id, created_at)
+  INSERT OR IGNORE INTO comment_reply_mail (comment_id, created_at)
     VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 END;
 -- sequence "d1_migrations" 46
