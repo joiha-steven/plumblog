@@ -1,7 +1,8 @@
 //! `POST /api/v1/packages/update`: installs the update the daily check found for a package
-//! (decision 2026-12-10-package-update-install). The body names only the package (`kind`, `id`,
-//! `accept_unsigned`): the zip's address, SHA-256 and size come from the check's cache, and the
-//! zip goes through the same path as an uploaded one (`zip_open`: offer, signature and key pin;
+//! (decisions 2026-12-10-package-update-install, 2026-12-10-plugin-updates). The body names only
+//! the package (`kind`, `id`, `accept_unsigned`, `accept_hosts`): the zip's address, SHA-256 and
+//! size come from the check's cache, and the zip goes through the same path as an uploaded one
+//! (`zip_open`: offer, signature, key pin and, for a plugin, the hosts it adds;
 //! [`super::packages::checked`]: the load; `zip_post`: the row), so nothing is written before
 //! every check passes. Its body is streamed from the publisher to the packages module unread
 //! by the wasm. The installed version then replaces the one it updates (`update_finish`), which
@@ -12,7 +13,7 @@ use plumblog_model::package::Version;
 use plumblog_model::package_index::{Offer, RawOffer, check};
 use plumblog_model::package_store::{MAX_FILE_BYTES, PackageKind};
 use plumblog_model::{Error, ErrorCode, Permission, Result};
-use plumblog_render::THEME_API;
+use plumblog_render::MAX_HOSTS;
 use plumblog_store::{SettingsStore, anonymity};
 use worker::js_sys::{Object, Uint8Array};
 use worker::wasm_bindgen::JsValue;
@@ -50,7 +51,7 @@ fn number(out: &JsValue, name: &str) -> Option<f64> {
 
 /// The version an update replaces, from the id's rows as the daily check picks it: the active
 /// version, else the newest installed one.
-fn in_place(id: &str, rows: &JsValue) -> Option<String> {
+fn in_place(kind: PackageKind, id: &str, rows: &JsValue) -> Option<String> {
     let rows: Vec<ThemeRow> = worker::js_sys::Array::from(rows)
         .iter()
         .filter_map(|r| {
@@ -62,13 +63,22 @@ fn in_place(id: &str, rows: &JsValue) -> Option<String> {
             ))
         })
         .collect();
-    plan::heads(&rows).into_iter().next().map(|h| h.version)
+    plan::heads(kind, &rows)
+        .into_iter()
+        .next()
+        .map(|h| h.version)
 }
 
 /// The cached offer, held to the rules the daily check applied: found for the version in place
 /// (`now`), strictly newer than it (a stale cache can never downgrade), at an address
-/// `check_update_url` accepts, with a sha256 and a size under the cap.
-fn offer_for(id: &str, from: &str, now: Option<&str>, raw: &RawOffer) -> Result<Offer> {
+/// `check_update_url` accepts, with a sha256 and a size under the cap, for `kind`'s api.
+fn offer_for(
+    kind: PackageKind,
+    id: &str,
+    from: &str,
+    now: Option<&str>,
+    raw: &RawOffer,
+) -> Result<Offer> {
     if now != Some(from) {
         return Err(no_update(format!(
             "{id}: the update was found for {from}, and {} is in place now; nothing changed",
@@ -76,14 +86,14 @@ fn offer_for(id: &str, from: &str, now: Option<&str>, raw: &RawOffer) -> Result<
         )));
     }
     let active = Version::parse(from).map_err(|_| no_update(format!("{id}@{from}: not semver")))?;
-    check(raw, &active, THEME_API)
+    check(raw, &active, plan::api(kind))
         .map_err(|why| no_update(format!("{id}: the cached offer fails `{}`", why.code())))
 }
 
 /// The module's plan for `id`, checked by [`offer_for`].
-fn plan_of(id: &str, out: &JsValue) -> Result<Plan> {
+fn plan_of(kind: PackageKind, id: &str, out: &JsValue) -> Result<Plan> {
     let from = text(out, "from").unwrap_or_default();
-    let now = in_place(id, &lazy_js::field(out, "rows"));
+    let now = in_place(kind, id, &lazy_js::field(out, "rows"));
     let u = lazy_js::field(out, "update");
     let size = number(&u, "size").filter(|n| n.fract() == 0.0 && *n > 0.0);
     let raw = RawOffer {
@@ -98,12 +108,12 @@ fn plan_of(id: &str, out: &JsValue) -> Result<Plan> {
         size: size.map_or(0, |n| n as u64),
         // The api range and `min_from` were held to this core when the offer was cached; the
         // cache does not keep them.
-        api_min: THEME_API,
-        api_max: THEME_API,
+        api_min: plan::api(kind),
+        api_max: plan::api(kind),
         min_from: None,
         changelog: String::new(),
     };
-    let offer = offer_for(id, &from, now.as_deref(), &raw)?;
+    let offer = offer_for(kind, id, &from, now.as_deref(), &raw)?;
     Ok(Plan {
         from,
         offer,
@@ -162,6 +172,30 @@ fn same_package(document: &str, id: &str, version: &str) -> Result<()> {
     Ok(())
 }
 
+/// `accept_hosts`: absent (null), or a list of at most [`MAX_HOSTS`] hostnames the owner said
+/// yes to after a `package.hosts_added`; anything else is refused before any work.
+fn accepted_hosts(input: &Input) -> Result<JsValue> {
+    if !input.has("accept_hosts") {
+        return Ok(JsValue::NULL);
+    }
+    let bad = || {
+        Error::new(
+            ErrorCode::InvalidInput,
+            format!("accept_hosts: a list of at most {MAX_HOSTS} hostnames"),
+        )
+        .at("accept_hosts")
+    };
+    let hosts = input.strs("accept_hosts").ok_or_else(bad)?;
+    if hosts.len() > MAX_HOSTS || hosts.iter().any(|h| h.is_empty() || h.len() > 253) {
+        return Err(bad());
+    }
+    Ok(hosts
+        .iter()
+        .map(|h| JsValue::from_str(h))
+        .collect::<worker::js_sys::Array>()
+        .into())
+}
+
 fn call(route: &str, json: &Object) -> Object {
     let o = Object::new();
     set(&o, "route", &route.into());
@@ -175,8 +209,8 @@ fn call(route: &str, json: &Object) -> Object {
 /// # Errors
 /// `package.no_update`, `package.update_unsigned`, `package.download_failed` (with `reason`),
 /// `package.invalid` (with `reason`: `size`, `hash`, `id`, `version`, or a zip rule),
-/// `package.key_changed`, `auth.forbidden` for a plugin without `plugin.manage`, or what the
-/// module and the install answer.
+/// `package.key_changed`, `package.hosts_added` (with `hosts`), `auth.forbidden` for a plugin
+/// without `plugin.manage`, or what the module and the install answer.
 pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let kind = input
         .str("kind")
@@ -184,11 +218,8 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         .ok_or_else(|| Error::new(ErrorCode::InvalidInput, "kind: theme or plugin").at("kind"))?;
     if kind == PackageKind::Plugin {
         p.require(Permission::ManagePlugins)?;
-        // The daily check caches themes only. When plugins join it, an update that declares more
-        // hosts than the active version must ask the owner first (issue #456 item 4); until then
-        // nothing here may switch a plugin on by itself.
-        return Err(no_update("plugin updates are not checked yet"));
     }
+    let accept_hosts = accepted_hosts(input)?;
     // The zip is fetched from the publisher's own host: that call would tell it this site exists,
     // which anonymity mode never allows (the daily check is off then too).
     let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;
@@ -206,7 +237,7 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if lazy_js::field(&out, "error").is_string() {
         return lazy_js::answer(ctx, p, &out, 200, &[]).await;
     }
-    let plan = plan_of(id, &out)?;
+    let plan = plan_of(kind, id, &out)?;
     if !plan.pinned && input.bool("accept_unsigned") != Some(true) {
         return Err(Error::new(
             ErrorCode::PackageUpdateUnsigned,
@@ -247,6 +278,10 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         reason = "at most 25 MiB, exact in an f64"
     )]
     set(&expect, "size", &(plan.offer.size as f64).into());
+    // The module compares a plugin's declared hosts with those of `from` (the version replaced)
+    // before it stores a file: added hosts need exactly this yes.
+    set(&expect, "from", &plan.from.as_str().into());
+    set(&expect, "accept_hosts", &accept_hosts);
     let json = Object::new();
     set(&json, "expect", &expect);
     let out = module(ctx, &call("zip_open", &json), Some(stream)).await?;
@@ -294,23 +329,49 @@ mod tests {
         assert!(same_package("[]", "a/b", "2.0.0").is_err());
     }
 
-    fn raw(version: &str, url: &str) -> RawOffer {
+    const THEME: PackageKind = PackageKind::Theme;
+
+    fn raw_for(kind: PackageKind, version: &str, url: &str) -> RawOffer {
         RawOffer {
             version: version.to_owned(),
             url: url.to_owned(),
             sha256: "a".repeat(64),
             size: 10,
-            api_min: THEME_API,
-            api_max: THEME_API,
+            api_min: plan::api(kind),
+            api_max: plan::api(kind),
             min_from: None,
             changelog: String::new(),
         }
     }
 
+    fn raw(version: &str, url: &str) -> RawOffer {
+        raw_for(THEME, version, url)
+    }
+
+    #[test]
+    fn a_plugin_offer_is_held_to_the_plugin_api_not_the_theme_api() {
+        use plumblog_render::{API, THEME_API};
+        let url = "https://a.example/b-2.0.0.zip";
+        let plugin = PackageKind::Plugin;
+        let ok = offer_for(
+            plugin,
+            "a/b",
+            "1.0.0",
+            Some("1.0.0"),
+            &raw_for(plugin, "2.0.0", url),
+        );
+        assert_eq!(ok.unwrap().version_text, "2.0.0");
+        // The constants differ, so an offer for the theme api only never passes as a plugin's.
+        assert_ne!(API, THEME_API);
+        let theme_only = raw_for(THEME, "2.0.0", url);
+        let e = offer_for(plugin, "a/b", "1.0.0", Some("1.0.0"), &theme_only).unwrap_err();
+        assert_eq!(e.code, ErrorCode::PackageNoUpdate);
+    }
+
     #[test]
     fn only_a_strictly_newer_offer_for_the_version_in_place_is_taken() {
         let url = "https://a.example/b-2.0.0.zip";
-        let ok = offer_for("a/b", "1.0.0", Some("1.0.0"), &raw("2.0.0", url)).unwrap();
+        let ok = offer_for(THEME, "a/b", "1.0.0", Some("1.0.0"), &raw("2.0.0", url)).unwrap();
         assert_eq!(ok.version_text, "2.0.0");
         for (from, now, version) in [
             // The cache was written for 1.0.0, and 1.5.0 is in place now.
@@ -321,7 +382,7 @@ mod tests {
             ("2.0.0", Some("2.0.0"), "2.0.0"),
             ("1.0.0", Some("1.0.0"), "2.0.0-beta.1"),
         ] {
-            let e = offer_for("a/b", from, now, &raw(version, url)).unwrap_err();
+            let e = offer_for(THEME, "a/b", from, now, &raw(version, url)).unwrap_err();
             assert_eq!(
                 e.code,
                 ErrorCode::PackageNoUpdate,
@@ -329,7 +390,8 @@ mod tests {
             );
         }
         for bad in ["https://127.0.0.1/z.zip", "http://a.example/z.zip"] {
-            let e = offer_for("a/b", "1.0.0", Some("1.0.0"), &raw("2.0.0", bad)).unwrap_err();
+            let e =
+                offer_for(THEME, "a/b", "1.0.0", Some("1.0.0"), &raw("2.0.0", bad)).unwrap_err();
             assert_eq!(e.code, ErrorCode::PackageNoUpdate, "{bad}");
         }
     }

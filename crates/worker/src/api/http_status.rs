@@ -66,7 +66,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PackageKeyChanged
         | ErrorCode::PackageInUse
         | ErrorCode::PackageNoUpdate
-        | ErrorCode::PackageUpdateUnsigned => 409,
+        | ErrorCode::PackageUpdateUnsigned
+        | ErrorCode::PackageHostsAdded => 409,
         ErrorCode::InviteInvalid | ErrorCode::MediaCleanUpdateBlog => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,

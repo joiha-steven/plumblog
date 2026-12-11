@@ -76,7 +76,9 @@ pub(super) const PACKAGE_ZIP_INSTALL_ROUTE: Route = Route {
 /// fetched; the zip must match the offer's sha256 and size, keep the id, and be signed by the
 /// pinned key when there is one (409 `package.key_changed`). 409 `package.no_update` when there
 /// is no update for the version now in place; 409 `package.update_unsigned` for a package with
-/// no pinned key until `accept_unsigned: true` is sent. A plugin also needs `plugin.manage`.
+/// no pinned key until `accept_unsigned: true` is sent. A plugin also needs `plugin.manage`, and
+/// a plugin update that declares outside hosts the replaced version did not is 409
+/// `package.hosts_added` (`extra.hosts`, sorted) until `accept_hosts` names exactly those.
 /// Session only: an owner's call in the admin.
 pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
     session_only: true,
@@ -89,6 +91,7 @@ pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
             req("kind", Type::Str),
             req("id", Type::Str),
             opt("accept_unsigned", Type::Bool),
+            opt("accept_hosts", Type::Json),
         ],
         200,
         "package_list",

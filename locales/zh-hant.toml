@@ -2199,6 +2199,9 @@ update_err_hash = "下載的檔案與作者發布的不一致，所以已被拒�
 update_err_size = "下載的檔案大小與作者發布的不一致，所以已被拒絕。沒有任何變更。"
 update_err_invalid = "這個更新不是本部落格能安裝的套件，所以已被拒絕。沒有任何變更。"
 update_err_download = "無法從作者的網站下載更新。請稍後再試。沒有任何變更。"
+update_hosts_q = "允許 {id} {version} 連線到新的網站嗎？"
+update_hosts_hint = "這個更新會連線到你現在的版本沒有用到的外部網站。啟用後，部落格頁面會從這些網站載入內容並傳送資料給它們，你登入時也一樣。只有信任它們時才更新。"
+update_hosts_yes = "允許並更新"
 
 [admin.status]
 draft = "草稿"
@@ -3239,6 +3242,7 @@ package_in_use = "未移除佈景主題或外掛程式的這個版本：它正�
 package_no_update = "更新被拒絕：目前版本沒有可用的更新"
 package_update_unsigned = "更新在等待站長確認：這個套件沒有簽署"
 package_download_failed = "更新被拒絕：無法下載它的檔案"
+package_hosts_added = "一個外掛程式更新在等待部落格主人同意：它會連線到新的外部網站"
 settings_languages_over_budget = "網站語言的變更被拒絕：這會超出某個權杖或帳號的每日寫入上限"
 settings_languages_over_d1 = "網站語言的變更被拒絕：這會超出免費方案每日的資料庫寫入次數"
 settings_languages_over_save = "網站語言的變更被拒絕：重建時，單次儲存會讀取或寫入過多資料庫列"

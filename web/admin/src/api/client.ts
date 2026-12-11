@@ -59,6 +59,8 @@ export interface ApiError {
   served_by?: string;
   /** Which rule a refused package broke (400 `package.invalid`: `hash`, `size`, a zip rule) or why a download failed. */
   reason?: string;
+  /** 409 `package.hosts_added`: the outside hosts a plugin update adds, as sent (packages/update.ts checks them). */
+  hosts?: unknown[];
 }
 type Extra = Omit<ApiError, "code" | "status">;
 
@@ -264,11 +266,11 @@ export function extraOf(err: unknown, retryAfter: string | null | undefined): Ex
   const extra: Extra = {};
   if (typeof e["field"] === "string") extra.field = e["field"];
   if (typeof e["reason"] === "string") extra.reason = e["reason"];
+  // Every number the answer carries: `version`, and the daily cap's `limit_bytes`, `left_bytes`, `resets_at`. Lists are
+  // passed as sent: only the chunk that reads one (Settings: `clashes`, `clash_posts`; packages: `hosts`) checks its shape
+  // there (the shell stays small); `posts` is checked below.
+  for (const [k, v] of Object.entries(e)) if ((typeof v === "number" && k !== "retry_after") || Array.isArray(v)) (extra as Record<string, unknown>)[k] = v;
   if (Array.isArray(e["posts"])) extra.posts = e["posts"].filter((p): p is number => typeof p === "number");
-  // Passed as sent: only the Settings chunk reads them, and checks their shape there (the shell stays small).
-  for (const k of ["clashes", "clash_posts"] as const) if (Array.isArray(e[k])) (extra as Record<string, unknown>)[k] = e[k];
-  // Every number the answer carries: `version`, and the daily cap's `limit_bytes`, `left_bytes`, `resets_at`.
-  for (const [k, v] of Object.entries(e)) if (typeof v === "number" && k !== "retry_after") (extra as Record<string, number>)[k] = v;
   if (retryAfter) extra.retry_after = retryAfter;
   return extra;
 }

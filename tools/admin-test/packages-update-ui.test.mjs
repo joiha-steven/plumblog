@@ -1,6 +1,6 @@
 // Update to X on an uploaded package's row (web/admin/src/packages/update.ts) in happy-dom against a fake Api: the button
 // only when the list found an update, the question with the changelog as plain text, the unsigned path, the refusals in
-// plain words, nothing sent offline, and one request however many clicks.
+// plain words, nothing sent offline, and one request however many clicks; a plugin's update and its added-hosts question.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -59,7 +59,7 @@ const UPDATE = "POST /api/v1/packages/update";
 const no = (code, status, extra = {}) => ({ ok: false, error: { code, status, ...extra } });
 
 /** Mounts the panel over `rows`; `answers[UPDATE]` is a list of answers given in turn (a function: called, to hold one). */
-async function mount(rows = ROWS, answers = [], { offline = false } = {}) {
+async function mount(rows = ROWS, answers = [], { offline = false, kind = "theme" } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.closePop(false);
   document.body.replaceChildren();
@@ -76,7 +76,7 @@ async function mount(rows = ROWS, answers = [], { offline = false } = {}) {
   };
   const box = document.createElement("div");
   document.body.append(box);
-  m.mountPackages(box, api, { kind: "theme", offline: () => offline, changed: () => changed.n++ });
+  m.mountPackages(box, api, { kind, offline: () => offline, changed: () => changed.n++ });
   await settle();
   return { box, calls, changed, sent: () => calls.filter((c) => `${c[0]} ${c[1]}` === UPDATE) };
 }
@@ -167,6 +167,73 @@ test("refusals are said in plain words, in the question", async () => {
     assert.match(alertText(box), want, answer.error.code);
     assert.equal(confirmBtn(box, "Update").disabled, false, "the question can be tried again");
   }
+});
+
+// A plugin's row in the Plugins block (`kind: "plugin"`): the same Update to X, and the hosts question.
+const plug = (version, status, hosts, update) => ({ ...row("acme/lightbox", version, status, true, update), kind: "plugin", hosts });
+const PLUGIN_ROWS = [plug("1.1.0", "active", ["cdn.acme.example"], { version: "1.2.0", size: 48_000, changelog: "Swipe." }), plug("1.0.0", "previous", [])];
+const PLUGIN_AFTER = [plug("1.2.0", "active", ["cdn.acme.example", "t.example.org"]), plug("1.1.0", "previous", ["cdn.acme.example"]), plug("1.0.0", "installed", [])];
+const ADDED = ["fonts.example.com", "t.example.org"];
+const mountPlugins = async (answers) => {
+  const r = await mount(PLUGIN_ROWS, answers, { kind: "plugin" });
+  button(r.box, "Update to 1.2.0").click();
+  await settle();
+  return r;
+};
+
+test("a plugin row offers Update to X, and Update sends kind plugin", async () => {
+  const { box, sent } = await mountPlugins([{ ok: true, value: { packages: structuredClone(PLUGIN_AFTER) } }]);
+  assert.match(box.querySelector(".confirm").textContent, /Update acme\/lightbox to 1\.2\.0\?/);
+  confirmBtn(box, "Update").click();
+  await settle();
+  assert.deepEqual(sent(), [["POST", "/api/v1/packages/update", { kind: "plugin", id: "acme/lightbox" }]]);
+  assert.equal(box.querySelector(".confirm"), null);
+});
+
+test("package.hosts_added: a second question lists the hosts as text; its confirm re-sends with exactly them", async () => {
+  const evil = "<img src=x onerror=window.pwned=2>.example.com";
+  const { box, sent } = await mountPlugins([no("package.hosts_added", 409, { hosts: [...ADDED, evil] }), { ok: true, value: { packages: structuredClone(PLUGIN_AFTER) } }]);
+  confirmBtn(box, "Update").click();
+  await settle();
+  assert.equal(sent().length, 1);
+  const q = box.querySelector(".confirm");
+  assert.match(q.textContent, new RegExp(en["admin.packages.update_hosts_q"].replace("{id}", "acme/lightbox").replace("{version}", "1.2.0").replace("?", "\\?")));
+  assert.match(q.textContent, /talks to outside sites/);
+  assert.deepEqual([...q.querySelectorAll(".pk-hosts li")].map((li) => li.textContent), [...ADDED, evil]);
+  assert.equal(q.querySelector(".pk-hosts img"), null, "a host is text, never markup");
+  assert.equal(window.pwned, undefined);
+  assert.equal(alertText(box), "", "a question, not an error");
+  assert.ok(confirmBtn(box, "Cancel"), "Cancel stays");
+  confirmBtn(box, en["admin.packages.update_hosts_yes"]).click();
+  await settle();
+  assert.deepEqual(sent()[1][2], { kind: "plugin", id: "acme/lightbox", accept_hosts: [...ADDED, evil] });
+  assert.equal(box.querySelector(".confirm"), null, "installed: the question closed");
+});
+
+test("the hosts question's Cancel sends nothing more and installs nothing", async () => {
+  const { box, sent, changed } = await mountPlugins([no("package.hosts_added", 409, { hosts: ADDED })]);
+  confirmBtn(box, "Update").click();
+  await settle();
+  confirmBtn(box, "Cancel").click();
+  await settle();
+  assert.equal(box.querySelector(".confirm"), null, "closed");
+  assert.equal(sent().length, 1, "only the first request");
+  assert.equal(changed.n, 0);
+  assert.ok(button(box, "Update to 1.2.0"), "the offer is still there");
+});
+
+test("hosts that changed meanwhile are asked again, never sent unseen; unsigned keeps accept_unsigned", async () => {
+  const rows = [{ ...PLUGIN_ROWS[0], signed: false }, PLUGIN_ROWS[1]];
+  const { box, sent } = await mount(rows, [no("package.hosts_added", 409, { hosts: ADDED }), no("package.hosts_added", 409, { hosts: ["z.example.net"] })], { kind: "plugin" });
+  button(box, "Update to 1.2.0").click();
+  await settle();
+  confirmBtn(box, "Update anyway").click();
+  await settle();
+  confirmBtn(box, en["admin.packages.update_hosts_yes"]).click();
+  await settle();
+  assert.deepEqual(sent()[1][2], { kind: "plugin", id: "acme/lightbox", accept_unsigned: true, accept_hosts: ADDED });
+  assert.deepEqual([...box.querySelectorAll(".pk-hosts li")].map((li) => li.textContent), ["z.example.net"]);
+  assert.match(box.querySelector(".confirm").textContent, /isn't signed/, "the unsigned warning stays");
 });
 
 test("offline: nothing is sent", async () => {

@@ -100,6 +100,7 @@ export const ERROR_CODES = [
   "package.no_update",
   "package.update_unsigned",
   "package.download_failed",
+  "package.hosts_added",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
