@@ -5,10 +5,12 @@
 //! like the webhook notice does (`webhooks::notice_job`).
 
 mod replies;
+pub mod reply;
 mod send;
 pub mod subscribe;
 
 pub use replies::replies_word;
+pub use reply::{REPLY_JOB, reply_job};
 pub use subscribe::{SUBSCRIBE_JOB, subscribe_job};
 
 use plumblog_comments::excerpt;

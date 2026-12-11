@@ -1,0 +1,5 @@
+# why: the reply notice job (outbox read, claim with the hour and daily-cap checks, retries, the mail text) adds wasm, a cron gate check and a guide sentence; sizes measured by CI (run 48810276827, merged with main).
+wasm-gzip 7101
+wasm-raw 24038
+entry 71
+guides-js 35

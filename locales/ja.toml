@@ -64,6 +64,13 @@ confirm = "メールを受け取るには、このリンクを開いてボタン
 ignore = "心当たりがなければ、このメールは無視してください。何も起こらず、この件で再びメールが届くこともありません。"
 stop = "あとで停止したいときはこちら: {url}"
 
+[mail.reply]
+# The notice of a reply to a subscriber's comment (plain-text email). {site} is the site title, {post} the post title, {name} the replier, {url} the reply's page or the unsubscribe link.
+subject = "[{site}] {name}さんが「{post}」であなたに返信しました"
+intro = "{name}さんが {site} の「{post}」にあるあなたのコメントに返信しました:"
+read = "返信を読む: {url}"
+stop = "返信のお知らせを希望されたため、このメールをお送りしています。ワンクリックで停止できます: {url}"
+
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "返信メールの確認"

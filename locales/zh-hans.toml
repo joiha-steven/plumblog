@@ -64,6 +64,13 @@ confirm = "如果想收到这些邮件，请打开下面的链接并点击按钮
 ignore = "如果不是你本人，请忽略这封邮件。什么都不会发生，我们也不会再为此联系你。"
 stop = "以后改主意了？在这里退订：{url}"
 
+[mail.reply]
+# The notice of a reply to a subscriber's comment (plain-text email). {site} is the site title, {post} the post title, {name} the replier, {url} the reply's page or the unsubscribe link.
+subject = "[{site}] {name} 在《{post}》回复了你"
+intro = "{name} 回复了你在 {site}《{post}》下的评论："
+read = "查看回复：{url}"
+stop = "你收到这封邮件，是因为你要求接收回复通知。点击一下即可退订：{url}"
+
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "确认回复邮件"
