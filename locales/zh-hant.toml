@@ -806,6 +806,10 @@ about = "文章工具"
 rerender_about = "在更新改變文章的呈現方式後，以這個發行版的算繪器從 Markdown 重新算繪每篇文章。只會寫入頁面有變動的文章；編輯日期、歷史紀錄、訂閱來源和 Webhook 都維持原狀。可以隨時中止，之後再執行也沒問題"
 dry_run_help = "只計算會變動的文章數，不寫入任何內容"
 
+[cli.rerender_hint]
+stale = "檢查的 {read} 篇已儲存文章中，有 {count} 篇在這個版本下會顯示得不一樣。執行 `blog posts rerender` 即可更新，不會更動編輯日期。"
+check_failed = "無法檢查已儲存的文章是否需要更新：{detail}。升級後請執行 `blog posts rerender --dry-run` 查看。"
+
 [cli.posts_rerender]
 batch = "已讀取 {read} 篇文章，這一批會更新 {changed} 篇。"
 dry_run = "試執行：{read} 篇文章中有 {count} 篇會變動。沒有寫入任何內容。"
@@ -907,6 +911,7 @@ from_help = "讀取媒體的備份資料夾，搭配 --media 使用（預設為�
 from_value = "DIR"
 from_site_backup_help = "從媒體儲存貯體中每週備份外掛的副本還原，而不是從檔案還原：最新一次完成的執行，或指定的執行（YYYYMMDDTHHMMSSZ）。會先驗證並儲存到 backups/"
 from_site_backup_value = "RUN"
+media_flags_unused = "--media 不使用 --bundle 和 --build：放回媒體檔案不會執行遷移，所以沒有要讀取的安裝包。略過它們並繼續。"
 media_start = "正在對照資料庫，檢查 {dir}/media/ 中的媒體"
 media_plan = "媒體計畫：備份中有 {ready} 個檔案（{bytes} 位元組）且已驗證；備份缺少 {missing} 個；{failed} 個失敗。"
 media_unlisted = "備份中有 {count} 個檔案不在資料庫的清單內；它們不會被處理。"
@@ -934,6 +939,7 @@ plan_replace = "還原會刪除資料庫 {database} 的每個資料表，並改�
 plan_pending = "匯入後會再次執行這些遷移，使資料庫與程式碼一致：{list}"
 plan_no_pending = "匯入後不需要執行任何遷移。"
 other_site_allowed = "警告：{path} 是另一個網站的備份（其網站 ID 為 {theirs}，這個網站為 {ours}）。仍依 --allow-other-site 還原它：它的文章、使用者與設定（包括網站來源）會取代這個網站的內容。"
+other_site_next = "資料庫現在帶著另一個網站的 ID 和網址。要讓這個資料夾和本網站重新一致，請執行 `{command}`，然後重新登入並建立新的 API 權杖。"
 bookmark = "還原前的 Time Travel 書籤：{bookmark}（已存入 site.local.toml）。"
 undo = "若要復原這次還原（7 天內）：`{command}`"
 cancels = "還原會取消目前正在資料庫上執行的查詢，在完成之前，網站可能會回應錯誤。"
@@ -1301,6 +1307,8 @@ host_twice = "主機「{host}」重複列了兩次。"
 hosts_too_many = "capabilities.hosts 列了 {count} 個主機，最多允許 {max} 個。"
 needs_bindings = "它需要 Worker 繫結（{bindings}），也就是需要伺服器端程式碼；請改為內建提供。"
 host_undeclared = "{path}：用到了主機 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
+inline_scripts_undeclared = "{path}：有 {count} 個內嵌腳本；整個套件共有 {total} 個，[capabilities] inline_scripts 中宣告了 {declared} 個。"
+inline_scripts_invalid = "[capabilities] inline_scripts 必須是整數，例如 1。"
 name_bundled = "名稱「{name}」屬於一個內建外掛，請換一個名稱。"
 file_missing = "缺少 {path}。"
 api_malformed = "{file}：api 必須包含 min 和 max，且是從 1 開始的整數；目前是 {got}。"
@@ -1800,6 +1808,10 @@ fix = "請把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 what = "此外掛不能作為套件安裝：它需要 Worker 綁定。"
 fix = "`requires` 代表伺服器程式碼，而套件不會攜帶伺服器程式碼。該外掛仍可隨部落格一起內建發布。"
 
+[cli.finding.package_inline_script]
+what = "{file} 輸出了 {count} 個內嵌腳本；整個套件共輸出 {total} 個，宣告了 {declared} 個。"
+fix = "閱讀頁面會允許套件輸出的每個內嵌腳本，所以請宣告數量：在清單中寫 `[capabilities] inline_scripts = {total}`。或者把程式碼移到 `assets/` 中的檔案，這樣不需要宣告。"
+
 [cli.finding.package]
 id_missing = "缺少 `id`。"
 id_type = "`id` 必須是像 \"jane/spring\" 這樣的文字，但收到的是 {got}。"
@@ -1825,6 +1837,7 @@ update_url_control = "`update_url` 不可包含空格或控制字元：「{got}�
 update_url_fragment = "`update_url` 不可包含 #片段：「{got}」。"
 update_url_length = "`update_url` 超過 512 個字元。"
 host_invalid = "`[capabilities] hosts` 無效：{detail}。"
+inline_scripts_invalid = "`[capabilities] inline_scripts` 必須是從 0 開始的整數，例如 1；目前為 {got}。"
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the

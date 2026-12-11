@@ -412,6 +412,71 @@ fn another_sites_backup_needs_allow_other_site() {
     );
 }
 
+/// A backup made by an older release holds posts stored by its renderer: the restore ends by
+/// naming the command that brings them up to date, and says nothing when they are current.
+#[test]
+fn restore_names_blog_posts_rerender_when_posts_are_stale() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let md = "# Hi\n\n```rust\nfn main() {}\n```\n";
+    let post = |html: &str| {
+        let s = plumblog_markdown::stored::stored(md);
+        fake.exec(
+            DB,
+            &format!(
+                "INSERT OR IGNORE INTO users (id, login, slug, display_name, role, created_at, \
+                 updated_at) VALUES (1, 'u', 'u', 'U', 'owner', 0, 0); \
+                 DELETE FROM posts; INSERT INTO posts (id, kind, translation_group, lang, slug, \
+                 status, author_id, title, markdown, html, toc_json, excerpt, excerpt_auto, \
+                 word_count, reading_minutes, created_at, updated_at, version) VALUES (1, 'post', \
+                 1, 'en', 's1', 'draft', 1, 't', '{}', '{}', '{}', '', 0, {}, {}, 1, 7, 3);",
+                md.replace('\'', "''"),
+                html.replace('\'', "''"),
+                s.toc_json.replace('\'', "''"),
+                s.word_count,
+                s.reading_minutes,
+            ),
+        );
+    };
+    post(&plumblog_markdown::stored::stored(md).html);
+    save_backup(&fake, &dir);
+    let r = restore_with(&fake, &dir, &opts(&bundle, true));
+    ok(&r);
+    assert!(!r.out.contains("rerender"), "{}", r.out);
+
+    post("<p>old</p>");
+    save_backup(&fake, &dir);
+    let r = restore_with(&fake, &dir, &opts(&bundle, true));
+    ok(&r);
+    assert!(r.out.contains("`blog posts rerender`"), "{}", r.out);
+}
+
+/// Restoring another site's backup ends by naming the one command that makes the folder and
+/// the database agree again; a restore of this site's own backup says nothing of the kind.
+#[test]
+fn restoring_another_sites_backup_names_the_setup_change_origin_command() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let ours = setting(&fake, "site_id").unwrap();
+    let text = save_backup(&fake, &dir);
+    let own = restore_with(&fake, &dir, &opts(&bundle, true));
+    ok(&own);
+    assert!(!own.out.contains("--change-origin"), "{}", own.out);
+
+    write_file(
+        &dir,
+        &text.replace(&ours, "\"0123456789abcdef0123456789abcdef\""),
+    );
+    let o = Options {
+        allow_other_site: true,
+        ..opts(&bundle, true)
+    };
+    let r = restore_with(&fake, &dir, &o);
+    ok(&r);
+    assert!(r.out.contains("`blog setup --change-origin`"), "{}", r.out);
+    // After the restore line, so it is the last thing the owner reads.
+    let done = r.out.find("finished").unwrap();
+    assert!(r.out.rfind("--change-origin").unwrap() > done, "{}", r.out);
+}
+
 /// `blog stats connect` with a read token Cloudflare accepts for analytics.
 fn stats_connect(fake: &Fake, dir: &TempDir) -> Ran {
     let read = "tok_READ_drill_0123456789abcdef";

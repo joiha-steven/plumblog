@@ -684,6 +684,7 @@ export interface OptionDeclaration {
   group: string | null;
   icon: string | null;
   token: string | null;
+  was: string[] | null;
   min: number | null;
   max: number | null;
   step: number | null;
@@ -1327,6 +1328,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "group": "string|null",
     "icon": "string|null",
     "token": "string|null",
+    "was": "string[]|null",
     "min": "number|null",
     "max": "number|null",
     "step": "number|null",
