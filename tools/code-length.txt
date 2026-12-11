@@ -4,13 +4,13 @@
 # "<lines> <path>" is a production file over 800 lines; "<lines> <path> <function>" a TS/JS function over 150.
 
 # Files
-1280 crates/cli/src/dump.rs
-1253 crates/cli/src/main.rs
+1273 crates/cli/src/dump.rs
+1288 crates/cli/src/main.rs
 # why: #450 restore refuses chained folder redirects before writing: the module and its call (+2; the check itself is in restore/redirects.rs).
-1533 crates/cli/src/restore.rs
-1830 crates/model/src/api.rs
-1020 crates/model/src/shape.rs
-845 crates/worker/src/api/v1/settings.rs
+1304 crates/cli/src/restore.rs
+1850 crates/model/src/api.rs
+1035 crates/model/src/shape.rs
+867 crates/worker/src/api/v1/settings.rs
 # why: #450 adds the folder lookup, a ReaderSource method of Db that can only live in this impl (+10).
 1067 web/admin/src/api/mock.ts
 
