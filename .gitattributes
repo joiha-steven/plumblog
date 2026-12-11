@@ -9,3 +9,4 @@ plugins/** text=auto eol=lf
 locales/** text eol=lf
 guides/** text eol=lf
 migrations/** text eol=lf
+tools/worker-test/fixtures/** text eol=lf
