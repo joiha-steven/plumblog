@@ -207,7 +207,12 @@ async fn comment_jobs(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
     let mailed = crate::mail::mail_job(env, store, scope).await;
     crate::subrequests::lap(MAIL_JOB, mailed);
     used += mailed;
-    let confirmed = crate::mail::subscribe_job(env, store, scope).await;
+    // Only on the gate's "yes" (`gate_says_yes`): they have no work for a failed or unknown gate.
+    let confirmed = if webhooks::gate_says_yes() {
+        crate::mail::subscribe_job(env, store, scope).await
+    } else {
+        0
+    };
     crate::subrequests::lap(SUBSCRIBE_JOB, confirmed);
     used += confirmed;
     // Comment events (approved, replied) from the outbox a trigger fills; same gate flag.

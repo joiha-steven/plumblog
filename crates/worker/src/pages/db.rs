@@ -33,31 +33,36 @@ pub trait ExtSource {
 pub struct Db<'a, S>(pub &'a S);
 
 impl<S: SettingsStore> Db<'_, S> {
-    /// The Turnstile site key when it and the site origin are both set, else empty (no widget).
-    async fn turnstile_key(&self) -> Result<String, String> {
-        let get = |k: &'static str| async move {
-            Ok::<_, String>(
-                self.0
-                    .get_setting(k)
-                    .await
-                    .map_err(err)?
-                    .and_then(|v| json_string(&v))
-                    .filter(|v| !v.is_empty()),
-            )
+    /// The comment form's settings, in one query: the Turnstile site key when it and the site
+    /// origin are both set (else empty: no widget), and whether readers may subscribe to replies
+    /// (docs/architecture/mail.md): the switch on, anonymity off, the paid plan and a sender
+    /// address. The Email binding is checked when a reader subscribes and by the job, not here (it
+    /// is no setting, so no page would follow it). One query, so a page render (and the
+    /// pre-render's per-post budget) pays one call, not one per setting.
+    async fn form_settings(&self) -> Result<(String, bool), String> {
+        let keys = [
+            TURNSTILE_SITE_KEY,
+            ORIGIN_KEY,
+            GATE_KEYS[0],
+            GATE_KEYS[1],
+            GATE_KEYS[2],
+            GATE_KEYS[3],
+        ];
+        let v = self.0.get_settings(&keys).await.map_err(err)?;
+        let text = |i: usize| {
+            v.get(i)
+                .cloned()
+                .flatten()
+                .and_then(|j| json_string(&j))
+                .filter(|s| !s.is_empty())
         };
-        let key = get(TURNSTILE_SITE_KEY).await?;
-        Ok(match (key, get(ORIGIN_KEY).await?) {
+        let key = match (text(0), text(1)) {
             (Some(key), Some(_)) => key,
             _ => String::new(),
-        })
-    }
-
-    /// Readers may subscribe to replies (docs/architecture/mail.md): the switch on, anonymity
-    /// off, the paid plan and a sender address. 1 query. The Email binding is checked when a
-    /// reader subscribes and by the job, not here (it is no setting, so no page would follow it).
-    async fn subscribe_open(&self) -> Result<bool, String> {
-        let v = self.0.get_settings(&GATE_KEYS).await.map_err(err)?;
-        Ok(crate::mail::replies_word(&RepliesGate::from_values(&v), true) == "on")
+        };
+        let gate = RepliesGate::from_values(&v[2..]);
+        let open = !key.is_empty() && crate::mail::replies_word(&gate, true) == "on";
+        Ok((key, open))
     }
 }
 
@@ -131,12 +136,11 @@ impl<S: SettingsStore + SiteStore + PostStore + CommentStore> ExtSource for Db<'
         // cached pages follow them. A page with a widget but no secret says "unavailable" on
         // send, so the form shows only when the key (and origin) are set. Read only when both
         // switches are on; a read error fails the render, so it is never cached.
-        let turnstile_key = if switched_on {
-            self.turnstile_key().await?
+        let (turnstile_key, subscribe) = if switched_on {
+            self.form_settings().await?
         } else {
-            String::new()
+            (String::new(), false)
         };
-        let subscribe = !turnstile_key.is_empty() && self.subscribe_open().await?;
         Ok(plumblog_comments::view(ViewInput {
             switched_on,
             turnstile_key,
