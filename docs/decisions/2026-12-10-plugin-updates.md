@@ -28,8 +28,8 @@ runs, without the owner's explicit yes to exactly those hosts.
 - **Admin.** Update to X on plugin rows; on `package.hosts_added` the same question turns into
   one that lists the hosts as text and says the plugin will talk to them, with Cancel and a
   confirm that sends the request again with those hosts.
-- **Not covered here.** Switching by hand to an uploaded version that declares more hosts does
-  not ask this question yet; the upload asks its own trust question.
+- **Switching by hand.** Switching to an uploaded version that declares more hosts asks the same
+  question: decision `2026-12-10-plugin-use-hosts`.
 - **Known limits.** The check that the replaced version is still active and the activation that
   follows are two D1 calls: a Stop in a second tab of the same owner within those few
   milliseconds can be undone by the update (hosts stay those the owner saw). The daily check

@@ -1600,6 +1600,8 @@ off = "Đã thôi dùng {id}. Dùng lại bằng `blog plugin use`."
 err_target = "\"{target}\" không phải id@version. Viết như ban/plugin-cua-ban@1.2.0."
 err_not_installed = "Phiên bản plugin này chưa được cài trên blog. Xem `blog plugin installed`."
 err_conflict = "Blog không dùng được plugin này: một plugin đang dùng khác trùng tên, hoặc đã dùng đủ 16 plugin. Thôi dùng một plugin bằng `blog plugin use --off <id>` (xem `blog plugin installed`)."
+accept_hosts_help = "Cho phép những trang bên ngoài mà phiên bản này thêm vào (cách nhau bằng dấu phẩy, đúng như trang đã liệt kê)"
+err_hosts = "{target} kết nối tới những trang bên ngoài mà phiên bản bạn đang dùng không kết nối: {hosts}. Chưa có gì được chuyển. Nếu bạn tin các trang này, hãy chạy `blog plugin use {target} --accept-hosts {list}`."
 
 [cli.plugin.installed]
 about = "Liệt kê các plugin đã cài trên blog"
@@ -2168,6 +2170,8 @@ update_err_download = "Không tải được bản cập nhật từ trang của
 update_hosts_q = "Cho {id} {version} kết nối tới trang mới?"
 update_hosts_hint = "Bản cập nhật này kết nối tới những trang bên ngoài mà phiên bản bạn đang có không dùng. Khi được dùng, các trang blog của bạn sẽ tải từ đó và gửi dữ liệu tới đó, kể cả lúc bạn đang đăng nhập. Chỉ cập nhật khi bạn tin các trang này."
 update_hosts_yes = "Cho phép và cập nhật"
+use_hosts_hint = "Phiên bản này kết nối tới những trang bên ngoài mà phiên bản bạn đang dùng không kết nối. Khi được dùng, các trang blog của bạn sẽ tải từ đó và gửi dữ liệu tới đó, kể cả lúc bạn đang đăng nhập. Chỉ chuyển khi bạn tin các trang này."
+use_hosts_yes = "Cho phép và dùng"
 [admin.status]
 draft = "Bản nháp"
 scheduled = "Đã hẹn giờ"

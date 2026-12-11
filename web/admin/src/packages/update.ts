@@ -82,11 +82,14 @@ function offerLines(r: UpdateRow, offer: Offer): HTMLElement[] {
   ];
 }
 
-/** The second question's lines: the outside hosts the update adds, one per line, as text (they come from the author's zip). */
-function hostsLines(r: UpdateRow, offer: Offer, hosts: string[]): HTMLElement[] {
+/**
+ * The second question's lines: the outside hosts a version adds, one per line, as text (they come from the author's zip).
+ * Also asked when a plugin version is switched on by hand (index.ts), with its own hint.
+ */
+export function hostsLines(id: string, version: string, hosts: string[], hint = t("admin.packages.update_hosts_hint")): HTMLElement[] {
   return [
-    h("strong", { class: "pk-hosts-q" }, t("admin.packages.update_hosts_q", { id: r.id, version: offer.version })),
-    h("p", { class: "hint" }, t("admin.packages.update_hosts_hint")),
+    h("strong", { class: "pk-hosts-q" }, t("admin.packages.update_hosts_q", { id, version })),
+    h("p", { class: "hint" }, hint),
     h("ul", { class: "pk-hosts" }, ...hosts.map((host) => h("li", {}, host))),
   ];
 }
@@ -138,7 +141,7 @@ export function confirmUpdate<R>(anchor: HTMLElement, r: UpdateRow, offer: Offer
             // The second question: these hosts, then the same request again with exactly them. Asked again if the
             // set changed meanwhile, never sent with hosts the owner was not shown.
             hosts = added;
-            q.replaceChildren(...hostsLines(r, offer, hosts), warn);
+            q.replaceChildren(...hostsLines(r.id, offer.version, hosts), warn);
             go.textContent = t("admin.packages.update_hosts_yes");
             return void (msg.textContent = "");
           }

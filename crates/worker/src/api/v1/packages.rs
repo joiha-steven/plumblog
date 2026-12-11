@@ -98,7 +98,7 @@ async fn hash_matches(ctx: &Ctx, hash: &str, input: &[u8]) -> Result<()> {
 ///
 /// # Errors
 /// The module's refusal as its code (`package.invalid`, `package.incomplete` with `missing`,
-/// `package.in_use`, `store.conflict`, `store.not_found`, `input.invalid`, `store.failed`), an install the theme
+/// `package.in_use`, `package.hosts_added` with `hosts`, `store.conflict`, `store.not_found`, `input.invalid`, `store.failed`), an install the theme
 /// engine refuses, or `internal` when the module cannot be reached.
 pub async fn handle(
     ctx: &Ctx,
@@ -141,6 +141,15 @@ pub async fn handle(
         if let Some(v) = input.json(name).and_then(|j| JSON::parse(&j).ok()) {
             set(&json, name, &v);
         }
+    }
+    // A plugin version switched on by hand may add outside hosts: the owner's yes, checked as the
+    // update route checks it (decision 2026-12-10-plugin-use-hosts).
+    if id == RouteId::PackagePluginActivate {
+        set(
+            &json,
+            "accept_hosts",
+            &super::package_update::accepted_hosts(input)?,
+        );
     }
     let handed = Object::new();
     set(&handed, "route", &route.into());

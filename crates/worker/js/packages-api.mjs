@@ -11,7 +11,7 @@
 import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
-import { checkHosts, checkIdentity, documentHostsIn, expectIn, readCache, readOffer, updatePlan, withUpdates } from "./packages-update.mjs";
+import { addedHosts, checkHosts, checkIdentity, documentHostsIn, expectIn, hostList, readCache, readOffer, requireAccepted, updatePlan, withUpdates } from "./packages-update.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -442,8 +442,31 @@ async function pluginActivate({ json: j }, { DB, MEDIA }) {
     await d1("activate_plugin", () => DB.batch(PLUGIN_OFF.map((sql) => bind(sql, [id]))));
     return { body: await listJson(DB, MEDIA), logs: logged("deactivate", id, "plugin") };
   }
+  const accept = j?.accept_hosts ?? null;
+  if (accept !== null && !hostList(accept)) throw invalid("accept_hosts", "a list of hostnames");
+  // Before any activation statement: a refused switch changes nothing.
+  await checkActivationHosts(DB, MEDIA, id, version, accept);
   const subject = await activatePlugin(DB, id, version);
   return { body: await listJson(DB, MEDIA), logs: logged("activate", subject, "plugin") };
+}
+
+/**
+ * A version switched on by hand never talks to an outside host its baseline did not declare
+ * without `accept` naming exactly those (decision 2026-12-10-plugin-use-hosts, the update path's
+ * rule). Baseline: the id's active version, else the stopped one, else `previous`; none is a
+ * first activation, which the admin's trust question covers. An unreadable baseline counts as
+ * no hosts; an unreadable target cannot be weighed and is refused.
+ */
+async function checkActivationHosts(DB, MEDIA, id, version, accept) {
+  const sql = `SELECT ${COLUMNS} FROM packages WHERE kind = 'plugin' AND id = ?1 AND (status IN ('active', 'previous') OR stopped = 1 OR version = ?2)`;
+  const rows = await d1("packages", async () => (await DB.prepare(sql).bind(id, version).all()).results);
+  const row = rows.find((r) => r.version === version);
+  if (!row) throw new Fail("store.not_found", `plugin ${id}@${version} is not installed`);
+  const base = rows.find((r) => r.status === "active") ?? rows.find((r) => r.stopped === 1) ?? rows.find((r) => r.status === "previous");
+  if (!base || base.version === version) return;
+  const next = await documentHosts(MEDIA, row);
+  if (next === null) throw new Fail("package.invalid", `the plugin document of ${id}@${version} cannot be read; nothing was activated`, undefined, { reason: "document" });
+  requireAccepted(addedHosts(next, (await documentHosts(MEDIA, base)) ?? []), accept, `${id}@${version}`, "activated");
 }
 
 /** Installed plugin `id`@`version` becomes active, its active version `previous`; answers its reference. */

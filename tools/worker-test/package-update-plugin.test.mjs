@@ -206,7 +206,11 @@ test("a stopped plugin: hosts are compared with the newest installed version, an
 });
 
 test("anonymity mode: no plugin update is installed, and nothing is fetched", async () => {
-  const on = await call(w, "PUT", "/packages/plugins/active", { body: { id: ID, version: "1.4.0" } });
+  // Switching the stopped plugin to 1.4.0 by hand asks for e.example.com again (decision 2026-12-10-plugin-use-hosts).
+  const asked = await call(w, "PUT", "/packages/plugins/active", { body: { id: ID, version: "1.4.0" } });
+  assert.equal(asked.status, 409, asked.text);
+  assert.deepEqual(asked.json.hosts, ["e.example.com"]);
+  const on = await call(w, "PUT", "/packages/plugins/active", { body: { id: ID, version: "1.4.0", accept_hosts: ["e.example.com"] } });
   assert.equal(on.status, 200, on.text);
   await release("1.5.0", ["a.example.com"]);
   const anon = await call(w, "PUT", "/settings/anonymity", { body: { value: true } });
