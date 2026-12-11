@@ -20,6 +20,7 @@ const SECTION = `<section class="comments" id="comments"><h2 id="comments_title"
     <li class="comment" id="c10"><p class="actions"><a class="reply" href="#comment_form" data-reply="10" data-author="Di">Reply</a></p></li></ol>
   <template id="comment_notices">
     <p data-code="pending">Thanks. Pending.</p><p data-code="posted">Posted.</p><p data-code="edited">Edited.</p>
+    <p data-code="pending_nosub">Pending, no emails.</p><p data-code="posted_nosub">Posted, no emails.</p>
     <p data-code="deleted">Deleted.</p><p data-code="forgotten">Forgotten.</p>
     <p data-code="auth.forbidden">Not yours.</p><p data-code="error">Generic error.</p>
     <p data-code="comments.too_many_links">Too many links.</p><p data-code="comments.rate_limited">Too many comments.</p>
@@ -45,13 +46,17 @@ const SECTION = `<section class="comments" id="comments"><h2 id="comments_title"
   </div>
 </section>`;
 
+// The reply-mail box of core/comments.html, when the owner's switch is on.
+const SUBSCRIBE = `<p class="form-row subscribe"><input type="checkbox" id="c_subscribe" name="subscribe" value="1"><label for="c_subscribe">Email me</label></p>
+  <p class="form-row sub-email"><label for="c_sub_email">Address</label><input class="field" id="c_sub_email" name="sub_email" type="email"></p>`;
+
 /** Runs the script on the page; `answers` maps "METHOD path" to a response ({status, json}); every call is recorded. */
-function page({ search = "", cookie = false, answers = {}, draft } = {}) {
+function page({ search = "", cookie = false, answers = {}, draft, subscribe = false } = {}) {
   const window = new Window({ url: `${BASE}${search}#comments` });
   windows.push(window);
   const { document } = window;
   if (draft) window.sessionStorage.setItem(`draft:${BASE}/comments`, draft);
-  document.body.innerHTML = SECTION;
+  document.body.innerHTML = subscribe ? SECTION.replace('<div class="turnstile">', `${SUBSCRIBE}<div class="turnstile">`) : SECTION;
   if (cookie) document.cookie = "__Host-pb_has=1; Path=/; Secure";
   const calls = [];
   const fetch = async (url, init = {}) => {
@@ -78,6 +83,14 @@ test("a result word shows one announced line and cleans the URL; the draft goes 
   assert.equal(p.live().getAttribute("role"), "status", "the region keeps one fixed role");
   assert.equal(p.window.location.href, `${BASE}?x=1#comments`);
   assert.equal(p.window.sessionStorage.getItem(`draft:${BASE}/comments`), null);
+});
+
+test("a stored comment whose reply emails could not be kept says so, and the draft still goes", () => {
+  for (const [word, line] of [["pending_nosub", "Pending, no emails."], ["posted_nosub", "Posted, no emails."]]) {
+    const p = page({ search: `?comment=${word}`, draft: "old draft" });
+    assert.equal(p.live().textContent, line);
+    assert.equal(p.window.sessionStorage.getItem(`draft:${BASE}/comments`), null, word);
+  }
 });
 
 test("a known code shows its line as an alert and keeps the draft; crafted codes get the generic error as text", () => {
@@ -146,6 +159,23 @@ test("sending asks for JSON, keeps the page, shows the word, clears the text and
   assert.equal(mine.querySelector(".comment-body").innerHTML, "<p>my <em>draft</em></p>");
   assert.deepEqual([...mine.querySelectorAll("button.own")].map((b) => b.textContent), ["Edit", "Delete"]);
   assert.ok(!p.$("#comment_form").disabled);
+});
+
+test("a ticked reply-mail box makes the address required, sends both, and a sent comment clears them", async () => {
+  const p = page({ subscribe: true, answers: { "POST /comments": { json: { done: "pending" } } } });
+  const box = p.$("#c_subscribe"), mail = p.$("#c_sub_email");
+  assert.equal(mail.required, false, "optional while unticked");
+  box.checked = true;
+  box.dispatchEvent(new p.window.Event("change", { bubbles: true }));
+  assert.equal(mail.required, true);
+  mail.value = "r@example.com";
+  p.$("textarea").value = "hello";
+  p.$("form.comment-form").dispatchEvent(new p.window.Event("submit", { cancelable: true, bubbles: true }));
+  await settle(p);
+  const post = p.calls.find((c) => c.method === "POST");
+  assert.equal(post.body.subscribe, "1");
+  assert.equal(post.body.sub_email, "r@example.com");
+  assert.deepEqual([box.checked, mail.value, mail.required], [false, "", false], "cleared for the next comment");
 });
 
 test("a refused send shows the code's line, keeps the text and the form", async () => {

@@ -50,6 +50,24 @@ export function withUpdates(rows, cache) {
   });
 }
 
+/**
+ * The packages the owner switched automatic patch updates on for (crates/model/src/package_auto.rs
+ * `SETTING`): `kind:id` entries; empty when unset or unreadable, since a list never fails on it.
+ */
+export async function readAuto(DB) {
+  try {
+    const row = await DB.prepare("SELECT value_json FROM settings WHERE key = 'package_auto_update'").first();
+    const list = row ? JSON.parse(row.value_json) : [];
+    return new Set(Array.isArray(list) ? list.filter((e) => typeof e === "string") : []);
+  } catch (e) {
+    console.warn(`package.auto_update_unreadable detail=${e?.message ?? e}`);
+    return new Set();
+  }
+}
+
+/** List rows of a switched-on package add `auto_update: true`. */
+export const withAuto = (rows, auto) => (auto.size ? rows.map((r) => (auto.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r)) : rows);
+
 const noUpdate = (what) => new Fail("package.no_update", `${what}: no update was found for the version in place; nothing changed`);
 
 /**

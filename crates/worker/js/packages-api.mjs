@@ -6,12 +6,13 @@
 // cookie or a token, and answers `{body, logs?}` or `{error, detail, field?, extra?, logs?}`,
 // which the wasm turns into the API's answer and system log lines.
 // The document's own checks are in packages-check.mjs, the zip reader in packages-zip.mjs, the
-// update install's plan and offer checks in packages-update.mjs.
+// update install's plan and offer checks in packages-update.mjs, the switch back after a theme failed to render in packages-revert.mjs.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
-import { addedHosts, checkHosts, checkIdentity, documentHostsIn, expectIn, hostList, readCache, readOffer, requireAccepted, updatePlan, withUpdates } from "./packages-update.mjs";
+import { updateRevert, useRevert } from "./packages-revert.mjs";
+import { addedHosts, checkHosts, checkIdentity, documentHostsIn, expectIn, hostList, readAuto, readCache, readOffer, requireAccepted, updatePlan, withAuto, withUpdates } from "./packages-update.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -174,11 +175,12 @@ async function pooled(items, limit, fn) {
  * row an update was found for adds `update` (one read of the update cache).
  */
 async function listJson(DB, MEDIA) {
-  const [rows, cache] = await Promise.all([listRows(DB), readCache(MEDIA)]);
+  const [rows, cache, auto] = await Promise.all([listRows(DB), readCache(MEDIA), readAuto(DB)]);
   const plugins = [...new Map(rows.filter((r) => r.kind === "plugin").map((r) => [r.hash, r])).values()];
   const hosts = new Map();
   await pooled(plugins, MAX_CONCURRENT_READS, async (r) => hosts.set(r.hash, await documentHosts(MEDIA, r)));
-  return { packages: withUpdates(rows.map((r) => (r.kind === "plugin" ? { ...rowJson(r), hosts: hosts.get(r.hash) } : rowJson(r))), cache) };
+  const listed = rows.map((r) => (r.kind === "plugin" ? { ...rowJson(r), hosts: hosts.get(r.hash) } : rowJson(r)));
+  return { packages: withAuto(withUpdates(listed, cache), auto) };
 }
 
 // System log lines the wasm writes (crates/syslog EventKind::ThemeChanged, PluginChanged), as
@@ -402,20 +404,32 @@ async function activateTheme(DB, id, version) {
   return r.value;
 }
 
+/** What a Use replaces (`from_*` active, `pushed_*` rollback slot); null when already active. */
+async function useBefore(DB, id, version) {
+  const row = await packageRow(DB, "theme", id, version);
+  if (!row || row.status === "active") return null;
+  const one = (status) => d1("packages", async () => (await DB.prepare("SELECT id, version FROM packages WHERE kind = 'theme' AND status = ?1").bind(status).all()).results[0]);
+  const [from, pushed] = await Promise.all([one("active"), one("previous")]);
+  return { ...(from ? { from_id: from.id, from_version: from.version } : {}), ...(pushed ? { pushed_id: pushed.id, pushed_version: pushed.version } : {}) };
+}
+
 async function activate({ json: j }, { DB, MEDIA }) {
   const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
   const isDefault = j?.default === true;
   const [id, version] = [str("id"), str("version")];
-  let subject;
+  let [subject, extra] = [undefined, {}];
   if (isDefault && id === undefined && version === undefined) {
     await d1("activate_theme", () => DB.batch(DEACTIVATE.map((sql) => DB.prepare(sql))));
     subject = "default";
   } else if (!isDefault && id !== undefined && version !== undefined) {
+    const before = await useBefore(DB, id, version);
     subject = await activateTheme(DB, id, version);
+    // `activated` and what it replaced: the wasm tries the theme on the site's pages and hands `before` to `use_revert`.
+    if (before) extra = { activated: subject, activated_id: id, activated_version: version, ...before };
   } else {
     throw invalid("id", "send id and version of an installed theme, or default: true alone");
   }
-  return { body: await listJson(DB, MEDIA), logs: logged("activate", subject) };
+  return { body: await listJson(DB, MEDIA), logs: logged("activate", subject), ...extra };
 }
 
 /** Why `id`@`version` did not become active (PLUGIN_FITS failed, or a concurrent change). */
@@ -497,8 +511,11 @@ async function updateFinish({ json: j }, { DB, MEDIA }) {
   const r = row && packageRef(kind, row.id, row.version, row.hash);
   if (!r) throw storage("package", `${kind} ${id}@${version} missing after its install`);
   const wasActive = (await packageRow(DB, kind, id, from))?.status === "active";
+  // The theme in the rollback slot before this update pushes it out: `update_revert` puts it back.
+  const pushed = wasActive && kind === "theme" ? await DB.prepare("SELECT id, version FROM packages WHERE kind = 'theme' AND status = 'previous'").first() : null;
   if (wasActive) await (kind === "theme" ? activateTheme(DB, id, version) : activatePlugin(DB, id, version));
-  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind) };
+  // `activated`: the wasm tries a theme it made active on the site's pages (package_smoke.rs); `pushed_*` is what to hand back to `update_revert`.
+  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind), ...(wasActive ? { activated: r.value } : {}), ...(pushed ? { pushed_id: pushed.id, pushed_version: pushed.version } : {}) };
 }
 
 // --- Remove -------------------------------------------------------------------------------
@@ -683,6 +700,8 @@ async function remove({ params: p }, { DB, MEDIA }) {
   return { body: await listJson(DB, MEDIA), logs: [{ kind: `${kind}.changed`, subject: ref.value, fields }] };
 }
 
+// What packages-revert.mjs needs from here.
+const KIT = { packageRow, listJson };
 const ROUTES = {
   list: async (_input, { DB, MEDIA }) => ({ body: await listJson(DB, MEDIA) }),
   blob_put: blobPut,
@@ -694,6 +713,8 @@ const ROUTES = {
   remove,
   update_plan: updatePlan,
   update_finish: updateFinish,
+  update_revert: (i, b) => updateRevert(i, b, KIT),
+  use_revert: (i, b) => useRevert(i, b, KIT),
 };
 
 /**

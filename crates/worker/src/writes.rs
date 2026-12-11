@@ -42,6 +42,7 @@ enum Guard {
     PageStore,
     OncePerSite,
     UpdateCache,
+    SignedLink,
     TestOnly,
 }
 
@@ -62,6 +63,7 @@ const ALL_GUARDS: &[Guard] = &[
     Guard::PageStore,
     Guard::OncePerSite,
     Guard::UpdateCache,
+    Guard::SignedLink,
     Guard::TestOnly,
 ];
 
@@ -157,6 +159,12 @@ const OTHER: &[Write] = &[
         Guard::Preview,
     ),
     w(
+        "POST",
+        "/comments/subscription/confirm, /comments/subscription/unsubscribe",
+        "anonymous, signed link",
+        Guard::SignedLink,
+    ),
+    w(
         "GET",
         "/api/* (any route)",
         "session",
@@ -196,6 +204,7 @@ fn label(g: Guard) -> &'static str {
         Guard::PageStore => "page store",
         Guard::OncePerSite => "once per site",
         Guard::UpdateCache => "release cache",
+        Guard::SignedLink => "one row per signed link",
         Guard::TestOnly => "test builds only",
     }
 }
@@ -297,6 +306,7 @@ fn describe(g: Guard) -> String {
             crate::api::v1::update::STATE_PREFIX,
             crate::api::v1::update::CACHE_MINUTES
         ),
+        Guard::SignedLink => "a POST changes only the row its checked token names".to_owned(),
         Guard::TestOnly => "compiled only with the `contract-tests` feature and enabled only \
                             by a variable tools/wrangler.dev.toml sets; never in a release"
             .to_owned(),

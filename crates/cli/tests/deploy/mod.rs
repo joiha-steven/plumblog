@@ -585,6 +585,54 @@ fn export_flag_exports_without_pending_migrations() {
     assert!(load(&dir).deploys[0].export.is_some());
 }
 
+/// With a backup key, deploy's own copy is sealed like `blog backup`'s; a broken key stops the
+/// deploy before any change rather than write it plain.
+#[test]
+fn deploys_own_copy_is_encrypted_when_a_backup_key_is_set() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let opts = Options {
+        export: true,
+        bundle: Some(bundle),
+        ..Options::default()
+    };
+    plumblog_cli::state::update(&dir.0, &[], |s| {
+        s.backup_recipient = Some("plumblog-backup-public-1:xx".into());
+    })
+    .unwrap();
+    let r = deploy_with(&fake, &dir, &opts, &migrations::bundled(), &en());
+    assert_eq!(code(&r), Code::BackupKeyInvalid, "{}", r.out);
+    assert!(
+        !dir.0.join("backups").exists()
+            || std::fs::read_dir(dir.0.join("backups"))
+                .unwrap()
+                .next()
+                .is_none()
+    );
+
+    let key = crate::seal::test_key();
+    plumblog_cli::state::update(&dir.0, &[], |s| {
+        s.backup_recipient = Some(key.public().text());
+    })
+    .unwrap();
+    let r = deploy_with(&fake, &dir, &opts, &migrations::bundled(), &en());
+    ok(&r);
+    let file = load(&dir)
+        .deploys
+        .iter()
+        .find_map(|d| d.export.clone())
+        .unwrap();
+    let name = format!(".{}.sql.enc", key.public().fingerprint());
+    assert!(file.ends_with(&name), "{file}");
+    assert!(r.out.contains("encrypted for backup key"), "{}", r.out);
+    let bytes = std::fs::read(dir.0.join(&file)).unwrap();
+    let text = plumblog_cli::seal::open(&bytes, &key).unwrap();
+    assert!(
+        String::from_utf8(text)
+            .unwrap()
+            .ends_with("-- end of plumblog dump\n")
+    );
+}
+
 #[test]
 fn a_migration_error_uploads_nothing_and_blocks_the_next_deploy() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());

@@ -234,6 +234,10 @@ pub(super) fn failure(text: &Text, e: &SiteError) -> Failure {
         SiteError::Refused { code, .. } if code == "package.key_changed" => {
             (key!("cli.theme.install.err_key_changed"), vec![])
         }
+        // The site tried the theme, it failed, and putting the old one back failed too: the broken theme is live.
+        SiteError::Refused { code, .. } if code == "package.revert_failed" => {
+            (key!("cli.theme.install.err_revert_failed"), vec![])
+        }
         SiteError::Refused { status: 409, .. } => (key!("cli.theme.install.err_conflict"), vec![]),
         SiteError::Network(d) => (
             key!("cli.theme.install.err_network"),
@@ -426,7 +430,7 @@ fn switch(
 }
 
 pub(super) fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
-    api.put(ACTIVE, Some(body)).map(drop).map_err(|e| match e {
+    let answer = api.put(ACTIVE, Some(body)).map_err(|e| match e {
         SiteError::Refused { status: 404, .. } => Failure::new(
             Code::SiteApi,
             text,
@@ -434,5 +438,27 @@ pub(super) fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
             &[],
         ),
         e => failure(text, &e),
-    })
+    })?;
+    kept_old(text, &answer)
+}
+
+/// The site tried the theme on its own pages and kept the old one (`reverted` in the answer): the
+/// switch did not happen, so say so and fail, instead of printing that the theme is active.
+fn kept_old(text: &Text, answer: &Value) -> Result<()> {
+    let Some(r) = answer.get("reverted").filter(|r| r.is_object()) else {
+        return Ok(());
+    };
+    let said = |k: &str| crate::setup::printable(r.get(k).and_then(Value::as_str).unwrap_or(""));
+    let back = said("back_id");
+    let args = [
+        ("id", said("id")),
+        ("version", said("version")),
+        ("back", format!("{back} {}", said("back_version"))),
+    ];
+    let k = if back.is_empty() {
+        key!("cli.theme.use.err_reverted_default")
+    } else {
+        key!("cli.theme.use.err_reverted")
+    };
+    Err(Failure::new(Code::SiteApi, text, k, &args))
 }

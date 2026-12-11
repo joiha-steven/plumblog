@@ -48,6 +48,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::SectionLimit
         | ErrorCode::MultilangSlugClash
         | ErrorCode::AnonymityOn
+        | ErrorCode::PaidPlanRequired
         | ErrorCode::MediaAnonymityOff
         | ErrorCode::MediaAnonymityFiles
         | ErrorCode::MediaCleanConflict
@@ -90,7 +91,10 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PageCleanupFailed
         | ErrorCode::StatsJobFailed
         | ErrorCode::PackageUpdatesFailed
-        | ErrorCode::UpdateStateUnreadable => 500,
+        | ErrorCode::PackageRevertFailed
+        | ErrorCode::UpdateStateUnreadable
+        // Only in the system log (the cron's backup job); no request answers with it.
+        | ErrorCode::BackupFailed => 500,
         ErrorCode::UpdateNotReady => 501,
         // The receiver (or the Cloudflare API) failed, not this server.
         // A release that fails its checks came from GitHub as it is: not the caller's input.

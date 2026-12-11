@@ -14,6 +14,8 @@
 //! is written as `CAST(X'..' AS TEXT)`. The last lines list the rows written per table, which
 //! `blog restore` checks after the import.
 
+mod rows;
+
 use crate::cloudflare::{ApiError, ApiErrorKind, Endpoint};
 use crate::d1::Database;
 use crate::deploy::{Purpose, Site};
@@ -397,11 +399,7 @@ fn page(
         .map(|i| format!("_pb_k{i}"))
         .chain((0..t.cols.len()).map(|i| format!("_pb_v{i}")))
         .collect();
-    let filter = match cursor {
-        None => String::new(),
-        Some(c) if c.len() == 1 => format!("WHERE {} > {}", t.keys[0], c[0]),
-        Some(c) => format!("WHERE ({}) > ({})", order_raw, c.join(", ")),
-    };
+    let filter = rows::filter(&t.name, &t.keys, cursor);
     // The innermost query reads at most `n` rows in key order; the running sum of their
     // literal sizes cuts the page after the row that crosses PAGE_BYTES (the first row
     // always goes). Window functions run only over those `n` rows.
@@ -597,20 +595,6 @@ struct Dumper<'a> {
 /// post's search text under the post's id (`migrations/0001_init.sql`). Read in the same batch
 /// as the base table's page, so a post edited while the dump runs keeps matching search text.
 const FTS_OF: &[(&str, &str)] = &[("posts_fts", "posts")];
-
-/// Tables whose rows a dump never carries. `sessions`: a restore ends every session anyway.
-/// `login_failures`: the sign-in, passkey and search limiters, counters that mean nothing after a
-/// restore, keyed by a hash of the caller's address; a backup must not hold what could trace the
-/// site's users (docs/decisions/2026-12-05-backup-skips-sessions-and-limiters.md). `media_uploads`
-/// and `media_upload_parts`: uploads in progress, each an R2 multipart upload that only the source
-/// bucket has (docs/decisions/2026-12-07-chunked-upload.md). `generated_keys`: the Worker's keys.
-const NO_ROWS: &[&str] = &[
-    "sessions",
-    "login_failures",
-    "media_uploads",
-    "media_upload_parts",
-    "generated_keys",
-];
 
 impl<'a> Dumper<'a> {
     fn new(db: &'a Database<'a>, tables: &'a [Table], out: &'a mut dyn Write) -> Self {
@@ -1007,7 +991,7 @@ pub(crate) fn table_rows(db: &Database) -> Result<Vec<(String, u64)>, ApiError> 
         .iter()
         .filter(|o| text(o, "type") == "table")
         .map(|o| text(o, "name"))
-        .filter(|n| !NO_ROWS.contains(&n.as_str()))
+        .filter(|n| !rows::NO_ROWS.contains(&n.as_str()))
         .collect();
     let sqls: Vec<String> = names
         .iter()
@@ -1081,7 +1065,7 @@ pub fn write(db: &Database, bookmark: &str, out: &mut dyn Write) -> Result<Writt
     let paired: BTreeSet<usize> = d.fts.values().copied().collect();
     for ti in (0..tables.len()).filter(|i| !paired.contains(i)) {
         // The table stays (the schema is whole); its rows do not travel.
-        if !NO_ROWS.contains(&tables[ti].name.as_str()) {
+        if !rows::NO_ROWS.contains(&tables[ti].name.as_str()) {
             d.table(ti)?;
         }
     }
@@ -1171,7 +1155,15 @@ pub(crate) fn export(
     } else {
         run.line(key!("cli.backup.exporting"), &[("dir", dir.to_string())]);
     }
-    let rel = format!("{dir}/{stamp}-{}.sql", site.db_name);
+    // Sealed when the owner made a key, deploy's own copy too; a broken key stops here rather
+    // than write the file plain.
+    let to = crate::backup::key::configured(run)?;
+    // A sealed file's name carries the key's fingerprint, as a weekly run's manifest does, so a
+    // restore can say which key it needs (restore/sealed.rs `name_fingerprint`).
+    let rel = match &to {
+        Some(k) => format!("{dir}/{stamp}-{}.{}.sql.enc", site.db_name, k.fingerprint()),
+        None => format!("{dir}/{stamp}-{}.sql", site.db_name),
+    };
     let path = run.cx.dir.join(&rel);
     let part = run.cx.dir.join(format!("{rel}.blog-part"));
     let text = run.cx.text;
@@ -1196,14 +1188,7 @@ pub(crate) fn export(
     // A part left by a run that was killed is ours to replace.
     let _ = fs::remove_file(&part);
     let file = create(&part).map_err(|e| unwritable(&part, e.to_string()))?;
-    let mut w = std::io::BufWriter::new(file);
-    let written = write(db, bookmark, &mut w).and_then(|counts| {
-        let f = w
-            .into_inner()
-            .map_err(std::io::IntoInnerError::into_error)?;
-        f.sync_all()?;
-        Ok(counts)
-    });
+    let written = crate::seal::write_file(file, to.as_ref(), |w| write(db, bookmark, w));
     let written = match written {
         Ok(c) => c,
         Err(e) => {
@@ -1254,6 +1239,14 @@ pub(crate) fn export(
             ("rows", counts.iter().map(|c| c.1).sum::<u64>().to_string()),
         ],
     );
+    match to {
+        Some(k) => run.line(
+            key!("cli.backup.sealed"),
+            &[("fingerprint", k.fingerprint())],
+        ),
+        None if !deploy => run.line(key!("cli.backup.plain"), &[]),
+        None => {}
+    }
     Ok(rel)
 }
 

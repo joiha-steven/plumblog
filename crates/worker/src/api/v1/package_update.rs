@@ -6,7 +6,8 @@
 //! [`super::packages::checked`]: the load; `zip_post`: the row), so nothing is written before
 //! every check passes. Its body is streamed from the publisher to the packages module unread
 //! by the wasm. The installed version then replaces the one it updates (`update_finish`), which
-//! becomes `previous`: a rollback is one click.
+//! becomes `previous`: a rollback is one click. A theme update is then tried on the site's own
+//! pages (`package_smoke`) and switched back when one fails (decision 2026-12-10-update-auto-revert).
 
 use plumblog_model::api::ANONYMITY_SETTING;
 use plumblog_model::package::Version;
@@ -16,9 +17,12 @@ use plumblog_model::{Error, ErrorCode, Permission, Result};
 use plumblog_render::MAX_HOSTS;
 use plumblog_store::{SettingsStore, anonymity};
 use worker::js_sys::{Object, Uint8Array};
-use worker::wasm_bindgen::JsValue;
+use worker::wasm_bindgen::{JsCast, JsValue};
+
+use plumblog_syslog::EventKind;
 
 use super::Input;
+use super::package_smoke::{self, Smoke};
 use super::packages::{checked, module, set};
 use crate::api::{Ctx, Principal, Reply};
 use crate::d1::ThemeRow;
@@ -31,6 +35,8 @@ struct Plan {
     from: String,
     offer: Offer,
     pinned: bool,
+    /// The offered version already has a row (installed before, e.g. rolled back).
+    tried: bool,
 }
 
 fn no_update(detail: impl Into<String>) -> Error {
@@ -41,7 +47,7 @@ fn with_reason(code: ErrorCode, detail: &str, reason: &str) -> Error {
     Error::new(code, detail).with_extra("reason", serde_json::Value::from(reason).to_string())
 }
 
-fn text(out: &JsValue, name: &str) -> Option<String> {
+pub(super) fn text(out: &JsValue, name: &str) -> Option<String> {
     lazy_js::field(out, name).as_string()
 }
 
@@ -114,11 +120,44 @@ fn plan_of(kind: PackageKind, id: &str, out: &JsValue) -> Result<Plan> {
         changelog: String::new(),
     };
     let offer = offer_for(kind, id, &from, now.as_deref(), &raw)?;
+    let tried = worker::js_sys::Array::from(&lazy_js::field(out, "rows"))
+        .iter()
+        .any(|r| text(&r, "version").as_deref() == Some(offer.version_text.as_str()));
     Ok(Plan {
+        tried,
         from,
         offer,
         pinned: lazy_js::field(out, "pinned").as_bool() == Some(true),
     })
+}
+
+/// The rule that lets an update install without a click: the owner's yes cannot be asked, so
+/// only a patch of the version in place (same major and minor) from the pinned author key. Both
+/// refusals leave the update for a click (`package.no_update`, `package.update_unsigned`).
+fn auto_rule(id: &str, plan: &Plan) -> Result<()> {
+    if !plan.pinned {
+        return Err(Error::new(
+            ErrorCode::PackageUpdateUnsigned,
+            format!("{id}: no author key is pinned to it, so it is updated by hand only"),
+        ));
+    }
+    let patch = Version::parse(&plan.from)
+        .is_ok_and(|from| plumblog_model::package_auto::patch_only(&from, &plan.offer.version));
+    if !patch {
+        return Err(no_update(format!(
+            "{id}: {} is not a patch of {}, so it is updated by hand only",
+            plan.offer.version_text, plan.from
+        )));
+    }
+    // A version that has a row was installed before: if it was rolled back, installing it again
+    // every day would flap the live theme. Only a click installs it again.
+    if plan.tried {
+        return Err(no_update(format!(
+            "{id}: {} was installed before, so it is updated by hand only",
+            plan.offer.version_text
+        )));
+    }
+    Ok(())
 }
 
 /// A failed download as the API's error: a size the offer does not state is the zip's fault
@@ -197,7 +236,16 @@ pub(super) fn accepted_hosts(input: &Input) -> Result<JsValue> {
         .into())
 }
 
-fn call(route: &str, json: &Object) -> Object {
+/// An object of string members.
+fn strings(members: &[(&str, &str)]) -> Object {
+    let o = Object::new();
+    for (k, v) in members {
+        set(&o, k, &(*v).into());
+    }
+    o
+}
+
+pub(super) fn call(route: &str, json: &Object) -> Object {
     let o = Object::new();
     set(&o, "route", &route.into());
     set(&o, "json", json);
@@ -211,7 +259,8 @@ fn call(route: &str, json: &Object) -> Object {
 /// `package.no_update`, `package.update_unsigned`, `package.download_failed` (with `reason`),
 /// `package.invalid` (with `reason`: `size`, `hash`, `id`, `version`, or a zip rule),
 /// `package.key_changed`, `package.hosts_added` (with `hosts`), `auth.forbidden` for a plugin
-/// without `plugin.manage`, or what the module and the install answer.
+/// without `plugin.manage`, `package.revert_failed` when a theme update failed its smoke render
+/// and switching back failed, or what the module and the install answer.
 pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let kind = input
         .str("kind")
@@ -220,7 +269,83 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if kind == PackageKind::Plugin {
         p.require(Permission::ManagePlugins)?;
     }
-    let accept_hosts = accepted_hosts(input)?;
+    let req = Req {
+        kind,
+        id: input.str("id").unwrap_or_default(),
+        accept_unsigned: input.bool("accept_unsigned") == Some(true),
+        accept_hosts: accepted_hosts(input)?,
+        auto: false,
+        planned: std::cell::RefCell::default(),
+    };
+    run(ctx, p, &req).await
+}
+
+/// What one update asks for. `auto`: the scheduled run's own call (decision
+/// 2026-12-11-package-auto-update), which holds the update to the automatic rule first.
+struct Req<'a> {
+    kind: PackageKind,
+    id: &'a str,
+    accept_unsigned: bool,
+    accept_hosts: JsValue,
+    auto: bool,
+    /// An automatic update's `(from, version)`, set once its plan is read, for the log line.
+    planned: std::cell::RefCell<Option<(String, String)>>,
+}
+
+/// How a scheduled update ended.
+pub enum Auto {
+    /// Installed and in use (`reverted`: it failed its smoke render and the replaced version is
+    /// in use again).
+    Installed {
+        from: String,
+        version: String,
+        reverted: bool,
+    },
+    /// Not the automatic kind of update (none cached, not a patch, no pinned key): left for a click.
+    Manual,
+    /// Refused, nothing changed.
+    Refused(Error),
+}
+
+/// The scheduled run's update of one package (a plugin only with no new hosts: `accept_hosts`
+/// is the empty set), as a click would make it, through the same checks, load, activation and
+/// smoke render ([`run`]). `p` is [`Principal::Auto`].
+pub async fn install_auto(ctx: &Ctx, p: &Principal, kind: PackageKind, id: &str) -> Auto {
+    let req = Req {
+        kind,
+        id,
+        accept_unsigned: false,
+        accept_hosts: worker::js_sys::Array::new().into(),
+        auto: true,
+        planned: std::cell::RefCell::default(),
+    };
+    let ran = run(ctx, p, &req).await;
+    let (from, version) = req.planned.take().unwrap_or_default();
+    match ran {
+        Ok(reply) => Auto::Installed {
+            from,
+            version,
+            reverted: reply
+                .body
+                .as_deref()
+                .is_some_and(|b| b.contains("\"reverted\":{")),
+        },
+        Err(e)
+            if matches!(
+                e.code,
+                ErrorCode::PackageNoUpdate | ErrorCode::PackageUpdateUnsigned | ErrorCode::NotFound
+            ) =>
+        {
+            Auto::Manual
+        }
+        Err(e) => Auto::Refused(e),
+    }
+}
+
+async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
+    #[cfg(feature = "contract-tests")]
+    worker::console_log!("package.update_calls start={}", crate::subrequests::total());
+    let (kind, id) = (req.kind, req.id);
     // The zip is fetched from the publisher's own host: that call would tell it this site exists,
     // which anonymity mode never allows (the daily check is off then too).
     let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;
@@ -230,7 +355,6 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             "updates of installed packages are fetched from their publisher: off in anonymity mode",
         ));
     }
-    let id = input.str("id").unwrap_or_default();
     let ask = Object::new();
     set(&ask, "kind", &kind.as_str().into());
     set(&ask, "id", &id.into());
@@ -239,7 +363,11 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         return lazy_js::answer(ctx, p, &out, 200, &[]).await;
     }
     let plan = plan_of(kind, id, &out)?;
-    if !plan.pinned && input.bool("accept_unsigned") != Some(true) {
+    if req.auto {
+        auto_rule(id, &plan)?;
+        *req.planned.borrow_mut() = Some((plan.from.clone(), plan.offer.version_text.clone()));
+    }
+    if !plan.pinned && !req.accept_unsigned {
         return Err(Error::new(
             ErrorCode::PackageUpdateUnsigned,
             format!("{id}: no author key is pinned to it; send accept_unsigned to update anyway"),
@@ -282,7 +410,7 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     // The module compares a plugin's declared hosts with those of `from` (the version replaced)
     // before it stores a file: added hosts need exactly this yes.
     set(&expect, "from", &plan.from.as_str().into());
-    set(&expect, "accept_hosts", &accept_hosts);
+    set(&expect, "accept_hosts", &req.accept_hosts);
     let json = Object::new();
     set(&json, "expect", &expect);
     let out = module(ctx, &call("zip_open", &json), Some(stream)).await?;
@@ -302,17 +430,228 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if lazy_js::field(&out, "error").is_string() {
         return lazy_js::answer(ctx, p, &out, 200, &[]).await;
     }
-    let finish = Object::new();
-    for (k, v) in [
+    let finish = strings(&[
         ("kind", kind.as_str()),
         ("id", id),
         ("version", plan.offer.version_text.as_str()),
         ("from", plan.from.as_str()),
-    ] {
-        set(&finish, k, &v.into());
-    }
+    ]);
     let out = module(ctx, &call("update_finish", &finish), None).await?;
+    // `activated`: the update's reference when it became active. Only a theme is tried: a
+    // plugin partial that fails is left out of the page and logged as `plugin.broken`.
+    match text(&out, "activated").filter(|_| kind == PackageKind::Theme) {
+        Some(reference) => tried(ctx, p, &out, &plan, id, &reference).await,
+        None => lazy_js::answer(ctx, p, &out, 200, &[]).await,
+    }
+}
+
+/// The answer to a theme update made active as `reference`: `out` (`update_finish`'s) when its
+/// smoke render passed or could not conclude, else the switch back ([`revert`]).
+async fn tried(
+    ctx: &Ctx,
+    p: &Principal,
+    out: &JsValue,
+    plan: &Plan,
+    id: &str,
+    reference: &str,
+) -> Result<Reply> {
+    let started = worker::Date::now().as_millis();
+    let smoke = package_smoke::run(ctx, reference).await;
+    let ms = worker::Date::now().as_millis().saturating_sub(started);
+    let verdict = match &smoke {
+        Smoke::Fine { pages } => format!("fine pages={pages}"),
+        Smoke::Broken { path, .. } => format!("broken path={path}"),
+        Smoke::Unchecked(why) => format!("unchecked detail={why}"),
+        Smoke::Switched => "switched".to_owned(),
+    };
+    worker::console_log!(
+        "[{}] theme.update_smoke ref={reference} {verdict} ms={ms}",
+        ctx.request_id.as_str()
+    );
+    let (path, detail) = match smoke {
+        Smoke::Broken { path, detail } => (path, detail),
+        Smoke::Fine { .. } => {
+            // Test builds: the binding calls this isolate made so far, for the worker test that
+            // holds the update request to the subrequest budget.
+            #[cfg(feature = "contract-tests")]
+            worker::console_log!("package.update_calls end={}", crate::subrequests::total());
+            return lazy_js::answer(ctx, p, out, 200, &[]).await;
+        }
+        // Said in the system log too: the owner should know the update was not tried.
+        Smoke::Unchecked(why) => {
+            let reply = lazy_js::answer(ctx, p, out, 200, &[]).await;
+            let why = format!("the update was kept untried: {why}");
+            unchecked(
+                ctx,
+                p,
+                reference,
+                "update_unchecked",
+                ErrorCode::Storage,
+                &why,
+            )
+            .await;
+            return reply;
+        }
+        Smoke::Switched => {
+            let reply = lazy_js::answer(ctx, p, out, 200, &[]).await;
+            let why = "the update was not tried: the active theme changed meanwhile";
+            unchecked(
+                ctx,
+                p,
+                reference,
+                "update_unchecked",
+                ErrorCode::Conflict,
+                why,
+            )
+            .await;
+            return reply;
+        }
+    };
+    // The update's own `theme.changed` line first: the log reads in the order things happened.
+    lazy_js::write_logs(ctx, p, &lazy_js::field(out, "logs"), &[]).await;
+    let failed = Failed {
+        id,
+        back: &plan.from,
+        version: &plan.offer.version_text,
+        reference,
+        path: &path,
+        detail: &detail,
+        pushed: text(out, "pushed_id").zip(text(out, "pushed_version")),
+    };
+    revert(ctx, p, &failed).await
+}
+
+/// A theme update that failed its smoke render, and the version it replaced.
+struct Failed<'a> {
+    id: &'a str,
+    /// The version that was active before the update, `previous` now.
+    back: &'a str,
+    version: &'a str,
+    /// The update's reference, which the site row names while nothing else changed.
+    reference: &'a str,
+    path: &'a str,
+    detail: &'a str,
+    /// The theme (id, version) in the rollback slot before the update pushed it out: it goes back.
+    pushed: Option<(String, String)>,
+}
+
+/// Makes `f.back` active again (`update_revert`: the activation moves, held to the site still
+/// naming the update, so an owner's switch in between is never undone) and answers the list
+/// with `reverted`. A switch back that fails is 500 `package.revert_failed`, logged.
+async fn revert(ctx: &Ctx, p: &Principal, f: &Failed<'_>) -> Result<Reply> {
+    let ask = Object::new();
+    for (k, v) in [("id", f.id), ("from", f.back), ("failing", f.reference)] {
+        set(&ask, k, &v.into());
+    }
+    if let Some((id, version)) = &f.pushed {
+        set(&ask, "pushed_id", &id.as_str().into());
+        set(&ask, "pushed_version", &version.as_str().into());
+    }
+    let event = p
+        .event(ctx, EventKind::ThemeUpdateReverted)
+        .subject(f.reference)
+        .field("version", f.back)
+        .field("from", f.version)
+        .field("path", f.path)
+        .field("detail", f.detail);
+    let out = match module(ctx, &call("update_revert", &ask), None).await {
+        Ok(o) if !lazy_js::field(&o, "error").is_string() => o,
+        Ok(o) => {
+            return Err(
+                revert_failed(ctx, event, f, &text(&o, "detail").unwrap_or_default()).await,
+            );
+        }
+        Err(e) => return Err(revert_failed(ctx, event, f, &e.to_string()).await),
+    };
+    if lazy_js::field(&out, "reverted").as_bool() != Some(true) {
+        if lazy_js::field(&out, "kept").as_bool() == Some(true) {
+            // Another switch landed meanwhile and the failing update is still in use: say so.
+            let why = "the themes changed while it was tried, so nothing was switched back";
+            return Err(revert_failed(ctx, event, f, why).await);
+        }
+        // The site names another theme now (an owner's switch): theirs stands.
+        worker::console_warn!(
+            "[{}] theme.update_revert_skipped ref={} path={}: the active theme changed meanwhile",
+            ctx.request_id.as_str(),
+            f.reference,
+            f.path
+        );
+        let why = format!(
+            "{} failed on {}, but the active theme changed meanwhile, so nothing was switched back",
+            f.version, f.path
+        );
+        let reply = lazy_js::answer(ctx, p, &out, 200, &[]).await;
+        unchecked(
+            ctx,
+            p,
+            f.reference,
+            "update_revert_skipped",
+            ErrorCode::Conflict,
+            &why,
+        )
+        .await;
+        return reply;
+    }
+    ctx.syslog(event).await;
+    let reverted = Object::new();
+    let reason = format!("{}: {}", f.path, f.detail);
+    for (k, v) in [
+        ("version", f.back),
+        ("from", f.version),
+        ("reason", reason.as_str()),
+    ] {
+        set(&reverted, k, &v.into());
+    }
+    set(
+        &lazy_js::field(&out, "body").unchecked_into(),
+        "reverted",
+        &reverted,
+    );
+    // Test builds, as on the passing path: the revert path is held to the same budget.
+    #[cfg(feature = "contract-tests")]
+    worker::console_log!("package.update_calls end={}", crate::subrequests::total());
     lazy_js::answer(ctx, p, &out, 200, &[]).await
+}
+
+/// A `theme.changed` warning (its error code makes it one) that the smoke of update
+/// `reference` changed nothing: it could not conclude, or the owner switched meanwhile.
+pub(super) async fn unchecked(
+    ctx: &Ctx,
+    p: &Principal,
+    reference: &str,
+    action: &str,
+    code: ErrorCode,
+    why: &str,
+) {
+    let e = p
+        .event(ctx, EventKind::ThemeChanged)
+        .error(code)
+        .subject(reference);
+    ctx.syslog(e.field("action", action).field("detail", why))
+        .await;
+}
+
+/// The error when the switch back failed: the update is still active, and says so.
+async fn revert_failed(
+    ctx: &Ctx,
+    event: plumblog_syslog::Event,
+    f: &Failed<'_>,
+    why: &str,
+) -> Error {
+    ctx.syslog(
+        event
+            .error(ErrorCode::PackageRevertFailed)
+            .field("why", why),
+    )
+    .await;
+    Error::new(
+        ErrorCode::PackageRevertFailed,
+        format!(
+            "{}@{} failed to render {} ({}), and switching back to {} failed: {why}; the update \
+             is still active, roll back by hand",
+            f.id, f.version, f.path, f.detail, f.back
+        ),
+    )
 }
 
 #[cfg(test)]

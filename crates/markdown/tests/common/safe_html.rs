@@ -147,7 +147,8 @@ pub fn violations(html: &str) -> Result<(), String> {
             let ok = entity.find(';').is_some_and(|end| {
                 let name = &entity[..end];
                 end < 10
-                    && (name.chars().all(|c| c.is_ascii_alphabetic())
+                    && (name.starts_with(|c: char| c.is_ascii_alphabetic())
+                        && name.chars().all(|c| c.is_ascii_alphanumeric())
                         || name.strip_prefix('#').is_some_and(|n| {
                             n.chars().all(|c| c.is_ascii_digit())
                                 || n.strip_prefix('x')

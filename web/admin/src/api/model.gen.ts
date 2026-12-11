@@ -62,6 +62,7 @@ export const ERROR_CODES = [
   "settings.languages_over_save",
   "settings.multilang_invalid",
   "settings.anonymity_on",
+  "settings.paid_plan_required",
   "settings.multilang_slug_clash",
   "post.multilang_off",
   "media.anonymity_off",
@@ -95,12 +96,14 @@ export const ERROR_CODES = [
   "update.admin_disabled",
   "setup.secret_weak",
   "section.limit_reached",
+  "backup.failed",
   "stats.job_failed",
   "package_updates.failed",
   "package.no_update",
   "package.update_unsigned",
   "package.download_failed",
   "package.hosts_added",
+  "package.revert_failed",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -261,6 +264,8 @@ export const LOG_KINDS = [
   "api.limit_refused",
   "package.file_missing",
   "theme.engine_output_missing",
+  "theme.update_reverted",
+  "theme.use_reverted",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
@@ -403,6 +408,9 @@ export interface CommentQueuePage {
 }
 export interface CommentSetup {
   turnstile: string;
+  mail: string;
+  mail_last_sent: number;
+  replies: string;
   edit_minutes: number;
   rate_count: number;
   rate_minutes: number;
@@ -726,6 +734,30 @@ export interface UpdateLatest {
 export interface UpdateToken {
   remember_token: boolean;
 }
+export interface BackupStatus {
+  enabled: boolean;
+  in_progress: BackupProgress | null;
+  last_ok: BackupOk | null;
+  last_error: BackupError | null;
+  stale: boolean;
+}
+export interface BackupProgress {
+  phase: string;
+  parts: number;
+  checked: number;
+  started_at: number;
+}
+export interface BackupOk {
+  at: number;
+  run: string;
+  bytes: number;
+  parts: number;
+  encrypted: boolean;
+}
+export interface BackupError {
+  at: number;
+  code: string;
+}
 export interface Package {
   kind: string;
   id: string;
@@ -734,6 +766,7 @@ export interface Package {
   status: string;
   installed_at: number;
   update: PackageUpdate | null;
+  auto_update: boolean | null;
 }
 export interface PackageUpdate {
   version: string;
@@ -742,6 +775,24 @@ export interface PackageUpdate {
 }
 export interface PackageList {
   packages: Package[];
+}
+export interface PackageUpdated extends PackageList {
+  reverted: PackageReverted | null;
+}
+export interface PackageReverted {
+  version: string;
+  from: string;
+  reason: string;
+}
+export interface PackageUsed extends PackageList {
+  reverted: PackageUseReverted | null;
+}
+export interface PackageUseReverted {
+  id: string;
+  version: string;
+  back_id: string;
+  back_version: string;
+  reason: string;
 }
 
 /** Request shapes of the post routes. Optional means the client may omit it. */
@@ -1032,6 +1083,9 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "comment_setup": {
     "turnstile": "string",
+    "mail": "string",
+    "mail_last_sent": "integer",
+    "replies": "string",
     "edit_minutes": "integer",
     "rate_count": "integer",
     "rate_minutes": "integer",
@@ -1370,6 +1424,30 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "update_token": {
     "remember_token": "boolean",
   },
+  "backup_status": {
+    "enabled": "boolean",
+    "in_progress": "shape:backup_progress|null",
+    "last_ok": "shape:backup_ok|null",
+    "last_error": "shape:backup_error|null",
+    "stale": "boolean",
+  },
+  "backup_progress": {
+    "phase": "string",
+    "parts": "integer",
+    "checked": "integer",
+    "started_at": "integer",
+  },
+  "backup_ok": {
+    "at": "integer",
+    "run": "string",
+    "bytes": "integer",
+    "parts": "integer",
+    "encrypted": "boolean",
+  },
+  "backup_error": {
+    "at": "integer",
+    "code": "string",
+  },
   "package": {
     "kind": "string",
     "id": "string",
@@ -1378,6 +1456,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "status": "string",
     "installed_at": "integer",
     "update": "shape:package_update|null",
+    "auto_update": "boolean|null",
   },
   "package_update": {
     "version": "string",
@@ -1386,5 +1465,25 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "package_list": {
     "packages": "shape:package[]",
+  },
+  "package_updated": {
+    "packages": "shape:package[]",
+    "reverted": "shape:package_reverted|null",
+  },
+  "package_reverted": {
+    "version": "string",
+    "from": "string",
+    "reason": "string",
+  },
+  "package_used": {
+    "packages": "shape:package[]",
+    "reverted": "shape:package_use_reverted|null",
+  },
+  "package_use_reverted": {
+    "id": "string",
+    "version": "string",
+    "back_id": "string",
+    "back_version": "string",
+    "reason": "string",
   },
 };

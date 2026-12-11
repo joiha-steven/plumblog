@@ -1,4 +1,5 @@
-//! Installed theme and plugin versions for the daily update check (`package_updates`).
+//! Installed theme and plugin versions for the daily update check (`package_updates`), and the
+//! pages a theme update is tried on (`api::v1::package_smoke`).
 
 use plumblog_model::Result;
 use plumblog_model::package_store::PackageKind;
@@ -29,5 +30,22 @@ impl D1Store {
             }
         }
         Ok(out)
+    }
+}
+
+/// What the smoke render of a theme update reads (`api::v1::package_smoke`): the newest
+/// published post in `lang`, its language and slug, through `posts_listing` (one row read).
+const SMOKE_POST: &str = "SELECT lang, slug FROM posts \
+     WHERE status = 'published' AND kind = 'post' AND lang = ?1 \
+     ORDER BY published_at DESC LIMIT 1";
+
+impl D1Store {
+    /// The newest published post in `lang`, `(lang, slug)`, for the update smoke. 1 query.
+    pub(crate) async fn smoke_post(&self, lang: &str) -> Result<Option<(String, String)>> {
+        let s = self.stmt("smoke_post", SMOKE_POST, &[super::text(lang)])?;
+        let Some(mut r) = self.rows(s).await?.into_iter().next() else {
+            return Ok(None);
+        };
+        Ok(Some((r.text()?, r.text()?)))
     }
 }

@@ -4300,6 +4300,28 @@
     },
     {
       "expect": {
+        "count": 6,
+        "sha256": "f2271388b466362a3ce4283a786b459744fda4a6aba656ff1426f8c0092a338e"
+      },
+      "input": {
+        "migration": "0044_weekly_backup_state.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0044_weekly_backup_state.sql"
+    },
+    {
+      "expect": {
+        "count": 1,
+        "sha256": "05376fadf2a1bb48531978234f11c77f91f6b2d0a1ad024479656fa2c8894017"
+      },
+      "input": {
+        "migration": "0045_mail_state.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0045_mail_state.sql"
+    },
+    {
+      "expect": {
         "count": 3,
         "sha256": "1930abeca217dd565a1b79b2613e3b33a81991e0084d0873c956b250ae00722b"
       },
@@ -4308,6 +4330,39 @@
       },
       "kind": "sql",
       "name": "sql migration 0046_comment_events.sql"
+    },
+    {
+      "expect": {
+        "count": 7,
+        "sha256": "fb685bdddd88ae483689c5a579fcd674a07d9563b8274dae25bba0c0ed6d5a56"
+      },
+      "input": {
+        "migration": "0047_comment_subscriptions.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0047_comment_subscriptions.sql"
+    },
+    {
+      "expect": {
+        "count": 6,
+        "sha256": "30cf2d2318e91bd40b69f40269396e170fdf62031218a8bbb1735a28434c25ed"
+      },
+      "input": {
+        "migration": "0048_comment_reply_mail.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0048_comment_reply_mail.sql"
+    },
+    {
+      "expect": {
+        "count": 6,
+        "sha256": "87b33da6c369d04bbd9ef62730338b0375347e93a4d4c5c5d09fe2b1c965889e"
+      },
+      "input": {
+        "migration": "0049_comment_events_once.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0049_comment_events_once.sql"
     },
     {
       "expect": {

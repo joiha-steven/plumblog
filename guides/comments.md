@@ -35,4 +35,25 @@ Nothing is sent for comments that were already live when you added the webhook.
 
 Telegram, Discord and Slack do not accept a signed JSON body as it is: they need a small relay in
 between (a service that turns this body into their own message format). The blog does not ship one.
-The way to be told with no setup at all is email, which comes with the mail feature (not built yet).
+## Email (off by default)
+
+One plain-text email when comments wait for you, through Cloudflare Email. Only the owner can set it
+(a signed-in session; API tokens are refused, so a leaked token cannot redirect the mail).
+
+1. In Cloudflare, onboard a sending domain for Cloudflare Email and verify your own address.
+2. Add an Email binding named `EMAIL` to this Worker (Workers > this Worker > Settings > Bindings).
+   Known gap: `blog deploy` does not carry it over yet, so re-add it after a deploy.
+3. Settings > Comments > Email: set `Send to`, `Sent from` (an address on the domain), switch it on.
+
+- Starts from now: comments already waiting are not mailed. At most one mail an hour: up to 5
+  comments by name (a 140-character excerpt, the post's title and link), the rest counted. Never a
+  commenter's address or browser key. A refused send retries after 10 minutes, doubling up to 6 hours.
+- Anonymity mode keeps email off: switching it on turns the digest off and forgets both addresses.
+
+**Readers' reply emails** need the Workers Paid plan, steps 1 and 2, and a `Sent from` address; then
+switch on "Let readers subscribe to replies". The form offers a box and an address field. The reader
+gets one mail naming the site and post (never the comment) and must open its link and press the
+button. Unconfirmed requests go after 7 days. Once confirmed, an approved reply to that comment mails the replier's name, an excerpt, a link and a one-click
+unsubscribe (never to the replier; none while off; at most 100 a day, one an hour per reader).
+Unsubscribing deletes the address, so does switching off (unconfirmed) or anonymity mode (all).
+Addresses live only in the database: `blog backup` keeps them, no page, export, log or webhook shows them.

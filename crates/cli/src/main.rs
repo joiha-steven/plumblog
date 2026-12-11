@@ -14,10 +14,12 @@ use plumblog_cli::{
 use plumblog_i18n::{Key, key};
 use std::{fmt::Write, path::Path, process::ExitCode};
 
+mod backup_cli;
 mod posts_cli;
 mod setup_cli;
 use setup_cli::{setup_help, setup_site};
 
+mod backup_cmd;
 mod media_cmd;
 use media_cmd::MediaAction;
 
@@ -91,7 +93,10 @@ enum Command {
         #[arg(long)]
         theme_default: bool,
     },
+    #[command(args_conflicts_with_subcommands = true)]
     Backup {
+        #[command(subcommand)]
+        action: Option<backup_cli::Action>,
         #[arg(long)]
         no_media: bool,
         #[arg(long)]
@@ -135,6 +140,8 @@ enum Command {
             conflicts_with_all = ["file", "reset_credentials", "media"]
         )]
         from_site_backup: Option<String>,
+        #[arg(long, conflicts_with_all = ["reset_credentials", "media"])]
+        key_file: Option<std::path::PathBuf>,
     },
     Update {
         #[arg(long, conflicts_with = "check")]
@@ -380,6 +387,10 @@ fn restore_help(c: clap::Command, text: &Text) -> clap::Command {
             a.help(t(key!("cli.restore.from_help")))
                 .value_name(leak(t(key!("cli.restore.from_value"))))
         })
+        .mut_arg("key_file", |a| {
+            a.help(t(key!("cli.restore.key_file_help")))
+                .value_name(leak(t(key!("cli.restore.key_file_value"))))
+        })
         .mut_arg("from_site_backup", |a| {
             a.help(t(key!("cli.restore.from_site_backup_help")))
                 .value_name(leak(t(key!("cli.restore.from_site_backup_value"))))
@@ -505,6 +516,8 @@ fn command(text: &Text) -> clap::Command {
                     a.help(t(key!("cli.backup.out_help")))
                         .value_name(leak(t(key!("cli.backup.out_value"))))
                 })
+                .mut_subcommand("key", |c| backup_cli::help(c, text))
+                .mut_subcommand("check", |c| backup_cmd::check_help(c, text))
         })
         .mut_subcommand("restore", |c| restore_help(c, text))
         .mut_subcommand("update", |c| {
@@ -903,6 +916,22 @@ fn token_command(text: &Text, action: TokenAction) -> Result<String, (Code, Stri
     Ok(String::new())
 }
 
+/// `blog backup`, or `blog backup key ...`.
+fn backup_command(text: &Text, command: Command) -> Result<String, (Code, String)> {
+    let Command::Backup {
+        action,
+        no_media,
+        out,
+    } = command
+    else {
+        return Ok(String::new());
+    };
+    match action {
+        Some(a) => backup_cli::command(text, a),
+        None => backup(text, &backup::Options { no_media, out }),
+    }
+}
+
 /// `blog backup`: progress to stdout as each step finishes.
 fn backup(text: &Text, opts: &backup::Options) -> Result<String, (Code, String)> {
     let creds =
@@ -1002,6 +1031,7 @@ fn restore_command(text: &Text, command: Command) -> Result<String, (Code, Strin
         build,
         allow_other_site,
         from_site_backup,
+        key_file,
     } = command
     else {
         return Ok(String::new());
@@ -1025,6 +1055,11 @@ fn restore_command(text: &Text, command: Command) -> Result<String, (Code, Strin
             release: None,
             allow_other_site,
             from_site_backup,
+            key_file,
+            // The key itself, for a scheduled restore check; never printed or saved.
+            key_text: std::env::var(restore::KEY_ENV)
+                .ok()
+                .filter(|v| !v.trim().is_empty()),
         },
     )
 }
@@ -1180,7 +1215,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
             },
         ),
         Some(c @ Command::Deploy { .. }) => deploy_command(text, c),
-        Some(Command::Backup { no_media, out }) => backup(text, &backup::Options { no_media, out }),
+        Some(c @ Command::Backup { .. }) => backup_command(text, c),
         Some(c @ Command::Restore { .. }) => restore_command(text, c),
         Some(Command::Update {
             verify: Some(dir), ..
@@ -1297,7 +1332,7 @@ mod tests {
         assert_eq!(
             text.matches(
                 "session only (API tokens get 403) for keys: origin, anonymity, \
-                 admin_updates, turnstile_site_key, upload_daily_bytes, write_daily_rows, cloudflare_plan\n"
+                 admin_updates, package_auto_update, mail_comments, mail_to, mail_from, mail_replies, turnstile_site_key, upload_daily_bytes, write_daily_rows, cloudflare_plan\n"
             )
             .count(),
             2

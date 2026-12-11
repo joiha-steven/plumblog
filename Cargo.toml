@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/model",
+  "crates/mail",
   "crates/strip-wasm",
   "crates/markdown",
   "crates/comments",
@@ -94,6 +95,10 @@ miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-a
 # upload is the MD5 of the bytes; `blog restore` will need it for D1 import etags too. ring has
 # no MD5 and a checksum is not code to hand-write; RustCrypto's md-5 is small and pure Rust.
 md-5 = { version = "0.11.0", default-features = false }
+# Encrypted backups (docs/decisions/2026-12-11-encrypted-backups.md): `blog restore` needs X25519
+# with the owner's stored private key, which ring (already linked; it does the AES-256-GCM and
+# HKDF here) cannot load. Curve arithmetic is not code to own. CLI only, never in the Worker.
+x25519-dalek = { version = "2.0.1", default-features = false, features = ["static_secrets", "zeroize"] }
 # Tests only: the fake Cloudflare D1 (crates/cli/tests/fake_cf) runs the repo's migrations and
 # setup's SQL in real SQLite, so tests assert the rows the Worker reads; the Worker's tests
 # run EXPLAIN QUERY PLAN on the reader queries. Bundled: no system
@@ -110,6 +115,7 @@ plumblog-model = { path = "crates/model" }
 plumblog-markdown = { path = "crates/markdown" }
 # Comment rules and the theme view model, no I/O; split out so no other crate owns them (issue #621).
 plumblog-comments = { path = "crates/comments" }
+plumblog-mail = { path = "crates/mail" }
 plumblog-i18n = { path = "crates/i18n" }
 plumblog-auth = { path = "crates/auth" }
 plumblog-syslog = { path = "crates/syslog" }

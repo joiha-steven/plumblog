@@ -12,6 +12,8 @@ use plumblog_cli::text::{Code, Text};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
+mod sealed;
+
 const NOW: i64 = 1_790_000_000_000;
 pub(crate) const BUCKET: &str = "plumblog-media";
 

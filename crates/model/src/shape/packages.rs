@@ -5,7 +5,8 @@ use super::{Prop, Shape, Ty, list, nullable, p};
 /// An installed package version. `status`: `active`, `previous` (what a rollback activates)
 /// or `installed`; `installed_at` in ms. `update`: in the list only, on the row the daily check
 /// found an update for (the active one, else the version it checked); absent otherwise, never
-/// null on the wire.
+/// null on the wire. `auto_update`: in the list only, `true` on every row of a package the owner
+/// switched automatic patch updates on for (decision 2026-12-11-package-auto-update); absent when off.
 const PACKAGE_PROPS: &[Prop] = &[
     p("kind", Ty::Str),
     p("id", Ty::Str),
@@ -14,6 +15,7 @@ const PACKAGE_PROPS: &[Prop] = &[
     p("status", Ty::Str),
     p("installed_at", Ty::Int),
     nullable("update", Ty::Shape("package_update")),
+    nullable("auto_update", Ty::Bool),
 ];
 
 /// An update `POST /api/v1/packages/update` can install: its version, the zip's size in bytes
@@ -42,4 +44,57 @@ pub(super) const LIST: Shape = Shape {
     name: "package_list",
     extends: None,
     props: LIST_PROPS,
+};
+
+/// What `POST /api/v1/packages/update` answers: the list, then `reverted` when the theme update
+/// failed to render the site's own pages and the version it replaced is active again (decision
+/// 2026-12-10-update-auto-revert); absent otherwise, never null on the wire.
+const UPDATED_PROPS: &[Prop] = &[nullable("reverted", Ty::Shape("package_reverted"))];
+
+/// `version`: the version back in use; `from`: the update that failed; `reason`: the first page
+/// that failed and why, for the log (the admin shows its own words).
+const REVERTED_PROPS: &[Prop] = &[
+    p("version", Ty::Str),
+    p("from", Ty::Str),
+    p("reason", Ty::Str),
+];
+
+pub(super) const UPDATED: Shape = Shape {
+    name: "package_updated",
+    extends: Some("package_list"),
+    props: UPDATED_PROPS,
+};
+
+/// What `PUT /api/v1/packages/themes/active` answers: the list, then `reverted` when the theme
+/// the owner switched to failed to render the site's pages and the one in use stays (decision
+/// 2026-12-11-use-auto-revert). The update route's `reverted` has another shape; a client tells
+/// them apart by `id`.
+const USED_PROPS: &[Prop] = &[nullable("reverted", Ty::Shape("package_use_reverted"))];
+
+/// `id`, `version`: the theme that failed; `back_id`, `back_version`: what is in use again
+/// (empty when the bundled theme); `reason`: the first page that failed and why, for the log.
+const USE_REVERTED_PROPS: &[Prop] = &[
+    p("id", Ty::Str),
+    p("version", Ty::Str),
+    p("back_id", Ty::Str),
+    p("back_version", Ty::Str),
+    p("reason", Ty::Str),
+];
+
+pub(super) const USED: Shape = Shape {
+    name: "package_used",
+    extends: Some("package_list"),
+    props: USED_PROPS,
+};
+
+pub(super) const USE_REVERTED: Shape = Shape {
+    name: "package_use_reverted",
+    extends: None,
+    props: USE_REVERTED_PROPS,
+};
+
+pub(super) const REVERTED: Shape = Shape {
+    name: "package_reverted",
+    extends: None,
+    props: REVERTED_PROPS,
 };

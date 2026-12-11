@@ -72,6 +72,7 @@ const LOADS = {
   "update/index.ts": ["settings", "update"],
   "encode/index.ts": [],
   "onboarding.ts": ["onboarding"], // the first-run checklist on Posts, loaded for owners with its text
+  "backup/index.ts": ["backup"], // the weekly backup status (Posts warning, Plugins row), loaded with its text
   "zone.ts": [], // the site zone for post-list dates: state only, no text
   "langs.ts": ["langs"], // the posts list's language chips, loaded after the rows
   "api/retry.ts": [], // the wait before a rate-limited write's one retry: no text

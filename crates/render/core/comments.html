@@ -41,6 +41,8 @@
   <template id="comment_notices">
     <p data-code="pending">{{ t("comments.notice_pending") }}</p>
     <p data-code="posted">{{ t("comments.notice_posted") }}</p>
+    <p data-code="pending_nosub">{{ t("comments.notice_pending_nosub") }}</p>
+    <p data-code="posted_nosub">{{ t("comments.notice_posted_nosub") }}</p>
     <p data-code="edited">{{ t("comments.notice_edited") }}</p>
     <p data-code="deleted">{{ t("comments.notice_deleted") }}</p>
     <p data-code="forgotten">{{ t("comments.notice_forgotten") }}</p>
@@ -88,6 +90,19 @@
     </p>
     {#- Preview, right under the text it shows: the server's own Markdown; both parts are hidden until the script shows them. #}
     <div class="comment-draft" hidden aria-live="polite"><div class="comment-body" dir="auto"></div></div>
+    {%- if comments.subscribe %}
+    {#- Optional reply mail: plain inputs, so it works without the script; the sheet shows the
+        address once the box is ticked. Only a confirmed address ever gets a reply mail. #}
+    <p class="form-row subscribe">
+      <input type="checkbox" id="c_subscribe" name="subscribe" value="1">
+      <label for="c_subscribe">{{ t("comments.subscribe") }}</label>
+    </p>
+    <p class="form-row sub-email">
+      <label for="c_sub_email">{{ t("comments.sub_email") }}</label>
+      <input class="field" id="c_sub_email" name="sub_email" type="email" maxlength="254" autocomplete="email" aria-describedby="c_sub_hint">
+      <span class="hint" id="c_sub_hint">{{ t("comments.sub_email_hint") }}</span>
+    </p>
+    {%- endif %}
     {#- Height reserved by CSS when a key is set, so the widget does not move the page. #}
     {#- The hint sits above the reserved box, so the box reads as the form's own space. #}
     <p class="hint">{{ t("comments.moderated") }}</p>

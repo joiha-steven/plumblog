@@ -4,11 +4,13 @@
 
 use crate::Permission;
 
+mod backup;
 mod caps;
 mod menu;
 mod packages;
 mod tool_name;
 mod update;
+use backup::BACKUP_STATUS_ROUTE;
 pub use caps::*;
 pub use menu::*;
 use packages::{
@@ -45,10 +47,26 @@ pub const MAX_POST_SEARCH: usize = 100;
 /// The anonymity switch joins them: a leaked owner token must not turn it off and start
 /// collecting again. So does the admin-update switch: a leaked owner token must not turn on
 /// the updater that can change the running Worker.
+/// The owner's comment digest by email (docs/architecture/mail.md): the switch, the address it
+/// goes to, and the sender address. Off until the owner turns it on.
+pub const MAIL_COMMENTS_SETTING: &str = "mail_comments";
+pub const MAIL_TO_SETTING: &str = "mail_to";
+pub const MAIL_FROM_SETTING: &str = "mail_from";
+/// Readers may ask to be mailed about replies to their comment (docs/architecture/mail.md,
+/// subscriptions). Off until the owner turns it on; it sends from `mail_from`.
+pub const MAIL_REPLIES_SETTING: &str = "mail_replies";
+
 pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     "origin",
     ANONYMITY_SETTING,
     ADMIN_UPDATES_SETTING,
+    crate::package_auto::SETTING,
+    // Where the owner's comment digest goes: a leaked token must not point it at someone else.
+    MAIL_COMMENTS_SETTING,
+    MAIL_TO_SETTING,
+    MAIL_FROM_SETTING,
+    // Mail to readers' addresses: a leaked token must not start it.
+    MAIL_REPLIES_SETTING,
     "turnstile_site_key",
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,
@@ -525,6 +543,7 @@ pub enum RouteId {
     UpdateToken,
     UpdateRun,
     UpdateProbe,
+    BackupStatus,
 }
 
 /// What a request body is.
@@ -1770,6 +1789,7 @@ pub const ROUTES: &[Route] = &[
     UPDATE_TOKEN_ROUTE,
     UPDATE_RUN_ROUTE,
     UPDATE_PROBE_ROUTE,
+    BACKUP_STATUS_ROUTE,
     PACKAGE_LIST_ROUTE,
     PACKAGE_BLOB_PUT_ROUTE,
     PACKAGE_THEME_INSTALL_ROUTE,

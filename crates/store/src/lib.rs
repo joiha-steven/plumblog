@@ -83,12 +83,13 @@ pub use redirects::{
 pub use sections::{check_section_ids, section_limit};
 pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
-    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY,
-    LIMIT_KEY_EPOCH_KEY, LoginLimitStore, MAX_FAILURE_KEYS, ORIGIN_KEY, OWNER_RESET_AT_KEY,
-    OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS,
-    OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, Recorded, SETUP_CODE_EXPIRES_KEY,
-    SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore, TURNSTILE_SITE_KEY,
-    UPDATE_PROBE_KEY, is_internal_setting, public_settings, setting_moves_version, setup_hash_json,
+    BACKUP_RECIPIENT_KEY, ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, INTERNAL_SETTING_KEYS,
+    LAST_BACKUP_KEY, LIMIT_KEY_EPOCH_KEY, LoginLimitStore, MAX_FAILURE_KEYS, ORIGIN_KEY,
+    OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY,
+    OWNER_RESET_KEYS, OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, Recorded,
+    SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore,
+    TURNSTILE_SITE_KEY, UPDATE_PROBE_KEY, WEEKLY_BACKUP_KEY, is_internal_setting, public_settings,
+    setting_moves_version, setup_hash_json,
 };
 pub use taxonomy::{
     MAX_SECTIONS, NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES,

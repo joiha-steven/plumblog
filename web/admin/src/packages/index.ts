@@ -12,9 +12,11 @@
  */
 
 import type { Api, ApiError } from "../api/client";
+import type { PackageReverted, PackageUseReverted } from "../api/model.gen";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
+import { autoSwitch } from "./auto";
 import { type Offer, hostsLines, updateButton } from "./update";
 
 interface Row {
@@ -29,6 +31,8 @@ interface Row {
   hosts?: string[];
   /** The update the daily check found for this version (update.ts), on the list's row only. */
   update?: Offer | null;
+  /** True on every row of a package the owner switched automatic patch updates on for (auto.ts). */
+  auto_update?: boolean | null;
 }
 
 export type PackageKind = "theme" | "plugin";
@@ -38,7 +42,7 @@ const versionPath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.use_hosts_hint admin.packages.use_hosts_yes
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -222,6 +226,56 @@ function actionButton(label: string, describedby: string, run: (b: HTMLButtonEle
   return b;
 }
 
+interface AfterUpdate {
+  note: HTMLElement;
+  /** Keeps and draws the list the server answered. */
+  show: (rows: Row[]) => void;
+  focusOn: (key: string) => void;
+  changed: (focus: string) => void;
+}
+
+/**
+ * What Update to X does with the answer: the list drawn again, focus on the new version, the page above told. An update the
+ * server switched back (`reverted`, decision 2026-12-10-update-auto-revert) left the theme in use as it was: the block
+ * stays, with a notice that stays until the next action here, and focus on the version back in use.
+ */
+function afterUpdate(x: AfterUpdate): (rows: Row[], at: string, reverted?: PackageReverted) => void {
+  return (rows, at, reverted) => {
+    x.show(rows);
+    if (!reverted) return void (x.focusOn(at), x.changed(at));
+    const id = at.slice(0, at.lastIndexOf("@"));
+    noteSay(x.note, t("admin.packages.update_reverted", { id, version: reverted.from, back: reverted.version }), true);
+    x.focusOn(`${id}@${reverted.version}`);
+  };
+}
+
+/**
+ * A Use the server did not keep (`reverted`, decision 2026-12-11-use-auto-revert): the list came back unchanged, so the block
+ * stays with a notice that stays, and focus goes to what is in use again (the heading when that is the bundled theme).
+ */
+function usedBack(note: HTMLElement, r: PackageUseReverted, focusOn: (key: string) => void): void {
+  const back = `${r.back_id} ${r.back_version}`;
+  noteSay(note, r.back_id ? t("admin.packages.use_reverted", { id: r.id, version: r.version, back }) : t("admin.packages.use_reverted_default", { id: r.id, version: r.version }), true);
+  focusOn(r.back_id ? `${r.back_id}@${r.back_version}` : "heading");
+}
+
+/**
+ * A Use that failed to render and could not be switched back (500 `package.revert_failed`): the version is still in use, so the
+ * list is read again (the rows must show it) and the notice stays, worded for a Use, not for an update.
+ */
+function stuck(api: Api, note: HTMLElement, body: Use, show: (rows: Row[]) => void, focusOn: (key: string) => void): void {
+  closePop(false);
+  noteSay(note, t("admin.packages.use_err_revert", { id: body.id, version: body.version }), true);
+  void api.call<{ packages: Row[] }>("GET", LIST).then((x) => {
+    if (!x.ok) {
+      console.error(`admin packages: reading the list after a failed switch back failed: ${x.error.code} (${x.error.status})`);
+      return noteSay(note, `${t("admin.packages.use_err_revert", { id: body.id, version: body.version })} ${t("admin.packages.use_list_stale")}`, true);
+    }
+    show(x.value.packages);
+    focusOn(`${body.id}@${body.version}`);
+  });
+}
+
 export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
   const kind = o.kind;
   const ACTIVE = activePath(kind);
@@ -258,8 +312,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     h("p", { class: "hint", id: `pkg-fork-${kind}` }, say(kind, "fork_hint")),
   );
 
-  const draw = (): void => {
-    const mine = rows.filter((r) => r.kind === kind);
+  const draw = (next?: Row[]): void => {
+    const mine = (next ? (rows = next) : rows).filter((r) => r.kind === kind);
     fill(list, mine.map(rowOf), () => h("p", { class: "hint" }, say(kind, "none")));
   };
 
@@ -276,7 +330,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     const removeRow = r.status === "installed" && !r.stopped ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => remove(r, b), "btn quiet flush")) : null;
     // Update to X sits there too: the row keeps one primary action at 375 px.
     const upd = updateButton<Row>(r, `pkg-${i}`, updates);
-    const extra = upd && removeRow ? h("div", {}, upd, removeRow) : (upd ?? removeRow);
+    const more = [upd, removeRow, autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (list: Row[]) => ((rows = list), draw()) })].filter((e): e is HTMLElement => e !== null);
+    const extra = more.length ? h("div", {}, ...more) : null;
     const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra, end });
     row.dataset.pkg = `${r.id}@${r.version}`;
     return row;
@@ -295,27 +350,28 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     for (const b of asked) b.disabled = true;
     setBusy(true);
     const end = release(`switching ${kind}`, () => asked.forEach((b) => (b.disabled = false)));
-    void api.call<{ packages: Row[] }>("PUT", ACTIVE, body).then((x) => {
+    void api.call<{ packages: Row[]; reverted?: PackageUseReverted | null }>("PUT", ACTIVE, body).then((x) => {
       if (!x.ok) {
         console.error(`admin packages: switching ${kind} failed: ${x.error.code} (${x.error.status})`);
+        if (x.error.code === "package.revert_failed" && "version" in body) return stuck(api, note, body, draw, focusOn);
         const added = (x.error.hosts ?? []).filter((v): v is string => typeof v === "string");
         if (x.error.code === "package.hosts_added" && added.length && "version" in body) return askHosts(actionOf(focus), body, added, (yes, m) => activate(yes, done, focus, m));
         return void (msg?.isConnected ? (msg.textContent = explain(kind, x.error, o.offline())) : toast(explain(kind, x.error, o.offline())));
       }
       closePop(false);
-      rows = x.value.packages;
-      draw();
-      // Focus stays in the block: on the version just switched to, or the heading when the default theme came back;
-      // the page above draws the block again, and the new one takes focus there too.
+      draw(x.value.packages);
+      if (x.value.reverted) return usedBack(note, x.value.reverted, focusOn);
+      // Focus stays on the version just switched to (the heading when the default theme came back); the page above draws the block again and focuses there too.
       focusOn(focus);
       toast(done);
       o.changed(focus);
     }, end.caught).finally(end.done);
   }
 
-  /** Update to X: one write at a time like the others; the answer is the list, drawn again, focus on the new version. */
+  /** Update to X: one write at a time like the others; the answer as `afterUpdate` says. */
   const lock = (): (() => void) => (setBusy(true), () => setBusy(false));
-  const updates = { api, offline: o.offline, busy: () => busy, lock, done: (list: Row[], at: string) => ((rows = list), draw(), focusOn(at), o.changed(at)) };
+  const done = afterUpdate({ note, show: (list) => ((rows = list), draw()), focusOn, changed: o.changed });
+  const updates = { api, offline: o.offline, busy: () => busy, lock, done };
 
   function use(r: Row, anchor: HTMLElement): void {
     const body = { id: r.id, version: r.version };

@@ -7,6 +7,7 @@ pub mod image;
 pub mod image_strip;
 pub mod media_types;
 pub mod package;
+pub mod package_auto;
 pub mod package_index;
 pub mod package_store;
 pub mod plan;
@@ -188,6 +189,10 @@ stable_codes! {
         // A setting anonymity mode turns off (the site time zone) was written while the mode
         // is on: the site runs on UTC until the owner turns the mode off.
         AnonymityOn => "settings.anonymity_on",
+        // Turning on mail to readers (`api::MAIL_REPLIES_SETTING`) needs the Workers Paid plan
+        // (setting `cloudflare_plan`): the free plan's subrequests and the sending reputation
+        // are too thin for mail to strangers. Nothing was saved.
+        PaidPlanRequired => "settings.paid_plan_required",
         // Turning `multilang` off, or changing `site_lang` while off, was refused: two posts
         // that would both be listed in the main language share a slug, and off serves every
         // listed post at `/<slug>`. Nothing was
@@ -271,6 +276,10 @@ stable_codes! {
         // The site already has `plumblog_store::MAX_SECTIONS` sections (tags flagged as
         // sections): unflag one first. Nothing was saved.
         SectionLimit => "section.limit_reached",
+        // The weekly backup plugin gave up a backup (three failed cron runs in a row, or a
+        // check that failed): its objects were deleted and it tries again the next day. The
+        // system log entry says why (crates/worker/js/backup-run.mjs).
+        BackupFailed => "backup.failed",
         // A nightly statistics job failed (system log only): the rollup of finished days or the
         // cleanup of old visitor salts. Today's numbers are live; the job tries again.
         StatsJobFailed => "stats.job_failed",
@@ -291,6 +300,10 @@ stable_codes! {
         // accept exactly those (`accept_hosts`) first. `extra.hosts` lists them. Nothing was
         // installed or activated.
         PackageHostsAdded => "package.hosts_added",
+        // A theme update failed to render the site's pages and switching back to the version it
+        // replaced failed too: the update is still active (readers get the default theme on the
+        // pages it fails). The owner rolls back by hand.
+        PackageRevertFailed => "package.revert_failed",
     }
 }
 
@@ -700,6 +713,7 @@ mod tests {
         (ErrorCode::LanguagesOverSave, "settings.languages_over_save"),
         (ErrorCode::MultilangInvalid, "settings.multilang_invalid"),
         (ErrorCode::AnonymityOn, "settings.anonymity_on"),
+        (ErrorCode::PaidPlanRequired, "settings.paid_plan_required"),
         (
             ErrorCode::MultilangSlugClash,
             "settings.multilang_slug_clash",
@@ -742,12 +756,14 @@ mod tests {
         (ErrorCode::UpdateAdminDisabled, "update.admin_disabled"),
         (ErrorCode::SetupSecretWeak, "setup.secret_weak"),
         (ErrorCode::SectionLimit, "section.limit_reached"),
+        (ErrorCode::BackupFailed, "backup.failed"),
         (ErrorCode::StatsJobFailed, "stats.job_failed"),
         (ErrorCode::PackageUpdatesFailed, "package_updates.failed"),
         (ErrorCode::PackageNoUpdate, "package.no_update"),
         (ErrorCode::PackageUpdateUnsigned, "package.update_unsigned"),
         (ErrorCode::PackageDownloadFailed, "package.download_failed"),
         (ErrorCode::PackageHostsAdded, "package.hosts_added"),
+        (ErrorCode::PackageRevertFailed, "package.revert_failed"),
     ];
 
     #[test]

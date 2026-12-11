@@ -2,7 +2,10 @@
 //! bookmark saved before the first change, the import replacing the database for real
 //! (SQLite), pending migrations re-applied, and failed uploads and imports.
 
+mod backup_check;
 mod keys;
+mod recipient;
+mod sealed;
 mod site_backup;
 mod tag_order;
 
@@ -999,6 +1002,8 @@ fn add_credentials(fake: &Fake) {
         plumblog_store::SETUP_CODE_HASH_KEY,
         plumblog_store::SETUP_CODE_EXPIRES_KEY,
         plumblog_store::DEVICE_KEY_KEY,
+        // The weekly backup job's state, which a dump made before the job skipped it holds.
+        plumblog_store::WEEKLY_BACKUP_KEY,
     ]) {
         fake.exec(
             DB,
@@ -1038,6 +1043,8 @@ fn assert_credentials_reset(fake: &Fake, limiter_rows: i64) {
         plumblog_store::SETUP_CODE_HASH_KEY,
         plumblog_store::SETUP_CODE_EXPIRES_KEY,
         plumblog_store::DEVICE_KEY_KEY,
+        // The weekly backup job's state, which a dump made before the job skipped it holds.
+        plumblog_store::WEEKLY_BACKUP_KEY,
     ]) {
         assert_eq!(setting(fake, k), None, "{k}");
     }

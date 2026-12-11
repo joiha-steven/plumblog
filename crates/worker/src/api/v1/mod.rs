@@ -3,6 +3,7 @@
 //! route, checks its access and input against the table, then calls the handler. Session
 //! cookie or API token alike, except routes marked `session_only` (user admin).
 
+mod backup;
 // The file lives with the rest of the comment code (`comments/`); declared here so its private
 // helpers (`super::`) resolve as before.
 #[path = "../../comments/api.rs"]
@@ -13,11 +14,14 @@ mod icons;
 mod input;
 mod lang_guard;
 mod log;
+mod mail_settings;
 mod media;
 mod media_uncleaned;
 pub(crate) mod media_upload;
 mod option_carry;
-mod package_update;
+mod package_smoke;
+pub(crate) mod package_update;
+mod package_use;
 mod packages;
 pub(crate) mod post_body;
 mod posts;
@@ -589,7 +593,7 @@ async fn dispatch_admin(
         RouteId::RedirectList => redirects::redirects(ctx, input).await,
         RouteId::RedirectPut => redirects::redirect_put(ctx, p, input).await,
         RouteId::RedirectDelete => redirects::redirect_delete(ctx, p, input).await,
-        RouteId::SettingList => settings::list(ctx).await,
+        RouteId::SettingList => settings::list(ctx, p).await,
         RouteId::SettingPut => settings::put(ctx, p, input).await,
         RouteId::SettingDelete => settings::delete(ctx, p, input).await,
         RouteId::SiteIcons => icons::status(ctx, p).await,
@@ -619,6 +623,7 @@ async fn dispatch_admin(
         RouteId::UpdateToken => update::handle(ctx, p, "token", input).await,
         RouteId::UpdateRun => update::handle(ctx, p, "run", input).await,
         RouteId::UpdateProbe => update::handle(ctx, p, "probe", input).await,
+        RouteId::BackupStatus => backup::status(ctx, p).await,
         _ => Err(Error::new(ErrorCode::RouteNotFound, "not an admin route")),
     }
 }

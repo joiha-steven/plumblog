@@ -61,6 +61,11 @@ pub const LAST_BACKUP_KEY: &str = "last_backup";
 /// proof that the new version answered for this run (crates/worker/js/update-steps-deploy.mjs
 /// `PROBE_KEY`). Internal: a client that could write it could promote a broken version.
 pub const UPDATE_PROBE_KEY: &str = "update_probe";
+/// Settings key of the weekly backup plugin's job (crates/worker/js/backup-state.mjs `KEY`):
+/// the run under way, its cursor and parts, the last good run and the last error. Internal: a
+/// client that could write it could point the job at another run's objects; it changes every
+/// cron run while a backup is made, so it must never move the content version either.
+pub const WEEKLY_BACKUP_KEY: &str = "weekly_backup";
 /// Settings key holding the per-site key of the known-device cookie (a JSON string, base64url
 /// of 32 random bytes; `plumblog_auth::device`), created at the first sign-in. Internal: whoever
 /// reads it can mint cookies that skip the site-wide sign-in cap.
@@ -95,12 +100,23 @@ pub const INTERNAL_SETTING_KEYS: &[&str] = &[
     DEVICE_KEY_KEY,
     LIMIT_KEY_EPOCH_KEY,
     UPDATE_PROBE_KEY,
+    WEEKLY_BACKUP_KEY,
 ];
 
-/// Whether `key` is in [`INTERNAL_SETTING_KEYS`].
+/// Settings key holding the owner's backup public key (a JSON string,
+/// `plumblog-backup-public-1:...`; docs/decisions/2026-12-11-encrypted-backups.md), written only
+/// by `blog backup key push` through D1. The weekly backup encrypts for it. Hidden and not
+/// writable through the API like [`INTERNAL_SETTING_KEYS`]: a client that could swap it would
+/// get the next copies encrypted for its own key. It is not in that list because D1's version
+/// triggers (`version_rules.rs`) would then need a migration for a key written once a year; a
+/// push moving the content version costs one cache refresh.
+pub const BACKUP_RECIPIENT_KEY: &str = "backup_recipient";
+
+/// Whether `key` is in [`INTERNAL_SETTING_KEYS`] or is [`BACKUP_RECIPIENT_KEY`]: never shown,
+/// never written through the API.
 #[must_use]
 pub fn is_internal_setting(key: &str) -> bool {
-    INTERNAL_SETTING_KEYS.contains(&key)
+    INTERNAL_SETTING_KEYS.contains(&key) || key == BACKUP_RECIPIENT_KEY
 }
 
 /// Whether writing `key` changes a reader page, so moves the content version: not for the
@@ -108,7 +124,7 @@ pub fn is_internal_setting(key: &str) -> bool {
 /// (migration 0039, `version_rules.rs`) skip the same keys.
 #[must_use]
 pub fn setting_moves_version(key: &str) -> bool {
-    !is_internal_setting(key) && key != SITE_ID_KEY
+    !INTERNAL_SETTING_KEYS.contains(&key) && key != SITE_ID_KEY
 }
 
 /// `settings` without internal keys: the one filter every path that hands settings to a

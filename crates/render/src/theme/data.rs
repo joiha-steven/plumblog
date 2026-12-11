@@ -145,6 +145,11 @@ pub(super) struct NotFoundData<'a> {
 }
 
 #[derive(Serialize)]
+pub(super) struct SubscriptionData<'a> {
+    pub(super) subscription: &'a crate::SubscriptionPage,
+}
+
+#[derive(Serialize)]
 pub(super) struct SearchData<'a> {
     pub(super) query: &'a str,
     pub(super) results: Vec<EntryData<'a>>,
@@ -290,8 +295,21 @@ pub(super) fn listed<'a>(body: &Body<'a>) -> &'a [&'a Post] {
         Body::Post { .. }
         | Body::TagIndex { .. }
         | Body::SeriesIndex { .. }
-        | Body::ArchiveIndex { .. } => &[],
+        | Body::ArchiveIndex { .. }
+        | Body::Subscription { .. } => &[],
     }
+}
+
+/// A reply subscription link's page: the site's description, like any page without its own.
+pub(super) fn subscription_data(
+    site: &Site,
+    page: &crate::SubscriptionPage,
+) -> (PageKind, String, Value) {
+    plain(
+        PageKind::Subscription,
+        site,
+        SubscriptionData { subscription: page },
+    )
 }
 
 /// A page with the site's description and no other meta of its own.

@@ -16,10 +16,14 @@
  * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
  * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
  * `hash` / `size` (`package.invalid` with that reason), `download` (`package.download_failed`), `hosts` (a plugin only:
- * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them).
+ * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them), `reverted` (a theme only: installed, then
+ * switched back as after a failed smoke render, with `reverted`).
  * PUT `/packages/plugins/active` asks as the server does: a version declaring hosts the id's active (else stopped, else previous)
  * version did not is `package.hosts_added` until `accept_hosts` is exactly them. `?use=hosts`: acme/lightbox 1.0.0 (previous)
  * declares those two long hosts, so Roll back asks.
+ * PUT `/packages/themes/active` with `?use=reverted` leaves the theme in use as it is and answers `reverted {id, version, back_id,
+ * back_version, reason}` (back_* empty when the bundled theme is in use), as after a version that failed its smoke render;
+ * `?use=stuck` answers 500 `package.revert_failed` (the list is left as it is: a mock shows the notice, not the server's state).
  * `?role=writer`: 403 on every route.
  */
 
@@ -36,6 +40,7 @@ interface Row {
   stopped?: boolean;
   hosts?: string[];
   update?: { version: string; size: number; changelog: string };
+  auto_update?: boolean;
 }
 
 const DAY = 86_400_000;
@@ -60,6 +65,13 @@ const PLUGIN_UPDATE = { version: "1.2.0", size: 48_000, changelog: "New: swipe b
 const ADDED_HOSTS = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
 const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
+/** As the server: `body.value` is the list of `kind:id` entries; every row of those packages carries `auto_update` from then on. */
+function withAutoOn<R extends { kind: string; id: string }>(rows: R[], body?: JsonBody | Blob): R[] {
+  const value = (body as JsonBody | undefined)?.["value"];
+  const on = new Set(Array.isArray(value) ? (value as string[]) : []);
+  return rows.map(({ auto_update: _, ...r }: R & { auto_update?: boolean }) => (on.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r) as R);
+}
+
 export function packagesMock(params: URLSearchParams) {
   const flag = params.get("packages");
   let rows: Row[] =
@@ -83,9 +95,12 @@ export function packagesMock(params: URLSearchParams) {
   const list = <T>(): Result<T> => done<T>({ packages: rows });
 
   return async <T>(method: Method, path: string, body?: JsonBody | Blob): Promise<Result<T> | undefined> => {
-    if (!path.startsWith("/api/v1/packages")) return undefined;
+    const auto = method === "PUT" && path === "/api/v1/settings/package_auto_update";
+    if (!path.startsWith("/api/v1/packages") && !auto) return undefined;
     await new Promise((r) => setTimeout(r, method === "POST" && flag === "slow" ? 20_000 : 300));
     if (params.get("role") === "writer") return fail("auth.forbidden", 403);
+    if (auto && params.get("auto") === "error") return fail("internal", 500);
+    if (auto) return done<T>((rows = withAutoOn(rows, body), undefined));
     if (method === "GET" && path === "/api/v1/packages") return flag === "error" ? fail("internal", 500) : list<T>();
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);
@@ -120,6 +135,11 @@ export function packagesMock(params: URLSearchParams) {
     const same = Array.isArray(accepted) && accepted.length === added.length && added.every((host, i) => accepted[i] === host);
     if (added.length && !same) return fail("package.hosts_added", 409, { hosts: added });
     const { update: offer, ...old } = from;
+    if (from.kind === "theme" && refuse === "reverted") {
+      // As the server after a failed smoke render: the update stays installed, the one it replaced is in use, the offer stands.
+      rows = [...rows, row(from.id, offer.version, "installed", 0, from.signed)];
+      return done<T>({ packages: rows, reverted: { version: from.version, from: offer.version, reason: "/hello-world: undefined value (in post.html:58)" } });
+    }
     const hosts = from.kind === "plugin" ? [...(from.hosts ?? []), ...added] : undefined;
     rows = [...rows.map((r) => (r === from ? old : r)), row(from.id, offer.version, "installed", 0, from.signed, from.kind, hosts)];
     return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version, accept_hosts: added });
@@ -143,6 +163,9 @@ export function packagesMock(params: URLSearchParams) {
     const to = body?.["default"] === true ? null : rows.find((r) => r.kind === "theme" && r.id === body?.["id"] && r.version === body?.["version"]);
     if (to === undefined) return fail("store.not_found", 404);
     if (to?.status === "active") return list<T>();
+    if (to && params.get("use") === "stuck") return fail("package.revert_failed", 500);
+    const back = rows.find((r) => r.kind === "theme" && r.status === "active");
+    if (to && params.get("use") === "reverted") return done<T>({ packages: rows, reverted: { id: to.id, version: to.version, back_id: back?.id ?? "", back_version: back?.version ?? "", reason: "/hello-world: undefined value (in post.html:58)" } });
     // As the server's batch: the previous slot frees up only when an active one moves into it.
     const moves = rows.some((r) => r.kind === "theme" && r.status === "active");
     rows = rows.map((r) => {

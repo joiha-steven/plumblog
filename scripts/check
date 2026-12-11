@@ -40,12 +40,16 @@ PACKAGES_CHECK_GZIP_BUDGET_BYTES=2030 # base; growth goes in budgets/. History: 
 PACKAGES_ZIP_GZIP_BUDGET_BYTES=2830 # base; growth goes in budgets/. History: 2,814 B measured when zip installs shipped (#456 step B)
 # The update install's plan and offer checks (crates/worker/js/packages-update.mjs): parsed only by package installs and the list.
 PACKAGES_UPDATE_GZIP_BUDGET_BYTES=1860 # base; growth goes in budgets/. History: 1,830 B measured when one-click updates shipped (#456)
+# The theme switch back after a failed render (crates/worker/js/packages-revert.mjs): parsed only by package installs and the list.
+PACKAGES_REVERT_GZIP_BUDGET_BYTES=1144 # base; growth goes in budgets/. History: new in the theme Use guard (#813), split from packages-api.mjs
 # Installed theme files (crates/worker/js/packages.mjs): parsed by an isolate's first /_pkg/theme/ miss only.
 PKG_ASSETS_GZIP_BUDGET_BYTES=2700 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
 # The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only on /api/v1/update*.
 UPDATE_JS_GZIP_BUDGET_BYTES=12240 # base; growth goes in budgets/ (key update-js). History: 12,233 B measured for the pure rules alone (decision 2026-12-07-update-js)
 # The guides MCP serves (guides-*.mjs, the sum): parsed only on an MCP resource call.
 GUIDES_JS_GZIP_BUDGET_BYTES=42000 # base; growth goes in budgets/ (key guides-js). History: 41,362 B measured when the guide text left the wasm (decision 2026-12-08-mcp-guides-lazy-module)
+# The weekly backup job (backup-*.mjs, the sum): parsed only by a cron run its gate names.
+BACKUP_JS_GZIP_BUDGET_BYTES=11900 # base; growth goes in budgets/ (key backup-js). History: 11,869 B measured when the job shipped (decision 2026-12-10-weekly-backup)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/architecture/testing-budgets.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024)) # base; growth goes in budgets/ (key wasm-gzip)
@@ -53,11 +57,12 @@ WASM_RAW_BUDGET_BYTES=$((4 * 1024 * 1024)) # base; growth goes in budgets/ (key 
 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
-# cap_ok <key> <size> <cap> <what> [unit]: fails with the exact budgets/ line to add (scripts/budget --over).
-cap_ok() { scripts/budget --record "$1" "$2"; [ "$2" -le "$3" ] || { scripts/budget --over "$1" "$2" "$3" >&2; fail "$4 ${5:-gzip} $2 > budget $3 (line to add above)"; }; }
+# cap_ok <key> <size> <cap> <what> [unit]: prints the exact budgets/ line to add when over (scripts/budget --over).
+# It does not stop at the first key over its cap: every one prints its line, and `scripts/budget --gate-end` fails once.
+cap_ok() { scripts/budget --gate "$1" "$2" "$3" "$4" ${5:+"$5"}; }
 
 # Sizes this run measures, for the growth-against-main table (scripts/budget --growth, issue #632).
-mkdir -p target && : > target/budget-sizes.txt
+mkdir -p target && : > target/budget-sizes.txt && : > target/budget-over.txt
 
 mode=full
 crates=""
@@ -240,7 +245,7 @@ size=$(gz target/worker-release/stats.mjs)
 cap_txt=$(scripts/budget --show stats "$STATS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: stats.mjs gzip = $size bytes (budget $cap_txt)"
 cap_ok stats "$size" "${cap_txt%% *}" stats.mjs
-for m in "packages-api packages $PACKAGES_GZIP_BUDGET_BYTES" "packages-check packages-check $PACKAGES_CHECK_GZIP_BUDGET_BYTES" "packages-zip packages-zip $PACKAGES_ZIP_GZIP_BUDGET_BYTES" "packages-update packages-update $PACKAGES_UPDATE_GZIP_BUDGET_BYTES" "packages pkg-assets $PKG_ASSETS_GZIP_BUDGET_BYTES"; do
+for m in "packages-api packages $PACKAGES_GZIP_BUDGET_BYTES" "packages-check packages-check $PACKAGES_CHECK_GZIP_BUDGET_BYTES" "packages-zip packages-zip $PACKAGES_ZIP_GZIP_BUDGET_BYTES" "packages-update packages-update $PACKAGES_UPDATE_GZIP_BUDGET_BYTES" "packages-revert packages-revert $PACKAGES_REVERT_GZIP_BUDGET_BYTES" "packages pkg-assets $PKG_ASSETS_GZIP_BUDGET_BYTES"; do
   read -r file key base <<< "$m"
   node --check "target/worker-release/$file.mjs" || fail "the shipped $file.mjs does not parse"
   size=$(gz "target/worker-release/$file.mjs")
@@ -265,6 +270,15 @@ done
 cap_txt=$(scripts/budget --show guides-js "$GUIDES_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
 echo "check: guides-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
 cap_ok guides-js "$size" "${cap_txt%% *}" "guides-*.mjs (summed)"
+size=0
+for f in target/worker-release/backup-*.mjs; do
+  node --check "$f" || fail "the shipped $(basename "$f") does not parse"
+  size=$((size + $(gz "$f")))
+done
+cap_txt=$(scripts/budget --show backup-js "$BACKUP_JS_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
+echo "check: backup-*.mjs gzip = $size bytes, summed (budget $cap_txt)"
+cap_ok backup-js "$size" "${cap_txt%% *}" "backup-*.mjs (summed)"
+scripts/budget --gate-end || fail "worker size caps (above)"
 
 # --- crate dependency graph (issue #1) ---
 step "crate dependency graph"
@@ -296,6 +310,7 @@ cli      serde_json             # Cloudflare API bodies are JSON
 cli      getrandom              # WEBHOOK_KEY, site id and setup code randomness
 cli      toml                   # site.local.toml (read and write)
 cli      ring                   # Ed25519 release signatures (already linked through rustls)
+cli      x25519-dalek           # X25519 key pair for encrypted backups (blog backup key new, restore); the cipher itself is ring
 cli      miniz_oxide            # DEFLATE for release .tar.gz/.zip (pure Rust)
 cli      md-5                   # MD5 of R2 objects: single-part ETags (`blog backup`, later restore)
 cli      rusqlite               # tests only: the fake D1 runs real SQLite
@@ -496,7 +511,8 @@ for f in "${files[@]}"; do
   # The specimen post is one real text per language (vi, ja, zh, ru, el): that is what it tests.
   # The demo's posts are written in many languages (the demo shows exactly that).
   # Update fixtures hold hostile bytes on purpose (BOM, invalid UTF-8, non-ASCII paths).
-  case "$f" in scripts/check-vi-accents|locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|crates/release/fixtures/*|web/admin/fixtures/*|demo-content/*|crates/worker/specimen/*|LICENSE) continue ;; esac
+  # The weekly backup fixture is a copy the job made of the sample site, Vietnamese posts included.
+  case "$f" in scripts/check-vi-accents|locales/*|guides/*|themes/*/locales/*|plugins/*/locales/*|crates/markdown/tests/fixtures/*|crates/release/fixtures/*|web/admin/fixtures/*|demo-content/*|crates/worker/specimen/*|tools/worker-test/fixtures/site-backup/*|LICENSE) continue ;; esac
   rc=0
   # -I skips binary files; the class allows printable ASCII plus whitespace.
   hits=$(LC_ALL=C grep -nI '[^ -~[:space:]]' "$f") || rc=$?

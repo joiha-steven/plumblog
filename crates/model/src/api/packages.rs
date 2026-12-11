@@ -79,7 +79,9 @@ pub(super) const PACKAGE_ZIP_INSTALL_ROUTE: Route = Route {
 /// no pinned key until `accept_unsigned: true` is sent. A plugin also needs `plugin.manage`, and
 /// a plugin update that declares outside hosts the replaced version did not is 409
 /// `package.hosts_added` (`extra.hosts`, sorted) until `accept_hosts` names exactly those.
-/// Session only: an owner's call in the admin.
+/// A theme update that fails to render the site's pages once active is switched back to the
+/// version it replaced: still 200, with `reverted` (500 `package.revert_failed` when the switch
+/// back fails). Session only: an owner's call in the admin.
 pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
     session_only: true,
     ..route(
@@ -94,12 +96,15 @@ pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
             opt("accept_hosts", Type::Json),
         ],
         200,
-        "package_list",
+        "package_updated",
     )
 };
 
 /// `{id, version}` of an installed theme, or `{"default": true}` for the bundled one. The
-/// active theme becomes `previous` (activate it again to roll back) and pages roll over.
+/// active theme becomes `previous` (activate it again to roll back) and pages roll over. A
+/// package version that fails to render the site's pages once active is not kept: the theme in
+/// use before stays, still 200, with `reverted {id, version, back_id, back_version, reason}`
+/// (500 `package.revert_failed` when that fails); `{"default": true}` is not tried.
 pub(super) const PACKAGE_THEME_ACTIVATE_ROUTE: Route = route(
     RouteId::PackageThemeActivate,
     Method::Put,
@@ -111,7 +116,7 @@ pub(super) const PACKAGE_THEME_ACTIVATE_ROUTE: Route = route(
         opt("default", Type::Bool),
     ],
     200,
-    "package_list",
+    "package_used",
 );
 
 /// `{id, version}` of an installed plugin: that version becomes the plugin's active one (its

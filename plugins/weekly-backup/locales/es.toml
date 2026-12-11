@@ -1,0 +1,7 @@
+[meta]
+name = "Copia de seguridad semanal"
+description = "Una vez por semana guarda una copia de toda la base de datos (entradas, páginas, ajustes) en el almacenamiento del propio sitio. Las fotos no se incluyen. Con una clave de copia las copias se cifran, y si pierdes esa clave ya no se podrán leer nunca."
+
+[options]
+keep = "Copias que se conservan"
+keep_help = "Tras cada copia nueva, se borran las más antiguas que pasen de este número. Cada copia tarda unas horas en completarse, poco a poco, para que el sitio nunca vaya más lento."

@@ -1,0 +1,7 @@
+[meta]
+name = "Weekly backup"
+description = "Once a week, saves a copy of the whole database (posts, pages, settings) in the site's own storage. Photos are not in it. With a backup key the copies are encrypted, and losing that key makes them unreadable for good."
+
+[options]
+keep = "Backups to keep"
+keep_help = "After each new backup, older ones beyond this number are deleted. A backup takes a few hours to finish, a little at a time, so the site never slows down."

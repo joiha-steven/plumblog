@@ -73,7 +73,7 @@ async function copy(text: string): Promise<void> {
 }
 
 /** Jobs every cron run does (the rest run daily or in a daily window): their subjects in the log. */
-export const EVERY_RUN_JOBS: ReadonlySet<string> = new Set(["posts.publish_due", "webhook_deliveries.send", "pages.prerender", "pages.cleanup", "comments.notify", "comments.events"]);
+export const EVERY_RUN_JOBS: ReadonlySet<string> = new Set(["posts.publish_due", "webhook_deliveries.send", "pages.prerender", "pages.cleanup", "comments.notify", "mail.comments", "mail.subscriptions", "mail.replies", "comments.events"]);
 
 /** Jobs that run in a window of the night, every 10 minutes (the stats rollup, 00:20-01:30 UTC). */
 export const WINDOW_JOBS: ReadonlySet<string> = new Set(["stats.rollup"]);

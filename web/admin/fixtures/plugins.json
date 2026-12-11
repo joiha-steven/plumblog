@@ -75,6 +75,18 @@
       ]
     },
     {
+      "name": "weekly-backup",
+      "title": "Weekly backup",
+      "version": "0.1.0",
+      "description": "Once a week, saves a copy of the whole database (posts, pages, settings) in the site's own storage. Photos are not in it.",
+      "author": "plumblog",
+      "enabled": true,
+      "disabled_reason": null,
+      "updated_at": 1795300000,
+      "available": true,
+      "missing": []
+    },
+    {
       "name": "newsletter",
       "title": null,
       "version": null,
@@ -855,6 +867,64 @@
           }
         ]
       }
+    },
+    "weekly-backup": {
+      "en": {
+        "name": "weekly-backup",
+        "version": "0.1.0",
+        "lang": "en",
+        "groups": [],
+        "options": [
+          {
+            "key": "keep",
+            "label": "Backups to keep",
+            "help": "After each new backup, older ones beyond this number are deleted. A backup takes a few hours to finish, a little at a time, so the site never slows down.",
+            "type": "number",
+            "label_key": "options.keep",
+            "help_key": "options.keep_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "was": null,
+            "min": 1,
+            "max": 52,
+            "step": 1,
+            "format": null,
+            "default": 4,
+            "choices": [],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      },
+      "vi": {
+        "name": "weekly-backup",
+        "version": "0.1.0",
+        "lang": "vi",
+        "groups": [],
+        "options": [
+          {
+            "key": "keep",
+            "label": "Số bản sao lưu giữ lại",
+            "help": "Sau mỗi bản sao lưu mới, các bản cũ vượt quá số này sẽ bị xoá. Mỗi lần sao lưu mất vài giờ, làm từng chút một, nên trang không bao giờ bị chậm.",
+            "type": "number",
+            "label_key": "options.keep",
+            "help_key": "options.keep_help",
+            "group": null,
+            "icon": null,
+            "token": null,
+            "was": null,
+            "min": 1,
+            "max": 52,
+            "step": 1,
+            "format": null,
+            "default": 4,
+            "choices": [],
+            "max_len": null,
+            "max_items": null
+          }
+        ]
+      }
     }
   },
   "stored": {
@@ -880,7 +950,8 @@
     "reading-progress": "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài.",
     "stats": "Đếm lượt xem và người đọc đọc tới đâu, không dùng cookie. Bật lên là bắt đầu đếm, nhưng bản này chưa có màn hình xem số liệu: số liệu sẽ hiện ở bản cập nhật sau.",
     "custom-css": "CSS của riêng bạn trên mọi trang đọc, sau CSS của giao diện.",
-    "custom-html": "HTML và script của riêng bạn trong phần head và body của mọi trang đọc."
+    "custom-html": "HTML và script của riêng bạn trong phần head và body của mọi trang đọc.",
+    "weekly-backup": "Mỗi tuần một lần, lưu một bản sao toàn bộ cơ sở dữ liệu (bài viết, trang, cài đặt) vào kho lưu trữ của chính trang. Ảnh không nằm trong bản sao này."
   },
   "title_vi": {
     "back-to-top": "Về đầu trang",
@@ -888,6 +959,7 @@
     "reading-progress": "Tiến độ đọc",
     "stats": "Thống kê",
     "custom-css": "CSS tuỳ chỉnh",
-    "custom-html": "HTML tuỳ chỉnh"
+    "custom-html": "HTML tuỳ chỉnh",
+    "weekly-backup": "Sao lưu hằng tuần"
   }
 }

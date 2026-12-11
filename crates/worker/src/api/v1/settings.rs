@@ -46,8 +46,12 @@ fn values_json(ctx: &Ctx, wrap: &str, rows: &[(String, String)]) -> String {
 }
 
 /// `GET /api/v1/settings`: every setting but the internal ones.
-pub async fn list(ctx: &Ctx) -> Result<Reply> {
-    let rows = public_settings(ctx.store.all_settings().await?);
+pub async fn list(ctx: &Ctx, p: &Principal) -> Result<Reply> {
+    let mut rows = public_settings(ctx.store.all_settings().await?);
+    // The owner's mail addresses go to the owner's session only, not to a read token or a lower role.
+    if p.session_user().is_err() || p.require(Permission::ManageSettings).is_err() {
+        rows.retain(|(k, _)| k != api::MAIL_TO_SETTING && k != api::MAIL_FROM_SETTING);
+    }
     // The limits table beside the values, so the admin shows what each plan changes from the
     // one source (`plumblog_model::plan`).
     let mut body = values_json(ctx, "settings", &rows);
@@ -105,6 +109,19 @@ pub fn timezones(input: &Input) -> Result<Reply> {
     ))
 }
 
+/// The automatic package updates' list (`plumblog_model::package_auto`), refused when it is not one.
+fn package_auto_value(key: &str, value: &str) -> Result<()> {
+    if key == plumblog_model::package_auto::SETTING
+        && plumblog_model::package_auto::parse(value).is_none()
+    {
+        return Err(invalid(
+            "value",
+            "a JSON list of at most 64 entries like \"theme:<author>/<name>\" or \"plugin:<author>/<name>\"",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManageSettings)?;
     let key = input.str("key").unwrap_or_default();
@@ -119,6 +136,7 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     {
         return Err(invalid("value", "true or false"));
     }
+    package_auto_value(key, &value)?;
     crate::pages::menu::bad_value(key, &value).map_or(Ok(()), |why| Err(invalid("value", why)))?;
     if key == plumblog_model::zone::SETTING {
         // While anonymity mode is on the write itself is refused (migration 0027's trigger):
@@ -183,6 +201,7 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     if key == comment::SETTING_ENABLED && value != "true" && value != "false" {
         return Err(invalid("value", "true or false"));
     }
+    super::mail_settings::check(ctx, key, &value).await?;
     // Last check before the write: a language change that does not fit today writes nothing.
     super::lang_guard::check(ctx, p, key, Some(&value)).await?;
     ctx.store
@@ -200,7 +219,9 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             }
         })?;
     changed(ctx, p, "setting.put", key).await;
+    super::mail_settings::after(ctx, key, &value).await?;
     if key == api::ANONYMITY_SETTING && value == "true" {
+        super::mail_settings::forget(ctx).await?;
         // Turning on clears what was stored while off. The switch is already saved; a failed
         // sweep is reported (the daily run repeats it), never undone.
         let now_ms = u64::try_from(ctx.now).unwrap_or(0);
@@ -223,6 +244,7 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     super::lang_guard::check(ctx, p, key, None).await?;
     ctx.store.delete_setting(key).await?;
     changed(ctx, p, "setting.delete", key).await;
+    super::mail_settings::dropped(ctx, key).await?;
     Ok(Reply::empty())
 }
 
@@ -916,6 +938,7 @@ mod tests {
         for key in plumblog_store::INTERNAL_SETTING_KEYS.iter().chain(&[
             plumblog_store::SITE_ID_KEY,
             plumblog_store::LAST_BACKUP_KEY,
+            plumblog_store::BACKUP_RECIPIENT_KEY,
             plumblog_model::api::THIS_YEAR_SETTING,
         ]) {
             assert!(writable_key(key).is_err(), "{key}");

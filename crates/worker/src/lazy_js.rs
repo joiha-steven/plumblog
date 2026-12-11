@@ -41,6 +41,8 @@ pub const MODULES: &[(&str, &[&str])] = &[
     ),
     // Theme packages (packages-api.mjs): the packages table and site row, and the files.
     ("packages", &["DB", "MEDIA"]),
+    // The weekly backup's status (backup-api.mjs): its state and the plugin's switch.
+    ("backup", &["DB"]),
 ];
 
 /// The listed bindings of `module` that this Worker has, in a new object.
@@ -200,7 +202,7 @@ fn keep_members(
 
 /// The module's records (`{kind, subject?, fields: [[key, value]...]}`) as system log events
 /// by this principal; one naming an unknown kind or holding a secret is dropped and logged.
-async fn write_logs(ctx: &Ctx, p: &Principal, logs: &JsValue, secrets: &[String]) {
+pub(crate) async fn write_logs(ctx: &Ctx, p: &Principal, logs: &JsValue, secrets: &[String]) {
     if !Array::is_array(logs) {
         return;
     }

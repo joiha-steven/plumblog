@@ -28,6 +28,19 @@ export const RELEASES = JSON.parse(readFileSync(join(ROOT, "tools/worker-test/fi
 // 0033/0037: packages; a release before them has none, and the test asserts none appear.
 // 0042: tags.section_order, NULL for every old tag.
 // 0043: webhooks.comment_cursor, the newest waiting comment at upgrade (0 when none waits).
+/**
+ * New tables a migration fills on purpose, so "new tables start empty" does not apply to them:
+ * `from` reads the ids in the release's database before the upgrade, `rows` the table's after it,
+ * and the two lists must be equal (the backfill writes exactly those rows, not just some).
+ */
+export const BACKFILLED = {
+  comment_events_seen: {
+    why: "0049 backfills every approved comment",
+    from: "SELECT id AS k FROM comments WHERE status = 'approved' ORDER BY id",
+    rows: "SELECT comment_id AS k FROM comment_events_seen ORDER BY comment_id",
+  },
+};
+
 export const UPGRADE_ADDS = {
   ...Object.fromEntries(["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"])),
   "tag section_order": "0042_tag_order.sql: a new column; no old tag is a section (post_tags.position stays 0, so a post keeps its tag-id order)",

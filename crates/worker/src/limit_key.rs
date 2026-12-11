@@ -176,6 +176,22 @@ pub async fn search_key(env: &Env, now: i64, rid: &str) -> Result<[u8; 32]> {
         .await
 }
 
+/// The key of reply subscriptions' mailed links (`plumblog_mail::token`): derived from the master
+/// with its own label and not rotated with the epoch, so a link mailed before a rotation still
+/// works for the row's whole life.
+///
+/// # Errors
+/// A malformed or missing secret, or `WebCrypto`.
+pub async fn mail_link_key(env: &Env, now: i64, rid: &str) -> Result<[u8; 32]> {
+    let db = env
+        .d1("DB")
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("D1 binding: {e}")))?;
+    let master = master(env, &D1Store::new(db), now, rid).await?;
+    WebCrypto
+        .hmac_sha256(&master, b"plumblog mail link v1")
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::{parse_epoch, unhex};

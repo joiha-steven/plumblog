@@ -1,0 +1,7 @@
+[meta]
+name = "Sao lưu hằng tuần"
+description = "Mỗi tuần một lần, lưu một bản sao toàn bộ cơ sở dữ liệu (bài viết, trang, cài đặt) vào kho lưu trữ của chính trang. Ảnh không nằm trong bản sao này. Khi có khoá sao lưu, các bản sao được mã hoá, và mất khoá đó thì không bao giờ đọc lại được."
+
+[options]
+keep = "Số bản sao lưu giữ lại"
+keep_help = "Sau mỗi bản sao lưu mới, các bản cũ vượt quá số này sẽ bị xoá. Mỗi lần sao lưu mất vài giờ, làm từng chút một, nên trang không bao giờ bị chậm."

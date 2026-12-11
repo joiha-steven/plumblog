@@ -24,6 +24,7 @@ mod lang_guard;
 mod list_arms;
 mod log;
 mod log_sql;
+pub(crate) mod mail;
 mod media;
 mod media_upload;
 mod package_heads;
@@ -40,6 +41,9 @@ mod sections_tests;
 pub mod selftest;
 mod settings;
 mod signin;
+pub(crate) mod subscriptions;
+#[cfg(test)]
+mod subscriptions_plan_tests;
 mod tag_order;
 #[cfg(test)]
 mod tag_order_tests;

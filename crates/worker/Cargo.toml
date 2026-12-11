@@ -27,6 +27,7 @@ plumblog-render.workspace = true
 plumblog-i18n.workspace = true
 plumblog-store.workspace = true
 plumblog-syslog.workspace = true
+plumblog-mail.workspace = true
 plumblog-webhook.workspace = true
 # Parses a post's tag-name list (json_group_array): any stored name round-trips. Already in the
 # wasm through plumblog-model and plumblog-render, so it adds no size.

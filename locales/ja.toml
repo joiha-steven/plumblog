@@ -45,6 +45,44 @@ marker_failed = "プラグインのオン・オフをすべての場所に反映
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "設定ではプラグインがオフですが、しばらく動き続ける可能性があります。データベース外のスイッチをまだ削除できていません。後でもう一度オフにするか、blog deployを実行してください。"
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { other = "[{site}] 承認待ちのコメントが{count}件あります" }
+intro = { other = "{site}に、承認待ちの新しいコメントが{count}件あります。" }
+# {name} wrote on the post titled {post}.
+item = "{name}さん、「{post}」へ："
+more = { other = "…ほか{count}件。" }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "承認待ちは全部で{waiting}件です。こちらで確認できます：{url}"
+footer = "設定 > コメントでメール通知がオンになっているため、このメールが届いています。止めるにはそこでオフにしてください。送信は1時間に1通までです。"
+
+[mail.subscription]
+# The confirmation of a reader's reply subscription (plain-text email). {site} is the site title, {post} the post title, {url} the unsubscribe link.
+subject = "[{site}]「{post}」への返信メールの確認"
+intro = "「{post}」へのコメントに返信があったら、このアドレスにメールするよう {site} に依頼がありました。"
+confirm = "メールを受け取るには、このリンクを開いてボタンを押してください。"
+ignore = "心当たりがなければ、このメールは無視してください。何も起こらず、この件で再びメールが届くこともありません。"
+stop = "あとで停止したいときはこちら: {url}"
+
+[mail.reply]
+# The notice of a reply to a subscriber's comment (plain-text email). {site} is the site title, {post} the post title, {name} the replier, {url} the reply's page or the unsubscribe link.
+subject = "[{site}] {name}さんが「{post}」であなたに返信しました"
+intro = "{name}さんが {site} の「{post}」にあるあなたのコメントに返信しました:"
+read = "返信を読む: {url}"
+stop = "返信のお知らせを希望されたため、このメールをお送りしています。ワンクリックで停止できます: {url}"
+
+[subscription]
+# The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
+confirm_title = "返信メールの確認"
+confirm_text = "ボタンを押すと、このサイトでのあなたのコメントに返信があったときにメールが届きます。"
+confirm_button = "確認する"
+confirmed = "完了しました。このサイトでのあなたのコメントに返信があると、メールでお知らせします。"
+unsubscribe_title = "配信停止"
+unsubscribe_text = "ボタンを押すと、このサイトからの返信メールがすべて止まります。"
+unsubscribe_button = "配信を停止する"
+unsubscribed = "完了しました。このサイトからの返信メールはもう届きません。"
+gone = "このリンクは使えなくなったか、すでに配信停止されています。"
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[非表示]"
@@ -359,9 +397,35 @@ err_reply_forbidden = "このコメントには返信できません。"
 err_reply_target = "このコメントには今は返信できません。"
 reply_opened = "返信欄を開きました"
 notify_title = "通知とメール"
-notify_hint = "新しいコメントをメールで受け取るには、Cloudflare Email の送信ドメインが必要です。まだ使えません。使えるようになったらここで設定します。"
+notify_hint = "Webhook の代わりにメールで受け取るには、下のメールの項目を使います。"
 notify_webhook = "承認待ちのコメントを知るには、Webhook を追加して「承認待ちのコメント」を選びます。通知はまとめて、10分に1回までです。"
 notify_webhook_open = "Webhook を設定する"
+mail_title = "メール"
+mail_intro = "承認待ちのコメントがあるとき、メールを1通受け取ります。オンにするまでオフです。"
+mail_on = "承認待ちのコメントをメールで知らせる"
+mail_to = "送信先"
+mail_to_hint = "あなた自身のアドレス。Cloudflare は確認済みのアドレスにしか届けません。"
+mail_from = "送信元"
+mail_from_hint = "Cloudflare Email 用に設定したドメインのアドレス。"
+mail_help = "1時間に1通まで。承認待ちの新しいコメントと確認用のリンクが入ります。コメントした人のアドレスは入りません。"
+mail_bad = "name@example.com のように、メールアドレスを1つだけ入力してください。"
+mail_err_anonymity = "匿名モードがオンのため、メールは送られません。先にモードをオフにしてください。"
+mail_state_off = "メールはオフです。"
+mail_state_on = "メールはオンです。承認待ちのコメントがあると次の1通が届きます。"
+mail_state_address = "メールはオンですが、アドレスが未設定か正しくありません。何も送られません。"
+mail_state_binding = "メールはオンですが、このサイトにはまだ Cloudflare Email のバインディングがないため送れません。追加方法はメールのガイドにあります。"
+mail_state_failing = "直近のメールを送れませんでした。ブログは後でもう一度試します。アドレスと Cloudflare Email の設定を確認してください。"
+mail_state_anonymity = "匿名モードがオンの間、メールはオフのままです。"
+mail_guide = "メールの設定方法"
+replies_on = "読者が返信の通知を受け取れるようにする"
+replies_title = "読者への返信メール"
+replies_help = "コメントした人に、返信があったらメールで知らせるチェックボックスが表示されます。最初にメールのリンクで確認してもらい、どのメールにもワンクリックの配信停止が付きます。アドレスが表示やエクスポートに含まれることはありません。このスイッチは切り替えた時点で保存されます。上の保存ボタンは2つのアドレス用です。"
+replies_state_off = "返信メールはオフです。"
+replies_state_on = "返信メールはオンです。読者はコメント欄の下から登録できます。"
+replies_state_plan = "返信メールには Workers Paid プランが必要です。先に設定でプランを指定してください。"
+replies_state_address = "返信メールには、下の「送信元」に有効なアドレスが必要です。"
+replies_state_binding = "返信メールには、このサイトに Cloudflare Email のバインディングが必要です。追加方法はメールのガイドにあります。"
+replies_state_anonymity = "匿名モードがオンの間、返信メールはオフのままです。"
 browser = "ブラウザ"
 browser_named = "{name} のブラウザを信頼またはブロック"
 browser_title = "このコメント者のブラウザ"
@@ -677,6 +741,18 @@ undo = "この復元を取り消すには、`blog rollback --db {previous} --yes
 undo_unknown = "Cloudflareから復元前のブックマークが返されなかったため、blogでは取り消せません。"
 
 [cli.backup]
+sealed = "データベースのファイルはバックアップ鍵 {fingerprint} 向けに暗号化されています。開けるのはその秘密鍵だけです。"
+plain = "データベースのファイルは暗号化されていません。コピーを手にした人は誰でも、パスワードのハッシュも含めて読めます。暗号化するには：blog backup key new --out <file> のあと blog backup key push。"
+key_about = "バックアップを暗号化する鍵ペアを作成またはアップロード"
+key_new_about = "新しい鍵ペアを作成：秘密鍵はあなたが保管するファイルへ、公開鍵は site.local.toml へ"
+key_out_help = "必須：秘密鍵のファイル。サイトフォルダの外に置きます（上書きはしません）"
+key_out_value = "ファイル"
+key_push_about = "site.local.toml の公開鍵をサイトに置き、週次バックアップも暗号化する"
+key_created = "秘密鍵を {file} に書き込みました（読めるのはあなただけ）。パスワードマネージャーに移し、もう 1 部をオフラインで保管してください。バックアップと同じ場所には置かないでください。"
+key_public = "公開鍵（フィンガープリント {fingerprint}）、site.local.toml に保存：{public}"
+key_warning = "秘密鍵をなくすと、その鍵向けに暗号化したバックアップはすべて二度と読めません。誰にも復元できません。"
+key_next = "これから blog backup は暗号化します。次に blog backup key push を実行すると、サイトの週次バックアップも暗号化されます。"
+key_pushed = "サイトの週次バックアップは次回から鍵 {fingerprint} 向けに暗号化します。作成済みのコピーはそのままです。"
 about = "デプロイせずに、データベースとメディアをCloudflareからbackups/にコピーします"
 no_media_help = "メディアは含めず、データベースだけをバックアップします"
 out_help = "バックアップの保存先フォルダー（デフォルト：このフォルダー内のbackups/）"
@@ -702,6 +778,24 @@ reason_variants_unreadable = "variants_jsonが有効なJSONではありません
 reason_variants_not_list = "variants_jsonがリストではありません"
 reason_variant_no_key = "キーのないバリアントがあります"
 reason_variant_no_bytes = "サイズ（bytes）のないバリアントがあります"
+
+[cli.backup_check]
+about = "最新の週次バックアップが復元できることを確かめます。Cloudflareアカウントに使い捨てのデータベースを作って読み込み、バックアップ自身の件数と照合してから削除します。本番サイトには触れません"
+run_help = "確認する週次バックアップ（YYYYMMDDTHHMMSSZ）。省略すると完了済みの最新のもの"
+run_value = "RUN"
+scratch = "Cloudflareアカウントの一時データベース {name} に読み込んでいます。サイト本体のデータベースには触れません。"
+fk_ok = "外部キー：すべての行が実在する行を指しています。"
+fk_skipped = "外部キー：D1ではこの確認が許可されていない（SQLITE_AUTH）ため、省略しました。"
+integrity_ok = "SQLiteの整合性チェック：問題ありません。"
+integrity_skipped = "SQLiteの整合性チェック：D1では許可されていない（SQLITE_AUTH）ため、省略しました。"
+deleted = "一時データベース {name} を削除しました。"
+verdict_ok = "{date} の週次バックアップ（{run}）は問題なく復元できます：{tables} テーブル、{rows} 行、すべてバックアップの記載どおりです。"
+problem_missing = "{table} がありません"
+problem_rows = "{table} は {got} 行で、バックアップの記載は {want} 行です"
+problem_fk = "{n} 行が存在しない行を指しています（最初：{first}）"
+problem_integrity = "SQLiteの整合性チェックの結果：{detail}"
+leftover_found = "前回のチェックが一時データベースを {n} 件残していました（{names}）。先に削除します。"
+problem_uncounted = "{table} の行数を数えられませんでした"
 
 [cli.owner]
 cost_mismatch = "サイトはパスワードを{theirs}回、このblogは{ours}回ストレッチします。どちらかが古い版です（`blog deploy` または `blog update`）"
@@ -898,6 +992,11 @@ gb = "{n} GB"
 tb = "{n} TB"
 
 [cli.restore]
+key_file_help = "暗号化されたバックアップ（.sql.enc）の秘密鍵ファイル。または PLUMBLOG_BACKUP_KEY に鍵そのものを設定"
+key_file_value = "ファイル"
+key_reason_not_key = "plumblog のバックアップ秘密鍵が入っていません"
+key_unknown = "不明"
+site_backup_sealed = "週次バックアップ {run} は鍵 {fingerprint} 向けに暗号化されています。メモリ上で開き、復号したものはディスクに保存しません。"
 about = "データベース全体を.sqlバックアップ（blog backupまたはblog deployで作成したもの）で置き換えます。7日より古いものでも使えます。--mediaを付けると、バックアップのメディアファイルを元に戻します"
 file_help = ".sqlバックアップのファイル"
 file_value = "FILE"
@@ -909,7 +1008,7 @@ reset_credentials_help = "全員をログアウトさせ、すべてのAPIトー
 media_help = "データベースを復元する代わりに、バックアップフォルダーのメディアファイルをR2に戻します。対象は、データベースに記載されていてR2にないファイルだけで、R2にあるファイルは上書きされません"
 from_help = "--mediaと併用：メディアを読み取るバックアップフォルダー（デフォルト：このフォルダー内のbackups/）"
 from_value = "DIR"
-from_site_backup_help = "ファイルの代わりに、メディアバケットにある週次バックアッププラグインのコピーから復元します：完了した最新の実行、または指定した実行（YYYYMMDDTHHMMSSZ）。先に検証して backups/ に保存します"
+from_site_backup_help = "ファイルの代わりに、メディアバケットにある週次バックアッププラグインのコピーから復元します：完了した最新の実行、または指定した実行（YYYYMMDDTHHMMSSZ）。先に検証して backups/ に保存します。暗号化された実行（--key-file が必要）はメモリ上で開き、保存しません"
 from_site_backup_value = "RUN"
 media_flags_unused = "--media では --bundle と --build は使いません。メディアを戻すときはマイグレーションを実行しないため、読み込むバンドルがありません。これらを無視して続けます。"
 media_start = "{dir}/media/のメディアをデータベースと照合しています"
@@ -1009,6 +1108,7 @@ account_token_verify = "アカウント所有のトークンを確認する"
 accounts_list = "トークンから見えるアカウントを一覧表示する"
 d1_list = "D1データベースを一覧表示する"
 d1_create = "D1データベースを作成する"
+d1_delete = "一時的なD1データベースを削除する"
 d1_query = "マイグレーションとクエリを実行する"
 d1_bookmark = "マイグレーション、バックアップ、復元の前にTime Travelのブックマークを取得する"
 d1_restore = "データベースをブックマークの時点に復元する"
@@ -1052,6 +1152,17 @@ env_readable = "警告: .env にCloudflareのトークンがあり、このコ�
 env_in_git = "警告: .env にCloudflareのトークンがあり、このファイルを無視しないgitリポジトリの中にあるため、コミットされる恐れがあります。`.env` を .gitignore に追加してください。"
 
 [cli.error]
+backup_key_invalid = "site.local.toml の backup_recipient はバックアップの公開鍵ではないため、何もバックアップしていません（誤って暗号化なしで出すことはしません）。行を直すか、新しい鍵を作成してください：blog backup key new --out <file>。"
+backup_key_exists = "{path} はすでにあります。バックアップ鍵のファイルは上書きしません。別のファイル名を選んでください。"
+backup_key_in_site = "{path} はサイトフォルダの中です。このフォルダは git リポジトリだったり丸ごとコピーされたりすることがあり、この鍵はすべてのバックアップを開きます。サイトフォルダの外(ホームフォルダなど)に保存し、パスワードマネージャーに移してください。"
+backup_key_unwritable = "鍵ファイル {path} を書き込めませんでした：{reason}。何も保存していません。"
+backup_key_none = "site.local.toml にバックアップ鍵がありません。先に作成してください：blog backup key new --out <file>。"
+restore_key_needed = "{path} は暗号化されています。秘密鍵を指定してください：--key-file <file>、または PLUMBLOG_BACKUP_KEY を設定。何も変更していません。"
+restore_key_unreadable = "{source} からバックアップ鍵を読めませんでした：{reason}。何も変更していません。"
+restore_wrong_key = "{path} は鍵 {want} 用に作られましたが、渡された鍵は {got} です（またはファイルの先頭が壊れています）。作成時の鍵を渡してください。何も変更していません。"
+restore_site_backup_wrong_key = "週次バックアップ {run} は鍵 {want} 向けに暗号化されていますが、指定した鍵は {got} です。作成時の鍵を指定してください。何も変更していません。"
+restore_encrypted_truncated = "{path} は途中で切れています。最後の暗号化ブロックの前で終わっています。何も変更していません。別のコピーを使ってください。"
+restore_encrypted_damaged = "{path} は壊れています。暗号化ブロックが変更・削除・移動されています。何も変更していません。別のコピーを使ってください。"
 rerender_release_mismatch = "何も変更していません。このblogは{release}ですが、このフォルダーの記録ではサイトが配信しているのは{serving}です。そのため、ここでレンダリングした投稿が、サイトが保存時にレンダリングするものと異なる可能性があります。サイトのほうが新しいリリースなら、先に`blog update`を実行してください。そのあと`blog deploy`を実行し（サイトがblogと同じリリースになります）、もう一度これを実行してください。"
 # {call} is the API method and path, {reply} Cloudflare's own status and words (not translated).
 token_missing = "Cloudflare APIトークンがありません。環境変数、またはこのフォルダーの.envに{token_var}を設定してください。作り方は`blog guide token`で確認できます。"
@@ -1188,6 +1299,11 @@ restore_backup_newer = "{path}はより新しいコードで作成されたも�
 restore_upload_failed = "ファイルのCloudflareへのアップロードに失敗しました：{reason}。データベースは変更していません。もう一度復元してください。"
 restore_upload_mismatch = "ファイルが破損した状態でCloudflareに届きました（チェックサム{got}、期待値{want}）。データベースは変更していません。もう一度復元してください。"
 restore_import_failed = "Cloudflareがファイルをインポートできませんでした：{detail}。失敗したインポートはD1が取り消すため、データベースは元の状態のはずです。サイトを確認してください。そうなっていない場合は、`{undo}`で取り消してください。"
+backup_check_differs = "{date} の週次バックアップ（{run}）は問題なく復元できません：{problems}。`blog backup check <run>` でより古い実行を確認し、`blog backup` で新しいコピーを取ってください。"
+backup_check_import = "週次バックアップ {run} を一時データベースに読み込めなかったため、信頼できません：{detail}。本番サイトには触れていません。"
+backup_check_leftover = "一時データベース {name} を削除できませんでした：{reason}。ご自身で削除してください（容量を使うだけです）：`npx wrangler d1 delete {name}`、またはCloudflareダッシュボードの Storage & databases > D1。"
+backup_check_import_uncertain = "週次バックアップ {run} を一時データベースに送りましたが、読み込みの完了を確認できませんでした：{detail}。そのためチェックの結果は出ていません。`blog backup check {run}` をもう一度実行してください。本番サイトには触れていません。"
+backup_check_create_uncertain = "一時データベース {name} が作られたかどうか分かりませんでした：{detail}。あっても容量を使うだけで、次の `blog backup check` が削除します。本番サイトには触れていません。"
 restore_count_mismatch = "インポートは完了しましたが、データベースの行数がファイルより少なくなっています（テーブル、ファイル内の行数->現在の行数：{tables}）。マイグレーションとキャッシュのバージョンは、最新の状態に更新されています。`{undo}`で復元を取り消してから、ファイルを確認してください。"
 restore_import_uncertain = "インポートは送信されましたが、blogは完了を確認できませんでした：{detail}。すでに反映されている可能性があります。確認せずに復元を繰り返さないでください。サイトを確認し、問題があれば`{undo}`で取り消してください。取り消さない場合は、今すぐ`blog restore --reset-credentials --yes`を実行して、バックアップのセッションとAPIトークンを使えなくしてください。インポートが実行されていなくても安全です（全員がもう一度ログインします）。"
 restore_credentials_not_reset = "データベースは復元されましたが、認証情報のリセットに失敗しました（{detail}）。バックアップのセッション、APIトークン、招待、コードは、その後に失効させたものも含めて、まだ使えます。今すぐ`{command}`を実行するか（繰り返しても安全です）、`{undo}`で復元を取り消してください。"
@@ -1474,6 +1590,7 @@ err_invalid = "サイトがテーマを受け付けませんでした。`blog th
 err_incomplete = "サイトにテーマのファイルがまだ{count}個足りません。同じコマンドをもう一度実行してください。"
 err_conflict = "このバージョンは、すでに別の内容でインストールされています。theme.tomlのバージョンを上げて、もう一度インストールしてください。他の人が作ったテーマを変更した場合は、コピーに自分用の id(作者/名前)を付けてください。そうすると、元のテーマのアップデートは届かなくなります。"
 err_key_changed = "このテーマの以前のバージョンは別の鍵で署名されたzipで届いたか、このzipが署名されていません。作者の名前でテーマをすり替えられないよう、サイトはこれを拒否します。作者が本当に鍵を変えたのなら、新しいテーマidで公開してもらってください。"
+err_revert_failed = "サイトはこのテーマを表示できず、元に戻すのにも失敗したため、壊れたテーマが使われたままです。手動でテーマを選んでください：`blog theme use id@version`（`blog theme installed` で確認）、または `blog theme use --default`。"
 unsigned = "このzipは署名されていないため、誰が作ったかを証明するものがありません。信頼できる人のテーマだけをインストールしてください。"
 err_network = "サイトに接続できませんでした（{detail}）。接続を確認して、同じコマンドをもう一度実行してください。アップロード済みのファイルは再送されません。"
 
@@ -1485,6 +1602,8 @@ default_help = "plumblogに付属するデフォルトテーマに切り替え�
 default = "デフォルトテーマに切り替えました"
 err_target = "「{target}」はid@versionの形式ではありません。you/my-theme@1.2.0のように指定してください。"
 err_not_installed = "そのバージョンのテーマは、サイトにインストールされていません。`blog theme installed`で確認してください。"
+err_reverted = "{id} {version} ではサイトを表示できなかったため、{back} を引き続き使っています。詳しくはシステムログをご覧ください。"
+err_reverted_default = "{id} {version} ではサイトを表示できなかったため、引き続き標準のテーマを使っています。詳しくはシステムログをご覧ください。"
 
 [cli.theme.installed]
 about = "サイトにインストールされているテーマを一覧表示します"
@@ -2195,6 +2314,12 @@ update_unsigned = "このパッケージは署名されていないため、更�
 update_yes = "更新"
 update_anyway = "それでも更新"
 updated = "{id}を{version}に更新しました。"
+update_reverted = "{id} {version} への更新ではサイトを表示できなかったため、{back} に戻しました。詳しくはシステムログをご覧ください。"
+use_reverted = "{id} {version} ではサイトを表示できなかったため、{back} を引き続き使っています。詳しくはシステムログをご覧ください。"
+use_reverted_default = "{id} {version} ではサイトを表示できなかったため、引き続き標準のテーマを使っています。詳しくはシステムログをご覧ください。"
+use_err_revert = "{id} {version} ではサイトを表示できず、元に戻すことにも失敗したため、そのまま使われています。使いたいテーマを選んで、手動で切り替えてください。詳しくはシステムログをご覧ください。"
+use_list_stale = "下の一覧は古い可能性があります。ページを再読み込みして、使用中のものを確認してください。"
+update_err_revert = "更新ではサイトを表示できず、元のバージョンへの切り替えにも失敗しました。元のバージョンで「元に戻す」を使ってください。詳しくはシステムログをご覧ください。"
 update_err_none = "このバージョン向けの更新はもうありません。ページを再読み込みして、最新の一覧を確認してください。"
 update_err_key = "この更新は今のバージョンと同じ鍵で署名されていないため、拒否しました。何も変わっていません。"
 update_err_hash = "ダウンロードしたファイルが作者の公開した内容と一致しないため、拒否しました。何も変わっていません。"
@@ -2206,6 +2331,11 @@ update_hosts_hint = "この更新は、今のバージョンが使っていな�
 update_hosts_yes = "許可して更新"
 use_hosts_hint = "このバージョンは、今使っているバージョンが使っていない外部サイトと通信します。使い始めると、ブログのページはこれらのサイトから読み込み、データを送ります（サインイン中も同じです）。信頼できる場合だけ切り替えてください。"
 use_hosts_yes = "許可して使う"
+auto_label = "パッチ版を自動で更新する"
+auto_hint = "同じ作者の小さな修正（1.2.3 から 1.2.4 のように最後の数字だけが上がるもの）を、新しい外部サイトを追加しない場合に限り、1日1回自動でインストールします。それ以上の更新は、あなたの操作を待ちます。サイトが表示できなくなったら、前のバージョンに戻ります。すべての手順はシステムログに残ります。"
+auto_on_toast = "{id} は小さな修正を自動でインストールします。"
+auto_off_toast = "{id} は操作したときだけ更新されます。"
+auto_err = "保存できませんでした。接続を確認して、もう一度お試しください。"
 
 [admin.status]
 draft = "下書き"
@@ -3184,6 +3314,8 @@ media_missing_sizes = "サイズのない画像"
 api_limit_refused = "上限に達しました"
 package_file_missing = "テーマまたはプラグインのファイルがありません"
 theme_engine_output_missing = "テーマのフォントがありません。最新の blog でテーマをもう一度プッシュしてください"
+theme_update_reverted = "テーマの更新を取り消しました：サイトを表示できませんでした"
+theme_use_reverted = "テーマの切り替えを取り消しました：サイトを表示できませんでした"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3220,6 +3352,7 @@ redirect_from_live = "リダイレクトの元のアドレスが公開中のペ�
 redirect_loop = "リダイレクトが循環するところでした"
 redirect_limit_reached = "このサイトのフォルダーリダイレクトは上限に達しています。先にどれか1つを削除してください"
 section_limit_reached = "このサイトのセクションは上限（12）に達しています。先にどれか1つを外してください"
+backup_failed = "週1回のバックアップは失敗したため中止しました。明日もう一度試します"
 stats_job_failed = "夜間のアクセス統計の処理に失敗しました。今日の数字には影響はなく、もう一度試します"
 package_updates_failed = "テーマの更新を調べる毎日のチェックに失敗しました。テーマはそのままで、明日もう一度試します"
 comments_unavailable = "コメントは利用できません"
@@ -3249,11 +3382,13 @@ package_no_update = "更新を拒否しました：今のバージョン向け�
 package_update_unsigned = "更新はオーナーの確認待ちです：パッケージが署名されていません"
 package_download_failed = "更新を拒否しました：ファイルをダウンロードできませんでした"
 package_hosts_added = "プラグインの更新がオーナーの承認待ちになりました：新しい外部サイトと通信します"
+package_revert_failed = "テーマでサイトを表示できず、元に戻すのにも失敗しました：手動でテーマを選んでください"
 settings_languages_over_budget = "サイトの言語の変更は拒否されました。トークンまたはアカウントの1日の書き込み上限を超えるためです"
 settings_languages_over_d1 = "サイトの言語の変更は拒否されました。無料プランの1日あたりのデータベース書き込み数を超えるためです"
 settings_languages_over_save = "サイトの言語の変更は拒否されました。再構築で、1回の保存に対してデータベースの読み書きが多すぎるためです"
 settings_multilang_invalid = "言語の設定は拒否されました。値が2つの選択肢のどちらでもありませんでした"
 settings_anonymity_on = "タイムゾーンの変更は拒否されました。匿名モードがオンのため、サイトはUTCで動作します"
+settings_paid_plan_required = "返信メールは拒否されました。Workers Paid プランが必要です"
 settings_multilang_slug_clash = "言語の変更は拒否されました。多言語をオフにすると、メイン言語で表示される投稿のアドレスが重複するためです"
 post_multilang_off = "別の言語の投稿は拒否されました。多言語がオフです"
 media_anonymity_off = "画像のクリーニングは拒否されました。匿名モードがオフです"
@@ -3328,6 +3463,24 @@ restore_reserved = "復元できませんでした。この投稿のリンクは
 # The posts list's tag filter, a type-to-search field in the filter row.
 find = "タグで絞り込む"
 find_ph = "タグで絞り込む"
+
+[admin.backup]
+note_ok_encrypted = "前回のバックアップ：{when}、{size}、暗号化済み。"
+note_none = "まだバックアップはありません。最初のバックアップは 03:20 UTC 以降に始まり、少しずつ進めて数時間で終わります。"
+note_dump = "バックアップ中（{when} に開始）：これまでに {n} 個のパートを保存しました。"
+note_verify = "新しいバックアップを確認中：{total} 個中 {done} 個のパートを読み直しました。"
+note_ok = "前回のバックアップ：{when}、{size}。"
+note_failed = "前回のバックアップは失敗しました（{when}）。"
+note_stale = "9 日以上、完了したバックアップがありません。"
+note_unread = "バックアップの状態を読み込めませんでした。ページを再読み込みしてもう一度お試しください。"
+reason_failed = "エラーで止まりました。"
+reason_schema_changed = "コピー中にデータベースが変わりました。おそらくアップデートが原因です。"
+reason_verify_failed = "読み直したコピーがサイトと一致しませんでした。"
+reason_row_too_large = "コピーするには大きすぎる項目があります。"
+banner_failed = "週次バックアップが失敗しました（{when}）。"
+banner_stale = "9 日以上、週次バックアップが完了していません。"
+banner_todo = "詳細はシステムログで確認できます。今すぐコピーが必要なら、お使いのコンピューターで {command} を実行してください。そのままにしておけば、明日もう一度試します。"
+banner_log = "システムログを開く"
 
 [admin.update]
 title = "アップデート"

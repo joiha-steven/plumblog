@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 const BUCKET: &str = "plumblog-media";
-const RUN: &str = "20261206T030000Z";
+pub(super) const RUN: &str = "20261206T030000Z";
 const OLDER: &str = "20261129T030000Z";
 const SAVED: &str = "backups/20261206T030000Z-plumblog.sql";
 const MAX: usize = 100_000;
@@ -29,14 +29,14 @@ const PART: usize = 40_000;
 /// The plugin's dump carries no rows of these (spec, "File format").
 const NO_ROWS: &[&str] = &["sessions", "login_failures", "generated_keys"];
 /// A link written after its post was deleted mid-dump: the cleanup removes it.
-const ORPHAN: &str =
+pub(super) const ORPHAN: &str =
     "INSERT INTO \"post_tags\"(\"post_id\",\"tag_id\",\"position\") VALUES(999,1,0);";
 
 /// Users, tags, four posts (one far over D1's statement limit, with quotes and non-ASCII) and
 /// their links, one search row, and a setting only the backup has. `excerpt_auto` is decided
 /// and `sort_key` kept,
 /// as the Worker does on save; `blog` fills them after migrations otherwise, which would differ.
-fn seed(fake: &Fake) {
+pub(super) fn seed(fake: &Fake) {
     let mut long = String::new();
     for i in 0..15_000 {
         writeln!(long, "{i} it's \u{fc}").unwrap();
@@ -185,7 +185,7 @@ fn reconcile(conn: &Connection, tables: &[String], out: &mut String) {
 }
 
 /// The whole dump as the plugin's parts concatenate to, with `orphan` among the rows.
-fn plugin_dump(conn: &Connection, orphan: &str) -> String {
+pub(super) fn plugin_dump(conn: &Connection, orphan: &str) -> String {
     let objs: Vec<(String, String, String)> = {
         let mut st = conn
             .prepare(
@@ -232,7 +232,7 @@ fn plugin_dump(conn: &Connection, orphan: &str) -> String {
     out + &counts + "-- end of plumblog dump\n"
 }
 
-fn put_object(fake: &Fake, key: &str, body: &str) {
+pub(super) fn put_object(fake: &Fake, key: &str, body: &str) {
     fake.state().objects.insert(
         format!("{BUCKET}/{key}"),
         Object {
@@ -279,7 +279,7 @@ fn manifest(run: &str, text: &str, parts: &[&str]) -> Value {
 }
 
 /// Puts the run's parts and, unless `finished` is false, its manifest into the fake R2.
-fn upload(fake: &Fake, run: &str, text: &str, finished: bool) -> Value {
+pub(super) fn upload(fake: &Fake, run: &str, text: &str, finished: bool) -> Value {
     let parts = split(text);
     for (i, p) in parts.iter().enumerate() {
         put_object(
@@ -374,7 +374,7 @@ fn post_markdown(fake: &Fake, id: i64) -> String {
 }
 
 /// Files left in `backups/` (none are temp files).
-fn saved_files(dir: &TempDir) -> Vec<String> {
+pub(super) fn saved_files(dir: &TempDir) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(dir.0.join("backups")) else {
         return Vec::new();
     };
@@ -652,4 +652,132 @@ fn an_empty_sites_weekly_backup_restores() {
         r.out
     );
     assert_same(&before, &snapshot(&fake));
+}
+
+/// Every row of every table of `conn` (virtual tables with their rowid), sorted, by table.
+fn table_rows(conn: &Connection) -> BTreeMap<String, Vec<String>> {
+    let tables = strings(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
+         AND name NOT LIKE '_cf_%' AND name NOT LIKE 'posts_fts_%'",
+    );
+    tables
+        .into_iter()
+        .map(|t| {
+            let cols = if t == "posts_fts" { "rowid, *" } else { "*" };
+            let mut stmt = conn
+                .prepare(&format!("SELECT {cols} FROM {}", q(&t)))
+                .unwrap();
+            let n = stmt.column_count();
+            let mut rows: Vec<String> = stmt
+                .query_map([], |r| {
+                    (0..n)
+                        .map(|i| r.get::<_, rusqlite::types::Value>(i))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .unwrap()
+                .map(|r| format!("{:?}", r.unwrap()))
+                .collect();
+            rows.sort();
+            (t, rows)
+        })
+        .collect()
+}
+
+/// The files of `dir`, sorted.
+fn files_in(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    v.sort();
+    v
+}
+
+/// End to end: a copy the Worker's own job made (tools/worker-test/backup-dump.test.mjs writes
+/// it with `BLESS=1`: a post added mid-dump, its tag link reconciled away), put in R2 as the
+/// job left it and restored by the whole command; every table then holds what the copy imports
+/// to, apart from what the restore itself changes.
+#[test]
+fn the_jobs_own_copy_restores_through_the_command() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let root =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/worker-test/fixtures/site-backup");
+    // Flat (repo paths are lowercase): the manifest names the run.
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("manifest.json")).unwrap())
+            .unwrap();
+    let run = manifest["run"].as_str().unwrap().to_string();
+    let mut text = String::new();
+    for f in files_in(&root) {
+        let name = f.file_name().unwrap().to_str().unwrap().to_string();
+        let body = std::fs::read_to_string(&f).unwrap();
+        put_object(&fake, &format!("_plumblog/backups/{run}/{name}"), &body);
+        if name.starts_with("part-") {
+            text.push_str(&body);
+        }
+    }
+    assert!(
+        text.contains("\n-- reconcile\n"),
+        "the job's orphan cleanup"
+    );
+    let o = Options {
+        allow_other_site: true,
+        ..site_opts(&bundle, &run, true)
+    };
+    let r = restore_with(&fake, &dir, &o);
+    ok(&r);
+    assert!(
+        r.out.contains("Fewer rows than the file in post_tags"),
+        "the reconciled link only warns: {}",
+        r.out
+    );
+    let copy = Connection::open_in_memory().unwrap();
+    // One transaction, as D1 import runs it: keys are checked at the end.
+    copy.execute_batch(&format!("BEGIN;\n{text}\nCOMMIT;"))
+        .unwrap();
+    let want = table_rows(&copy);
+    let got = table_rows(&fake.state().sqlite[DB]);
+    assert_eq!(
+        want.keys().collect::<Vec<_>>(),
+        got.keys().collect::<Vec<_>>()
+    );
+    // Derived tables the heal every restore runs rebuilds (crates/cli/src/listing.rs, the tag
+    // counters): the copy's are as read, so they still hold the late post's listing row (no key
+    // to `posts`) and count its reconciled tag link (the cleanup runs before the triggers
+    // exist). The restore drops that row and counts one link fewer; nothing else differs.
+    let healed = ["listing", "tag_listing", "listing_counts", "tag_counts"];
+    for (t, rows) in &want {
+        if !CHANGED_BY_RESTORE.contains(&t.as_str()) && !healed.contains(&t.as_str()) {
+            assert_eq!(rows, &got[t], "table {t}");
+        }
+    }
+    let diff = |t: &str| {
+        let gone = want[t].iter().filter(|r| !got[t].contains(r)).count();
+        let added = got[t].iter().filter(|r| !want[t].contains(r)).count();
+        (gone, added)
+    };
+    assert_eq!(diff("listing"), (1, 0), "only the late post's row dropped");
+    assert_eq!(diff("tag_listing").1, 0, "no listing row added");
+    // Counters change in place: each changed one is a row gone and a row added. The late post
+    // touched its language's, its author's and its tag's.
+    for t in ["listing_counts", "tag_counts"] {
+        let (gone, added) = diff(t);
+        assert!(
+            gone == added && gone <= 3,
+            "{t}: {gone} rows gone, {added} added"
+        );
+    }
+    let orphans = fake.sql(
+        DB,
+        "SELECT count(*) AS n FROM listing WHERE post_id NOT IN (SELECT id FROM posts)",
+    );
+    assert_eq!(orphans[0]["n"], 0);
+    for r in &got["settings"] {
+        assert!(
+            want["settings"].contains(r),
+            "a setting the copy lacks: {r}"
+        );
+    }
+    assert!(want["posts"].len() > 1 && !want["post_tags"].is_empty());
 }

@@ -304,9 +304,15 @@ const COMMENT_QUEUE_ITEM: &[Prop] = &[
 ];
 
 /// `GET /api/v1/comments/setup`: `turnstile` is `ready`, or the first missing piece (`site_key`,
-/// `secret`, `origin`); the limits are the ones the Worker enforces.
+/// `secret`, `origin`); `mail` is the owner digest's state word and `mail_last_sent` when it last
+/// went out (ms, 0 never); `replies` is the readers' reply subscriptions' word (`anonymity`,
+/// `plan`, `address`, `binding`: what stands in the way; else `off` or `on`); the limits are the
+/// ones the Worker enforces.
 const COMMENT_SETUP: &[Prop] = &[
     p("turnstile", Ty::Str),
+    p("mail", Ty::Str),
+    p("mail_last_sent", Ty::Int),
+    p("replies", Ty::Str),
     p("edit_minutes", Ty::Int),
     p("rate_count", Ty::Int),
     p("rate_minutes", Ty::Int),
@@ -677,6 +683,7 @@ const STATS_POST_REPORT: &[Prop] = &[
     nullable("error", Ty::Str),
 ];
 
+mod backup;
 mod packages;
 mod update;
 
@@ -975,9 +982,17 @@ pub const SHAPES: &[Shape] = &[
     update::RUNNING,
     update::LATEST,
     update::TOKEN,
+    backup::STATUS,
+    backup::PROGRESS,
+    backup::OK,
+    backup::ERROR,
     packages::PACKAGE,
     packages::UPDATE,
     packages::LIST,
+    packages::UPDATED,
+    packages::REVERTED,
+    packages::USED,
+    packages::USE_REVERTED,
 ];
 
 #[must_use]

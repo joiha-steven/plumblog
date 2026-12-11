@@ -59,7 +59,7 @@ const UPDATE = "POST /api/v1/packages/update";
 const no = (code, status, extra = {}) => ({ ok: false, error: { code, status, ...extra } });
 
 /** Mounts the panel over `rows`; `answers[UPDATE]` is a list of answers given in turn (a function: called, to hold one). */
-async function mount(rows = ROWS, answers = [], { offline = false, kind = "theme" } = {}) {
+async function mount(rows = ROWS, answers = [], { offline = false, kind = "theme", reads = { fail: false } } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.closePop(false);
   document.body.replaceChildren();
@@ -68,7 +68,7 @@ async function mount(rows = ROWS, answers = [], { offline = false, kind = "theme
   const api = {
     call: async (method, path, body) => {
       calls.push([method, path, body]);
-      if (method === "GET") return { ok: true, value: { packages: structuredClone(rows) } };
+      if (method === "GET") return reads.fail ? no("internal", 500) : { ok: true, value: { packages: structuredClone(rows) } };
       const a = answers.shift() ?? { ok: true, value: { packages: structuredClone(AFTER) } };
       return typeof a === "function" ? a() : a;
     },
@@ -262,4 +262,110 @@ test("a double click sends one update", async () => {
   release();
   await settle();
   assert.equal(sent().length, 1);
+});
+
+// The server switched a theme update back (decision 2026-12-10-update-auto-revert): 1.2.0 is in use again, 1.1.0 is still the
+// rollback version, and the broken 1.3.0 is plain installed (not anyone's rollback target).
+const REVERTED_ROWS = [row("ink/paper", "1.2.0", "active", true, OFFER), row("ink/paper", "1.1.0", "previous"), row("ink/paper", "1.3.0", "installed"), ROWS[2]];
+/** What each row offers, by `id@version`: "active" has no switch button, "previous" has Roll back, "installed" has Use. */
+const offers = (box) => Object.fromEntries([...box.querySelectorAll(".pk")].map((r) => [r.dataset.pkg, [...r.querySelectorAll("button")].map((b) => b.textContent).filter((t) => t === "Use" || t === "Roll back")[0] ?? "active"]));
+const REVERTED = { version: "1.2.0", from: "1.3.0", reason: "/hello: undefined value (in post.html:58)" };
+const noticeText = (box) => [...box.querySelectorAll(".sec > [role=status] [role=alert]")].map((n) => n.textContent).join("");
+
+test("an update the server switched back: a notice that stays, no toast, the block not drawn again", async () => {
+  const { box, changed } = await mount(ROWS, [{ ok: true, value: { packages: structuredClone(REVERTED_ROWS), reverted: REVERTED } }]);
+  button(box, "Update to 1.3.0").click();
+  await settle();
+  confirmBtn(box, "Update").click();
+  await settle();
+  const want = en["admin.packages.update_reverted"].replace("{id}", "ink/paper").replace("{version}", "1.3.0").replace("{back}", "1.2.0");
+  assert.equal(noticeText(box), want);
+  assert.match(want, /^The update to ink\/paper 1\.3\.0 could not render your site, so 1\.2\.0 is back in use\. Details are in the system log\.$/);
+  assert.equal(box.querySelector(".confirm"), null, "the question closed");
+  const shape = offers(box);
+  assert.deepEqual([shape["ink/paper@1.2.0"], shape["ink/paper@1.1.0"], shape["ink/paper@1.3.0"]], ["active", "Roll back", "Use"], "the failed version is installed, with a Use button");
+  assert.equal(changed.n, 0, "the theme in use did not change: the block stays, with its notice");
+  assert.ok(!document.body.textContent.includes(en["admin.packages.updated"].replace("{id}", "ink/paper").replace("{version}", "1.3.0")), "no toast says Updated");
+  assert.equal(document.activeElement.closest(".pk")?.dataset.pkg, "ink/paper@1.2.0", "focus on the version back in use");
+  await new Promise((r) => setTimeout(r, 50));
+  await settle();
+  assert.equal(noticeText(box), want, "still there: never dismissed by itself");
+});
+
+test("a normal update shows no switch-back notice; a failed switch back is said in plain words", async () => {
+  const ok = await mount();
+  button(ok.box, "Update to 1.3.0").click();
+  await settle();
+  confirmBtn(ok.box, "Update").click();
+  await settle();
+  assert.equal(noticeText(ok.box), "");
+  assert.ok(document.body.textContent.includes(en["admin.packages.updated"].replace("{id}", "ink/paper").replace("{version}", "1.3.0")), "the toast says Updated");
+  assert.equal(ok.changed.n, 1);
+  const bad = await mount(ROWS, [no("package.revert_failed", 500)]);
+  button(bad.box, "Update to 1.3.0").click();
+  await settle();
+  confirmBtn(bad.box, "Update").click();
+  await settle();
+  assert.equal(alertText(bad.box), en["admin.packages.update_err_revert"]);
+});
+
+// A Use the server did not keep (decision 2026-12-11-use-auto-revert): the answer is the list unchanged, with `reverted`.
+const USE_ROWS = [row("ink/paper", "1.2.0", "active"), row("ink/paper", "1.1.0", "previous"), row("studio/harbor-long-theme-name", "0.3.0", "installed")];
+const useAnswer = (back) => ({ ok: true, value: { packages: structuredClone(USE_ROWS), reverted: { id: "studio/harbor-long-theme-name", version: "0.3.0", back_id: back ? "ink/paper" : "", back_version: back ? "1.2.0" : "", reason: "/hello: undefined value (in post.html:58)" } } });
+
+for (const [name, back, key, tail] of [
+  ["names the theme still in use", true, "admin.packages.use_reverted", "so ink/paper 1.2.0 is still in use. Details are in the system log."],
+  ["says the bundled theme is still used", false, "admin.packages.use_reverted_default", "so your site is still using the bundled theme. Details are in the system log."],
+]) {
+  test(`a Use the server did not keep ${name}: a notice that stays, rows unchanged, no toast`, async () => {
+    const rows = back ? USE_ROWS : USE_ROWS.map((r) => ({ ...r, status: r.status === "active" ? "installed" : r.status }));
+    const { box, calls, changed } = await mount(rows, [useAnswer(back)]);
+    const before = offers(box);
+    button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
+    await settle();
+    assert.deepEqual(calls.at(-1), ["PUT", "/api/v1/packages/themes/active", { id: "studio/harbor-long-theme-name", version: "0.3.0" }]);
+    const want = en[key].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0").replace("{back}", "ink/paper 1.2.0");
+    assert.equal(noticeText(box), want);
+    assert.ok(want.endsWith(tail), want);
+    assert.match(want, /^studio\/harbor-long-theme-name 0\.3\.0 could not render your site, /);
+    if (back) assert.deepEqual(offers(box), before, "rows unchanged");
+    assert.equal(changed.n, 0, "the theme in use did not change");
+    assert.ok(!document.body.textContent.includes(en["admin.packages.now"].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0")), "no toast says it is in use");
+    await new Promise((r) => setTimeout(r, 50));
+    await settle();
+    assert.equal(noticeText(box), want, "still there: never dismissed by itself");
+    if (back) assert.equal(document.activeElement.closest(".pk")?.dataset.pkg, "ink/paper@1.2.0", "focus on the version still in use");
+  });
+}
+
+// A Use that failed to render and could not be switched back (500 package.revert_failed): the new version is still in
+// use, so the list is read again and the notice says so, worded for a Use and not for an update.
+test("a Use whose switch back failed: a Use notice that stays, the list read again, no toast", async () => {
+  const rows = structuredClone(USE_ROWS);
+  const { box, calls, changed } = await mount(rows, [no("package.revert_failed", 500)]);
+  // What the server holds after the failure: the harbor theme is the one in use.
+  const now = rows.map((r) => ({ ...r, status: r.id.startsWith("studio") ? "active" : r.id === "ink/paper" && r.version === "1.2.0" ? "installed" : r.status }));
+  rows.splice(0, rows.length, ...now);
+  const gets = calls.filter((c) => c[0] === "GET").length;
+  button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
+  await settle();
+  assert.equal(calls.filter((c) => c[0] === "GET").length, gets + 1, "the list was read again");
+  const want = en["admin.packages.use_err_revert"].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0");
+  assert.equal(noticeText(box), want);
+  assert.ok(!want.includes("update"), "worded for a Use, not an update");
+  assert.equal(button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use"), undefined, "the row is the version in use now: no Use button");
+  assert.equal(changed.n, 0);
+  await new Promise((r) => setTimeout(r, 50));
+  await settle();
+  assert.equal(noticeText(box), want, "never dismissed by itself");
+});
+
+test("a Use whose switch back failed and whose list could not be read again: the notice says the list may be out of date", async () => {
+  const reads = { fail: false };
+  const { box } = await mount(structuredClone(USE_ROWS), [no("package.revert_failed", 500)], { reads });
+  reads.fail = true;
+  button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
+  await settle();
+  const want = `${en["admin.packages.use_err_revert"].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0")} ${en["admin.packages.use_list_stale"]}`;
+  assert.equal(noticeText(box), want);
 });
