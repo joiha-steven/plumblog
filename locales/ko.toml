@@ -45,6 +45,17 @@ marker_failed = "플러그인을 모든 곳에서 전환하지 못했어요. 잠
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "설정에서는 플러그인이 꺼졌지만, 데이터베이스 밖의 스위치를 아직 지우지 못해서 한동안 계속 동작할 수 있어요. 나중에 다시 끄거나 blog deploy를 실행해 주세요."
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { other = "[{site}] 승인을 기다리는 댓글이 {count}개 있어요" }
+intro = { other = "{site}에 승인을 기다리는 새 댓글이 {count}개 있어요." }
+# {name} wrote on the post titled {post}.
+item = "{name} 님, “{post}” 글:"
+more = { other = "…외 {count}개 더 있어요." }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "기다리는 댓글은 모두 {waiting}개예요. 여기에서 확인하세요: {url}"
+footer = "설정 > 댓글에서 이메일 알림이 켜져 있어서 이 메일을 받았어요. 끄려면 그곳에서 끄세요. 한 시간에 최대 한 통만 보내요."
+
 [syslog]
 # Shown in the system log wherever a secret or personal value was removed.
 redacted = "[숨김]"
@@ -359,9 +370,26 @@ err_reply_forbidden = "이 댓글에는 답글을 달 수 없습니다."
 err_reply_target = "지금은 이 댓글에 답글을 달 수 없습니다."
 reply_opened = "답글 입력창을 열었습니다"
 notify_title = "알림과 이메일"
-notify_hint = "새 댓글을 이메일로 받으려면 Cloudflare Email의 발신 도메인이 필요합니다. 아직 사용할 수 없으며, 가능해지면 여기에서 설정합니다."
+notify_hint = "웹훅 대신 이메일로 받으려면 아래 이메일 항목을 쓰세요."
 notify_webhook = "승인을 기다리는 댓글을 알고 싶다면 웹훅을 추가하고 “승인 대기 중인 댓글”을 선택하세요. 요약은 10분에 한 번까지만 보내요."
 notify_webhook_open = "웹훅 설정하기"
+mail_title = "이메일"
+mail_intro = "승인을 기다리는 댓글이 있으면 이메일을 한 통 받아요. 켜기 전에는 꺼져 있어요."
+mail_on = "승인 대기 댓글을 이메일로 알려주기"
+mail_to = "받는 주소"
+mail_to_hint = "내 주소예요. Cloudflare는 인증한 주소로만 보내요."
+mail_from = "보내는 주소"
+mail_from_hint = "Cloudflare Email용으로 설정한 도메인의 주소예요."
+mail_help = "한 시간에 최대 한 통이고, 가장 최근의 대기 댓글과 확인용 링크가 들어 있어요. 댓글 작성자의 주소는 절대 담기지 않아요."
+mail_bad = "name@example.com처럼 이메일 주소를 하나만 입력하세요."
+mail_err_anonymity = "익명 모드가 켜져 있어서 이메일을 보내지 않아요. 먼저 모드를 끄세요."
+mail_state_off = "이메일이 꺼져 있어요."
+mail_state_on = "이메일이 켜져 있어요. 대기 댓글이 생기면 다음 메일이 나가요."
+mail_state_address = "이메일이 켜져 있지만 주소가 없거나 올바르지 않아요. 아무것도 보내지 않아요."
+mail_state_binding = "이메일이 켜져 있지만 이 사이트에 아직 Cloudflare Email 바인딩이 없어서 보내지 못해요. 이메일 가이드에 추가 방법이 있어요."
+mail_state_failing = "마지막 이메일을 보내지 못했어요. 블로그가 나중에 다시 시도해요. 주소와 Cloudflare Email 설정을 확인하세요."
+mail_state_anonymity = "익명 모드가 켜져 있는 동안은 이메일이 꺼진 채로 있어요."
+mail_guide = "이메일 설정 방법"
 browser = "브라우저"
 browser_named = "{name}의 브라우저를 신뢰하거나 차단"
 browser_title = "이 댓글 작성자의 브라우저"

@@ -62,7 +62,11 @@ export function client(w, cookie = null) {
       h["content-type"] = "application/json";
       payload = JSON.stringify(body);
     }
-    const res = await fetch(w.url + path, { method, headers: h, body: payload, redirect: "manual" });
+    // A request that cannot reach the Worker says why: the cause, and the end of the Worker's own log
+    // (a crash, a memory kill or a hang shows there; a bare "fetch failed" shows nothing).
+    const res = await fetch(w.url + path, { method, headers: h, body: payload, redirect: "manual" }).catch((e) => {
+      throw new Error(`${method} ${path}: ${e.message} (${e.cause?.code ?? e.cause?.message ?? "no cause"}); the Worker's log, last 3000 characters:\n${w.log?.().slice(-3000)}`, { cause: e });
+    });
     const text = await res.text();
     let json = null;
     try {

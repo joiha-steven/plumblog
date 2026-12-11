@@ -43,6 +43,17 @@ daily_quota = "Mỗi ngày blog này nhận tối đa {limit} dữ liệu tải 
 marker_failed = "Chưa đổi được trạng thái tiện ích ở mọi nơi. Đợi một lát rồi thử lại."
 cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng có thể vẫn chạy thêm một lúc vì chưa gỡ được công tắc nằm ngoài cơ sở dữ liệu. Hãy tắt lại sau, hoặc chạy blog deploy."
 
+[mail.comments]
+# The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
+subject = { other = "[{site}] Có {count} bình luận đang chờ bạn duyệt" }
+intro = { other = "Có {count} bình luận mới đang chờ bạn duyệt trên {site}." }
+# {name} wrote on the post titled {post}.
+item = "{name} viết ở “{post}”:"
+more = { other = "…và {count} bình luận nữa." }
+# {waiting} is every comment waiting, {url} the admin's comment queue.
+review = "Tổng cộng {waiting} bình luận đang chờ. Duyệt tại đây: {url}"
+footer = "Bạn nhận thư này vì thông báo qua email đang bật trong Cài đặt > Bình luận. Tắt ở đó nếu không muốn nhận. Mỗi giờ nhiều nhất một thư."
+
 [syslog]
 redacted = "[đã ẩn]"
 
@@ -348,9 +359,26 @@ err_reply_forbidden = "Bạn không thể trả lời bình luận này."
 err_reply_target = "Hiện không thể trả lời bình luận này."
 reply_opened = "Đã mở khung trả lời"
 notify_title = "Thông báo và email"
-notify_hint = "Gửi email báo bình luận mới cần một tên miền gửi thư trên Cloudflare Email. Chưa dùng được; khi có, bạn sẽ cài ở đây."
+notify_hint = "Muốn nhận email thay vì webhook, dùng mục Email bên dưới."
 notify_webhook = "Muốn biết khi có bình luận chờ duyệt? Thêm một webhook và chọn “Có bình luận mới chờ duyệt”. Blog gửi tối đa một bản tóm tắt mỗi 10 phút."
 notify_webhook_open = "Cài webhook"
+mail_title = "Email"
+mail_intro = "Nhận một email khi có bình luận đang chờ bạn duyệt. Mặc định tắt, đến khi bạn bật."
+mail_on = "Gửi email cho tôi khi có bình luận chờ duyệt"
+mail_to = "Gửi đến"
+mail_to_hint = "Địa chỉ của chính bạn. Cloudflare chỉ gửi đến địa chỉ bạn đã xác minh."
+mail_from = "Gửi từ"
+mail_from_hint = "Một địa chỉ thuộc tên miền bạn đã thiết lập cho Cloudflare Email."
+mail_help = "Mỗi giờ nhiều nhất một email, kèm các bình luận mới nhất đang chờ và đường dẫn để duyệt. Email không bao giờ có địa chỉ của người bình luận."
+mail_bad = "Nhập đúng một địa chỉ email, ví dụ ten@example.com."
+mail_err_anonymity = "Chế độ ẩn danh đang bật nên không gửi email. Hãy tắt chế độ này trước."
+mail_state_off = "Email đang tắt."
+mail_state_on = "Email đang bật. Thư kế tiếp sẽ gửi khi có bình luận chờ duyệt."
+mail_state_address = "Email đang bật nhưng thiếu địa chỉ hoặc địa chỉ không hợp lệ. Chưa gửi gì cả."
+mail_state_binding = "Email đang bật nhưng trang này chưa có kết nối Cloudflare Email nên chưa gửi được. Hướng dẫn email chỉ cách thêm."
+mail_state_failing = "Email gần nhất không gửi được. Blog sẽ thử lại sau. Hãy kiểm tra các địa chỉ và phần thiết lập Cloudflare Email."
+mail_state_anonymity = "Email vẫn tắt khi chế độ ẩn danh đang bật."
+mail_guide = "Cách thiết lập email"
 browser = "Trình duyệt"
 browser_named = "Tin cậy hoặc chặn trình duyệt của {name}"
 browser_title = "Trình duyệt của người bình luận này"
