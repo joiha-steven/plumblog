@@ -35,11 +35,11 @@ theme someone else made? Its next update replaces your changes: give your copy i
 1. `blog theme new paper` copies the default theme into `paper/` as theme `paper`.
 2. `blog theme dev paper` previews it at http://127.0.0.1:4321/ with sample posts and, like the
    live site, only the folder's own `assets/`; refresh after each edit. Problems show in the page.
-3. `blog theme check paper` must end with no errors (warnings are fine; a template reading a comments field that does not exist is an error); each finding names a fix.
-4. `blog theme install paper` (or `paper.zip` from step 5) installs and activates it, no deploy
-   (`--no-activate`: install only; token: `PLUMBLOG_TOKEN`); a signed zip pins its key, so other
-   keys or no key are refused (`package.key_changed`). `blog theme use <id>@<version>` switches or
-   rolls back (`--default`: bundled); `blog theme installed` lists them. No MCP tool installs code.
+3. `blog theme check paper` must end with no errors (warnings are fine; a comments field that does not exist is an error); each finding names a fix.
+4. `blog theme install paper` (or its zip) installs and activates it, no deploy (`--no-activate`:
+   install only; token: `PLUMBLOG_TOKEN`); a signed zip pins its key (another key or none:
+   `package.key_changed`). `use <id>@<version>` switches or rolls back (`--default`: bundled),
+   `installed` lists, `update <id>` installs the update the site found (asks; `--yes`). No MCP tool installs code.
 5. To share it, sign it with a key made once outside the theme (`blog theme verify` checks a zip):
    ```sh
    blog theme keygen ~/keys

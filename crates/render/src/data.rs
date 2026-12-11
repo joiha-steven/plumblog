@@ -398,6 +398,9 @@ pub(crate) struct CommentsData<'a> {
     pub name_max_length: usize,
     pub max_links: usize,
     pub more: bool,
+    pub page: usize,
+    pub older_url: &'a str,
+    pub newer_url: &'a str,
 }
 
 #[derive(Serialize)]
@@ -445,6 +448,9 @@ pub fn comments_fields() -> (Vec<String>, Vec<String>) {
         name_max_length: 0,
         max_links: 0,
         more: false,
+        page: 0,
+        older_url: "",
+        newer_url: "",
     };
     let keys = |v: serde_json::Value| -> Vec<String> {
         v.as_object()

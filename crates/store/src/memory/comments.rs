@@ -82,9 +82,11 @@ impl CommentStore for MemoryStore {
         post: PostId,
         status: CommentStatus,
         limit: u32,
+        skip: u32,
     ) -> Result<(Vec<Comment>, bool)> {
         let mut rows = self.list_comments(post, status).await?;
         let keep = page_len(limit);
+        rows.truncate(rows.len().saturating_sub(skip as usize));
         let more = rows.len() > keep;
         rows.drain(..rows.len().saturating_sub(keep));
         Ok((rows, more))

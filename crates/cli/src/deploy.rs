@@ -77,8 +77,10 @@ const SMOKE_MAX_WAIT: Duration = Duration::from_secs(15);
 const SMOKE_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// wrangler `versions upload` / `deploy` keep secrets with `keepSecrets: true`, sent as
 /// `keep_bindings: ["secret_text", "secret_key"]` (`createWorkerUploadForm`): secret bindings
-/// absent from the metadata are inherited from the previous version.
-const KEEP_BINDINGS: &[&str] = &["secret_text", "secret_key"];
+/// absent from the metadata are inherited from the previous version. `send_email` too: the owner
+/// adds the Email binding by hand (docs/architecture/mail.md), and a binding by type is kept only
+/// if the live version has one, so a deploy never adds it to a site that did not.
+const KEEP_BINDINGS: &[&str] = &["secret_text", "secret_key", "send_email"];
 
 /// Time, so tests can run a 60 s smoke budget without waiting.
 pub trait Clock {

@@ -1,0 +1,1 @@
+- A post with more than 100 comments now links to the older ones ("Older comments" at the end of the list), 100 to a page, so every approved comment can be read. The links are plain, so it works without a script.

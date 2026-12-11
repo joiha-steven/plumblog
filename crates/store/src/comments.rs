@@ -53,13 +53,16 @@ pub trait CommentStore {
     async fn add_comment(&self, comment: NewComment) -> Result<CommentId>;
     /// `NotFound`.
     async fn get_comment(&self, id: CommentId) -> Result<Comment>;
-    /// The newest `limit` (capped at [`crate::MAX_PAGE`]) comments of a post with `status`,
-    /// returned oldest first (`created_at`, id), and whether older ones were left out.
+    /// The newest `limit` (capped at [`crate::MAX_PAGE`]) comments of a post with `status`
+    /// after skipping the `skip` newest ones (`skip` 0 is the post page; each older page of
+    /// comments skips the pages before it), returned oldest first (`created_at`, id), and
+    /// whether older ones were left out.
     async fn latest_comments(
         &self,
         post: PostId,
         status: CommentStatus,
         limit: u32,
+        skip: u32,
     ) -> Result<(Vec<Comment>, bool)>;
     /// Oldest first (`created_at`, id).
     async fn list_comments(&self, post: PostId, status: CommentStatus) -> Result<Vec<Comment>>;

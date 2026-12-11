@@ -310,4 +310,10 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].line, Some(3));
     }
+
+    #[test]
+    fn the_paging_fields_are_real() {
+        let t = "{{ comments.page }}{{ comments.older_url }}{{ comments.newer_url }}";
+        assert!(unknown_fields([("templates/post.html", t)]).is_empty());
+    }
 }

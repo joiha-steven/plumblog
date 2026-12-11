@@ -5,8 +5,8 @@ use crate::{BODY_MAX, Comment, LINKS_MAX, NAME_MAX};
 use plumblog_markdown::render_comment;
 use std::collections::HashMap;
 
-/// Approved comments a post page lists (the newest; paging comes later). Bounds the page's
-/// size and the read.
+/// Approved comments one page of a post's comments lists (the newest on the post's page, the
+/// ones before them on `/<post>/comments/N`). Bounds the page's size and the read.
 pub const COMMENTS_SHOWN: u32 = 100;
 
 /// The comment section of a post page (docs/ARCHITECTURE.md, Themes: Comments).
@@ -31,8 +31,16 @@ pub struct Comments {
     pub name_max_length: usize,
     /// Most links in one comment.
     pub max_links: usize,
-    /// Older approved comments exist beyond `items` (the page shows only the newest).
+    /// Older approved comments exist beyond `items` (this page of comments shows
+    /// [`COMMENTS_SHOWN`] of them).
     pub more: bool,
+    /// Which page of comments this is: 1 is the post's own page (the newest), 2 the
+    /// [`COMMENTS_SHOWN`] before them, and so on.
+    pub page: usize,
+    /// The page of older comments (empty: none). The page builds the URL, as it does `action_url`.
+    pub older_url: String,
+    /// The page of newer comments (empty on page 1).
+    pub newer_url: String,
 }
 
 /// One approved comment. `html` comes from `plumblog_markdown::render_comment`.
@@ -68,6 +76,8 @@ pub struct ViewInput {
     pub rows: Vec<Comment>,
     /// Older approved comments exist beyond `rows`.
     pub more: bool,
+    /// Which page of comments `rows` is (1: the newest).
+    pub page: usize,
 }
 
 /// The comment section, or `None` when it is closed with nothing approved: no section at
@@ -128,5 +138,8 @@ pub fn view(input: ViewInput) -> Option<Comments> {
         name_max_length: NAME_MAX,
         max_links: LINKS_MAX,
         more: input.more,
+        page: input.page,
+        older_url: String::new(),
+        newer_url: String::new(),
     })
 }

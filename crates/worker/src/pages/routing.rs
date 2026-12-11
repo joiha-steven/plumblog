@@ -98,6 +98,7 @@ pub(super) async fn route(
             slug,
         } if l == settings.lang => return p.root_or_stored(path, routes::post(&slug)).await,
         r @ (Route::Post { .. }
+        | Route::CommentPage { .. }
         | Route::Tag { .. }
         | Route::Series { .. }
         | Route::Author { .. }
@@ -204,6 +205,7 @@ pub(super) fn fold(name: &str) -> String {
 pub(super) fn lang_hint(r: &Route) -> Option<&str> {
     match r {
         Route::Post { lang, .. }
+        | Route::CommentPage { lang, .. }
         | Route::Tag { lang, .. }
         | Route::Series { lang, .. }
         | Route::Feed { lang, .. }

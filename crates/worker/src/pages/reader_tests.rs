@@ -182,6 +182,7 @@ impl super::db::ExtSource for NoComments<'_> {
         &self,
         post: &super::source::StoredPost,
         _: &str,
+        _: usize,
     ) -> impl Future<Output = Result<Option<plumblog_render::Comments>, String>> {
         std::future::ready(Err(format!("comments read for {}", post.slug)))
     }

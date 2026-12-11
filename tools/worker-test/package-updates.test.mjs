@@ -249,3 +249,19 @@ test("with anonymity on, nothing is fetched and the day is not marked", async ()
     await anon.stop();
   }
 });
+
+test("anonymity switched on after an update was found: the list stops showing it", async () => {
+  const late = await site();
+  try {
+    late.pub.routes["/paper/index.json"] = json(index(offer("1.1.0")));
+    await late.check(0);
+    const list = async () => (await (await fetch(`${late.w.url}/api/v1/packages`, { headers: { authorization: `Bearer ${owner}` } })).json()).packages;
+    assert.equal((await list())[0].update?.version, "1.1.0");
+    await late.w.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('anonymity', 'true', ${T});`);
+    assert.equal((await list())[0].update, undefined, "no stored update while anonymity is on");
+    await late.w.exec("DELETE FROM settings WHERE key = 'anonymity';");
+    assert.equal((await list())[0].update?.version, "1.1.0", "back when it is off again");
+  } finally {
+    await late.stop();
+  }
+});

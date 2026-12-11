@@ -329,6 +329,8 @@ type PageResult = std::result::Result<Option<String>, String>;
 #[cfg(test)]
 mod author_tests;
 #[cfg(test)]
+mod comments_paging_tests;
+#[cfg(test)]
 mod docs_tests;
 #[cfg(test)]
 mod folder_tests;
