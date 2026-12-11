@@ -64,7 +64,7 @@ fn unreadable(text: &Text, source: &str, reason: String) -> Failure {
 /// What an encrypted file failing to open means, for `path` as shown.
 pub(super) fn failure(text: &Text, path: &str, e: &std::io::Error) -> Failure {
     let (code, k) = match open_error(e) {
-        Some(OpenError::WrongKey) => (Code::RestoreWrongKey, key!("cli.error.restore_wrong_key")),
+        Some(OpenError::WrongKey) => return wrong_key(text, path, None),
         Some(OpenError::Truncated) => (
             Code::RestoreEncryptedTruncated,
             key!("cli.error.restore_encrypted_truncated"),
@@ -84,6 +84,28 @@ pub(super) fn failure(text: &Text, path: &str, e: &std::io::Error) -> Failure {
         }
     };
     Failure::new(code, text, k, &[("path", path.to_string())])
+}
+
+/// The fingerprint `blog backup` puts in a sealed file's name (`<utc>-<db>.<fp>.sql.enc`).
+fn name_fingerprint(path: &str) -> Option<&str> {
+    let name = std::path::Path::new(path).file_name()?.to_str()?;
+    let (_, fp) = name.strip_suffix(".sql.enc")?.rsplit_once('.')?;
+    (fp.len() == 16
+        && fp
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    .then_some(fp)
+}
+
+/// "Made for another key": the key the file's name says it needs and the one `given`, each
+/// "unknown" when not known.
+fn wrong_key(text: &Text, path: &str, given: Option<&SecretKey>) -> Failure {
+    let unknown = || text.t(key!("cli.restore.key_unknown"), &[]);
+    let want = name_fingerprint(path).map_or_else(unknown, str::to_string);
+    let got = given.map_or_else(unknown, |k| k.public().fingerprint());
+    let args = [("path", path.to_string()), ("want", want), ("got", got)];
+    let k = key!("cli.error.restore_wrong_key");
+    Failure::new(Code::RestoreWrongKey, text, k, &args)
 }
 
 /// The key, or the plain "pass a key" failure for encrypted `path`.
@@ -137,6 +159,9 @@ pub(super) fn read(cx: &Context, opts: &Options, shown: &str) -> Result<Vec<u8>,
     let key = needed(cx, opts, shown)?;
     Opener::new(std::io::BufReader::new(f), &key)
         .and_then(|mut o| o.read_to_end(&mut out))
-        .map_err(io)?;
+        .map_err(|e| match open_error(&e) {
+            Some(OpenError::WrongKey) => wrong_key(cx.text, shown, Some(&key)),
+            _ => io(e),
+        })?;
     Ok(out)
 }

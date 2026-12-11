@@ -9,7 +9,7 @@ To a Time Travel bookmark (within 7 days, 30 on Workers Paid) or from a `.sql` f
 ```sh
 blog rollback --db <bookmark> --yes
 blog restore backups/<utc>-<database>.sql --yes
-blog restore backups/<utc>-<database>.sql.enc --key-file <file> --yes
+blog restore backups/<utc>-<database>.<fingerprint>.sql.enc --key-file <file> --yes
 blog restore --from-site-backup --yes
 blog restore --media --yes
 ```

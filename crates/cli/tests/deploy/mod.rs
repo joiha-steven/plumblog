@@ -574,7 +574,8 @@ fn deploys_own_copy_is_encrypted_when_a_backup_key_is_set() {
         .iter()
         .find_map(|d| d.export.clone())
         .unwrap();
-    assert!(file.ends_with(".sql.enc"), "{file}");
+    let name = format!(".{}.sql.enc", key.public().fingerprint());
+    assert!(file.ends_with(&name), "{file}");
     assert!(r.out.contains("encrypted for backup key"), "{}", r.out);
     let bytes = std::fs::read(dir.0.join(&file)).unwrap();
     let text = plumblog_cli::seal::open(&bytes, &key).unwrap();

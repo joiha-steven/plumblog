@@ -1158,11 +1158,12 @@ pub(crate) fn export(
     // Sealed when the owner made a key, deploy's own copy too; a broken key stops here rather
     // than write the file plain.
     let to = crate::backup::key::configured(run)?;
-    let rel = format!(
-        "{dir}/{stamp}-{}.sql{}",
-        site.db_name,
-        if to.is_some() { ".enc" } else { "" }
-    );
+    // A sealed file's name carries the key's fingerprint, as a weekly run's manifest does, so a
+    // restore can say which key it needs (restore/sealed.rs `name_fingerprint`).
+    let rel = match &to {
+        Some(k) => format!("{dir}/{stamp}-{}.{}.sql.enc", site.db_name, k.fingerprint()),
+        None => format!("{dir}/{stamp}-{}.sql", site.db_name),
+    };
     let path = run.cx.dir.join(&rel);
     let part = run.cx.dir.join(format!("{rel}.blog-part"));
     let text = run.cx.text;

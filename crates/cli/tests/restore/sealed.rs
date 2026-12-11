@@ -17,7 +17,9 @@ use plumblog_cli::text::Code;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-const SEALED: &str = "backups/20261101T080000Z-plumblog.sql.enc";
+/// As `blog backup` names it: the fingerprint of the key it was made for before `.sql.enc`.
+const SEALED: &str = "backups/20261101T080000Z-plumblog.aaa8fff703b50b22.sql.enc";
+const TEST_FINGERPRINT: &str = "aaa8fff703b50b22";
 const KEY_FILE: &str = "owner.key";
 
 /// The live database's dump, sealed for the test key at [`SEALED`]; the plain one removed.
@@ -65,7 +67,28 @@ fn an_encrypted_file_restores_with_its_key_and_only_with_it() {
     std::fs::write(dir.0.join("other.key"), other.text()).unwrap();
     let r = restore_with(&fake, &dir, &sealed_opts(&bundle, true, Some("other.key")));
     assert_eq!(code(&r), Code::RestoreWrongKey, "{}", r.out);
-    assert!(message(&r).contains("another key"), "{}", message(&r));
+    // Both keys named: the one the file's name says it needs, and the one given.
+    assert!(
+        message(&r).contains(TEST_FINGERPRINT)
+            && message(&r).contains(&other.public().fingerprint()),
+        "{}",
+        message(&r)
+    );
+    // A file renamed without its fingerprint: the key it needs is unknown, the given one named.
+    let bare = "backups/20261101T080000Z-plumblog.sql.enc";
+    std::fs::copy(dir.0.join(SEALED), dir.0.join(bare)).unwrap();
+    let o = Options {
+        file: PathBuf::from(bare),
+        ..sealed_opts(&bundle, true, Some("other.key"))
+    };
+    let r = restore_with(&fake, &dir, &o);
+    assert_eq!(code(&r), Code::RestoreWrongKey, "{}", r.out);
+    assert!(
+        message(&r).contains("unknown") && message(&r).contains(&other.public().fingerprint()),
+        "{}",
+        message(&r)
+    );
+    std::fs::remove_file(dir.0.join(bare)).unwrap();
 
     std::fs::write(dir.0.join("junk.key"), "hello").unwrap();
     let r = restore_with(&fake, &dir, &sealed_opts(&bundle, true, Some("junk.key")));
@@ -245,6 +268,7 @@ fn a_changed_encrypted_part_is_refused_even_with_its_hash_rewritten() {
 /// The private key given in the environment never shows in `{:?}` (a log line, a panic).
 #[test]
 fn options_debug_never_prints_the_private_key() {
+    assert_eq!(test_key().public().fingerprint(), TEST_FINGERPRINT);
     let o = Options {
         key_file: Some(PathBuf::from(KEY_FILE)),
         key_text: Some(TEST_SECRET.into()),

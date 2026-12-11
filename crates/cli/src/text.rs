@@ -200,7 +200,7 @@ codes! {
     RestoreSiteBackupCorrupt => "restore.site_backup_corrupt",
     RestoreSiteBackupUnwritable => "restore.site_backup_unwritable",
     BackupKeyExists => "backup.key_exists",
-    BackupKeyInBackups => "backup.key_in_backups",
+    BackupKeyInSite => "backup.key_in_site",
     BackupKeyUnwritable => "backup.key_unwritable",
     BackupKeyNone => "backup.key_none",
     BackupKeyInvalid => "backup.key_invalid",

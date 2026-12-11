@@ -4,7 +4,7 @@
 
 use crate::cloudflare::Client;
 use crate::d1::{self, Database};
-use crate::deploy::{BACKUP_DIR, Lock, start};
+use crate::deploy::{Lock, start};
 use crate::seal::{PublicKey, SecretKey};
 use crate::setup::{Context, Failure, Run};
 use crate::text::Code;
@@ -46,11 +46,12 @@ fn plain_path(path: &Path) -> PathBuf {
     real
 }
 
-/// Whether `file` (relative to the site folder or absolute) is inside the backups folder.
+/// Whether `file` (relative to the site folder or absolute) is anywhere in the site folder,
+/// `..` and links resolved: the folder is often a git repository, and `git add .` (or a copy of
+/// the folder) would carry the key that opens every backup along with them.
 #[must_use]
-pub fn inside_backups(dir: &Path, file: &Path) -> bool {
-    let backups = plain_path(&dir.join(BACKUP_DIR));
-    plain_path(&dir.join(file)).starts_with(backups)
+pub fn inside_site(dir: &Path, file: &Path) -> bool {
+    plain_path(&dir.join(file)).starts_with(plain_path(dir))
 }
 
 /// Creates `path` with mode 0600, never over an existing file.
@@ -74,7 +75,7 @@ fn create_private(path: &Path, text: &str) -> std::io::Result<()> {
 /// nobody holds would make every next backup unreadable), then the public key saved.
 ///
 /// # Errors
-/// `backup.key_in_backups`, `backup.key_exists`, `backup.key_unwritable`, or the state file's.
+/// `backup.key_in_site`, `backup.key_exists`, `backup.key_unwritable`, or the state file's.
 pub fn new_key(out_file: &Path, cx: &Context, out: &mut dyn Write) -> Result<(), Failure> {
     let _lock = Lock::take(cx)?;
     let shown = out_file.display().to_string();
@@ -86,9 +87,9 @@ pub fn new_key(out_file: &Path, cx: &Context, out: &mut dyn Write) -> Result<(),
             &[("path", shown.clone()), ("reason", reason)],
         )
     };
-    if inside_backups(cx.dir, out_file) {
-        let k = key!("cli.error.backup_key_in_backups");
-        return Err(fail(Code::BackupKeyInBackups, k, String::new()));
+    if inside_site(cx.dir, out_file) {
+        let k = key!("cli.error.backup_key_in_site");
+        return Err(fail(Code::BackupKeyInSite, k, String::new()));
     }
     let path = cx.dir.join(out_file);
     let unwritable = |e: std::io::Error| {
