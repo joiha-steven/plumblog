@@ -6,11 +6,12 @@
 // cookie or a token, and answers `{body, logs?}` or `{error, detail, field?, extra?, logs?}`,
 // which the wasm turns into the API's answer and system log lines.
 // The document's own checks are in packages-check.mjs, the zip reader in packages-zip.mjs, the
-// update install's plan and offer checks in packages-update.mjs.
+// update install's plan and offer checks in packages-update.mjs, the switch back after a theme failed to render in packages-revert.mjs.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
+import { updateRevert, useRevert } from "./packages-revert.mjs";
 import { addedHosts, checkHosts, checkIdentity, documentHostsIn, expectIn, hostList, readAuto, readCache, readOffer, requireAccepted, updatePlan, withAuto, withUpdates } from "./packages-update.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
@@ -403,20 +404,32 @@ async function activateTheme(DB, id, version) {
   return r.value;
 }
 
+/** What a Use replaces (`from_*` active, `pushed_*` rollback slot); null when already active. */
+async function useBefore(DB, id, version) {
+  const row = await packageRow(DB, "theme", id, version);
+  if (!row || row.status === "active") return null;
+  const one = (status) => d1("packages", async () => (await DB.prepare("SELECT id, version FROM packages WHERE kind = 'theme' AND status = ?1").bind(status).all()).results[0]);
+  const [from, pushed] = await Promise.all([one("active"), one("previous")]);
+  return { ...(from ? { from_id: from.id, from_version: from.version } : {}), ...(pushed ? { pushed_id: pushed.id, pushed_version: pushed.version } : {}) };
+}
+
 async function activate({ json: j }, { DB, MEDIA }) {
   const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
   const isDefault = j?.default === true;
   const [id, version] = [str("id"), str("version")];
-  let subject;
+  let [subject, extra] = [undefined, {}];
   if (isDefault && id === undefined && version === undefined) {
     await d1("activate_theme", () => DB.batch(DEACTIVATE.map((sql) => DB.prepare(sql))));
     subject = "default";
   } else if (!isDefault && id !== undefined && version !== undefined) {
+    const before = await useBefore(DB, id, version);
     subject = await activateTheme(DB, id, version);
+    // `activated` and what it replaced: the wasm tries the theme on the site's pages and hands `before` to `use_revert`.
+    if (before) extra = { activated: subject, activated_id: id, activated_version: version, ...before };
   } else {
     throw invalid("id", "send id and version of an installed theme, or default: true alone");
   }
-  return { body: await listJson(DB, MEDIA), logs: logged("activate", subject) };
+  return { body: await listJson(DB, MEDIA), logs: logged("activate", subject), ...extra };
 }
 
 /** Why `id`@`version` did not become active (PLUGIN_FITS failed, or a concurrent change). */
@@ -503,43 +516,6 @@ async function updateFinish({ json: j }, { DB, MEDIA }) {
   if (wasActive) await (kind === "theme" ? activateTheme(DB, id, version) : activatePlugin(DB, id, version));
   // `activated`: the wasm tries a theme it made active on the site's pages (package_smoke.rs); `pushed_*` is what to hand back to `update_revert`.
   return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind), ...(wasActive ? { activated: r.value } : {}), ...(pushed ? { pushed_id: pushed.id, pushed_version: pushed.version } : {}) };
-}
-
-// Back to `from` after the update failed to render (decision 2026-12-10-update-auto-revert): the
-// state before the update comes back, each move held to the site row still naming the update
-// (`failing`), so an owner's switch in between is never undone. The update goes back to plain
-// `installed`, `from` is active again, and the version the update pushed out of the rollback
-// slot returns to it, so a Roll back still leads where it did and the broken one can be removed.
-// The site row moves last, as the others read it, and says whether the batch took effect. Each
-// takes only the bindings it uses (D1 refuses more).
-const NAMES = (n) => `EXISTS (SELECT 1 FROM site WHERE id = 1 AND theme_package = ?${n})`;
-// [sql, bindings(id, from, failing, pushed)]: `pushed` is [id, version] or null.
-const REVERT = [
-  [`UPDATE packages SET status = 'installed' WHERE kind = 'theme' AND id = ?1 AND status = 'active' AND ${NAMES(2)}`, (id, _from, failing) => [id, failing]],
-  [`UPDATE packages SET status = 'active' WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND status = 'previous' AND ${NAMES(3)}`, (id, from, failing) => [id, from, failing]],
-];
-const REVERT_PUSHED = [
-  `UPDATE packages SET status = 'previous' WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND status = 'installed' AND ${NAMES(3)} AND EXISTS (SELECT 1 FROM packages WHERE kind = 'theme' AND id = ?4 AND version = ?5 AND status = 'active')`,
-  (id, from, failing, pushed) => [...pushed, failing, id, from],
-];
-const REVERT_SITE = ["UPDATE site SET theme_package = ?2, content_version = content_version + 1 WHERE id = 1 AND theme_package = ?1", (_id, _from, failing, _pushed, ref) => [failing, ref]];
-
-/** `update_revert` `{id, from, failing, pushed_id?, pushed_version?}`: answers the list and whether `from` is active again. */
-async function updateRevert({ json: j }, { DB, MEDIA }) {
-  const [id, from, failing] = [j?.id, j?.from, j?.failing];
-  if (![id, from, failing].every((v) => typeof v === "string")) throw new Fail("internal", "packages: update_revert needs id, from and failing");
-  const row = await packageRow(DB, "theme", id, from);
-  const r = row && packageRef("theme", row.id, row.version, row.hash);
-  if (!r) throw new Fail("package.revert_failed", `theme ${id}@${from} is not installed`);
-  const pushed = typeof j.pushed_id === "string" && typeof j.pushed_version === "string" ? [j.pushed_id, j.pushed_version] : null;
-  const stmts = [...REVERT, ...(pushed ? [REVERT_PUSHED] : []), REVERT_SITE].map(([sql, bind]) => DB.prepare(sql).bind(...bind(id, from, failing, pushed, r.value)));
-  let out;
-  try {
-    out = await DB.batch(stmts);
-  } catch (e) {
-    throw new Fail("package.revert_failed", `switching back to ${id}@${from}: ${e?.message ?? e}`);
-  }
-  return { body: await listJson(DB, MEDIA), reverted: out.at(-1)?.meta?.changes === 1 };
 }
 
 // --- Remove -------------------------------------------------------------------------------
@@ -724,6 +700,8 @@ async function remove({ params: p }, { DB, MEDIA }) {
   return { body: await listJson(DB, MEDIA), logs: [{ kind: `${kind}.changed`, subject: ref.value, fields }] };
 }
 
+// What packages-revert.mjs needs from here.
+const KIT = { packageRow, listJson };
 const ROUTES = {
   list: async (_input, { DB, MEDIA }) => ({ body: await listJson(DB, MEDIA) }),
   blob_put: blobPut,
@@ -735,7 +713,8 @@ const ROUTES = {
   remove,
   update_plan: updatePlan,
   update_finish: updateFinish,
-  update_revert: updateRevert,
+  update_revert: (i, b) => updateRevert(i, b, KIT),
+  use_revert: (i, b) => useRevert(i, b, KIT),
 };
 
 /**

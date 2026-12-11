@@ -265,6 +265,7 @@ export const LOG_KINDS = [
   "package.file_missing",
   "theme.engine_output_missing",
   "theme.update_reverted",
+  "theme.use_reverted",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
@@ -781,6 +782,16 @@ export interface PackageUpdated extends PackageList {
 export interface PackageReverted {
   version: string;
   from: string;
+  reason: string;
+}
+export interface PackageUsed extends PackageList {
+  reverted: PackageUseReverted | null;
+}
+export interface PackageUseReverted {
+  id: string;
+  version: string;
+  back_id: string;
+  back_version: string;
   reason: string;
 }
 
@@ -1462,6 +1473,17 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "package_reverted": {
     "version": "string",
     "from": "string",
+    "reason": "string",
+  },
+  "package_used": {
+    "packages": "shape:package[]",
+    "reverted": "shape:package_use_reverted|null",
+  },
+  "package_use_reverted": {
+    "id": "string",
+    "version": "string",
+    "back_id": "string",
+    "back_version": "string",
     "reason": "string",
   },
 };

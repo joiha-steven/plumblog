@@ -158,7 +158,19 @@ pub async fn handle(
     // The body the route table capped, as bytes: the wasm already holds it (an install's
     // document was loaded above), so it is not streamed.
     set(&handed, "body", &Uint8Array::from(body.as_slice()).into());
+    // Test builds: the binding calls of a Use, as `package.update_calls` counts an update's.
+    #[cfg(feature = "contract-tests")]
+    if id == RouteId::PackageThemeActivate {
+        worker::console_log!("package.use_calls start={}", crate::subrequests::total());
+    }
     let out = module(ctx, &handed, None).await?;
+    // `activated`: a package theme made active by hand is tried on the site's pages and not
+    // kept when they fail (package_use.rs).
+    if id == RouteId::PackageThemeActivate
+        && let Some(reference) = lazy_js::field(&out, "activated").as_string()
+    {
+        return super::package_use::tried(ctx, p, &out, &reference).await;
+    }
     let reply = lazy_js::answer(ctx, p, &out, ok, &[]).await?;
     Ok(if ok == 204 { Reply::empty() } else { reply })
 }
