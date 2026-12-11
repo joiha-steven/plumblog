@@ -20,6 +20,7 @@ const SECTION = `<section class="comments" id="comments"><h2 id="comments_title"
     <li class="comment" id="c10"><p class="actions"><a class="reply" href="#comment_form" data-reply="10" data-author="Di">Reply</a></p></li></ol>
   <template id="comment_notices">
     <p data-code="pending">Thanks. Pending.</p><p data-code="posted">Posted.</p><p data-code="edited">Edited.</p>
+    <p data-code="pending_nosub">Pending, no emails.</p><p data-code="posted_nosub">Posted, no emails.</p>
     <p data-code="deleted">Deleted.</p><p data-code="forgotten">Forgotten.</p>
     <p data-code="auth.forbidden">Not yours.</p><p data-code="error">Generic error.</p>
     <p data-code="comments.too_many_links">Too many links.</p><p data-code="comments.rate_limited">Too many comments.</p>
@@ -82,6 +83,14 @@ test("a result word shows one announced line and cleans the URL; the draft goes 
   assert.equal(p.live().getAttribute("role"), "status", "the region keeps one fixed role");
   assert.equal(p.window.location.href, `${BASE}?x=1#comments`);
   assert.equal(p.window.sessionStorage.getItem(`draft:${BASE}/comments`), null);
+});
+
+test("a stored comment whose reply emails could not be kept says so, and the draft still goes", () => {
+  for (const [word, line] of [["pending_nosub", "Pending, no emails."], ["posted_nosub", "Posted, no emails."]]) {
+    const p = page({ search: `?comment=${word}`, draft: "old draft" });
+    assert.equal(p.live().textContent, line);
+    assert.equal(p.window.sessionStorage.getItem(`draft:${BASE}/comments`), null, word);
+  }
 });
 
 test("a known code shows its line as an alert and keeps the draft; crafted codes get the generic error as text", () => {

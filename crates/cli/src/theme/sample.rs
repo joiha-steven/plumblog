@@ -181,6 +181,7 @@ impl Sample {
         v.push("/search".to_owned());
         v.push("/search?q=post".to_owned());
         v.push("/no-such-page".to_owned());
+        v.push("/comments/subscription/confirm".to_owned());
         v
     }
 
@@ -243,6 +244,7 @@ impl Sample {
             ["archive"] => Some(at.archive_index()),
             ["archive", year, rest @ ..] => at.archive(year, rest),
             ["search"] => Some(at.search()),
+            ["comments", "subscription", "confirm"] => Some(at.subscription()),
             [slug] => at.post(slug),
             _ => None,
         };
@@ -591,6 +593,20 @@ impl Route<'_> {
             next: all.get(i + 1).copied(),
             comments: comments.as_ref(),
         }))
+    }
+
+    /// A reply subscription link that still works: the page with its one button, words from
+    /// the core locale as the Worker gives them.
+    fn subscription(&self) -> Rendered {
+        let text = crate::text::Text::new(self.lang);
+        let say = |k| text.t(k, &[]);
+        let page = plumblog_render::SubscriptionPage {
+            title: say(plumblog_i18n::key!("subscription.confirm_title")),
+            text: say(plumblog_i18n::key!("subscription.confirm_text")),
+            button: say(plumblog_i18n::key!("subscription.confirm_button")),
+            action: format!("{}?t=1.ab", self.path),
+        };
+        self.render(&Body::Subscription { page: &page })
     }
 
     fn not_found(&self) -> (u16, Rendered) {

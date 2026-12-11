@@ -28,9 +28,9 @@ pub(crate) fn db() -> Connection {
 }
 
 pub(crate) fn plan(c: &Connection, sql: &str) -> Vec<String> {
-    let n = sql.matches('?').count();
     let mut st = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-    let args = vec![rusqlite::types::Value::Integer(1); n];
+    // The statement's own count: a numbered parameter (`?2`) may appear more than once.
+    let args = vec![rusqlite::types::Value::Integer(1); st.parameter_count()];
     st.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(3))
         .unwrap()
         .map(Result::unwrap)

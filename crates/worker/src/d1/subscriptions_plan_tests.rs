@@ -5,8 +5,11 @@
 
 use rusqlite::Connection;
 
-use super::subscriptions::{CLAIM_SQL, DROP_UNSENT_SQL, LINK_ROW_SQL, PURGE_SQL, SUBS_STATE_SQL};
-use crate::comments::plan_tests::{db, plan, with_comments};
+use super::subscriptions::{
+    CLAIM_SQL, CONFIRM_ALL_SQL, COVER_SQL, LINK_ROW_SQL, PURGE_SQL, SUBS_STATE_SQL,
+    UNSUBSCRIBE_ALL_SQL,
+};
+use crate::comments::plan_tests::{db, plan};
 use crate::comments::subscribe::UNSENT_SQL;
 
 /// Every plan line on `comment_subscriptions` goes through `index` (a scan of a partial index
@@ -36,6 +39,7 @@ fn only_index(c: &Connection, sql: &str, index: &str) {
 const UNSENT: &str = "comment_subscriptions_unsent";
 const AGE: &str = "comment_subscriptions_pending_age";
 const SENT: &str = "comment_subscriptions_sent_email";
+const EMAIL: &str = "comment_subscriptions_email";
 
 #[test]
 fn the_next_confirmations_read_the_unsent_index() {
@@ -98,11 +102,19 @@ fn the_job_state_reads_settings_by_key_and_two_partial_indexes() {
     }
 }
 
-/// The links read and change one row by its primary key.
+/// A link's confirm and unsubscribe reach every row of its address through the email index.
 #[test]
-fn the_links_and_the_drop_seek_the_row_by_key() {
+fn confirm_all_and_unsubscribe_all_seek_the_email_index() {
     let c = db();
-    for sql in [LINK_ROW_SQL, DROP_UNSENT_SQL] {
+    only_index(&c, CONFIRM_ALL_SQL, EMAIL);
+    only_index(&c, UNSUBSCRIBE_ALL_SQL, EMAIL);
+}
+
+/// The links read one row, and the cover changes one, by its primary key.
+#[test]
+fn the_links_and_the_cover_seek_the_row_by_key() {
+    let c = db();
+    for sql in [LINK_ROW_SQL, COVER_SQL] {
         let lines = plan(&c, sql);
         assert!(
             lines.iter().any(|l| (l.starts_with("SEARCH s ")
@@ -115,68 +127,4 @@ fn the_links_and_the_drop_seek_the_row_by_key() {
             "{lines:?}"
         );
     }
-}
-
-/// The claim's 24-hour rule and the drop, on real rows: of two rows for one address the second
-/// is refused and dropped; a row another run claimed is never dropped.
-#[test]
-fn the_claim_refuses_a_second_mail_to_one_address_within_a_day() {
-    let c = with_comments();
-    for (comment, email) in [(1, "r@b.c"), (2, "r@b.c"), (3, "s@b.c")] {
-        c.execute(
-            "INSERT INTO comment_subscriptions (comment_id, email, created_at) VALUES (?1, ?2, 0)",
-            rusqlite::params![comment, email],
-        )
-        .unwrap();
-    }
-    let day = super::subscriptions::PER_ADDRESS_MS;
-    let claim = |id: i64, now: i64| {
-        c.execute(CLAIM_SQL, rusqlite::params![id, now, now - day])
-            .unwrap()
-    };
-    assert_eq!(claim(1, day), 1, "first mail to r@");
-    assert_eq!(claim(1, day), 0, "a second run never claims it again");
-    assert_eq!(
-        c.execute(DROP_UNSENT_SQL, [1]).unwrap(),
-        0,
-        "a claimed row stays"
-    );
-    assert_eq!(claim(2, day + 1), 0, "same address within 24 hours");
-    assert_eq!(
-        c.execute(DROP_UNSENT_SQL, [2]).unwrap(),
-        1,
-        "and its row goes"
-    );
-    assert_eq!(claim(3, day + 1), 1, "another address");
-}
-
-/// The post-time insert seeks two settings rows by key and writes only while the switch is on
-/// and anonymity mode is off at that instant, so a post racing the anonymity switch never
-/// leaves an address behind.
-#[test]
-fn the_subscribe_insert_writes_only_while_open() {
-    let c = with_comments();
-    let sql = super::subscriptions::SUBSCRIBE_SQL;
-    for l in plan(&c, sql) {
-        assert!(!l.starts_with("SCAN settings"), "{l}");
-    }
-    let run = |id: i64| c.execute(sql, rusqlite::params![id, "r@b.c", 1]).unwrap();
-    assert_eq!(run(5000), 0, "switch off");
-    c.execute_batch(
-        "INSERT INTO settings (key, value_json, updated_at) VALUES ('mail_replies', 'true', 0)",
-    )
-    .unwrap();
-    c.execute_batch(
-        "INSERT INTO settings (key, value_json, updated_at) VALUES ('anonymity', 'true', 0)",
-    )
-    .unwrap();
-    assert_eq!(run(5000), 0, "anonymity on");
-    c.execute_batch("DELETE FROM settings WHERE key = 'anonymity'")
-        .unwrap();
-    assert_eq!(run(5000), 1, "open");
-    assert_eq!(
-        run(5000),
-        0,
-        "one row per comment, a resend changes nothing"
-    );
 }

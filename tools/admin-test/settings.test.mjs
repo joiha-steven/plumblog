@@ -460,6 +460,16 @@ test("the reply switch is off by default and cannot go on while something stands
   }
 });
 
+test("the reply switch has its own section and heading, apart from the digest's Save button", async () => {
+  const s = await mountComments({ setup: SETUP_REPLIES("off") });
+  const sec = s.$("#set-mail_replies").closest("section");
+  assert.equal(sec.getAttribute("aria-labelledby"), "set-replies-title");
+  assert.equal(s.$("#set-replies-title").textContent, en["admin.comments.replies_title"]);
+  assert.equal(sec.querySelector("button"), null, "no Save button in it: the switch saves at once");
+  assert.notEqual(s.$("#set-mail-title").closest("section"), sec);
+  assert.equal(s.$("#set-mail-title").closest("section").nextElementSibling, sec, "right after the digest");
+});
+
 test("an older Worker without the word: the switch stays disabled (read as the plan reason)", async () => {
   const s = await mountComments({ setup: SETUP_MAIL("off") });
   assert.equal(s.$("#set-mail_replies").disabled, true);

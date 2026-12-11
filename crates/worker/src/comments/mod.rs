@@ -322,6 +322,10 @@ enum Done {
     Pending,
     /// Stored and shown at once (a trusted browser).
     Posted,
+    /// As `Pending` and `Posted`, but the ticked reply emails could not be kept right now
+    /// (`subscribe::after_post`).
+    PendingNoSub,
+    PostedNoSub,
     Edited,
     Deleted,
     /// The browser's key was removed.
@@ -333,6 +337,8 @@ impl Done {
         match self {
             Self::Pending => "pending",
             Self::Posted => "posted",
+            Self::PendingNoSub => "pending_nosub",
+            Self::PostedNoSub => "posted_nosub",
             Self::Edited => "edited",
             Self::Deleted => "deleted",
             Self::Forgotten => "forgotten",
@@ -547,14 +553,18 @@ async fn store_post(
     let reply_to = form.target;
     match comment::submit_as(store, scope, post, checked, &hash, reply_to, now, report).await {
         Ok(posted) => {
-            let done = if posted.status == plumblog_store::CommentStatus::Approved {
-                Done::Posted
-            } else {
-                Done::Pending
+            use plumblog_store::CommentStatus;
+            // A blocked browser's comment is stored as spam: no address is kept for it, and the
+            // answer stays the plain `pending` so the spammer is not tipped off.
+            let kept = !form.subscribe
+                || posted.status == CommentStatus::Spam
+                || subscribe::after_post(store, env, scope, posted.id, &form.sub_email, now).await;
+            let done = match (posted.status == CommentStatus::Approved, kept) {
+                (true, true) => Done::Posted,
+                (true, false) => Done::PostedNoSub,
+                (false, true) => Done::Pending,
+                (false, false) => Done::PendingNoSub,
             };
-            if form.subscribe {
-                subscribe::after_post(store, env, scope, posted.id, &form.sub_email, now).await;
-            }
             // The key is set again each time (same value, longer life), with the flag next to it, so a
             // browser that got its key before the flag existed gets the flag now.
             Accept::Stored(done, Some(trust::set_cookie(&key)))

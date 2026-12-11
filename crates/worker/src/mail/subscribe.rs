@@ -18,7 +18,7 @@ use crate::webhooks::ms;
 pub const SUBSCRIBE_JOB: &str = "mail.subscriptions";
 /// Most confirmations one run mails.
 const BATCH: u32 = 2;
-/// Calls per confirmation: the claim, then the send (or the drop of a refused claim).
+/// Calls per confirmation: the claim, then the send (or the cover of a refused claim).
 const PER_ROW: u32 = 2;
 /// The job's calls when it mails, counted high: the state read, the purge, the URL settings, the
 /// link key (a stored key's read), the unsent read, [`PER_ROW`] per row, the `job.run` entry.
@@ -67,10 +67,10 @@ pub async fn subscribe_job(env: &Env, store: &D1Store, scope: &Scope) -> u32 {
         return used;
     }
     let (sent, refused) = mail_batch(env, store, scope, &state, now).await;
-    console_log!("{prefix} job.run {SUBSCRIBE_JOB} sent={sent} dropped={refused}");
+    console_log!("{prefix} job.run {SUBSCRIBE_JOB} sent={sent} covered={refused}");
     let (s, d) = (sent.to_string(), refused.to_string());
     note(store, scope, now, SUBSCRIBE_FIXED, &|ev| {
-        ev.field("sent", &s).field("dropped", &d)
+        ev.field("sent", &s).field("covered", &d)
     })
     .await
 }
@@ -80,7 +80,7 @@ fn gate_open(env: &Env, state: &JobState) -> bool {
     super::replies_word(&state.gate, super::has_binding(env)) == "on"
 }
 
-/// Mails the waiting confirmations; `(sent, dropped)`. Anything that fails is logged by code.
+/// Mails the waiting confirmations; `(sent, covered)`. Anything that fails is logged by code.
 async fn mail_batch(
     env: &Env,
     store: &D1Store,
@@ -145,7 +145,7 @@ struct Mailing<'a> {
 }
 
 impl Mailing<'_> {
-    /// One row: `Some(true)` mailed, `Some(false)` dropped by the 24-hour rule, `None` failed or
+    /// One row: `Some(true)` mailed, `Some(false)` covered by the 24-hour rule, `None` failed or
     /// claimed by another run.
     async fn one(&self, u: &Unsent, now: i64) -> Option<bool> {
         let p = self.prefix;
@@ -153,10 +153,10 @@ impl Mailing<'_> {
             Ok(true) => {}
             Ok(false) => {
                 // Unsent and refused: another confirmation went to this address in the last 24
-                // hours. The row goes; the drop keeps a row another run has just claimed.
-                if let Err(e) = self.store.subs_drop_unsent(u.id).await {
+                // hours. That mail's confirm link covers this row too (`COVER_SQL`).
+                if let Err(e) = self.store.subs_cover(u.id).await {
                     console_error!(
-                        "{p} job.run {SUBSCRIBE_JOB} drop failed: {}",
+                        "{p} job.run {SUBSCRIBE_JOB} cover failed: {}",
                         e.code.as_str()
                     );
                     return None;

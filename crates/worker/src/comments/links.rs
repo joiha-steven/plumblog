@@ -6,7 +6,6 @@
 //! change the one row its signed token names. Every link that does not work gets the same
 //! neutral page, so a link never tells whether an address is subscribed.
 
-use plumblog_i18n::Key;
 use plumblog_mail::token::{Kind, parse, same_mac, signed_text};
 use plumblog_syslog::request_id;
 use worker::{Env, Request, Response, Result, console_error};
@@ -15,9 +14,9 @@ use crate::d1::D1Store;
 use crate::d1::subscriptions::PENDING_TTL_MS;
 use crate::keys;
 use crate::mail::subscribe::{CONFIRM_PATH, UNSUBSCRIBE_PATH};
-use crate::pages::{core_text, refusal_lang};
+use crate::pages::{SubscriptionWords, core_text, subscription_page};
 
-/// The largest POST body accepted. The body is never read: the token is in the URL.
+/// The largest POST body accepted; only a one-click body is ever read.
 const MAX_BODY: u64 = 1024;
 
 /// What the link does, by its path; `None` for any other path.
@@ -41,38 +40,34 @@ enum Shown {
     Gone,
 }
 
+/// A step that could not run: what, and the error code, for the log.
+type Failed = (&'static str, String);
+
 fn now_ms() -> i64 {
     i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX)
 }
 
-/// Handles GET, HEAD and POST of a link page (`kind` from [`kind_of`]).
+/// Handles GET, HEAD and POST of a link page (`kind` from [`kind_of`]). The page is the
+/// theme's (`subscription.html`); a mail client's one-click POST gets an empty 200 instead, so
+/// unsubscribing never waits on, or fails with, the theme.
 pub async fn handle(req: &Request, env: &Env, kind: Kind) -> Result<Response> {
     let rid = request_id(req.headers().get("cf-ray")?.as_deref(), super::random_id);
     let post = req.method() == worker::Method::Post;
-    let too_big = req
+    let length = req
         .headers()
         .get("content-length")?
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .is_some_and(|n| n > MAX_BODY);
-    if post && too_big {
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    if post && length.is_some_and(|n| n > MAX_BODY) {
         return Ok(Response::empty()?.with_status(413));
     }
+    let one_click =
+        post && length.is_some() && is_one_click(&req.clone()?.text().await.unwrap_or_default());
     let url = req.url()?;
     let t = url
         .query_pairs()
         .find(|(k, _)| k == "t")
         .map(|(_, v)| v.into_owned())
         .unwrap_or_default();
-    // Junk costs no D1 read: its page speaks the reader's language instead of the site's.
-    let Some((id, mac)) = parse(&t) else {
-        let accept = req.headers().get("accept-language")?;
-        return page(
-            &refusal_lang(None, accept.as_deref()),
-            kind,
-            Shown::Gone,
-            "",
-        );
-    };
     let failed = |what: &str, code: &str| {
         console_error!("[{}] subscription.{what} failed: {code}", rid.as_str());
         Response::error(core_text("en", keys::PAGE_FAILED), 503)
@@ -81,55 +76,72 @@ pub async fn handle(req: &Request, env: &Env, kind: Kind) -> Result<Response> {
         Ok(d) => D1Store::new(d),
         Err(_) => return failed("d1", "no binding"),
     };
-    let found = match store.subs_link_row(id).await {
-        Ok(r) => r,
-        Err(e) => return failed("read", e.code.as_str()),
+    let shown = match act(&store, env, kind, &t, post, rid.as_str()).await {
+        Ok(s) => s,
+        Err((what, code)) => return failed(what, &code),
     };
-    let lang = found.site_lang.unwrap_or_else(|| "en".to_owned());
+    if one_click {
+        return private(Response::empty()?);
+    }
+    match subscription_page(env, &store, url.path(), &words(kind, shown, &t)).await {
+        Ok(res) => private(res),
+        Err(detail) => failed("render", &detail),
+    }
+}
+
+/// RFC 8058's body, urlencoded or multipart: `List-Unsubscribe=One-Click`. The page's own
+/// button posts an empty body.
+fn is_one_click(body: &str) -> bool {
+    body.contains("List-Unsubscribe") && body.contains("One-Click")
+}
+
+/// Checks the link and, on a POST, does what it says. Junk reads no row.
+async fn act(
+    store: &D1Store,
+    env: &Env,
+    kind: Kind,
+    t: &str,
+    post: bool,
+    rid: &str,
+) -> std::result::Result<Shown, Failed> {
+    let code =
+        |what: &'static str| move |e: plumblog_model::Error| (what, e.code.as_str().to_owned());
+    let Some((id, mac)) = parse(t) else {
+        return Ok(Shown::Gone);
+    };
+    let found = store.subs_link_row(id).await.map_err(code("read"))?;
     let now = now_ms();
     let Some((email, active, created)) = found.row else {
-        return page(&lang, kind, Shown::Gone, "");
+        return Ok(Shown::Gone);
     };
     // An unconfirmed row past its 7 days cannot be confirmed (the job deletes it soon); it can
     // still be unsubscribed.
     if kind == Kind::Confirm && !active && created < now - PENDING_TTL_MS {
-        return page(&lang, kind, Shown::Gone, "");
+        return Ok(Shown::Gone);
     }
-    let key = match crate::limit_key::mail_link_key(env, now, rid.as_str()).await {
-        Ok(k) => k,
-        Err(e) => return failed("key", e.code.as_str()),
-    };
-    let want = match crate::limit_key::mac(&key, &signed_text(kind, id, &email, created)).await {
-        Ok(m) => m,
-        Err(e) => return failed("mac", e.code.as_str()),
-    };
+    let key = crate::limit_key::mail_link_key(env, now, rid)
+        .await
+        .map_err(code("key"))?;
+    let want = crate::limit_key::mac(&key, &signed_text(kind, id, &email, created))
+        .await
+        .map_err(code("mac"))?;
     if !same_mac(&want, mac) {
-        return page(&lang, kind, Shown::Gone, "");
+        return Ok(Shown::Gone);
     }
     if !post {
-        return page(&lang, kind, Shown::Ask, &t);
+        return Ok(Shown::Ask);
     }
-    let done = match kind {
-        Kind::Confirm => store.subs_activate(id).await,
-        Kind::Unsubscribe => store.subs_delete(id).await,
-    };
-    match done {
-        Ok(()) => page(&lang, kind, Shown::Done, ""),
-        Err(e) => failed("write", e.code.as_str()),
+    match kind {
+        Kind::Confirm => store.subs_activate(&email, now).await,
+        Kind::Unsubscribe => store.subs_delete(&email).await,
     }
+    .map_err(code("write"))?;
+    Ok(Shown::Done)
 }
 
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-/// The page's markup: the words from `lang`'s core locale; a form only for [`Shown::Ask`],
-/// posting to the same link (`t`, already checked to be digits, a dot and hex).
-fn markup(lang: &str, kind: Kind, shown: Shown, t: &str) -> String {
-    let say = |k: Key| escape(&core_text(lang, k));
+/// The page's words as core locale keys; a button only for [`Shown::Ask`], posting to the
+/// same link (`t`, already checked to be digits, a dot and hex).
+fn words(kind: Kind, shown: Shown, t: &str) -> SubscriptionWords {
     let (title, text, button, done, path) = match kind {
         Kind::Confirm => (
             keys::SUB_CONFIRM_TITLE,
@@ -146,47 +158,27 @@ fn markup(lang: &str, kind: Kind, shown: Shown, t: &str) -> String {
             UNSUBSCRIBE_PATH,
         ),
     };
-    let body = match shown {
-        Shown::Ask => format!(
-            "<p>{}</p><form method=\"post\" action=\"{path}?t={}\"><button type=\"submit\">{}</button></form>",
-            say(text),
-            escape(t),
-            say(button)
-        ),
-        Shown::Done => format!("<p>{}</p>", say(done)),
-        Shown::Gone => format!("<p>{}</p>", say(keys::SUB_GONE)),
+    let (text, ask) = match shown {
+        Shown::Ask => (text, Some((button, format!("{path}?t={t}")))),
+        Shown::Done => (done, None),
+        Shown::Gone => (keys::SUB_GONE, None),
     };
-    format!(
-        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\">\
-<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta name=\"robots\" content=\"noindex\"><title>{t0}</title>\
-<style>body{{font:1.125rem/1.5 system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1.25rem}}\
-button{{font:inherit;padding:.5rem 1.25rem;min-height:2.75rem}}</style></head>\
-<body><main><h1>{t0}</h1>{body}</main></body></html>",
-        escape(lang),
-        t0 = say(title),
-    )
+    SubscriptionWords { title, text, ask }
 }
 
-/// The answer: never stored, never indexed, no referrer, nothing loaded from anywhere.
-fn page(lang: &str, kind: Kind, shown: Shown, t: &str) -> Result<Response> {
-    let mut res = Response::from_html(markup(lang, kind, shown, t))?;
+/// Never stored, never indexed, no referrer. The CSP is the reader pages' (entry.mjs, from
+/// the script policy the page carries).
+fn private(mut res: Response) -> Result<Response> {
     let h = res.headers_mut();
-    h.set("content-type", "text/html; charset=utf-8")?;
     h.set("cache-control", "no-store")?;
     h.set("x-robots-tag", "noindex")?;
     h.set("referrer-policy", "no-referrer")?;
-    h.set("x-content-type-options", "nosniff")?;
-    h.set(
-        "content-security-policy",
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-    )?;
     Ok(res)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Shown, kind_of, markup};
+    use super::{Kind, Shown, is_one_click, kind_of, words};
 
     #[test]
     fn only_the_two_paths_are_links() {
@@ -202,15 +194,23 @@ mod tests {
     }
 
     #[test]
-    fn only_the_ask_page_has_a_form_and_it_posts_to_the_same_link() {
-        let ask = markup("en", Kind::Unsubscribe, Shown::Ask, "7.ab");
-        assert!(
-            ask.contains("action=\"/comments/subscription/unsubscribe?t=7.ab\""),
-            "{ask}"
+    fn only_the_ask_page_has_a_button_and_it_posts_to_the_same_link() {
+        let ask = words(Kind::Unsubscribe, Shown::Ask, "7.ab");
+        assert_eq!(
+            ask.ask.map(|(_, to)| to).as_deref(),
+            Some("/comments/subscription/unsubscribe?t=7.ab")
         );
         for shown in [Shown::Done, Shown::Gone] {
-            assert!(!markup("en", Kind::Confirm, shown, "").contains("<form"));
+            assert!(words(Kind::Confirm, shown, "7.ab").ask.is_none());
         }
-        assert!(!ask.contains("<script"));
+    }
+
+    #[test]
+    fn one_click_is_the_rfc_8058_body_in_either_encoding() {
+        assert!(is_one_click("List-Unsubscribe=One-Click"));
+        assert!(is_one_click(
+            "--b\r\nContent-Disposition: form-data; name=\"List-Unsubscribe\"\r\n\r\nOne-Click\r\n--b--"
+        ));
+        assert!(!is_one_click(""));
     }
 }

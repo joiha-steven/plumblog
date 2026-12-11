@@ -122,8 +122,16 @@ test("the cron mails one confirmation: site and post title, both links and heade
   assert.equal(box.got.length, 1, "sent once");
 });
 
-test("GET of either link shows a button and changes nothing", async () => {
+/** The CSP without its script-src, which lists the page's own inline-script hashes. */
+const policyBase = (csp) => csp.split(";").map((d) => d.trim()).filter((d) => !d.startsWith("script-src")).join("; ");
+/** A page with every copy of `token` taken out, to compare pages of different links. */
+const strip = (html, token) => (token ? html.replaceAll(token, "") : html);
+/** The confirm link's neutral page, kept to compare later ones with. */
+let neutral;
+
+test("GET of either link shows the theme's page with one POST button, and changes nothing", async () => {
   const l = links(mail);
+  const reader = (await open("/no-such-page")).headers.get("content-security-policy");
   for (const p of [l.confirm, l.stop]) {
     const res = await open(p);
     assert.equal(res.status, 200);
@@ -131,11 +139,21 @@ test("GET of either link shows a button and changes nothing", async () => {
     assert.equal(res.headers.get("x-robots-tag"), "noindex");
     assert.equal(res.headers.get("referrer-policy"), "no-referrer");
     assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
-    assert.match(res.headers.get("content-security-policy"), /^default-src 'none'; style-src 'unsafe-inline'; form-action 'self'/);
     assert.equal(res.headers.get("set-cookie"), null);
+    // The reader pages' policy (entry.mjs): no weaker than a 404's.
+    const csp = res.headers.get("content-security-policy");
+    assert.equal(policyBase(csp), policyBase(reader));
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.match(csp, /script-src 'self'/);
+    assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/);
     const html = await res.text();
-    assert.ok(html.includes(`<form method="post" action="${p}">`), html);
-    assert.doesNotMatch(html, /<script|https?:\/\//);
+    assert.match(html, /<meta name="robots" content="noindex">/);
+    assert.match(html, /<link rel="stylesheet"|<style/, "laid out by the theme");
+    const posts = html.match(/<form\b[^>]*method="post"[^>]*>[\s\S]*?<\/form>/gi) ?? [];
+    assert.equal(posts.length, 1, "one POST form");
+    assert.ok(posts[0].startsWith(`<form method="post" action="${p}">`), posts[0]);
+    assert.equal(posts[0].match(/<button\b/g).length, 1, "one button");
+    assert.ok(!html.includes(ADDRESS), "never the address");
   }
   assert.equal(row(first).status, "pending");
 });
@@ -155,18 +173,22 @@ test("a tampered, other-row, wrong-kind or junk link gets the neutral page and c
     `/comments/subscription/confirm?t=999999.${mac}`,
   ];
   const before = JSON.stringify(subs());
-  const pages = new Set();
+  const pages = { confirm: new Set(), unsubscribe: new Set() };
   for (const p of bad) {
     for (const method of ["GET", "POST"]) {
       const res = await open(p, { method });
       assert.equal(res.status, 200, `${method} ${p}`);
+      assert.equal(res.headers.get("cache-control"), "no-store");
+      assert.equal(res.headers.get("x-robots-tag"), "noindex");
       const html = await res.text();
       assert.ok(html.includes(GONE), `${method} ${p}`);
-      assert.doesNotMatch(html, /<form/);
-      if (p.includes("/confirm")) pages.add(html);
+      assert.doesNotMatch(html, /<form\b[^>]*method="post"/i);
+      assert.ok(!html.includes("someone.else@example.com") && !html.includes(ADDRESS));
+      pages[p.includes("/confirm") ? "confirm" : "unsubscribe"].add(strip(html, p.split("t=")[1]));
     }
   }
-  assert.equal(pages.size, 1, "one neutral page whatever went wrong");
+  assert.equal(pages.confirm.size, 1, "one neutral page whatever went wrong");
+  [neutral] = pages.confirm;
   assert.equal(JSON.stringify(subs()), before);
   sql(`DELETE FROM comment_subscriptions WHERE id = ${other}`);
 });
@@ -181,17 +203,40 @@ test("POST confirm makes the row active, and again is harmless", async () => {
   }
 });
 
-test("a second subscription for the same address within 24 hours gets no mail and its row goes", async () => {
-  const second = await subscribe(ADDRESS);
+let second;
+test("a confirmed address's next subscription is active at once and gets no mail", async () => {
+  second = await subscribe(ADDRESS);
+  assert.equal(row(second).status, "active");
   await fire();
   assert.equal(box.got.length, 1);
-  assert.equal(row(second), undefined);
 });
 
-test("unsubscribe deletes the row, from the page or by one-click; then the link is neutral", async () => {
+test("a second subscription while the first waits: no second mail, the one confirm link confirms both", async () => {
+  const a = await subscribe("twice@example.com");
+  await fire();
+  const m = box.got.at(-1);
+  assert.equal(m.to, "twice@example.com");
+  const mails = box.got.length;
+  const b = await subscribe("twice@example.com");
+  await fire();
+  await fire();
+  assert.equal(box.got.length, mails, "within 24 hours: no second mail");
+  assert.deepEqual([row(b).status, row(b).confirm_sent_at], ["pending", row(a).confirm_sent_at], "covered by the first mail");
+  assert.equal((await press(links(m).confirm)).status, 200);
+  assert.deepEqual([row(a).status, row(b).status], ["active", "active"]);
+  assert.ok(!m.text.includes(`?t=${b}.`), "the mail names one row; the address is never in a link");
+  sql("DELETE FROM comment_subscriptions WHERE email = 'twice@example.com'");
+});
+
+test("unsubscribe deletes every row of the address, from the page or by one-click; then the link is neutral", async () => {
+  const other = await subscribe("bystander@example.com");
   const res = await press(links(mail).stop);
   assert.equal(res.status, 200);
   assert.equal(row(first), undefined);
+  assert.equal(row(second), undefined, "the address's other row too");
+  assert.equal(subs().filter((s) => s.email === ADDRESS).length, 0);
+  assert.ok(row(other), "another address is untouched");
+  sql(`DELETE FROM comment_subscriptions WHERE id = ${other}`);
   assert.ok((await (await open(links(mail).stop)).text()).includes(GONE));
   // Another address gets its own confirmation; its one-click POST (RFC 8058) deletes the row.
   const next = await subscribe("one.click@example.com");
@@ -200,9 +245,31 @@ test("unsubscribe deletes the row, from the page or by one-click; then the link 
   assert.equal(m.to, "one.click@example.com");
   const oc = await press(links(m).stop, { headers: { "content-type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click" });
   assert.equal(oc.status, 200);
+  assert.equal(oc.headers.get("cache-control"), "no-store");
+  assert.equal(await oc.text(), "", "no page: one-click never waits on the theme");
   assert.equal(row(next), undefined);
   const big = await press(links(m).stop, { body: "x".repeat(4096) });
   assert.equal(big.status, 413);
+});
+
+test("a spam or trashed comment's row is never mailed, nor one on a post that is not published", async () => {
+  const mails = box.got.length;
+  const spam = await subscribe("spam.row@example.com");
+  sql(`UPDATE comments SET status = 'spam' WHERE id = ${row(spam).comment_id}`);
+  assert.equal(row(spam), undefined, "the status change removes it");
+  // A row that somehow survives on a trashed comment still waits unmailed.
+  const ghost = await subscribe("ghost@example.com");
+  const cid = row(ghost).comment_id;
+  sql(`UPDATE comments SET status = 'trashed' WHERE id = ${cid}; INSERT INTO comment_subscriptions (comment_id, email, created_at) VALUES (${cid}, 'ghost@example.com', ${Date.now()})`);
+  const draft = await subscribe("draft.post@example.com");
+  sql("UPDATE posts SET status = 'draft' WHERE slug = 'first-post'");
+  await fire();
+  assert.equal(box.got.length, mails, "nothing mailed");
+  assert.equal(row(draft).confirm_sent_at, null);
+  sql("UPDATE posts SET status = 'published' WHERE slug = 'first-post'; DELETE FROM comment_subscriptions WHERE email = 'ghost@example.com'");
+  await fire();
+  assert.equal(box.got.at(-1).to, "draft.post@example.com", "published again: mailed");
+  sql(`DELETE FROM comment_subscriptions WHERE id = ${draft}`);
 });
 
 test("unconfirmed rows go after 7 days; an expired confirm link is neutral", async () => {
@@ -210,7 +277,8 @@ test("unconfirmed rows go after 7 days; an expired confirm link is neutral", asy
   await fire();
   const m = box.got.at(-1);
   sql(`UPDATE comment_subscriptions SET created_at = created_at - ${8 * DAY} WHERE id = ${sent}`);
-  assert.ok((await (await open(links(m).confirm)).text()).includes(GONE));
+  const expired = await (await open(links(m).confirm)).text();
+  assert.equal(strip(expired, links(m).confirm.split("t=")[1]), neutral, "the same neutral page");
   const unsent = await subscribe("never.mailed@example.com");
   sql(`UPDATE comment_subscriptions SET created_at = created_at - ${8 * DAY} WHERE id = ${unsent}`);
   const mails = box.got.length;

@@ -4322,8 +4322,8 @@
     },
     {
       "expect": {
-        "count": 4,
-        "sha256": "b059ce5d771aaee3f2603b710bf6618ba9679a748e50f54f61ac5dde347f0efc"
+        "count": 6,
+        "sha256": "867d06f3ff1a522d155ba6aebcc55dde211de14ad11380134b6f213ba9e22bb1"
       },
       "input": {
         "migration": "0047_comment_subscriptions.sql"

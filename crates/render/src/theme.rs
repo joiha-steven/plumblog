@@ -29,7 +29,7 @@ mod pages;
 use data::{
     Context, IndexData, NotFoundData, PostPage, SearchData, ThemeData, YearsData, archive_data,
     author_data, home_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
-    series_data, tag_data,
+    series_data, subscription_data, tag_data,
 };
 pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;
@@ -402,8 +402,7 @@ impl Theme {
 
         let mut env = Environment::new();
         env.set_formatter(html_formatter);
-        // The core's own partials, under `core/`: a theme includes one or ships its own file.
-        env.add_template("core/comments.html", include_str!("../core/comments.html"))?;
+        add_core_templates(&mut env)?;
         if let Some(fallback) = default {
             add_templates(&mut env, fallback, |p| theme.read(p).is_none())?;
         }

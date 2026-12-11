@@ -32,6 +32,7 @@ mod site_data;
 pub mod source;
 mod stored;
 mod stored_toc;
+mod system;
 mod taxon;
 pub(crate) mod year;
 #[cfg(test)]
@@ -79,7 +80,6 @@ use routing::fold;
 use routing::lang_choice;
 use routing::route;
 use routing::search_redirect;
-pub(crate) use search_limit::refusal_lang;
 use serving::etag;
 use serving::policy_for;
 pub use serving::respelled;
@@ -88,6 +88,7 @@ use site_data::home_alternates;
 use site_data::site;
 use site_data::taxon_alternates;
 use site_data::to_render;
+pub(crate) use system::{Words as SubscriptionWords, subscription as subscription_page};
 
 /// Where the default theme's `assets/` folder is served (Workers static assets).
 /// The stamp in the path (build.rs: a hash of the bundled assets) lets them be cached for a

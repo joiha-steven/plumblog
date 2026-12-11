@@ -89,7 +89,9 @@ function repliesField(put: Put, start: MailBox, offline: () => boolean, fail: (e
   return { field, sync, refresh };
 }
 
-export function mailSection(api: Api, start: MailBox, offline: () => boolean, fail: (e: ApiError) => string): HTMLElement {
+/** Two sections: the owner's digest (switch, addresses, Save) and, under its own heading, the
+ * readers' reply switch, so the switch that saves at once never reads as part of the Save row. */
+export function mailSection(api: Api, start: MailBox, offline: () => boolean, fail: (e: ApiError) => string): HTMLElement[] {
   const put: Put = (key, value) => api.call<undefined>("PUT", `/api/v1/settings/${key}`, { value }, true);
   const replies = repliesField(put, start, offline, fail);
   const status = h("p", { class: "hint", id: "set-mail-state", role: "status" });
@@ -168,7 +170,7 @@ export function mailSection(api: Api, start: MailBox, offline: () => boolean, fa
 
   const row = (id: string, label: string, hint: string, input: HTMLElement): HTMLElement =>
     h("div", { class: "field" }, h("label", { class: "opt", for: id }, label), input, h("span", { class: "hint" }, hint));
-  return h(
+  return [h(
     "section",
     { class: "sec cols", "aria-labelledby": "set-mail-title" },
     h("h3", { class: "grp", id: "set-mail-title" }, t("admin.comments.mail_title")),
@@ -177,7 +179,6 @@ export function mailSection(api: Api, start: MailBox, offline: () => boolean, fa
     row("set-mail_to", t("admin.comments.mail_to"), t("admin.comments.mail_to_hint"), to),
     row("set-mail_from", t("admin.comments.mail_from"), t("admin.comments.mail_from_hint"), from),
     h("div", { class: "btn-row" }, save),
-    replies.field,
     h("div", {}, h("a", { class: "linkbtn flush-start", href: `${GUIDES}comments.md`, target: "_blank", rel: "noopener" }, t("admin.comments.mail_guide"))),
-  );
+  ), h("section", { class: "sec cols", "aria-labelledby": "set-replies-title" }, h("h3", { class: "grp", id: "set-replies-title" }, t("admin.comments.replies_title")), replies.field)];
 }

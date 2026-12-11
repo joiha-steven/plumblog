@@ -26,3 +26,16 @@ CREATE INDEX IF NOT EXISTS comment_subscriptions_pending_age ON comment_subscrip
 CREATE INDEX IF NOT EXISTS comment_subscriptions_sent_email
   ON comment_subscriptions (email, confirm_sent_at)
   WHERE confirm_sent_at IS NOT NULL;
+
+-- Every row of one address: a new row is active at once when the address already confirmed one,
+-- one confirm link confirms all its pending rows, and unsubscribing removes them all.
+CREATE INDEX IF NOT EXISTS comment_subscriptions_email ON comment_subscriptions (email);
+
+-- A comment sent to spam or the trash, by any path (moderation, the reader's own delete, a
+-- blocked browser's bulk move), takes its subscription with it: no address is kept for, and no
+-- mail goes out about, a comment the site does not show. One indexed delete per such change.
+CREATE TRIGGER IF NOT EXISTS comment_subscriptions_hidden AFTER UPDATE OF status ON comments
+  WHEN NEW.status IN ('spam', 'trashed') AND OLD.status IS NOT NEW.status
+BEGIN
+  DELETE FROM comment_subscriptions WHERE comment_id = NEW.id;
+END;

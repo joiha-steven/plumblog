@@ -6,14 +6,7 @@ use plumblog_model::Result;
 use plumblog_model::plan::Plan;
 
 use super::{D1Store, int, text};
-use crate::comments::subscribe::UNSENT_SQL;
-
-/// The post-time insert ([`D1Store::subscribe`]): settings by primary key, the row by its unique comment.
-pub(crate) const SUBSCRIBE_SQL: &str = "INSERT INTO comment_subscriptions (comment_id, email, created_at) \
-     SELECT ?1, ?2, ?3 \
-     WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'mail_replies' AND value_json = 'true') \
-     AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'anonymity' AND value_json = 'true') \
-     ON CONFLICT (comment_id) DO NOTHING";
+use crate::comments::subscribe::{MAX_PENDING, MAX_PENDING_PER_BROWSER, SUBSCRIBE_SQL, UNSENT_SQL};
 
 /// The off switch's delete; reads only the partial `comment_subscriptions_pending_age` index.
 pub(crate) const DROP_PENDING_SQL: &str =
@@ -51,10 +44,26 @@ pub(crate) const CLAIM_SQL: &str = "UPDATE comment_subscriptions SET confirm_sen
        WHERE o.email = comment_subscriptions.email \
        AND o.confirm_sent_at IS NOT NULL AND o.confirm_sent_at > ?3)";
 
-/// A claim refused by the 24-hour rule drops its row; the `IS NULL` keeps a row another run
+/// A claim refused by the 24-hour rule: the row is covered by the confirmation its address
+/// already got. It takes that mail's time (so it leaves the unsent index and the 24-hour window
+/// does not move), stays pending for that mail's one confirm link to confirm, and becomes
+/// active at once if the address has confirmed meanwhile. The `IS NULL` keeps a row another run
 /// has just claimed (and mailed).
-pub(crate) const DROP_UNSENT_SQL: &str = "DELETE FROM comment_subscriptions \
+pub(crate) const COVER_SQL: &str = "UPDATE comment_subscriptions \
+     SET confirm_sent_at = (SELECT max(o.confirm_sent_at) FROM comment_subscriptions o \
+       WHERE o.email = comment_subscriptions.email AND o.confirm_sent_at IS NOT NULL), \
+     status = CASE WHEN EXISTS (SELECT 1 FROM comment_subscriptions o \
+       WHERE o.email = comment_subscriptions.email AND o.status = 'active') \
+       THEN 'active' ELSE 'pending' END \
      WHERE id = ?1 AND status = 'pending' AND confirm_sent_at IS NULL";
+
+/// A confirm link: every row of its address (`?1`) that is still pending and inside its 7 days
+/// (`?2` the cutoff) becomes active, so a second comment's choice is never dropped.
+pub(crate) const CONFIRM_ALL_SQL: &str = "UPDATE comment_subscriptions SET status = 'active' \
+     WHERE email = ?1 AND status = 'pending' AND created_at >= ?2";
+
+/// An unsubscribe link: every row of its address (`?1`). The reader asked to stop the mail.
+pub(crate) const UNSUBSCRIBE_ALL_SQL: &str = "DELETE FROM comment_subscriptions WHERE email = ?1";
 
 /// The links' read: the site's language and row `?1` (NULLs when there is no such row).
 pub(crate) const LINK_ROW_SQL: &str = "SELECT \
@@ -135,15 +144,17 @@ impl D1Store {
         ))
     }
 
-    /// 1 query. Stores a reader's pending subscription for `comment`, only while the switch is
-    /// on and anonymity mode is off at that instant: one statement, so turning anonymity on
-    /// (which then deletes every row) can never leave an address behind. `false`: nothing written.
+    /// 1 query: [`SUBSCRIBE_SQL`], one statement, so turning anonymity on (which then deletes
+    /// every row) can never leave an address behind. `false`: nothing written.
     pub(crate) async fn subscribe(&self, comment: i64, email: &str, now: i64) -> Result<bool> {
-        let s = self.stmt(
-            "subscribe",
-            SUBSCRIBE_SQL,
-            &[int(comment)?, text(email), int(now)?],
-        )?;
+        let args = [
+            int(comment)?,
+            text(email),
+            int(now)?,
+            int(MAX_PENDING)?,
+            int(MAX_PENDING_PER_BROWSER)?,
+        ];
+        let s = self.stmt("subscribe", SUBSCRIBE_SQL, &args)?;
         let r = self.exec(s).await?;
         Ok(Self::changes("subscribe", &r)? == 1)
     }
@@ -219,9 +230,9 @@ impl D1Store {
         Ok(Self::changes("subs_claim", &r)? == 1)
     }
 
-    /// 1 query: [`DROP_UNSENT_SQL`].
-    pub(crate) async fn subs_drop_unsent(&self, id: i64) -> Result<()> {
-        let s = self.stmt("subs_drop_unsent", DROP_UNSENT_SQL, &[int(id)?])?;
+    /// 1 query: [`COVER_SQL`].
+    pub(crate) async fn subs_cover(&self, id: i64) -> Result<()> {
+        let s = self.stmt("subs_cover", COVER_SQL, &[int(id)?])?;
         self.exec(s).await?;
         Ok(())
     }
@@ -243,24 +254,20 @@ impl D1Store {
         Ok(LinkRow { site_lang, row })
     }
 
-    /// 1 query. A confirm link was used: the row is active (again, if it was).
-    pub(crate) async fn subs_activate(&self, id: i64) -> Result<()> {
+    /// 1 query: [`CONFIRM_ALL_SQL`]. Again is harmless.
+    pub(crate) async fn subs_activate(&self, email: &str, now: i64) -> Result<()> {
         let s = self.stmt(
             "subs_activate",
-            "UPDATE comment_subscriptions SET status = 'active' WHERE id = ?1",
-            &[int(id)?],
+            CONFIRM_ALL_SQL,
+            &[text(email), int(now - PENDING_TTL_MS)?],
         )?;
         self.exec(s).await?;
         Ok(())
     }
 
-    /// 1 query. An unsubscribe link was used: the row is gone.
-    pub(crate) async fn subs_delete(&self, id: i64) -> Result<()> {
-        let s = self.stmt(
-            "subs_delete",
-            "DELETE FROM comment_subscriptions WHERE id = ?1",
-            &[int(id)?],
-        )?;
+    /// 1 query: [`UNSUBSCRIBE_ALL_SQL`].
+    pub(crate) async fn subs_delete(&self, email: &str) -> Result<()> {
+        let s = self.stmt("subs_delete", UNSUBSCRIBE_ALL_SQL, &[text(email)])?;
         self.exec(s).await?;
         Ok(())
     }

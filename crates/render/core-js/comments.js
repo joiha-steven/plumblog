@@ -43,7 +43,7 @@
   // Draft: kept in sessionStorage so a failed send never loses the text.
   function keepDraft(result) {
     S.key = "draft:" + S.form.action;
-    if (result === "pending" || result === "posted") store((s) => s.removeItem(S.key));
+    if (/^(pending|posted)(_nosub)?$/.test(result)) store((s) => s.removeItem(S.key));
     else if (!S.body.value) S.body.value = store((s) => s.getItem(S.key)) || "";
     S.body.addEventListener("input", () => store((s) => s.setItem(S.key, S.body.value)));
   }

@@ -29,8 +29,34 @@ pub(super) fn check(subscribe: bool, sub_email: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// After the comment is stored: the gate in one read, then one insert that writes only while
-/// the switch is on and anonymity mode is off. Anything else stores nothing.
+/// Unconfirmed rows the whole site may hold. A flood of fake addresses stops here instead of
+/// pushing real readers' confirmations (2 a run) past their 7 days.
+pub const MAX_PENDING: i64 = 200;
+/// Unconfirmed rows one browser (`comments.commenter_id`) may hold. No IP is stored for this.
+pub const MAX_PENDING_PER_BROWSER: i64 = 3;
+
+/// The post-time insert ([`D1Store::subscribe`]), one statement so caps and gate cannot race:
+/// only while the switch is on, anonymity mode is off and the comment is live (pending or
+/// approved). An address that already confirmed a row gets an `active` row at once (no mail)
+/// and skips the caps; otherwise the row is `pending` and stored only under [`MAX_PENDING`]
+/// site-wide (`?4`) and [`MAX_PENDING_PER_BROWSER`] for the comment's browser (`?5`).
+pub(crate) const SUBSCRIBE_SQL: &str = "INSERT INTO comment_subscriptions \
+     (comment_id, email, status, created_at) \
+     SELECT ?1, ?2, CASE WHEN EXISTS (SELECT 1 FROM comment_subscriptions \
+       WHERE email = ?2 AND status = 'active') THEN 'active' ELSE 'pending' END, ?3 \
+     WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'mail_replies' AND value_json = 'true') \
+     AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'anonymity' AND value_json = 'true') \
+     AND EXISTS (SELECT 1 FROM comments WHERE id = ?1 AND status IN ('pending', 'approved')) \
+     AND (EXISTS (SELECT 1 FROM comment_subscriptions WHERE email = ?2 AND status = 'active') \
+       OR ((SELECT count(*) FROM comment_subscriptions WHERE status = 'pending') < ?4 \
+         AND (SELECT count(*) FROM comment_subscriptions s JOIN comments c ON c.id = s.comment_id \
+           WHERE s.status = 'pending' \
+           AND c.commenter_id = (SELECT commenter_id FROM comments WHERE id = ?1)) < ?5)) \
+     ON CONFLICT (comment_id) DO NOTHING";
+
+/// After the comment is stored: the gate in one read, then one insert ([`SUBSCRIBE_SQL`]).
+/// `false` only when the reader should hear that replies cannot be emailed right now: the gate
+/// was open but nothing was stored (a cap, a race with the switch, a failed write).
 pub(super) async fn after_post(
     store: &D1Store,
     env: &Env,
@@ -38,11 +64,11 @@ pub(super) async fn after_post(
     comment: CommentId,
     sub_email: &str,
     now: u64,
-) {
+) -> bool {
     let prefix = scope.log_prefix();
     // No Email binding: nothing could be sent, so nothing is kept (and no D1 read).
     if !crate::mail::has_binding(env) {
-        return;
+        return true;
     }
     let gate = match store.replies_gate().await {
         Ok(g) => g,
@@ -51,31 +77,42 @@ pub(super) async fn after_post(
                 "{prefix} comments: subscription gate read failed: {}",
                 e.code.as_str()
             );
-            return;
+            return false;
         }
     };
     if crate::mail::replies_word(&gate, true) != "on" {
-        return;
+        return true;
     }
     let now = i64::try_from(now).unwrap_or(i64::MAX);
     // The code only: a D1 message could quote the bound address.
-    if let Err(e) = store
+    match store
         .subscribe(comment.0, &normalized(sub_email), now)
         .await
     {
-        console_error!(
-            "{prefix} comments: subscription for comment {} not stored: {}",
-            comment.0,
-            e.code.as_str()
-        );
+        Ok(stored) => stored,
+        Err(e) => {
+            console_error!(
+                "{prefix} comments: subscription for comment {} not stored: {}",
+                comment.0,
+                e.code.as_str()
+            );
+            false
+        }
     }
 }
 
-/// The next confirmations to send, oldest first, with their post (`?1` how many).
+/// The next confirmations to send, oldest first, with their post (`?1` how many). Only for a
+/// live comment on a published post: a row whose post went back to draft or the trash waits,
+/// unmailed, until it is confirmed by another link or expires.
 pub(crate) const UNSENT_SQL: &str = "SELECT s.id, s.email, s.created_at, p.title, p.lang, p.slug \
      FROM comment_subscriptions s INDEXED BY comment_subscriptions_unsent \
      JOIN comments c ON c.id = s.comment_id JOIN posts p ON p.id = c.post_id \
-     WHERE s.status = 'pending' AND s.confirm_sent_at IS NULL ORDER BY s.id LIMIT ?1";
+     WHERE s.status = 'pending' AND s.confirm_sent_at IS NULL \
+     AND c.status IN ('pending', 'approved') AND p.status = 'published' ORDER BY s.id LIMIT ?1";
+
+#[cfg(test)]
+#[path = "subscribe_tests.rs"]
+mod rows_tests;
 
 #[cfg(test)]
 mod tests {

@@ -25,18 +25,25 @@ const subs = () => sql("SELECT comment_id, email, status, confirm_sent_at FROM c
 const comments = () => sql("SELECT count(*) n FROM comments")[0].n;
 const owner = { cookie: `__Host-plumblog_session=${OWNER_SESSION}` };
 
-/** Posts the form from its own address; returns the status and the Location (origin stripped). */
-async function send(fields, ray) {
+/** Posts the form from its own address; returns the status, the Location (origin stripped), the
+ * browser key cookie it set (`key`) and the JSON body when asked for with `json`. */
+async function send(fields, ray, { cookie, json } = {}) {
   n++;
   const res = await fetch(`${w.url}${POST}/comments`, {
     method: "POST",
     redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": `10.9.0.${n}`, ...(ray ? { "cf-ray": ray } : {}) },
+    headers: {
+      "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": `10.9.${n >> 8}.${n & 255}`,
+      origin: w.url, ...(ray ? { "cf-ray": ray } : {}), ...(cookie ? { cookie } : {}), ...(json ? { accept: "application/json" } : {}),
+    },
     body: new URLSearchParams({ "cf-turnstile-response": "pass", name: "Reader", body: `Comment ${n}`, ...fields }).toString(),
   });
-  await res.arrayBuffer();
-  return { status: res.status, to: (res.headers.get("location") ?? "").replace(w.url, "") };
+  const body = json ? await res.json() : (await res.arrayBuffer(), null);
+  const key = res.headers.getSetCookie().find((c) => c.startsWith("__Host-pb_commenter="))?.split(";")[0];
+  return { status: res.status, to: (res.headers.get("location") ?? "").replace(w.url, ""), key, body };
 }
+const lastComment = () => sql("SELECT max(id) id FROM comments")[0].id;
+const rowOf = (comment) => sql(`SELECT status FROM comment_subscriptions WHERE comment_id = ${comment}`)[0];
 const pending = `${POST}?comment=pending#comments`;
 const form = async () => (await (await fetch(`${w.url}${POST}`)).text()).split('<section class="comments"')[1] ?? "";
 
@@ -152,6 +159,66 @@ test("deleting the comment deletes its subscription", async () => {
   const id = sql("SELECT max(id) id FROM comments")[0].id;
   sql(`DELETE FROM comments WHERE id = ${id}`);
   assert.equal(subs().filter((s) => s.email === "gone@example.com").length, 0);
+});
+
+test("a blocked browser's comment keeps no address, and its answer is the plain one", async () => {
+  const { key } = await send({});
+  sql(`UPDATE commenters SET status = 'blocked' WHERE key_hash = '${sha(key.split("=")[1])}'`);
+  const r = await send({ subscribe: "1", sub_email: "blocked@example.com" }, undefined, { cookie: key });
+  assert.equal(r.to, pending, "not tipped off");
+  assert.equal(sql(`SELECT status FROM comments WHERE id = ${lastComment()}`)[0].status, "spam");
+  assert.equal(rowOf(lastComment()), undefined);
+});
+
+test("the owner's spam or trash, and the reader's own delete, remove the comment's subscription", async () => {
+  const headers = { "content-type": "application/json", origin: w.url, ...owner };
+  for (const status of ["spam", "trashed"]) {
+    await send({ subscribe: "1", sub_email: `${status}@example.com` });
+    const id = lastComment();
+    assert.equal(rowOf(id).status, "pending");
+    const res = await fetch(`${w.url}/api/v1/comments/${id}/status`, { method: "PUT", headers, body: JSON.stringify({ status }) });
+    assert.ok(res.ok, `${status}: ${res.status}`);
+    assert.equal(rowOf(id), undefined, status);
+  }
+  const { key } = await send({ subscribe: "1", sub_email: "own.delete@example.com" });
+  const id = lastComment();
+  assert.equal(rowOf(id).status, "pending");
+  const del = await send({ action: "delete", id: String(id) }, undefined, { cookie: key });
+  assert.equal(del.to, `${POST}?comment=deleted#comments`);
+  assert.equal(rowOf(id), undefined);
+});
+
+test("an address that already confirmed gets an active row at once", async () => {
+  await send({ subscribe: "1", sub_email: "known@example.com" });
+  sql("UPDATE comment_subscriptions SET status = 'active', confirm_sent_at = 1 WHERE email = 'known@example.com'");
+  await send({ subscribe: "1", sub_email: "Known@Example.com" });
+  assert.deepEqual(rowOf(lastComment()), { status: "active" });
+});
+
+test("caps: three unconfirmed rows per browser and 200 site-wide; over them the comment posts and says so", async () => {
+  const { key } = await send({});
+  for (let i = 0; i < 3; i++) {
+    assert.equal((await send({ subscribe: "1", sub_email: `cap${i}@example.com` }, undefined, { cookie: key })).to, pending);
+    assert.equal(rowOf(lastComment()).status, "pending");
+  }
+  const over = await send({ subscribe: "1", sub_email: "cap3@example.com" }, undefined, { cookie: key });
+  assert.equal(over.to, `${POST}?comment=pending_nosub#comments`);
+  assert.equal(rowOf(lastComment()), undefined);
+  const asJson = await send({ subscribe: "1", sub_email: "cap4@example.com" }, undefined, { cookie: key, json: true });
+  assert.deepEqual([asJson.status, asJson.body], [200, { done: "pending_nosub" }], "same JSON shape");
+  assert.equal((await send({ subscribe: "1", sub_email: "other.browser@example.com" })).to, pending, "another browser still may");
+  // Site-wide: fill up to the cap with other browsers' unconfirmed rows.
+  const have = sql("SELECT count(*) n FROM comment_subscriptions WHERE status = 'pending'")[0].n;
+  sql(
+    "INSERT INTO comments (post_id, author_name, body, status, created_at) " +
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ${200 - have}) ` +
+      "SELECT p.id, 'flood', 'x', 'pending', 0 FROM posts p, k WHERE p.slug = 'first-post'; " +
+      `INSERT INTO comment_subscriptions (comment_id, email, created_at) SELECT id, 'flood' || id || '@example.com', ${Date.now()} FROM comments WHERE author_name = 'flood'`,
+  );
+  assert.equal((await send({ subscribe: "1", sub_email: "late.real@example.com" })).to, `${POST}?comment=pending_nosub#comments`);
+  assert.equal(rowOf(lastComment()), undefined);
+  sql("DELETE FROM comments WHERE author_name = 'flood'");
+  assert.equal((await send({ subscribe: "1", sub_email: "late.real@example.com" })).to, pending, "room again");
 });
 
 test("the address is on no page, API answer, log line, system log or webhook row", async () => {

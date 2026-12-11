@@ -109,7 +109,7 @@ export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLE
       ];
       const notify = h("section", { class: "sec cols", "aria-labelledby": "set-comments-notify" }, h("h3", { class: "grp", id: "set-comments-notify" }, t("admin.comments.notify_title")), h("p", { class: "hint" }, t("admin.comments.notify_webhook")), h("div", {}, h("a", { class: "linkbtn flush-start", href: "/admin/settings/webhooks" }, t("admin.comments.notify_webhook_open"))), h("p", { class: "hint" }, t("admin.comments.notify_hint")), h("div", {}, h("a", { class: "linkbtn flush-start", href: `${GUIDES}setup.md`, target: "_blank", rel: "noopener" }, t("admin.settings.help_more"))));
       const all = h("dl", { class: "kv fit" }, ...commentsRules(), ...more.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
-      content.replaceChildren(top, h("section", { class: "sec cols" }, row), h("section", { class: "sec cols" }, h("h3", { class: "grp" }, t("admin.settings.comments_rules")), all), notify, mailSection(api, mailStart(r.value.settings, sv.mail, sv.replies), offline, saveFailed));
+      content.replaceChildren(top, h("section", { class: "sec cols" }, row), h("section", { class: "sec cols" }, h("h3", { class: "grp" }, t("admin.settings.comments_rules")), all), notify, ...mailSection(api, mailStart(r.value.settings, sv.mail, sv.replies), offline, saveFailed));
     });
   };
   load();

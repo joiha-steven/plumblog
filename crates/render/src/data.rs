@@ -367,6 +367,21 @@ pub enum Body<'a> {
         posts: &'a [&'a Post],
         more: bool,
     },
+    /// A reply subscription mail link's page.
+    Subscription {
+        page: &'a SubscriptionPage,
+    },
+}
+
+/// What a reply subscription link's page says, already in the page's language: the words are
+/// the core's (one source for every theme), the layout the theme's. `action` is the same link,
+/// to POST to with `button`; both are empty on a page that only tells (done, or not working).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct SubscriptionPage {
+    pub title: String,
+    pub text: String,
+    pub button: String,
+    pub action: String,
 }
 
 pub use plumblog_comments::{CommentItem, Comments};

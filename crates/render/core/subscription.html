@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{#- A reply subscription mail link's page, in the theme's layout; a theme may ship its own
+    subscription.html. The words come from the core, already in the page's language. One POST
+    button, only while the link works: GET never acts (mail scanners open links). #}
+{%- block title %}{{ t("post.page_title", title=subscription.title, site=site.title) }}{% endblock %}
+{%- block head %}
+<meta name="robots" content="noindex">
+{%- endblock %}
+{% block main %}
+<h1 class="list-title">{{ subscription.title }}</h1>
+<p class="intro">{{ subscription.text }}</p>
+{%- if subscription.action %}
+<form method="post" action="{{ subscription.action }}"><button class="btn" type="submit">{{ subscription.button }}</button></form>
+{%- endif %}
+{% endblock %}
