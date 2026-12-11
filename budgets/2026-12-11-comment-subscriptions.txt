@@ -1,4 +1,4 @@
 # why: the optional reply-email checkbox in the comment form needs its address field required once ticked and cleared after a post, so the reader never sends a ticked box with no address; measured by crates/render/tests/core_js.rs (11018 against 10700).
 core-js-comments 322
-# why (theme-css +207): the reply-email address field in the comment form (core comments sheet, hidden until its box is ticked) grows the inlined CSS; measured by crates/render/tests/extensions.rs with spring + demo-bar, 61157 against 60953; CI numbers replace this if they differ.
-theme-css 207
+# why (theme-css +274): the reply-email address field in the comment form (core comments sheet, hidden until its box is ticked) grows the inlined CSS; measured by crates/render/tests/extensions.rs with spring + demo-bar, 61224 against 60953; CI numbers replace this if they differ.
+theme-css 274
