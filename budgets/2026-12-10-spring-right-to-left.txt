@@ -1,4 +1,0 @@
-# why: Spring on right-to-left pages (#636): bidi rules for the meta line, author text and prose blocks, Arabic faces scaled with size-adjust, the Book separator, the logical hanging-date margin and logical sides for tables, footnotes, sidenotes, notices and the contents list. The theme's files are embedded in the Worker, so the added CSS also grows the wasm (no code changed). Measured by CI on a merge with main 4267f421: theme-css +1,131 B, wasm gzip +413 B, wasm raw +2,557 B.
-theme-css 1134
-wasm-gzip 416
-wasm-raw 2560

@@ -1,2 +1,0 @@
-# why: #504 admin sidebar left edge 24 px (rail 60 -> calc 24+item+8 px, desktop pad 16 -> 24). Measured css 22498 -> 22485 vs cap 22476 (gzip).
-css 10

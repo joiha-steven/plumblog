@@ -1,4 +1,0 @@
-# why: themes installed into R2 and activated without a deploy (decision 2026-12-07-packages-in-r2, #456 step 2a). entry.mjs: 3,436 -> 3,535 B gzip (+99) for reading site.theme_package in the existing content-version query, the -p tag and the package header on stored searches. (No wasm-gzip line: main's cap covers the branch; measured locally as scripts/check does, main 7b6faceb 1,583,069 B, this branch merged on it 1,589,917, +6,848.)
-entry 100
-# why: an installed theme's files (/_pkg/theme/) are answered by JS without wasm and kept in the Cache API (a Worker answer's Cache-Control never reached the edge cache on workers.dev, so each font ran a full theme load in wasm: 10-40 ms CPU, 300-1100 ms wall). entry.mjs only routes the prefix to packages.mjs, imported for it alone: 3,535 -> 3,627 B gzip (+92, Python zlib, comments stripped as shipped).
-entry 100

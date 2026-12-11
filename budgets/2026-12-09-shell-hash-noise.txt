@@ -1,2 +1,0 @@
-# why: after merging main, the shell measures 26971 against main's 26970 at a cap of 26970. Only lazy chunks changed (options, menu); the shell's import map names them by content hash, and the new hashes gzip one byte differently. +1 measured, +3 margin.
-shell 4

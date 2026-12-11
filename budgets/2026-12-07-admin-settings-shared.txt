@@ -1,3 +1,0 @@
-# why: app.js carries help.ts and zone/zone-clock (main.ts `sharedWithSettings`), which the Settings chunk imports: found only after it ran they cost Settings a round trip (#229). Measured 24232 / 183907 without, 26092 / 184570 with (gzip, Python zlib; shell +1860 with the two help keys moved into core text, editor-load +663 because the editor's chunks lose the shared code).
-shell 1863
-editor-load 666

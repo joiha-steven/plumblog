@@ -1,2 +1,0 @@
-# why: installed plugins load from R2 (decision 2026-12-08-plugin-packages-slot, #456 step D): the slot reads, checks and builds them with the theme (PushedPlugin parse, hash, api range, package_problems with the WHATWG-style host scan, the build over the pushed or default theme with per-plugin fallback, never-cache while a read failed). Measured as scripts/check does (worker-build --release, Python zlib 9): main 220fcd4b 1,606,192 B (cap 1,616,786), this branch merged with it 1,620,653 B (+14,461). 3,968 covers the 3,867 B over main's cap.
-wasm-gzip 3968

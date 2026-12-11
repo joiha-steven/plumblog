@@ -1,3 +1,0 @@
-# why: the admin updater's nineteen `update.*` error codes join ERROR_CODES (model.gen.ts), which the shell's API client imports to type every error answer (the editor load counts the shell too); measured on the branch: shell 26905 and editor load 187580 with the deploy steps' three (`cannot_cancel`, `cannot_rollback`, `probe_refused`; caps 26890 and 187567 before them).
-shell 120
-editor-load 60

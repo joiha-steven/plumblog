@@ -1,7 +1,0 @@
-# why: core `layout` sheet (decision 2026-12-09-reading-layout, #610): Spring takes it, +1,504 B minified; spring + demo-bar measured 49,616 B by crates/render/tests/extensions.rs on a merge with main 639a1ea2 (cap 48,142 before this file)
-theme-css 1477
-
-# why: the layout sheet keeps its why-comments again (minified at build time, so the wasm does not carry them); 3,334 B raw vs base 3,250
-typography-sheet-layout 87
-# why: guides/theme.md documents the layout sheet and its hooks (#wide, #full); measured 44381 by CI on a merge with main (cap 44,325)
-guides-js 59

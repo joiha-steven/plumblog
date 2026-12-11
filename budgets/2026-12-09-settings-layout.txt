@@ -1,3 +1,0 @@
-# why: the Settings layout rules (docs/design.md, "Admin settings layout"): `.cols` and `.half`, two columns only where each is --half-min wide (the box's own width decides), the tighter section rhythm, the 60ch help measure, and a held status line in a half with the room of its longest answer. Measured against main 4d7a6153 (same sizes as 87a62d20): css 23289 -> 23462 gzip (+173, 10 B left before, 163 needed); editor load 189028 -> 189197 (+169, 15 B left before, 154 needed); shell no raise. Each +3.
-css 166
-editor-load 157

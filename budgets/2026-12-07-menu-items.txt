@@ -1,2 +1,0 @@
-# why: the main menu holds pages and plain links, not just tags (#449, decision 2026-12-07-menu-items): the site_menu parser, its URL checks, the page lookup and the nav builder in pages/menu.rs. CI measured 1,585,375 B gzip for 6ad7e215 merged into main fc39b5a6, which measures 1,579,756 B alone: +5,619 B (after trimming a slice sort, ~5 KB raw, and a lowercased URL copy); 5,700 rounds it up.
-wasm-gzip 5700

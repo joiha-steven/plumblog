@@ -1,4 +1,0 @@
-# why: admin upload in parts: the type check lets a file over 20 MB through to its own path (kinds.ts), a big picture stored as a file gets its icon and label, the tray row can hold a hint, and the Api type gains uploadParts. Measured: shell 26713 -> 26745, editor load 186926 -> 187131, css 22364 -> 22365.
-shell 32
-editor-load 206
-css 2

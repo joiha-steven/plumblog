@@ -1,4 +1,0 @@
-# why: #690, plain '/x/*' rows saved before folder redirects; drop_literal (a find_redirect read, the delete and a system-log entry with two fields) is one async fn inlined into redirect_put, redirect_delete and the folder paths: twiggy on the unoptimized wasm, main against this branch, +1516 drop_literal, +475 redirect_put, +194 redirect_delete, +128 rodata; no generic instantiation or format!; measured 1659339 by CI on a merge with main (cap 1658384)
-wasm-gzip 958
-# why: #690, the same drop_literal code, raw wasm before gzip; measured 4250718 by CI on a merge with main (cap 4248494)
-wasm-raw 2227

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-const BASE: i64 = 40_000;
+const BASE: i64 = 61_265;
 
 /// The theme options measured against the cap, values as stored JSON: the defaults, and each
 /// choice or toggle that ships its own stylesheet on every page (all of them together).
