@@ -1,5 +1,5 @@
-# why: the update revert (smoke render, switch back, rollback-slot restore) is Worker code, so the wasm grows; measured 1710714 by CI on a merge with main (job 149660476076)
-wasm-gzip 4262
+# why: the update revert (smoke render, switch back, rollback-slot restore) is Worker code, so the wasm grows; measured 1710714 by CI on a merge with main (job 149660476076), then 1716372 on the merge with #786 (+203, job 149705375095)
+wasm-gzip 4465
 # why: the smoke render and revert code and its theme-load path grow the wasm; measured 4428143 by CI (job 149668506128), then 4428331 on the merge with #786 (+66, job 149697556269)
 wasm-raw 14430
 # why: the revert batch and the pushed-out rollback slot grow packages-api.mjs (+467 B gzip); measured 7934 by CI (job 149679680083)
