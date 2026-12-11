@@ -155,6 +155,10 @@ pub const COMMON_KEYS: &[(&str, &str)] = &[
     ),
     ("icon", "name from the admin icon set"),
     (
+        "was",
+        "old key (or list of up to 8) this option replaced; an owner's value under it is read until the new key is saved",
+    ),
+    (
         "default",
         "value used until the owner changes it; must pass the same checks as a stored value (required)",
     ),
@@ -178,6 +182,8 @@ pub(crate) struct OptionDecl {
     pub default: Json,
     /// `color` in a theme: the token it overrides (the option key when absent).
     pub token: Option<String>,
+    /// Old key(s) this option replaced; read-time only ([`crate::option_was`]).
+    pub was: Option<crate::option_was::Was>,
     #[serde(default, skip_serializing)]
     pub choices: Vec<Choice>,
     pub min: Option<f64>,
@@ -369,6 +375,7 @@ impl Schema {
             }
             icon_ok(&format!("groups.{key}.icon"), g.icon.as_ref())?;
         }
+        crate::option_was::check(&decls).map_err(|e| format!("{file}: {e}"))?;
         let mut defaults = BTreeMap::new();
         for (key, d) in &decls {
             let at = format!("options.{key}");
@@ -520,7 +527,9 @@ impl Schema {
         let mut problems = Vec::new();
         for (key, raw) in stored {
             let Some(decl) = self.decls.get(key) else {
-                problems.push(format!("option.unknown owner={owner} key={key}"));
+                if !crate::option_was::claimed(&self.decls, key) {
+                    problems.push(format!("option.unknown owner={owner} key={key}"));
+                }
                 continue;
             };
             let checked = serde_json::from_str::<Json>(raw)
@@ -535,6 +544,7 @@ impl Schema {
                 )),
             }
         }
+        crate::option_was::carry(&self.decls, owner, stored, &mut out, &mut problems);
         (out, problems)
     }
 }
@@ -566,7 +576,7 @@ fn is_icon(i: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn is_key(k: &str) -> bool {
+pub(crate) fn is_key(k: &str) -> bool {
     k.starts_with(|c: char| c.is_ascii_lowercase())
         && k.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
@@ -955,15 +965,15 @@ max_items = 3
         // holds the Worker to it, so pin it here too.
         assert!(
             out.starts_with(
-                r#"{"name":"t","version":"1.0","lang":"vi","groups":[{"key":"g","label":"vi:g","help":null,"label_key":"g","help_key":null,"icon":"palette"}],"options":[{"key":"a_short","label":"vi:l","help":"vi:h","type":"short_text","label_key":"l","help_key":"h","group":"g","icon":"pen","token":null,"min":null,"max":null,"step":null,"format":null,"default":"hi","choices":[],"max_len":40,"max_items":null},"#
+                r#"{"name":"t","version":"1.0","lang":"vi","groups":[{"key":"g","label":"vi:g","help":null,"label_key":"g","help_key":null,"icon":"palette"}],"options":[{"key":"a_short","label":"vi:l","help":"vi:h","type":"short_text","label_key":"l","help_key":"h","group":"g","icon":"pen","token":null,"was":null,"min":null,"max":null,"step":null,"format":null,"default":"hi","choices":[],"max_len":40,"max_items":null},"#
             ),
             "{out}"
         );
-        assert!(opts.iter().all(|o| o.as_object().unwrap().len() == 17));
+        assert!(opts.iter().all(|o| o.as_object().unwrap().len() == 18));
         assert_eq!(
             opts[0],
             json!({"key": "a_short", "label": "vi:l", "help": "vi:h", "type": "short_text",
-                "label_key": "l", "help_key": "h", "group": "g", "icon": "pen", "token": null,
+                "label_key": "l", "help_key": "h", "group": "g", "icon": "pen", "token": null, "was": null,
                 "min": null, "max": null, "step": null, "format": null, "default": "hi", "choices": [],
                 "max_len": 40, "max_items": null})
         );
