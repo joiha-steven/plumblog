@@ -27,11 +27,15 @@ Done:
 - **Docs.** README and release-notes draft for 0.1.2 (#788, #807); analytics guide says what
   the blocked Cloudflare beacon does (#794, #809); deploy and restore name the posts-rerender
   step (#800, decision `2026-12-11-rerender-hint`).
+- **Demo.** Deployed main `78f8a408` (with #798, #702, #795). Reader Lighthouse on 6 pages:
+  desktop 100 / 100 / 93 / 100, mobile 98-99 / 100 / 93 / 100, CLS 0. Best Practices 93 comes
+  only from the zone's Cloudflare Web Analytics beacon. A 15-minute tail was clean.
 - **Drills (Cloudflare, throwaway sites).** Both backup drills passed: restore from a plain
-  backup, and from an encrypted one (no key and a wrong key refuse; the right key restores).
+  backup, and from an encrypted one. The second also ran `blog backup check` on a real
+  encrypted copy (no key and a wrong key refuse; the right key: 23 tables, 132 rows clean, no
+  scratch DB left) and restored that copy into a second new site with identical content hashes.
 
 Open:
-- Demo Lighthouse numbers for today go here once the PM has them.
 - #805 code-length list waits for the open PRs that touch long files.
 - 0.1.2 is tagged by the owner.
 
