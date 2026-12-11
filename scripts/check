@@ -41,7 +41,7 @@ PACKAGES_ZIP_GZIP_BUDGET_BYTES=2830 # base; growth goes in budgets/. History: 2,
 # The update install's plan and offer checks (crates/worker/js/packages-update.mjs): parsed only by package installs and the list.
 PACKAGES_UPDATE_GZIP_BUDGET_BYTES=1860 # base; growth goes in budgets/. History: 1,830 B measured when one-click updates shipped (#456)
 # The theme switch back after a failed render (crates/worker/js/packages-revert.mjs): parsed only by package installs and the list.
-PACKAGES_REVERT_GZIP_BUDGET_BYTES=1400 # base; growth goes in budgets/. History: new in the theme Use guard (#813), split from packages-api.mjs
+PACKAGES_REVERT_GZIP_BUDGET_BYTES=1144 # base; growth goes in budgets/. History: new in the theme Use guard (#813), split from packages-api.mjs
 # Installed theme files (crates/worker/js/packages.mjs): parsed by an isolate's first /_pkg/theme/ miss only.
 PKG_ASSETS_GZIP_BUDGET_BYTES=2700 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
 # The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only on /api/v1/update*.

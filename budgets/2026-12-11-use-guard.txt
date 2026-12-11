@@ -1,8 +1,6 @@
-# why: the Use/Roll back smoke render and switch-back code (package_use.rs) grow the wasm; measured 1735941 by CI (job 149927929093 run 48768982838)
-wasm-gzip 1778
-# why: same code, raw size; measured 4483259 by CI (run 48768982838)
-wasm-raw 6922
-# why: use_revert and the pre-switch lookup grow packages-api.mjs (+485 B gzip); measured 8697 by CI (run 48768982838)
-packages 488
+# why: the Use/Roll back smoke render and switch-back code (package_use.rs) grow the wasm; measured 4483259 by CI (run 48768982838), then 4489697 on the merge with main (+950)
+wasm-raw 7872
 # why: the shell's packages/syslog label wiring grew by a few bytes; measured 21454 by CI (run 48768982838)
 appjs 6
+# why: the guides text grew by 5 B gzip on the merge with main; measured 47091 by CI
+guides-js 8
