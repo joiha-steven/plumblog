@@ -60,6 +60,7 @@ pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     "origin",
     ANONYMITY_SETTING,
     ADMIN_UPDATES_SETTING,
+    crate::package_auto::SETTING,
     // Where the owner's comment digest goes: a leaked token must not point it at someone else.
     MAIL_COMMENTS_SETTING,
     MAIL_TO_SETTING,

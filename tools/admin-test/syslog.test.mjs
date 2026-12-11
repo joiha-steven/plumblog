@@ -263,7 +263,7 @@ test("screen: a failed rollup is told it runs every 10 minutes in its night wind
 
 // The retry message depends on how often a job runs, so a job added to the Worker must be sorted
 // into one of the two lists here, or the owner could be told "tomorrow" for a 10-minute retry.
-const DAILY_JOBS = ["media.uploads", "package_updates.daily", "settings.this_year", "stats.salt_cleanup", "system_log.retention", "sessions.retention", "webhook_deliveries.retention", "anonymity.sweep"];
+const DAILY_JOBS = ["media.uploads", "package_updates.daily", "package_updates.auto", "settings.this_year", "stats.salt_cleanup", "system_log.retention", "sessions.retention", "webhook_deliveries.retention", "anonymity.sweep"];
 const rustFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? rustFiles(`${dir}/${d.name}`) : d.name.endsWith(".rs") ? [`${dir}/${d.name}`] : []));
 
 test("every job the Worker logs is classified as every-run or daily for the retry message", () => {

@@ -37,6 +37,7 @@ interface Row {
   stopped?: boolean;
   hosts?: string[];
   update?: { version: string; size: number; changelog: string };
+  auto_update?: boolean;
 }
 
 const DAY = 86_400_000;
@@ -61,6 +62,13 @@ const PLUGIN_UPDATE = { version: "1.2.0", size: 48_000, changelog: "New: swipe b
 const ADDED_HOSTS = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
 const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
+/** As the server: `body.value` is the list of `kind:id` entries; every row of those packages carries `auto_update` from then on. */
+function withAutoOn<R extends { kind: string; id: string }>(rows: R[], body?: JsonBody | Blob): R[] {
+  const value = (body as JsonBody | undefined)?.["value"];
+  const on = new Set(Array.isArray(value) ? (value as string[]) : []);
+  return rows.map(({ auto_update: _, ...r }: R & { auto_update?: boolean }) => (on.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r) as R);
+}
+
 export function packagesMock(params: URLSearchParams) {
   const flag = params.get("packages");
   let rows: Row[] =
@@ -84,9 +92,12 @@ export function packagesMock(params: URLSearchParams) {
   const list = <T>(): Result<T> => done<T>({ packages: rows });
 
   return async <T>(method: Method, path: string, body?: JsonBody | Blob): Promise<Result<T> | undefined> => {
-    if (!path.startsWith("/api/v1/packages")) return undefined;
+    const auto = method === "PUT" && path === "/api/v1/settings/package_auto_update";
+    if (!path.startsWith("/api/v1/packages") && !auto) return undefined;
     await new Promise((r) => setTimeout(r, method === "POST" && flag === "slow" ? 20_000 : 300));
     if (params.get("role") === "writer") return fail("auth.forbidden", 403);
+    if (auto && params.get("auto") === "error") return fail("internal", 500);
+    if (auto) return done<T>((rows = withAutoOn(rows, body), undefined));
     if (method === "GET" && path === "/api/v1/packages") return flag === "error" ? fail("internal", 500) : list<T>();
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);

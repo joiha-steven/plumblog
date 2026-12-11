@@ -24,6 +24,11 @@ pub enum Principal {
         /// in the router before a route runs.
         demo: bool,
     },
+    /// The Worker itself, in a scheduled run: the automatic update of a package the owner
+    /// switched it on for (decision 2026-12-11-package-auto-update). Never built from a request;
+    /// it holds no user, so no permission check passes for it and every log line it writes says
+    /// `via=auto`.
+    Auto,
     /// `Authorization: Bearer plb_...`. Acts with `scope` capped by the user's current role.
     Token {
         user: User,
@@ -57,7 +62,7 @@ impl Principal {
                 format!("API token {name:?}: media_clean scope reaches no route"),
             )),
             Self::Session { user, .. } | Self::Token { user, .. } => Ok(user),
-            Self::Anonymous { .. } => {
+            Self::Anonymous { .. } | Self::Auto => {
                 Err(Error::new(ErrorCode::Unauthenticated, "no valid session"))
             }
         }
@@ -68,7 +73,7 @@ impl Principal {
     pub(crate) fn caller(&self) -> Option<&User> {
         match self {
             Self::Session { user, .. } | Self::Token { user, .. } => Some(user),
-            Self::Anonymous { .. } => None,
+            Self::Anonymous { .. } | Self::Auto => None,
         }
     }
 
@@ -86,7 +91,7 @@ impl Principal {
                 ErrorCode::Forbidden,
                 format!("API token {name:?}: session-only route"),
             )),
-            Self::Anonymous { .. } => self.user(),
+            Self::Anonymous { .. } | Self::Auto => self.user(),
         }
     }
 
@@ -126,6 +131,7 @@ impl Principal {
                 .field("via", "token")
                 .field("client", &format!("{name} #{token_id}")),
             Self::Session { .. } => e.field("via", "session"),
+            Self::Auto => e.field("via", "auto"),
             Self::Anonymous { .. } => e,
         }
     }
@@ -148,7 +154,7 @@ impl Principal {
         match self {
             Self::Session { token_hash, .. } => Some(token_hash),
             Self::Anonymous { stale_hash } => stale_hash.as_deref(),
-            Self::Token { .. } => None,
+            Self::Token { .. } | Self::Auto => None,
         }
     }
 }

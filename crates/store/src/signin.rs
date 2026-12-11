@@ -103,10 +103,20 @@ pub const INTERNAL_SETTING_KEYS: &[&str] = &[
     WEEKLY_BACKUP_KEY,
 ];
 
-/// Whether `key` is in [`INTERNAL_SETTING_KEYS`].
+/// Settings key holding the owner's backup public key (a JSON string,
+/// `plumblog-backup-public-1:...`; docs/decisions/2026-12-11-encrypted-backups.md), written only
+/// by `blog backup key push` through D1. The weekly backup encrypts for it. Hidden and not
+/// writable through the API like [`INTERNAL_SETTING_KEYS`]: a client that could swap it would
+/// get the next copies encrypted for its own key. It is not in that list because D1's version
+/// triggers (`version_rules.rs`) would then need a migration for a key written once a year; a
+/// push moving the content version costs one cache refresh.
+pub const BACKUP_RECIPIENT_KEY: &str = "backup_recipient";
+
+/// Whether `key` is in [`INTERNAL_SETTING_KEYS`] or is [`BACKUP_RECIPIENT_KEY`]: never shown,
+/// never written through the API.
 #[must_use]
 pub fn is_internal_setting(key: &str) -> bool {
-    INTERNAL_SETTING_KEYS.contains(&key)
+    INTERNAL_SETTING_KEYS.contains(&key) || key == BACKUP_RECIPIENT_KEY
 }
 
 /// Whether writing `key` changes a reader page, so moves the content version: not for the
@@ -114,7 +124,7 @@ pub fn is_internal_setting(key: &str) -> bool {
 /// (migration 0039, `version_rules.rs`) skip the same keys.
 #[must_use]
 pub fn setting_moves_version(key: &str) -> bool {
-    !is_internal_setting(key) && key != SITE_ID_KEY
+    !INTERNAL_SETTING_KEYS.contains(&key) && key != SITE_ID_KEY
 }
 
 /// `settings` without internal keys: the one filter every path that hands settings to a

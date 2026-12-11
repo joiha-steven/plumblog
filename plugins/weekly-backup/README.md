@@ -8,6 +8,7 @@ Turn it on and your site copies its whole database into its own R2 bucket once a
 - **Checked:** each copy is read back and compared before it counts. A copy that fails three times in a row is thrown away and tried again the next day; the system log says why.
 - **Turning it off** while a copy is being made deletes that unfinished copy. Finished copies stay.
 - **Where:** `_plumblog/backups/<time>/` in the site's media bucket, never served to readers.
+- **Encrypted, if you want:** after `blog backup key new` and `blog backup key push`, every copy is locked with your key before it is stored; the site itself cannot read it back. Lose the key and those copies are gone for good (`blog guide backup`).
 - **No slots:** it adds nothing to your pages. The job itself is part of plumblog (docs/decisions/2026-12-10-weekly-backup.md); this plugin only switches it on.
 
 Restoring from one of these copies needs the `blog` command on your computer; that command is not released yet.

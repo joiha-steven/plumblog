@@ -1,0 +1,1 @@
+- Math in a post or comment that held something like an ampersand and digits no longer writes a bare ampersand into the page, so the page stays valid HTML (#783).

@@ -3,12 +3,15 @@
 //! written last, so a run without it never counts). Every part is checked against the manifest
 //! (size, SHA-256) and the totals (bytes, row counts) before the file is saved as
 //! `backups/<run>-<database>.sql` (0600, through a temp file and a rename); the restore then
-//! goes on exactly as for that file. Nothing is changed before the check passes.
+//! goes on exactly as for that file. Nothing is changed before the check passes. A run the job
+//! encrypted (`part-00001.sql.enc`, `encrypted` in the manifest) is opened in memory with the
+//! owner's key and never saved (`super::sealed`).
 
-use super::{Dump, Options, Tok, is_word, read_file, statements, table_at};
+use super::{Dump, Options, Tok, checked, is_word, read_file, sealed, statements, table_at};
 use crate::backup::{folder, write_atomic};
 use crate::cloudflare::{Call, Endpoint, ObjectError};
 use crate::deploy::Site;
+use crate::seal::SecretKey;
 use crate::setup::Context;
 use crate::setup::{Failure, Run, printable};
 use crate::text::Code;
@@ -42,6 +45,11 @@ struct Manifest {
     #[serde(default)]
     sequences: BTreeMap<String, i64>,
     verified: Verified,
+    /// Parts sealed for the key whose fingerprint `recipient` is.
+    #[serde(default)]
+    encrypted: bool,
+    #[serde(default)]
+    recipient: String,
 }
 
 #[derive(Deserialize)]
@@ -214,7 +222,8 @@ impl Check<'_, '_> {
             return Err(self.corrupt(key!("cli.restore.site_reason_unverified"), &[]));
         }
         for (i, p) in m.parts.iter().enumerate() {
-            if p.name != format!("part-{:05}.sql", i + 1) || p.bytes > MAX_PART {
+            let enc = if m.encrypted { ".enc" } else { "" };
+            if p.name != format!("part-{:05}.sql{enc}", i + 1) || p.bytes > MAX_PART {
                 return Err(self.corrupt(
                     key!("cli.restore.site_reason_part_name"),
                     &[("part", printable(&p.name)), ("bytes", p.bytes.to_string())],
@@ -235,8 +244,13 @@ impl Check<'_, '_> {
         )
     }
 
-    /// Every part in order, each matching its size and SHA-256.
-    fn parts(&self, site: &Site, m: &Manifest) -> Result<Vec<u8>, Failure> {
+    /// Every part in order, each matching its size and SHA-256, opened with `key` when sealed.
+    fn parts(
+        &self,
+        site: &Site,
+        m: &Manifest,
+        secret: Option<&SecretKey>,
+    ) -> Result<Vec<u8>, Failure> {
         // Grown part by part, each already checked: the manifest's own total is not trusted.
         let mut all = Vec::new();
         for p in &m.parts {
@@ -263,7 +277,10 @@ impl Check<'_, '_> {
                     ],
                 ));
             }
-            all.extend_from_slice(&body);
+            match secret {
+                Some(k) => all.extend(sealed::open_part(self.run.cx.text, k, &key, &body)?),
+                None => all.extend_from_slice(&body),
+            }
         }
         Ok(all)
     }
@@ -362,23 +379,27 @@ pub(super) fn file(
     opts: &Options,
     local: Option<(Vec<u8>, Dump)>,
 ) -> Result<(Options, String, Vec<u8>, Dump), Failure> {
-    let opts = fetch(run, site, opts)?.unwrap_or_else(|| opts.clone());
+    let (opts, opened) = fetch(run, site, opts)?.unwrap_or_else(|| (opts.clone(), None));
     let shown = opts.file.display().to_string();
-    let (bytes, dump) = match local {
-        Some(l) => l,
-        None => read_file(run.cx, &opts, &shown)?,
+    let (bytes, dump) = match (local, opened) {
+        (Some(l), _) => l,
+        (None, Some(b)) => checked(run.cx, &shown, b)?,
+        (None, None) => read_file(run.cx, &opts, &shown)?,
     };
     Ok((opts, shown, bytes, dump))
 }
 
+/// The options to restore with, and a sealed run's plaintext (held in memory only).
+type Fetched = (Options, Option<Vec<u8>>);
+
 /// The options with `file` set to the downloaded and checked dump, or `None` when the owner
-/// gave a file.
+/// gave a file. A sealed run's plaintext comes back too, its `file` only a name (for its date).
 ///
 /// # Errors
 /// `restore.site_backup_missing` (no finished run, or not the one named),
 /// `restore.site_backup_corrupt` (a part or a total differs from the manifest),
 /// `restore.site_backup_unwritable`, or the R2 call's own error. Nothing is changed on the site.
-fn fetch(run: &mut Run, site: &Site, opts: &Options) -> Result<Option<Options>, Failure> {
+fn fetch(run: &mut Run, site: &Site, opts: &Options) -> Result<Option<Fetched>, Failure> {
     let Some(wanted) = &opts.from_site_backup else {
         return Ok(None);
     };
@@ -393,18 +414,57 @@ fn fetch(run: &mut Run, site: &Site, opts: &Options) -> Result<Option<Options>, 
             ("bytes", m.bytes.to_string()),
         ],
     );
+    let key = sealed_key(run, opts, &id, &m)?;
     let check = Check { run, id: &id };
-    let all = check.parts(site, &m)?;
-    if all.len() as u64 != m.bytes {
+    let all = check.parts(site, &m, key.as_ref())?;
+    // Sealed, the manifest's total counts ciphertext: each part's size and hash were checked.
+    if !m.encrypted && all.len() as u64 != m.bytes {
         return Err(check.totals(all.len() as u64, m.bytes));
     }
     check.rows(&all, &m)?;
-    let file = save(run, site, &id, &all)?;
-    Ok(Some(Options {
+    let (file, opened) = if m.encrypted {
+        let fp = ("fingerprint", m.recipient.clone());
+        run.line(
+            key!("cli.restore.site_backup_sealed"),
+            &[("run", id.clone()), fp],
+        );
+        (
+            PathBuf::from(format!("{id}-{}.sql.enc", site.db_name)),
+            Some(all),
+        )
+    } else {
+        (save(run, site, &id, &all)?, None)
+    };
+    let opts = Options {
         file,
         from_site_backup: None,
         ..opts.clone()
-    }))
+    };
+    Ok(Some((opts, opened)))
+}
+
+/// The owner's key for a sealed run (`None` for a plain one): given, and the one it was made for.
+fn sealed_key(
+    run: &Run,
+    opts: &Options,
+    id: &str,
+    m: &Manifest,
+) -> Result<Option<SecretKey>, Failure> {
+    if !m.encrypted {
+        return Ok(None);
+    }
+    let k = sealed::needed(run.cx, opts, &format!("{PREFIX}{id}/"))?;
+    let got = k.public().fingerprint();
+    if !got.eq_ignore_ascii_case(&m.recipient) {
+        let args = [
+            ("run", id.to_string()),
+            ("want", printable(&m.recipient)),
+            ("got", got),
+        ];
+        let msg = key!("cli.error.restore_site_backup_wrong_key");
+        return Err(Failure::new(Code::RestoreWrongKey, run.cx.text, msg, &args));
+    }
+    Ok(Some(k))
 }
 
 #[cfg(test)]
