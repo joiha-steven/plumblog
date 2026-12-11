@@ -4300,6 +4300,17 @@
     },
     {
       "expect": {
+        "count": 6,
+        "sha256": "f2271388b466362a3ce4283a786b459744fda4a6aba656ff1426f8c0092a338e"
+      },
+      "input": {
+        "migration": "0044_weekly_backup_state.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0044_weekly_backup_state.sql"
+    },
+    {
+      "expect": {
         "count": 1,
         "sha256": "05376fadf2a1bb48531978234f11c77f91f6b2d0a1ad024479656fa2c8894017"
       },

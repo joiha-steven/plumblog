@@ -27,10 +27,11 @@
       "setup_code_hash",
       "setup_code_expires_at",
       "device_key",
+      "weekly_backup",
       "site_icon_png_180",
       "site_icon_png_192",
       "site_icon_png_512"
     ],
-    "sql": "DELETE FROM settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "sql": "DELETE FROM settings WHERE key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   }
 ]

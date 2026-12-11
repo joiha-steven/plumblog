@@ -3251,6 +3251,7 @@ redirect_from_live = "リダイレクトの元のアドレスが公開中のペ�
 redirect_loop = "リダイレクトが循環するところでした"
 redirect_limit_reached = "このサイトのフォルダーリダイレクトは上限に達しています。先にどれか1つを削除してください"
 section_limit_reached = "このサイトのセクションは上限（12）に達しています。先にどれか1つを外してください"
+backup_failed = "週1回のバックアップは失敗したため中止しました。明日もう一度試します"
 stats_job_failed = "夜間のアクセス統計の処理に失敗しました。今日の数字には影響はなく、もう一度試します"
 package_updates_failed = "テーマの更新を調べる毎日のチェックに失敗しました。テーマはそのままで、明日もう一度試します"
 comments_unavailable = "コメントは利用できません"
@@ -3360,6 +3361,23 @@ restore_reserved = "復元できませんでした。この投稿のリンクは
 # The posts list's tag filter, a type-to-search field in the filter row.
 find = "タグで絞り込む"
 find_ph = "タグで絞り込む"
+
+[admin.backup]
+note_none = "まだバックアップはありません。最初のバックアップは 03:20 UTC 以降に始まり、少しずつ進めて数時間で終わります。"
+note_dump = "バックアップ中（{when} に開始）：これまでに {n} 個のパートを保存しました。"
+note_verify = "新しいバックアップを確認中：{total} 個中 {done} 個のパートを読み直しました。"
+note_ok = "前回のバックアップ：{when}、{size}。"
+note_failed = "前回のバックアップは失敗しました（{when}）。"
+note_stale = "9 日以上、完了したバックアップがありません。"
+note_unread = "バックアップの状態を読み込めませんでした。ページを再読み込みしてもう一度お試しください。"
+reason_failed = "エラーで止まりました。"
+reason_schema_changed = "コピー中にデータベースが変わりました。おそらくアップデートが原因です。"
+reason_verify_failed = "読み直したコピーがサイトと一致しませんでした。"
+reason_row_too_large = "コピーするには大きすぎる項目があります。"
+banner_failed = "週次バックアップが失敗しました（{when}）。"
+banner_stale = "9 日以上、週次バックアップが完了していません。"
+banner_todo = "詳細はシステムログで確認できます。今すぐコピーが必要なら、お使いのコンピューターで {command} を実行してください。そのままにしておけば、明日もう一度試します。"
+banner_log = "システムログを開く"
 
 [admin.update]
 title = "アップデート"

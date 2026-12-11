@@ -3214,6 +3214,7 @@ redirect_from_live = "Địa chỉ cũ của chuyển hướng là một trang �
 redirect_loop = "Một chuyển hướng sẽ đưa người đọc đi vòng tròn"
 redirect_limit_reached = "Blog đã có số chuyển hướng thư mục tối đa; hãy xoá bớt một cái trước"
 section_limit_reached = "Blog đã có số mục tối đa (12); hãy bỏ bớt một mục trước"
+backup_failed = "Bản sao lưu hằng tuần bị bỏ dở vì lỗi; ngày mai sẽ thử lại"
 stats_job_failed = "Một việc thống kê lượt xem ban đêm bị lỗi; số liệu hôm nay không bị ảnh hưởng, và sẽ thử lại"
 package_updates_failed = "Lần kiểm tra bản cập nhật giao diện hằng ngày bị lỗi; giao diện của bạn vẫn như cũ, và sẽ thử lại vào ngày mai"
 comments_unavailable = "Bình luận chưa dùng được"
@@ -3323,6 +3324,23 @@ restore_reserved = "Chưa khôi phục: blog đã giữ riêng đường dẫn c
 # The posts list's tag filter, a type-to-search field in the filter row.
 find = "Lọc theo thẻ"
 find_ph = "Lọc theo thẻ"
+
+[admin.backup]
+note_none = "Chưa có bản sao lưu nào. Lần đầu bắt đầu sau 03:20 UTC và mất vài giờ, làm từng chút một."
+note_dump = "Đang sao lưu (bắt đầu {when}): đã lưu {n} phần."
+note_verify = "Đang kiểm tra bản sao lưu mới: đã đọc lại {done} trên {total} phần."
+note_ok = "Bản sao lưu gần nhất: {when}, {size}."
+note_failed = "Lần sao lưu gần nhất bị lỗi ({when})."
+note_stale = "Đã hơn 9 ngày không có bản sao lưu nào hoàn tất."
+note_unread = "Không đọc được tình trạng sao lưu. Tải lại trang để thử lại."
+reason_failed = "Quá trình dừng vì gặp lỗi."
+reason_schema_changed = "Cơ sở dữ liệu thay đổi trong lúc sao chép, nhiều khả năng do một bản cập nhật."
+reason_verify_failed = "Bản sao không khớp với trang khi đọc lại."
+reason_row_too_large = "Có một mục quá lớn, không sao chép được."
+banner_failed = "Sao lưu hằng tuần bị lỗi ({when})."
+banner_stale = "Đã hơn 9 ngày không có bản sao lưu hằng tuần nào hoàn tất."
+banner_todo = "Nhật ký hệ thống có chi tiết. Muốn có bản sao ngay, hãy chạy {command} trên máy tính của bạn. Nếu không, ngày mai hệ thống sẽ tự thử lại."
+banner_log = "Mở nhật ký hệ thống"
 
 [admin.update]
 title = "Cập nhật"
