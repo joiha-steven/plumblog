@@ -27,6 +27,7 @@ const KINDS = [
   ["h1", ".prose h1", ".cm-line.cm-h1", "A first-level heading inside the text", false, true],
   ["h2", ".prose h2", ".cm-line.cm-h2", "Why the measure matters"],
   ["h3", ".prose h3", ".cm-line.cm-h3", "What a heading must do"],
+  ["h4", ".prose h4", ".cm-line.cm-h4", "A small heading"],
   ["blockquote", ".prose blockquote:not([data-kind])", ".cm-line.cm-quote", "A book is a machine to think with."],
   ["li", ".prose li", ".cm-line", "Plain items, one line each"],
   ["code", ".prose p code", ".cm-ic", null],
