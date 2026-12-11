@@ -8,3 +8,5 @@ wasm-gzip 5290
 # why (appjs): the comment events settings in the admin shell; CI job 149605655163 measured app.js gzip 21306 against 21300 on a merge with current main.
 appjs 9
 # why (wasm-gzip +3849): CI job 149617198514 measured 1703168 against 1699322 on a merge with current main.
+# why (entry): the comment events gate in the entry script; CI job 149632381375 measured 5319 against 5311 on a merge with current main.
+entry 11
