@@ -3,6 +3,125 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. The PM writes it once a day; feature PRs never touch it.
 
+## 2026-12-11
+
+Done:
+- **Backups.** Weekly backup plugin: D1 dump to R2, verified, kept 4 weeks (#702); encrypted
+  backups with a key the owner keeps (#795, decision `2026-12-11-encrypted-backups`);
+  `blog backup check` proves the newest copy restores (#806).
+- **Updates that protect the site.** A theme update that cannot show your pages goes back by
+  itself (#802); Use and Roll back are tried the same way, and say plainly when a broken theme
+  stays live (#813, #816, decision `2026-12-11-use-auto-revert`). Per-package automatic patch
+  updates (#798, decision `2026-12-11-package-auto-update`). Admin can update installed
+  themes and plugins; new hosts are asked again (#775, #782, #786).
+- **Comments.** Owner email digest (#755), `comment.approved` / `comment.replied` webhooks
+  (#785), notices for waiting comments (#693), initial-letter avatars (#774)
+  (decision `2026-12-11-comment-events`).
+- **Spring and editor.** Magazine folio, author lines and system-fonts switch (#773, #776,
+  #759); the editor takes the picked style's type, with a parity test (#737, #777, #793, #801;
+  decision `2026-12-11-editor-type-first-wave`).
+- **Speed and CI.** Admin app.js back under the mobile LCP cliff with its own cap (#780,
+  decision `2026-12-11-app-js-cap`); editor and Comments paint sooner (#781, #784, #803). Nine
+  CI shards (#792); a Worker test file missing from `shards.json` still runs (#796, decision
+  `2026-12-11-unlisted-tests-run`); fuzz nightly green again (#814).
+- **Docs.** README and release-notes draft for 0.1.2 (#788, #807); analytics guide says what
+  the blocked Cloudflare beacon does (#794, #809); deploy and restore name the posts-rerender
+  step (#800, decision `2026-12-11-rerender-hint`).
+- **Drills (Cloudflare, throwaway sites).** Both backup drills passed: restore from a plain
+  backup, and from an encrypted one (no key and a wrong key refuse; the right key restores).
+
+Open:
+- Demo Lighthouse numbers for today go here once the PM has them.
+- #805 code-length list waits for the open PRs that touch long files.
+- 0.1.2 is tagged by the owner.
+
+## 2026-12-10
+
+Done:
+- **Comments.** Trust or block a browser (#647), threads and the owner's reply in the queue
+  (#645), the comments script: reply, preview, edit, delete, forget (#641)
+  (decisions `2026-12-10-comments-trust-block`, `2026-12-10-comments-threads-and-author-reply`,
+  `2026-12-10-comments-notices`, `2026-12-10-comments-mail-digest`).
+- **Sections.** Flag tags as sections; the first is the primary one (#671, decision
+  `2026-12-10-sections`).
+- **Spring.** Book and Magazine styles (#691, #701; decisions `2026-12-10-spring-book-style`,
+  `2026-12-10-spring-magazine`); right-to-left pages (#740, #761, #752); a style can carry its
+  own type (#669, decision `2026-12-10-type-per-style`).
+- **Quality gates.** Accessibility gate with axe in CI (#666); 44 px touch targets with a
+  gate (#728); dependency audit (#661); fuzz targets (#668); threat model (#675); upgrade
+  golden test v0.1.1 to this tree (#664); migrations only add (#687); restore golden test
+  (#681); interrupted deploy and update tests (#724, #683); scheduling edges and failed cron
+  jobs reach the System log (#665, #703, #712).
+- **Security.** Reader CSP cannot be loosened by a pushed theme (#667); script policy built
+  from the page's own markup (#738); pushed theme files sandboxed (#743); more IPv6 ranges
+  refused by the SSRF guard (#736); token reads limited, new tokens expire (#735);
+  a known browser gets its own sign-in budget (#710).
+- **Code health.** ARCHITECTURE.md split into `docs/architecture/` (#708); long files split
+  (#615: #734, #742, #744, #747, #748, #750, #751, #757, #762).
+- **Decisions.** Merge queue: status quo with a main-red playbook (#766, decision
+  `2026-12-09-merge-queue`); core audit (#725, #764, decision `2026-12-10-core-audit`).
+- **Perf.** Baseline at 1.7k/8.5k/15k posts; the admin list no longer scans every post (#739).
+
+## 2026-12-09
+
+Done:
+- **Typography engine.** Core engine and font sets (#612), Spring on it (#627), exact editor
+  preview (#624), reading-layout sheet and specimen post in six languages (#623)
+  (decisions `2026-12-09-typography-engine`, `2026-12-09-exact-preview`,
+  `2026-12-09-reading-layout`).
+- **Comments.** One module (#626), trusted browsers and replies (#637, migration 0041), threaded
+  reader page (#640), comments script (#641) (decision `2026-12-09-comments-module`,
+  `2026-12-09-comments-trusted-browsers`).
+- **Packages.** Plugin packages: format, install, activate (#555, #564, #580); remove a
+  version (#586); stopping a plugin keeps its roll-back target (#582); daily update check for
+  installed themes (#562); problems typed and said from the locale (#600).
+- **Cache.** Cache rules in the pure `plumblog-cache` crate (#570), weak ETags, edge-cached
+  media, immutable theme assets (#572) (decision `2026-12-09-cache-engine`).
+- **Settings and admin.** One layout standard across Settings (#613, #629, #638), sticky Save
+  (#573), many mobile Lighthouse 99 to 100 fixes (#579, #581, #588, #593).
+- **Spring.** Footer in one row with an editable menu (#605), language chips and a date style
+  (#607).
+- **Other.** Scheduled posts publish on time (content version moved by triggers, #578);
+  language-change guard by post count (#631); media clean moved to the CLI (#633); merge-queue
+  prep (#620).
+
+## 2026-12-08
+
+Done:
+- **Packages.** Themes install from one signed zip (#538, #540), live in R2 and switch without
+  a deploy (#488), with Appearance to install, switch and roll back (#546)
+  (decisions `2026-12-08-package-zip`, `2026-12-08-package-key-pin`,
+  `2026-12-08-package-updates`).
+- **Deploy button and updates.** First-run setup for Deploy-button installs (#539, #541,
+  decision `2026-12-08-first-run-setup`); admin core update with canary and roll back (#499);
+  `blog setup owner` (#550, decision `2026-12-08-headless-owner`); running sites counted
+  through the update check (#528, `docs/privacy.md`).
+- **Languages.** Spanish, Japanese, Korean and Chinese (Simplified, Traditional) UI text
+  (#531, #530; decision `2026-12-08-five-locales`).
+- **Reader.** One post-typography sheet (#521), CJK word counts (#542), math polish (#536),
+  x-plumblog-version on every answer (#553); MCP serves every guide from a lazy module (#493).
+- **Redirects and media.** Folder redirects `/category/*` to `/tag/*` (#486), loop refusal
+  (#507), `media clean --orphans` (#500), `blog posts rerender` (#503).
+- **Admin.** One motion system (#527, #515, decision `2026-12-08-admin-motion`); mobile speed
+  (#552).
+- **CI.** Six jobs (#525), `fresh` re-checks open PRs against main's tip (#523, decision
+  `2026-12-08-fresh-check`), serial Worker starts (#543).
+
+## 2026-12-07 (evening)
+
+Done:
+- **Updates.** Signed update pack and `blog update --verify` (#476, decision
+  `2026-12-07-update-pack`); theme and plugin contract with id, version, api range and
+  update URL (#474).
+- **Media and posts.** Files over 20 MiB upload in parts (#453); a post's decoded text capped
+  at 160 KiB (#481).
+- **Spring.** Reading typography and contrast (#455), tag/series/archive pages as list or
+  cloud (#462), footer credit and switches (#454).
+- **Site.** Custom domain aliases, www and apex (#479); main menu takes pages and links
+  (#483); default favicon is the plumblog logo (#459); `blog setup` picks the region (#446).
+- **Guides and checks.** Start-here map, troubleshoot, domain, move (#465); code-length shrink
+  is a note, lowered in a daily batch (#492); CLI tests got 5 to 6 times faster (#480, #482).
+
 ## 2026-12-07
 
 Done:
