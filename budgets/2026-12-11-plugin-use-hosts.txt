@@ -2,3 +2,5 @@
 wasm-raw 116
 # why: the hosts question for Use and Roll back lives in packages-api.mjs (+262 B gzip); measured 7729 by CI (job 149651123438)
 packages 265
+# why: the hosts compare is reused for Use and Roll back (+32 B gzip in packages-update.mjs); measured 2386 by CI (job 149662917374)
+packages-update 35
