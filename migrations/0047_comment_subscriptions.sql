@@ -39,3 +39,14 @@ CREATE TRIGGER IF NOT EXISTS comment_subscriptions_hidden AFTER UPDATE OF status
 BEGIN
   DELETE FROM comment_subscriptions WHERE comment_id = NEW.id;
 END;
+
+-- A pending row that sent a confirmation may have covered others of its address (the 24-hour
+-- rule gives them its time, so their link is its link). When it goes by any path (trash, the
+-- reader's delete, the off switch, expiry), those rows are unsent again: the next job run mails
+-- them a link of their own instead of leaving them to expire silently.
+CREATE TRIGGER IF NOT EXISTS comment_subscriptions_uncover AFTER DELETE ON comment_subscriptions
+  WHEN OLD.status = 'pending' AND OLD.confirm_sent_at IS NOT NULL
+BEGIN
+  UPDATE comment_subscriptions SET confirm_sent_at = NULL
+    WHERE email = OLD.email AND status = 'pending' AND confirm_sent_at = OLD.confirm_sent_at;
+END;

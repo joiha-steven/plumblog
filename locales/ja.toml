@@ -67,13 +67,13 @@ stop = "あとで停止したいときはこちら: {url}"
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "返信メールの確認"
-confirm_text = "ボタンを押すと、あなたのコメントに返信があったときにメールが届きます。"
+confirm_text = "ボタンを押すと、このサイトでのあなたのコメントに返信があったときにメールが届きます。"
 confirm_button = "確認する"
-confirmed = "完了しました。コメントに返信があるとメールでお知らせします。"
+confirmed = "完了しました。このサイトでのあなたのコメントに返信があると、メールでお知らせします。"
 unsubscribe_title = "配信停止"
-unsubscribe_text = "ボタンを押すと、コメントへの返信に関するメールが止まります。"
+unsubscribe_text = "ボタンを押すと、このサイトからの返信メールがすべて止まります。"
 unsubscribe_button = "配信を停止する"
-unsubscribed = "完了しました。このコメントへの返信に関するメールはもう届きません。"
+unsubscribed = "完了しました。このサイトからの返信メールはもう届きません。"
 gone = "このリンクは使えなくなったか、すでに配信停止されています。"
 
 [syslog]

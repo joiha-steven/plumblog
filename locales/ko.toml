@@ -67,13 +67,13 @@ stop = "나중에 마음이 바뀌면 여기서 구독을 취소하세요: {url}
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "답글 이메일 확인"
-confirm_text = "버튼을 누르면 내 댓글에 답글이 달릴 때 이메일을 받습니다."
+confirm_text = "버튼을 누르면 이 사이트에 쓴 내 댓글에 답글이 달릴 때 이메일을 받습니다."
 confirm_button = "확인"
-confirmed = "완료되었습니다. 댓글에 답글이 달리면 이메일로 알려 드립니다."
+confirmed = "완료되었습니다. 이 사이트에 쓴 댓글에 답글이 달리면 이메일로 알려 드립니다."
 unsubscribe_title = "수신 거부"
-unsubscribe_text = "버튼을 누르면 내 댓글의 답글에 대한 이메일을 더 이상 받지 않습니다."
+unsubscribe_text = "버튼을 누르면 이 사이트의 답글 이메일을 모두 더 이상 받지 않습니다."
 unsubscribe_button = "수신 거부"
-unsubscribed = "완료되었습니다. 이 댓글의 답글에 대한 이메일은 더 이상 보내지 않습니다."
+unsubscribed = "완료되었습니다. 이 사이트의 답글 이메일은 더 이상 보내지 않습니다."
 gone = "이 링크는 더 이상 작동하지 않거나 이미 수신 거부되었습니다."
 
 [syslog]

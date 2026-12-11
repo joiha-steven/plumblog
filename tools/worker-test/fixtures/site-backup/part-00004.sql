@@ -1396,6 +1396,12 @@ CREATE TRIGGER comment_subscriptions_hidden AFTER UPDATE OF status ON comments
 BEGIN
   DELETE FROM comment_subscriptions WHERE comment_id = NEW.id;
 END;
+CREATE TRIGGER comment_subscriptions_uncover AFTER DELETE ON comment_subscriptions
+  WHEN OLD.status = 'pending' AND OLD.confirm_sent_at IS NOT NULL
+BEGIN
+  UPDATE comment_subscriptions SET confirm_sent_at = NULL
+    WHERE email = OLD.email AND status = 'pending' AND confirm_sent_at = OLD.confirm_sent_at;
+END;
 -- sequence "d1_migrations" 45
 -- sequence "posts" 11
 -- sequence "tags" 15

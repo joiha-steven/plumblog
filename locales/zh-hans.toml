@@ -67,13 +67,13 @@ stop = "以后改主意了？在这里退订：{url}"
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "确认回复邮件"
-confirm_text = "点击按钮，有人回复你的评论时会给你发邮件。"
+confirm_text = "点击按钮，有人回复你在本站的评论时会给你发邮件。"
 confirm_button = "确认"
-confirmed = "完成。有人回复你的评论时，你会收到邮件。"
+confirmed = "完成。有人回复你在本站的评论时，你会收到邮件。"
 unsubscribe_title = "退订"
-unsubscribe_text = "点击按钮，不再接收关于你评论回复的邮件。"
+unsubscribe_text = "点击按钮，不再接收本站的所有回复邮件。"
 unsubscribe_button = "退订"
-unsubscribed = "完成。你不会再收到关于这条评论回复的邮件。"
+unsubscribed = "完成。你不会再收到本站的回复邮件。"
 gone = "此链接已失效，或你已经退订。"
 
 [syslog]

@@ -67,13 +67,13 @@ stop = "Changed your mind later? Unsubscribe here: {url}"
 [subscription]
 # The pages behind a reply subscription mail's links (one button each, no script). `gone` answers every link that does not work, the same way.
 confirm_title = "Confirm reply emails"
-confirm_text = "Press the button to get an email when someone replies to your comment."
+confirm_text = "Press the button to get an email when someone replies to your comments on this site."
 confirm_button = "Confirm"
-confirmed = "Done. You’ll get an email when someone replies to your comment."
+confirmed = "Done. You’ll get an email when someone replies to your comments on this site."
 unsubscribe_title = "Unsubscribe"
-unsubscribe_text = "Press the button to stop emails about replies to your comment."
+unsubscribe_text = "Press the button to stop all reply emails from this site."
 unsubscribe_button = "Unsubscribe"
-unsubscribed = "Done. You won’t get any more emails about replies to this comment."
+unsubscribed = "Done. You won’t get any more reply emails from this site."
 gone = "This link no longer works, or you’re already unsubscribed."
 
 [syslog]
