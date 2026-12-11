@@ -79,6 +79,7 @@ const measure = ([sel, text, wide]) => {
     size: parseFloat(cs.fontSize),
     lh: cs.lineHeight === "normal" ? NaN : parseFloat(cs.lineHeight),
     weight: cs.fontWeight,
+    style: cs.fontStyle,
     width: wide ? el.getBoundingClientRect().width : null,
   };
 };
@@ -129,6 +130,7 @@ for (const style of STYLES) {
             }
             const bad = [];
             if (r.family !== e.family) bad.push(`family reader "${r.family}" editor "${e.family}"`);
+            if (r.style !== e.style) bad.push(`style ${r.style}/${e.style}`);
             if (r.weight !== e.weight) bad.push(`weight ${r.weight}/${e.weight}`);
             if (!faceOnly && Math.abs(r.size - e.size) > TOL.size) bad.push(`size ${r.size}/${e.size}`);
             if (!faceOnly && !(Math.abs(r.lh - e.lh) <= TOL.lh)) bad.push(`line height ${r.lh}/${e.lh}`);

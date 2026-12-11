@@ -105,6 +105,12 @@ kind = "css"
 source = "override"
 
 [[token]]
+var = "--ty-quote-style"
+profile = "elements.quote_style"
+kind = "css"
+source = "override"
+
+[[token]]
 var = "--ty-quote-weight"
 profile = "elements.quote_weight"
 kind = "css"
@@ -125,5 +131,11 @@ source = "override"
 [[token]]
 var = "--ty-caption-font"
 profile = "elements.caption_font"
+kind = "css"
+source = "override"
+
+[[token]]
+var = "--ty-caption-style"
+profile = "elements.caption_style"
 kind = "css"
 source = "override"

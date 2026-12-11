@@ -65,6 +65,9 @@ pub struct Declaration {
     /// `text` or `head`.
     #[serde(default)]
     pub quote_font: Option<String>,
+    /// `normal` or `italic`.
+    #[serde(default)]
+    pub quote_style: Option<String>,
     #[serde(default)]
     pub quote_weight: Option<u32>,
     /// Quote size in px: `[min, max]`, over `quote_size_ramp` (the body's widths when absent).
@@ -78,6 +81,9 @@ pub struct Declaration {
     /// `text`, `head` or `label` (the set's label stack).
     #[serde(default)]
     pub caption_font: Option<String>,
+    /// `normal` or `italic`.
+    #[serde(default)]
+    pub caption_style: Option<String>,
 }
 
 impl Declaration {
@@ -131,11 +137,13 @@ impl Declaration {
                 ("h3_weight", self.h3_weight.is_some()),
                 ("h3_font", self.h3_font.is_some()),
                 ("quote_font", self.quote_font.is_some()),
+                ("quote_style", self.quote_style.is_some()),
                 ("quote_weight", self.quote_weight.is_some()),
                 ("quote_size", self.quote_size.is_some()),
                 ("quote_size_ramp", self.quote_size_ramp.is_some()),
                 ("quote_lh", self.quote_lh.is_some()),
                 ("caption_font", self.caption_font.is_some()),
+                ("caption_style", self.caption_style.is_some()),
             ];
             if let Some((name, _)) = own.iter().find(|(_, set)| *set) {
                 return Err(Error::Level0Field(name));

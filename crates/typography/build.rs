@@ -108,10 +108,12 @@ fn core_defaults(css: &str) -> serde_json::Value {
             "h3_weight": get("--ty-h3-weight"),
             "h3_font": get("--ty-h3-font"),
             "quote_font": get("--ty-quote-font"),
+            "quote_style": get("--ty-quote-style"),
             "quote_weight": get("--ty-quote-weight"),
             "quote_size": get("--ty-quote-size"),
             "quote_lh": get("--ty-quote-lh"),
             "caption_font": get("--ty-caption-font"),
+            "caption_style": get("--ty-caption-style"),
         },
     })
 }

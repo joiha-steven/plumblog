@@ -88,6 +88,9 @@ fn vars(body: &str) -> Option<String> {
             "--ty-measure" => length(value, 100.0) || times_size(value, MEASURE_EM.0, MEASURE_EM.1),
             "--ty-lg" => times_size(value, 1.0, 3.0),
             "--ty-h3-style" => value == "normal" || value == "italic",
+            "--ty-quote-style" | "--ty-caption-style" => {
+                ["inherit", "normal", "italic"].contains(&value)
+            }
             "--ty-h3-weight" | "--ty-quote-weight" => {
                 value == "inherit" || value == "var(--ty-head)" || number(value, 100.0, 900.0)
             }
@@ -118,15 +121,22 @@ fn number(s: &str, lo: f64, hi: f64) -> bool {
 
 /// A font stack: family names, quoted or not, and the engine's own `var(--ty-font)`, `var(--ty-head-font)` and `var(--ty-label-font)`.
 fn stack(s: &str) -> bool {
-    let plain = s
-        .replace("var(--ty-font)", "")
-        .replace("var(--ty-head-font)", "")
-        .replace("var(--ty-label-font)", "");
+    // A whole item is one allowed variable or plain family characters, so a variable name
+    // can never be spliced out of another (`var(--ty-hvar(--ty-font)ead-font)`).
+    const VARS: [&str; 3] = [
+        "var(--ty-font)",
+        "var(--ty-head-font)",
+        "var(--ty-label-font)",
+    ];
+    let plain = |i: &str| {
+        i.chars()
+            .all(|c| c.is_ascii_alphanumeric() || " \"._-".contains(c))
+    };
     s.len() <= 300
-        && plain
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || " ,\"._-".contains(c))
-        && plain.matches('"').count().is_multiple_of(2)
+        && s.split(',')
+            .map(str::trim)
+            .all(|i| VARS.contains(&i) || plain(i))
+        && s.matches('"').count().is_multiple_of(2)
 }
 
 /// The type the admin editor takes from a theme: the declared values as variables (`vars`, the
@@ -337,11 +347,13 @@ mod tests {
 
     #[test]
     fn the_element_tokens_pass_and_odd_values_do_not() {
-        let good = ":root{--ty-lg:calc(var(--ty-size) * 1.45);--ty-h3-style:italic;--ty-h3-weight:500;--ty-h3-font:var(--ty-head-font);--ty-quote-font:var(--ty-head-font);--ty-quote-weight:700;--ty-quote-size:clamp(1.5rem,calc(1.2rem + 1.4vw),2.05rem);--ty-quote-lh:1.2;--ty-caption-font:var(--ty-label-font);--ty-label-font:Inter, Inter-fallback, system-ui, sans-serif;--ty-h3-weight:var(--ty-head);--ty-quote-size:inherit;}";
+        let good = ":root{--ty-lg:calc(var(--ty-size) * 1.45);--ty-h3-style:italic;--ty-quote-style:italic;--ty-caption-style:italic;--ty-h3-weight:500;--ty-h3-font:var(--ty-head-font);--ty-quote-font:var(--ty-head-font);--ty-quote-weight:700;--ty-quote-size:clamp(1.5rem,calc(1.2rem + 1.4vw),2.05rem);--ty-quote-lh:1.2;--ty-caption-font:var(--ty-label-font);--ty-label-font:Inter, Inter-fallback, system-ui, sans-serif;--ty-h3-weight:var(--ty-head);--ty-quote-size:inherit;}";
         let got = sanitize(good);
         for part in [
             "--ty-lg:calc(var(--ty-size) * 1.45)",
             "--ty-h3-style:italic",
+            "--ty-quote-style:italic",
+            "--ty-caption-style:italic",
             "--ty-h3-font:var(--ty-head-font)",
             "--ty-quote-size:clamp(1.5rem,calc(1.2rem + 1.4vw),2.05rem)",
             "--ty-caption-font:var(--ty-label-font)",
@@ -354,6 +366,7 @@ mod tests {
             "--ty-lg:calc(var(--ty-size) * 9)",
             "--ty-lg:40px",
             "--ty-h3-style:oblique 10deg",
+            "--ty-quote-style:oblique",
             "--ty-h3-weight:var(--x)",
             "--ty-quote-font:url(https://x.test/f)",
             "--ty-quote-size:expression(1)",
@@ -367,6 +380,7 @@ mod tests {
     fn hostile_css_does_not_get_through() {
         for bad in [
             "body{display:none}",
+            ":root{--ty-font:var(--ty-hvar(--ty-font)ead-font)}",
             ".cm-content{visibility:hidden}",
             ":root{--ty-font:x}body{background:red}",
             ":root{--ty-font:Inter;}a[href]{content:\"re-enter your token\"}",

@@ -72,11 +72,11 @@ h1{font-size:clamp(2.4rem, 1.6rem + 3.4vw, 4rem);line-height:1.1;letter-spacing:
 /* List items a quarter line apart (the one space that is not a multiple of half the line). */
 .prose li{margin-block:0}
 .prose li + li, .prose li > :is(ul, ol){margin-top:calc(var(--u) * .25)}
-blockquote{border:0;padding:0 1.6em;font-style:italic;color:var(--c-text-2)}
+blockquote{border:0;padding:0 1.6em;color:var(--c-text-2)}
 hr{width:auto;height:auto;margin:calc(var(--u) * 2) 0;background:none;text-align:center;border:0}
 hr::before{content:"\00b7   \00b7   \00b7";white-space:pre;letter-spacing:.3em;color:var(--c-text-2)}
 .code{background:none;border:1px solid var(--c-rule)}
-figcaption{margin-top:calc(var(--u) * .5);text-align:center;font-style:italic}
+figcaption{margin-top:calc(var(--u) * .5);text-align:center}
 .sidenote{font-style:italic}
 .sidenote-n{font-style:normal}
 .footnotes{margin-top:calc(var(--u) * 3);padding-top:var(--u)}

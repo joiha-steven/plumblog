@@ -58,10 +58,12 @@ pub struct Elements {
     pub h3_weight: String,
     pub h3_font: String,
     pub quote_font: String,
+    pub quote_style: String,
     pub quote_weight: String,
     pub quote_size: String,
     pub quote_lh: String,
     pub caption_font: String,
+    pub caption_style: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

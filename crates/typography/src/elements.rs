@@ -27,6 +27,14 @@ fn weight(field: &'static str, w: u32) -> Result<String, Error> {
 }
 
 /// Writes the declared values into `profile.elements`; a key not declared leaves the core's.
+fn style(key: &'static str, s: &str) -> Result<String, Error> {
+    if ["normal", "italic"].contains(&s) {
+        Ok(s.to_owned())
+    } else {
+        Err(Error::BadElement(key))
+    }
+}
+
 pub(crate) fn apply(profile: &mut Profile, decl: &Declaration, set: &Set) -> Result<(), Error> {
     let label = set.stack.label.as_deref();
     let e = &mut profile.elements;
@@ -37,16 +45,16 @@ pub(crate) fn apply(profile: &mut Profile, decl: &Declaration, set: &Set) -> Res
         e.h2_size = format!("calc(var(--ty-size) * {})", num(n));
     }
     if let Some(s) = &decl.h3_style {
-        if !["normal", "italic"].contains(&s.as_str()) {
-            return Err(Error::BadElement("h3_style"));
-        }
-        e.h3_style.clone_from(s);
+        e.h3_style = style("h3_style", s)?;
     }
     if let Some(w) = decl.h3_weight {
         e.h3_weight = weight("h3_weight", w)?;
     }
     if let Some(f) = &decl.h3_font {
         e.h3_font = face("h3_font", f, label)?;
+    }
+    if let Some(s) = &decl.quote_style {
+        e.quote_style = style("quote_style", s)?;
     }
     if let Some(f) = &decl.quote_font {
         e.quote_font = face("quote_font", f, label)?;
@@ -75,6 +83,9 @@ pub(crate) fn apply(profile: &mut Profile, decl: &Declaration, set: &Set) -> Res
         }
         profile.elements.quote_lh = num(n);
     }
+    if let Some(s) = &decl.caption_style {
+        profile.elements.caption_style = style("caption_style", s)?;
+    }
     if let Some(f) = &decl.caption_font {
         profile.elements.caption_font = face("caption_font", f, label)?;
     }
@@ -100,7 +111,7 @@ mod tests {
     fn declared_elements_become_the_variables_the_sheet_reads() {
         let all = json!({
             "h2_size": 1.45, "h3_style": "italic", "h3_weight": 500, "h3_font": "head",
-            "quote_font": "head", "quote_weight": 700, "quote_size": [24, 32.8],
+            "quote_font": "head", "quote_style": "italic", "caption_style": "italic", "quote_weight": 700, "quote_size": [24, 32.8],
             "quote_size_ramp": [342.8571, 971.4286], "quote_lh": 1.2, "caption_font": "label"
         });
         let p = Prepared::new(&decl(&all), "/f").unwrap();
@@ -111,6 +122,8 @@ mod tests {
             "--ty-h3-weight:500;",
             "--ty-h3-font:var(--ty-head-font);",
             "--ty-quote-font:var(--ty-head-font);",
+            "--ty-quote-style:italic;",
+            "--ty-caption-style:italic;",
             "--ty-quote-weight:700;",
             "--ty-quote-size:clamp(1.5rem,",
             "--ty-quote-lh:1.2;",
@@ -143,6 +156,8 @@ mod tests {
         for (key, value) in [
             ("h2_size", json!(9)),
             ("h3_style", json!("oblique")),
+            ("quote_style", json!("oblique")),
+            ("caption_style", json!("")),
             ("h3_weight", json!(50)),
             ("h3_font", json!("fancy")),
             ("quote_weight", json!(1000)),

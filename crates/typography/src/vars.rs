@@ -173,10 +173,12 @@ mod tests {
             &mut e.h3_weight,
             &mut e.h3_font,
             &mut e.quote_font,
+            &mut e.quote_style,
             &mut e.quote_weight,
             &mut e.quote_size,
             &mut e.quote_lh,
             &mut e.caption_font,
+            &mut e.caption_style,
         ] {
             v.push_str(" x");
         }

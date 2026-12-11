@@ -103,7 +103,7 @@
   --ty-track: -.011em; --ty-h2-track: -.01em; --ty-h3-track: 0em; --ty-strong: var(--fw-title); --ty-head: var(--fw-title);
   --ty-line: calc(var(--ty-size) * var(--ty-lh));
   --ty-lg: calc(var(--ty-size) * 1.375); --ty-md: calc(var(--ty-size) * 1.125);
-  --ty-h3-style: normal; --ty-h3-weight: var(--ty-head); --ty-h3-font: inherit; --ty-quote-font: inherit; --ty-quote-weight: inherit; --ty-quote-size: inherit; --ty-quote-lh: inherit; --ty-caption-font: inherit;
+  --ty-h3-style: normal; --ty-h3-weight: var(--ty-head); --ty-h3-font: inherit; --ty-quote-font: inherit; --ty-quote-style: inherit; --ty-quote-weight: inherit; --ty-quote-size: inherit; --ty-quote-lh: inherit; --ty-caption-font: inherit; --ty-caption-style: inherit;
   --w-pic-space: .5em 0 1em; --w-pic-ratio: 3 / 2; --lh-code: 1.6; --lh-cap: 1.55;
 
   /* Radius: pills and circles for controls; 10 fields, 12 rows, 16 cards and popovers. */

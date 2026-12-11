@@ -40,6 +40,8 @@ leading = 1.65
 measure = 30
 h2_size = 1.45   # chapter titles
 h3_style = "italic"
+quote_style = "italic"
+caption_style = "italic"
 h3_weight = 500
 
 # Magazine: a serif body (Source Serif 4) under Fraunces headlines, Inter for the small labels.
