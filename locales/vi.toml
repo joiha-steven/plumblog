@@ -1546,6 +1546,8 @@ default_help = "Chuyển về giao diện mặc định đi kèm plumblog"
 default = "Đang dùng giao diện mặc định"
 err_target = "\"{target}\" không phải id@version. Viết như ban/giao-dien@1.2.0."
 err_not_installed = "Phiên bản giao diện này chưa được cài trên blog. Xem `blog theme installed`."
+err_reverted = "{id} {version} không hiển thị được trang của bạn, nên {back} vẫn đang dùng. Chi tiết có trong nhật ký hệ thống."
+err_reverted_default = "{id} {version} không hiển thị được trang của bạn, nên trang vẫn đang dùng giao diện đi kèm. Chi tiết có trong nhật ký hệ thống."
 
 [cli.theme.installed]
 about = "Liệt kê các giao diện đã cài trên blog"
@@ -2242,6 +2244,9 @@ update_yes = "Cập nhật"
 update_anyway = "Vẫn cập nhật"
 updated = "Đã cập nhật {id} lên {version}."
 update_reverted = "Bản cập nhật lên {id} {version} không hiển thị được trang của bạn, nên {back} đã được dùng lại. Chi tiết có trong nhật ký hệ thống."
+use_reverted = "{id} {version} không hiển thị được trang của bạn, nên {back} vẫn đang được dùng. Chi tiết có trong nhật ký hệ thống."
+use_reverted_default = "{id} {version} không hiển thị được trang của bạn, nên trang vẫn đang dùng giao diện đi kèm. Chi tiết có trong nhật ký hệ thống."
+use_err_revert = "{id} {version} không hiển thị được trang của bạn và việc chuyển lại cũng thất bại, nên giao diện này vẫn đang dùng. Hãy chọn giao diện bạn muốn rồi bấm Dùng. Chi tiết có trong nhật ký hệ thống."
 update_err_revert = "Bản cập nhật không hiển thị được trang của bạn, và việc quay về bản cũ cũng không thành. Hãy bấm Quay lại ở bản cũ. Chi tiết có trong nhật ký hệ thống."
 update_err_none = "Phiên bản này không còn bản cập nhật nữa. Tải lại trang để xem danh sách hiện tại."
 update_err_key = "Bản cập nhật này không được ký bằng cùng khoá với phiên bản bạn đang có, nên đã bị từ chối. Chưa có gì thay đổi."
@@ -3235,6 +3240,7 @@ api_limit_refused = "Chạm giới hạn"
 package_file_missing = "Thiếu tệp của giao diện hoặc tiện ích"
 theme_engine_output_missing = "Thiếu phông của giao diện: hãy tải lại giao diện lên bằng blog bản mới"
 theme_update_reverted = "Đã hoàn tác bản cập nhật giao diện: nó không hiển thị được trang"
+theme_use_reverted = "Đã hoàn tác việc chuyển giao diện: nó không hiển thị được trang"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

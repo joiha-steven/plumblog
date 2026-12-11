@@ -1565,6 +1565,8 @@ default_help = "切换到 plumblog 自带的默认主题"
 default = "现在使用默认主题"
 err_target = "“{target}”不是 id@version 格式。请写成 you/my-theme@1.2.0 这样。"
 err_not_installed = "站点上没有安装这个主题版本。见 `blog theme installed`。"
+err_reverted = "{id} {version} 无法显示你的站点，所以仍在使用 {back}。详情见系统日志。"
+err_reverted_default = "{id} {version} 无法显示你的站点，所以站点仍在使用内置主题。详情见系统日志。"
 
 [cli.theme.installed]
 about = "列出站点上已安装的主题"
@@ -2276,6 +2278,9 @@ update_yes = "更新"
 update_anyway = "仍然更新"
 updated = "已把 {id} 更新到 {version}。"
 update_reverted = "更新到 {id} {version} 后无法显示你的网站，所以已改回使用 {back}。详情见系统日志。"
+use_reverted = "{id} {version} 无法显示你的网站，所以仍在使用 {back}。详情见系统日志。"
+use_reverted_default = "{id} {version} 无法显示你的网站，所以网站仍在使用内置主题。详情见系统日志。"
+use_err_revert = "{id} {version} 无法显示你的站点，切换回去也失败了，所以它仍在使用。请选择你想用的主题，手动切换。详情见系统日志。"
 update_err_revert = "更新后无法显示你的网站，而且切换回原版本也失败了。请在原版本上点“回滚”。详情见系统日志。"
 update_err_none = "这个版本已经没有可用的更新。请刷新页面查看当前列表。"
 update_err_key = "这个更新没有用与你现有版本相同的密钥签名，所以已被拒绝。没有任何改动。"
@@ -3272,6 +3277,7 @@ api_limit_refused = "已达限额"
 package_file_missing = "主题或插件文件缺失"
 theme_engine_output_missing = "主题字体缺失：请用最新的 blog 重新推送主题"
 theme_update_reverted = "主题更新已撤销：它无法显示网站"
+theme_use_reverted = "主题切换已撤销：它无法显示网站"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

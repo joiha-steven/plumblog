@@ -1565,6 +1565,8 @@ default_help = "plumblogに付属するデフォルトテーマに切り替え�
 default = "デフォルトテーマに切り替えました"
 err_target = "「{target}」はid@versionの形式ではありません。you/my-theme@1.2.0のように指定してください。"
 err_not_installed = "そのバージョンのテーマは、サイトにインストールされていません。`blog theme installed`で確認してください。"
+err_reverted = "{id} {version} ではサイトを表示できなかったため、{back} を引き続き使っています。詳しくはシステムログをご覧ください。"
+err_reverted_default = "{id} {version} ではサイトを表示できなかったため、引き続き標準のテーマを使っています。詳しくはシステムログをご覧ください。"
 
 [cli.theme.installed]
 about = "サイトにインストールされているテーマを一覧表示します"
@@ -2276,6 +2278,9 @@ update_yes = "更新"
 update_anyway = "それでも更新"
 updated = "{id}を{version}に更新しました。"
 update_reverted = "{id} {version} への更新ではサイトを表示できなかったため、{back} に戻しました。詳しくはシステムログをご覧ください。"
+use_reverted = "{id} {version} ではサイトを表示できなかったため、{back} を引き続き使っています。詳しくはシステムログをご覧ください。"
+use_reverted_default = "{id} {version} ではサイトを表示できなかったため、引き続き標準のテーマを使っています。詳しくはシステムログをご覧ください。"
+use_err_revert = "{id} {version} ではサイトを表示できず、元に戻すことにも失敗したため、そのまま使われています。使いたいテーマを選んで、手動で切り替えてください。詳しくはシステムログをご覧ください。"
 update_err_revert = "更新ではサイトを表示できず、元のバージョンへの切り替えにも失敗しました。元のバージョンで「元に戻す」を使ってください。詳しくはシステムログをご覧ください。"
 update_err_none = "このバージョン向けの更新はもうありません。ページを再読み込みして、最新の一覧を確認してください。"
 update_err_key = "この更新は今のバージョンと同じ鍵で署名されていないため、拒否しました。何も変わっていません。"
@@ -3272,6 +3277,7 @@ api_limit_refused = "上限に達しました"
 package_file_missing = "テーマまたはプラグインのファイルがありません"
 theme_engine_output_missing = "テーマのフォントがありません。最新の blog でテーマをもう一度プッシュしてください"
 theme_update_reverted = "テーマの更新を取り消しました：サイトを表示できませんでした"
+theme_use_reverted = "テーマの切り替えを取り消しました：サイトを表示できませんでした"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

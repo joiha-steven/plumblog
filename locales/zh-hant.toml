@@ -1565,6 +1565,8 @@ default_help = "切換到 plumblog 內建的預設佈景主題"
 default = "現在使用預設佈景主題"
 err_target = "「{target}」不是 id@version 格式。請寫成像 you/my-theme@1.2.0 這樣。"
 err_not_installed = "網站上沒有安裝這個版本的佈景主題。請見 `blog theme installed`。"
+err_reverted = "{id} {version} 無法顯示你的網站，所以仍在使用 {back}。詳情請見系統記錄。"
+err_reverted_default = "{id} {version} 無法顯示你的網站，所以網站仍在使用內建的佈景主題。詳情請見系統記錄。"
 
 [cli.theme.installed]
 about = "列出網站上已安裝的佈景主題"
@@ -2276,6 +2278,9 @@ update_yes = "更新"
 update_anyway = "仍然更新"
 updated = "已把 {id} 更新到 {version}。"
 update_reverted = "更新到 {id} {version} 後無法顯示你的網站，所以已改回使用 {back}。詳情見系統日誌。"
+use_reverted = "{id} {version} 無法顯示你的網站，所以仍在使用 {back}。詳情見系統日誌。"
+use_reverted_default = "{id} {version} 無法顯示你的網站，所以網站仍在使用內建佈景主題。詳情見系統日誌。"
+use_err_revert = "{id} {version} 無法顯示你的網站，切換回去也失敗了，所以它仍在使用。請選擇你想用的佈景主題，手動切換。詳情請見系統記錄。"
 update_err_revert = "更新後無法顯示你的網站，而且切換回原版本也失敗了。請在原版本上點「復原」。詳情見系統日誌。"
 update_err_none = "這個版本已經沒有可用的更新。請重新整理頁面查看目前的清單。"
 update_err_key = "這個更新沒有用與你現有版本相同的金鑰簽署，所以已被拒絕。沒有任何變更。"
@@ -3272,6 +3277,7 @@ api_limit_refused = "已達上限"
 package_file_missing = "佈景主題或外掛程式檔案遺失"
 theme_engine_output_missing = "佈景主題字型遺失：請用最新的 blog 重新推送佈景主題"
 theme_update_reverted = "佈景主題更新已撤銷：它無法顯示網站"
+theme_use_reverted = "佈景主題切換已撤銷：它無法顯示網站"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

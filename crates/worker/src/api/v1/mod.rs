@@ -21,6 +21,7 @@ pub(crate) mod media_upload;
 mod option_carry;
 mod package_smoke;
 pub(crate) mod package_update;
+mod package_use;
 mod packages;
 pub(crate) mod post_body;
 mod posts;

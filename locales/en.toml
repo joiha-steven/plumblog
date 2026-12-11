@@ -1566,6 +1566,8 @@ default_help = "Switch to the default theme that comes with plumblog"
 default = "Now using the default theme"
 err_target = "\"{target}\" is not id@version. Write it like you/my-theme@1.2.0."
 err_not_installed = "That theme version is not installed on the site. See `blog theme installed`."
+err_reverted = "{id} {version} could not show your site, so {back} is still in use. Details are in the system log."
+err_reverted_default = "{id} {version} could not show your site, so your site is still using the bundled theme. Details are in the system log."
 
 [cli.theme.installed]
 about = "List the themes installed on the site"
@@ -2279,6 +2281,9 @@ update_yes = "Update"
 update_anyway = "Update anyway"
 updated = "Updated {id} to {version}."
 update_reverted = "The update to {id} {version} could not render your site, so {back} is back in use. Details are in the system log."
+use_reverted = "{id} {version} could not render your site, so {back} is still in use. Details are in the system log."
+use_reverted_default = "{id} {version} could not render your site, so your site is still using the bundled theme. Details are in the system log."
+use_err_revert = "{id} {version} could not render your site, and switching back failed, so it is still in use. Pick the theme you want and use it by hand. Details are in the system log."
 update_err_revert = "The update couldn't render your site, and switching back failed. Use Roll back on the old version. Details are in the system log."
 update_err_none = "There's no update for this version anymore. Reload the page to see the current list."
 update_err_key = "This update isn't signed with the same key as the version you have, so it was refused. Nothing changed."
@@ -3274,6 +3279,7 @@ api_limit_refused = "Limit reached"
 package_file_missing = "Theme or plugin file missing"
 theme_engine_output_missing = "Theme fonts missing: push the theme again with a current blog"
 theme_update_reverted = "Theme update undone: it could not render the site"
+theme_use_reverted = "Theme switch undone: it could not render the site"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
