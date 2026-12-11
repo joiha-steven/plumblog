@@ -1,0 +1,16 @@
+name = "weekly-backup"
+version = "0.1.0"
+id = "plumblog/weekly-backup"
+api = { min = 1, max = 1 }
+author = "plumblog"
+# No slots: the plugin only switches on a core job (crates/worker/js/backup-*.mjs) that copies the
+# database into the site's own R2 bucket once a week (docs/decisions/2026-12-10-weekly-backup.md).
+
+[options.keep]
+type = "number"
+label = "options.keep"
+help = "options.keep_help"
+min = 1
+max = 52
+step = 1
+default = 4

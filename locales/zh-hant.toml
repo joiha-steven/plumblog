@@ -3256,6 +3256,7 @@ redirect_from_live = "重新導向的舊網址是已發布的頁面"
 redirect_loop = "重新導向會讓訪客繞圈子"
 redirect_limit_reached = "這個網站的資料夾重新導向已達數量上限，請先刪除一筆"
 section_limit_reached = "這個網站的版區數量已達上限（12），請先移除一個"
+backup_failed = "每週備份失敗，已放棄；明天會再試一次"
 stats_job_failed = "夜間的造訪統計工作失敗了；今天的數字不受影響，之後會再試"
 package_updates_failed = "每天一次的佈景主題更新檢查失敗了；你的佈景主題維持原樣，明天會再試"
 comments_unavailable = "無法使用留言功能"
@@ -3365,6 +3366,23 @@ restore_reserved = "未還原：部落格現在已將這篇文章的連結保留
 # The posts list's tag filter, a type-to-search field in the filter row.
 find = "依標籤篩選"
 find_ph = "依標籤篩選"
+
+[admin.backup]
+note_none = "還沒有備份。第一次備份在 UTC 03:20 之後開始，分小步進行，需要幾個小時。"
+note_dump = "正在備份（開始於 {when}）：目前已儲存 {n} 個部分。"
+note_verify = "正在檢查新備份：已讀回 {done}/{total} 個部分。"
+note_ok = "上次備份：{when}，{size}。"
+note_failed = "上次備份失敗了（{when}）。"
+note_stale = "已超過 9 天沒有完成任何備份。"
+note_unread = "無法讀取備份狀態。請重新整理頁面再試一次。"
+reason_failed = "因發生錯誤而停止。"
+reason_schema_changed = "複製過程中資料庫發生了變化，很可能是因為更新。"
+reason_verify_failed = "讀回的副本與網站不一致。"
+reason_row_too_large = "有一個項目太大，無法複製。"
+banner_failed = "每週備份失敗了（{when}）。"
+banner_stale = "已超過 9 天沒有完成每週備份。"
+banner_todo = "詳細資訊見系統紀錄。如果現在就需要一份副本，請在你的電腦上執行 {command}。否則明天會再試一次。"
+banner_log = "開啟系統紀錄"
 
 [admin.update]
 title = "更新"

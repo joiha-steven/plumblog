@@ -181,6 +181,10 @@
   "upgrade.test.mjs": 71.7,
   "version-moves.test.mjs": 26.2,
   "version-rows.test.mjs": 26,
+  "backup-consistency.test.mjs": 27,
+  "backup-dump.test.mjs": 40,
+  "backup-life.test.mjs": 45,
+  "backup-status.test.mjs": 15,
   "webhooks-api.test.mjs": 50.5,
   "webhooks.test.mjs": 41.2
  },

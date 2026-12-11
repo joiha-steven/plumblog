@@ -41,6 +41,8 @@ pub const MODULES: &[(&str, &[&str])] = &[
     ),
     // Theme packages (packages-api.mjs): the packages table and site row, and the files.
     ("packages", &["DB", "MEDIA"]),
+    // The weekly backup's status (backup-api.mjs): its state and the plugin's switch.
+    ("backup", &["DB"]),
 ];
 
 /// The listed bindings of `module` that this Worker has, in a new object.

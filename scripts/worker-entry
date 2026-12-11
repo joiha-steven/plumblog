@@ -33,12 +33,13 @@ strip() { awk '
 # (its zip reader) and packages-update.mjs (its update install). Every .mjs here is uploaded as a
 # module by `blog deploy` (crates/cli bundle.rs) and bundled by wrangler dev.
 # update-*.mjs: the admin updater, import()ed only on /api/v1/update* (docs/decisions/2026-12-07-update-js.md).
+# backup-*.mjs: the weekly backup job, import()ed only by a cron run its gate names (docs/decisions/2026-12-10-weekly-backup.md).
 for f in entry stats packages packages-api packages-check packages-zip packages-update; do
   strip "crates/worker/js/$f.mjs" > "$dir/$f.mjs" || fail "stripping comments from crates/worker/js/$f.mjs"
 done
 # guides-*.mjs: the guides MCP serves, import()ed only for its resource calls; guides-text.mjs
 # is written from the same source `blog guide` prints.
-for src in crates/worker/js/guides-*.mjs crates/worker/js/update-*.mjs; do
+for src in crates/worker/js/guides-*.mjs crates/worker/js/update-*.mjs crates/worker/js/backup-*.mjs; do
   [ -f "$src" ] || continue
   f=$(basename "$src")
   strip "$src" > "$dir/$f" || fail "stripping comments from $src"
