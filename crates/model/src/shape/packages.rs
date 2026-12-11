@@ -43,3 +43,28 @@ pub(super) const LIST: Shape = Shape {
     extends: None,
     props: LIST_PROPS,
 };
+
+/// What `POST /api/v1/packages/update` answers: the list, then `reverted` when the theme update
+/// failed to render the site's own pages and the version it replaced is active again (decision
+/// 2026-12-10-update-auto-revert); absent otherwise, never null on the wire.
+const UPDATED_PROPS: &[Prop] = &[nullable("reverted", Ty::Shape("package_reverted"))];
+
+/// `version`: the version back in use; `from`: the update that failed; `reason`: the first page
+/// that failed and why, for the log (the admin shows its own words).
+const REVERTED_PROPS: &[Prop] = &[
+    p("version", Ty::Str),
+    p("from", Ty::Str),
+    p("reason", Ty::Str),
+];
+
+pub(super) const UPDATED: Shape = Shape {
+    name: "package_updated",
+    extends: Some("package_list"),
+    props: UPDATED_PROPS,
+};
+
+pub(super) const REVERTED: Shape = Shape {
+    name: "package_reverted",
+    extends: None,
+    props: REVERTED_PROPS,
+};

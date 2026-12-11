@@ -2209,6 +2209,8 @@ update_unsigned = "Gói này chưa được ký, nên không có gì chứng min
 update_yes = "Cập nhật"
 update_anyway = "Vẫn cập nhật"
 updated = "Đã cập nhật {id} lên {version}."
+update_reverted = "Bản cập nhật lên {id} {version} không hiển thị được trang của bạn, nên {back} đã được dùng lại. Chi tiết có trong nhật ký hệ thống."
+update_err_revert = "Bản cập nhật không hiển thị được trang của bạn, và việc quay về bản cũ cũng không thành. Hãy bấm Quay lại ở bản cũ. Chi tiết có trong nhật ký hệ thống."
 update_err_none = "Phiên bản này không còn bản cập nhật nữa. Tải lại trang để xem danh sách hiện tại."
 update_err_key = "Bản cập nhật này không được ký bằng cùng khoá với phiên bản bạn đang có, nên đã bị từ chối. Chưa có gì thay đổi."
 update_err_hash = "Tệp tải về không khớp với bản tác giả đã công bố, nên đã bị từ chối. Chưa có gì thay đổi."
@@ -3195,6 +3197,7 @@ media_missing_sizes = "Ảnh chưa có bản thu nhỏ"
 api_limit_refused = "Chạm giới hạn"
 package_file_missing = "Thiếu tệp của giao diện hoặc tiện ích"
 theme_engine_output_missing = "Thiếu phông của giao diện: hãy tải lại giao diện lên bằng blog bản mới"
+theme_update_reverted = "Đã hoàn tác bản cập nhật giao diện: nó không hiển thị được trang"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3261,6 +3264,7 @@ package_no_update = "Một bản cập nhật bị từ chối: không có bản
 package_update_unsigned = "Một bản cập nhật chờ chủ blog đồng ý: gói chưa được ký"
 package_download_failed = "Một bản cập nhật bị từ chối: không tải được tệp của nó"
 package_hosts_added = "Một bản cập nhật tiện ích chờ chủ blog đồng ý: nó kết nối tới trang bên ngoài mới"
+package_revert_failed = "Một bản cập nhật giao diện không hiển thị được trang, và quay về bản cũ cũng không thành: hãy quay lại bằng tay"
 settings_languages_over_budget = "Một thay đổi ngôn ngữ của blog bị từ chối: nó sẽ vượt giới hạn ghi trong ngày của một token hay tài khoản"
 settings_languages_over_d1 = "Một thay đổi ngôn ngữ của blog bị từ chối: nó sẽ vượt số lần ghi cơ sở dữ liệu trong ngày của gói miễn phí"
 settings_languages_over_save = "Một thay đổi ngôn ngữ của blog bị từ chối: việc dựng lại sẽ đọc hoặc ghi quá nhiều dòng cơ sở dữ liệu trong một lần lưu"

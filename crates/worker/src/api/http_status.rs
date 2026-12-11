@@ -90,6 +90,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PageCleanupFailed
         | ErrorCode::StatsJobFailed
         | ErrorCode::PackageUpdatesFailed
+        | ErrorCode::PackageRevertFailed
         | ErrorCode::UpdateStateUnreadable
         // Only in the system log (the cron's backup job); no request answers with it.
         | ErrorCode::BackupFailed => 500,

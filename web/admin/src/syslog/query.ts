@@ -48,7 +48,7 @@ export const KIND_GROUPS = [
     ],
   },
   { id: "content", kinds: ["content.changed", "comment.created", "comment.moderated", "commenter.moderated", "media.missing_sizes"] },
-  { id: "settings", kinds: ["settings.changed", "theme.changed", "plugin.changed", "plugin.disabled", "package.file_missing", "theme.engine_output_missing"] },
+  { id: "settings", kinds: ["settings.changed", "theme.changed", "plugin.changed", "plugin.disabled", "package.file_missing", "theme.engine_output_missing", "theme.update_reverted"] },
   { id: "system", kinds: ["system.deploy", "system.migration", "job.run"] },
   { id: "webhooks", kinds: ["webhook.delivery"] },
   { id: "errors", kinds: ["error"] },

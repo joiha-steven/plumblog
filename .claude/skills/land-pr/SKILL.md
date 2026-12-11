@@ -105,7 +105,7 @@ CI's "Growth against main" step (shard 1) prints each key that grew (main, this 
 block of lines. Put it in this PR's one `budgets/<YYYY-MM-DD>-<slug>.txt` under its `# why:` line
 (growth + 3), cap room or not: room hides growth the next PR pays for (#632). Never edit the base.
 "main unknown" means only the cap gates; `chunk`, `theme-css` show only the largest.
-- A cap failure prints its own line too (`scripts/budget --over`); use the larger. Main moved: merge
+- A cap failure prints its own line too (`scripts/budget --over`); use the larger. One run prints every key over its cap (`scripts/budget --gate`), so add all the lines in one push. Main moved: merge
   main, push, read the new block (CI's numbers, never a local build's).
 
 ## 7. After merge: clean up
