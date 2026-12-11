@@ -271,12 +271,14 @@ fn push_refuses_a_style_font_file_that_is_missing_in_the_owners_language() {
     let theme = paper(&dir);
     edit(&theme, "theme.toml", |s| {
         let s = s.replacen("font_set = \"writer\"", "font_set = \"system\"", 1);
-        // Spring's own Magazine table points at its set: point it at writer's instead.
+        // Spring's own Magazine table points at its set: point it at writer's instead (writer has
+        // no label face, so Magazine's label-font caption becomes a text-font one).
         s.replacen(
             "[typography.styles.style.magazine]\nfont_set = \"magazine\"",
             "[typography.styles.style.magazine]\nfont_set = \"writer\"",
             1,
         )
+        .replacen("caption_font = \"label\"", "caption_font = \"text\"", 1)
     });
     let skip = fake.requests().len();
     let ok_run = run_in(

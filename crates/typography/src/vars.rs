@@ -166,6 +166,22 @@ mod tests {
         p.track.h3 = "3em".into();
         p.weights.strong += 100;
         p.weights.head += 50;
+        let e = &mut p.elements;
+        for v in [
+            &mut e.h2_size,
+            &mut e.h3_style,
+            &mut e.h3_weight,
+            &mut e.h3_font,
+            &mut e.quote_font,
+            &mut e.quote_style,
+            &mut e.quote_weight,
+            &mut e.quote_size,
+            &mut e.quote_lh,
+            &mut e.caption_font,
+            &mut e.caption_style,
+        ] {
+            v.push_str(" x");
+        }
         p
     }
 

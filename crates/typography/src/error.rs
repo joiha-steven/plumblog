@@ -28,6 +28,8 @@ pub enum Error {
     Level0Field(&'static str),
     /// A `size` or `size_ramp` that cannot be drawn.
     BadSize,
+    /// An element key (`h2_size`, `h3_*`, `quote_*`, `caption_font`) out of range or not a known word.
+    BadElement(&'static str),
     /// A `[typography.styles.<option>.<value>]` table for a choice the theme does not offer.
     StyleNotOffered(String),
     /// Style tables with a theme `[typography]` that does not run the engine.
@@ -52,6 +54,7 @@ impl Error {
             Self::Level0Unversioned => key!("typography.error.level0_unversioned"),
             Self::Level0Field(_) => key!("typography.error.level0_field"),
             Self::BadSize => key!("typography.error.bad_size"),
+            Self::BadElement(_) => key!("typography.error.bad_element"),
             Self::StyleNotOffered(_) => key!("typography.error.style_not_offered"),
             Self::StylesNeedEngine => key!("typography.error.styles_need_engine"),
             Self::OneStyleOption => key!("typography.error.one_style_option"),
@@ -70,7 +73,7 @@ impl Error {
                 ]
             }
             Self::UnsupportedLevel0(v) => vec![("version", v.to_string())],
-            Self::Level0Field(f) => vec![("field", (*f).to_owned())],
+            Self::Level0Field(f) | Self::BadElement(f) => vec![("field", (*f).to_owned())],
             Self::StyleNotOffered(k) => vec![("style", k.clone())],
             _ => Vec::new(),
         }

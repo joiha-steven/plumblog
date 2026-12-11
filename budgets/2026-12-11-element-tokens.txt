@@ -1,0 +1,5 @@
+# why: element tokens (h2 size, h3/quote/caption look) move from the Book and Magazine stylesheets into the engine so the editor reads the same values; the text sheet carries their defaults and the rules that read them (+831 B raw, +600 B inlined); the wasm grows by 3.2 KB raw (about 1.2 KB gzip, unoptimised): token strings in .rodata +1.7 KB, editor_css stack() +1 KB; CI printed the caps' shortfall (gzip +162 B, raw +2979 B) on a merge with main 8df19951
+typography-sheet-text 834
+theme-css 603
+wasm-gzip 165
+wasm-raw 2982
