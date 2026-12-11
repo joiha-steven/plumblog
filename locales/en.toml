@@ -1864,6 +1864,11 @@ fix = "Rename `{old}` to `{new}` in every language file the theme ships."
 what = "A template loops `comments.items` but nothing reads `replies`. `items` now holds root comments only, so every reply is dropped from the page."
 fix = "Loop over `c.replies` inside each comment, or include `core/comments.html` instead of your own loop."
 
+[cli.finding.theme_comments_field]
+what = "A template reads `{field}`, but the comments data has no such field. Real fields: {known}."
+what_near = "A template reads `{field}`, but the comments data has no such field. Did you mean `{near}`?"
+fix = "Fix the name, or remove the line; the fields are listed in the message."
+
 [cli.finding.theme_page_problem]
 what = "A page was left incomplete: {detail}"
 fix = "Fix the part the message names."

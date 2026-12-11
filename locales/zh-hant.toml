@@ -1863,6 +1863,11 @@ fix = "在主題附帶的每個語言檔中，把 `{old}` 改為 `{new}`。"
 what = "範本走訪了 `comments.items`，但沒有任何地方讀取 `replies`。`items` 現在只包含根留言，所以所有回覆都會從頁面上消失。"
 fix = "在每則留言裡走訪 `c.replies`，或是用 include `core/comments.html` 取代自己寫的迴圈。"
 
+[cli.finding.theme_comments_field]
+what = "範本讀取了 `{field}`，但留言資料沒有這個欄位。可用欄位：{known}。"
+what_near = "範本讀取了 `{field}`，但留言資料沒有這個欄位。你是不是想寫 `{near}`？"
+fix = "改正欄位名稱，或刪掉這一行；可用欄位已列在訊息裡。"
+
 [cli.finding.theme_page_problem]
 what = "有頁面沒有完整顯示：{detail}"
 fix = "請修正訊息指出的部分。"

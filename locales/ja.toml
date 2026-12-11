@@ -1863,6 +1863,11 @@ fix = "テーマに含まれるすべての言語ファイルで `{old}` を `{n
 what = "テンプレートが `comments.items` を繰り返していますが、`replies` を読むものがありません。`items` はルートコメントだけになったため、返信がページからすべて消えます。"
 fix = "各コメントの中で `c.replies` を繰り返すか、自前のループの代わりに `core/comments.html` を include してください。"
 
+[cli.finding.theme_comments_field]
+what = "テンプレートが `{field}` を読んでいますが、コメントのデータにそのフィールドはありません。使えるフィールド: {known}。"
+what_near = "テンプレートが `{field}` を読んでいますが、コメントのデータにそのフィールドはありません。`{near}` ではありませんか?"
+fix = "名前を直すか、その行を削除してください。使えるフィールドはメッセージに載っています。"
+
 [cli.finding.theme_page_problem]
 what = "ページが途中までしか表示されませんでした：{detail}"
 fix = "メッセージに示された箇所を修正してください。"
