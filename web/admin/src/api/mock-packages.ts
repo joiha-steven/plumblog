@@ -22,7 +22,8 @@
  * version did not is `package.hosts_added` until `accept_hosts` is exactly them. `?use=hosts`: acme/lightbox 1.0.0 (previous)
  * declares those two long hosts, so Roll back asks.
  * PUT `/packages/themes/active` with `?use=reverted` leaves the theme in use as it is and answers `reverted {id, version, back_id,
- * back_version, reason}` (back_* empty when the bundled theme is in use), as after a version that failed its smoke render.
+ * back_version, reason}` (back_* empty when the bundled theme is in use), as after a version that failed its smoke render;
+ * `?use=stuck` answers 500 `package.revert_failed` (the list is left as it is: a mock shows the notice, not the server's state).
  * `?role=writer`: 403 on every route.
  */
 
@@ -162,10 +163,9 @@ export function packagesMock(params: URLSearchParams) {
     const to = body?.["default"] === true ? null : rows.find((r) => r.kind === "theme" && r.id === body?.["id"] && r.version === body?.["version"]);
     if (to === undefined) return fail("store.not_found", 404);
     if (to?.status === "active") return list<T>();
-    if (to && params.get("use") === "reverted") {
-      const back = rows.find((r) => r.kind === "theme" && r.status === "active");
-      return done<T>({ packages: rows, reverted: { id: to.id, version: to.version, back_id: back?.id ?? "", back_version: back?.version ?? "", reason: "/hello-world: undefined value (in post.html:58)" } });
-    }
+    if (to && params.get("use") === "stuck") return fail("package.revert_failed", 500);
+    const back = rows.find((r) => r.kind === "theme" && r.status === "active");
+    if (to && params.get("use") === "reverted") return done<T>({ packages: rows, reverted: { id: to.id, version: to.version, back_id: back?.id ?? "", back_version: back?.version ?? "", reason: "/hello-world: undefined value (in post.html:58)" } });
     // As the server's batch: the previous slot frees up only when an active one moves into it.
     const moves = rows.some((r) => r.kind === "theme" && r.status === "active");
     rows = rows.map((r) => {
