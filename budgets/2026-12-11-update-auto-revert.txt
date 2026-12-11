@@ -1,0 +1,2 @@
+# why: the update revert (smoke render, switch back, rollback-slot restore) is Worker code, so the wasm grows; measured 1710714 by CI on a merge with main (job 149660476076)
+wasm-gzip 4262
