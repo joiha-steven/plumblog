@@ -28,7 +28,7 @@ A weekly copy holds the database only: photos and files need `blog backup` and `
 ```sh
 npx wrangler r2 object get <old>-media/_plumblog/backups/<run>/<file> --file <file> --remote
 npx wrangler r2 object put <new>-media/_plumblog/backups/<run>/<file> --file <file> --remote
-blog restore --from-site-backup <run> --key-file <file> --allow-other-site --yes
+blog restore --from-site-backup <run> --key-file <key-file> --allow-other-site --yes
 ```
 
 The new site has no backup key afterwards (restore removes it): run `blog backup key push` again before its weekly copies are encrypted.
