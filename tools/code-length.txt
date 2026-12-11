@@ -4,7 +4,6 @@
 # "<lines> <path>" is a production file over 800 lines; "<lines> <path> <function>" a TS/JS function over 150.
 
 # Files
-# why: #450 restore refuses chained folder redirects before writing: the module and its call (+2; the check itself is in restore/redirects.rs).
 1850 crates/model/src/api.rs
 1035 crates/model/src/shape.rs
 867 crates/worker/src/api/v1/settings.rs
