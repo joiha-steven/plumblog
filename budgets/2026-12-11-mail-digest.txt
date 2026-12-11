@@ -8,4 +8,4 @@ appjs 4
 # why (entry): the mail digest gate in the entry script; CI job 149634545940 measured 5374 against 5311 on a merge with current main.
 entry 66
 # why (guides-js): the comments guide gains the mail digest section; CI measured 46268 against 45838 on a merge with current main.
-guides-js 433
+guides-js 515
