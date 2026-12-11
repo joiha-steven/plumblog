@@ -252,6 +252,31 @@ test("a row covered by an earlier mail is mailed again when the row that sent it
   }
 });
 
+test("a covered row going (trash) or an unsubscribe sends no second mail within the 24 hours", async () => {
+  const email = "covered-gone@example.com";
+  const a = await subscribe(email);
+  await fire();
+  const mails = box.got.length;
+  const sentAt = row(a).confirm_sent_at;
+  const b = await subscribe(email);
+  await fire();
+  assert.equal(row(b).confirm_sent_at, sentAt, "B is covered by A's mail");
+  sql(`UPDATE comments SET status = 'trashed' WHERE id = ${row(b).comment_id}`);
+  await fire();
+  await fire();
+  assert.equal(row(b), undefined, "B's row is gone");
+  assert.equal(row(a).confirm_sent_at, sentAt, "A stays mailed");
+  assert.equal(box.got.length, mails, "no second mail to the address");
+  const c = await subscribe(email);
+  await fire();
+  assert.equal(row(c).confirm_sent_at, sentAt, "C is covered too");
+  const un = await press(links(box.got.at(-1)).stop);
+  assert.equal(un.status, 200);
+  await fire();
+  assert.equal(subs().filter((x) => x.email === email).length, 0);
+  assert.equal(box.got.length, mails, "unsubscribe sends nothing");
+});
+
 test("unsubscribe deletes every row of the address, from the page or by one-click; then the link is neutral", async () => {
   const other = await subscribe("bystander@example.com");
   const res = await press(links(mail).stop);
