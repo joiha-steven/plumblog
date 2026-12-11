@@ -5,11 +5,13 @@
 // site would (Theme::load: templates, options, styles); this module gets plain values, never a
 // cookie or a token, and answers `{body, logs?}` or `{error, detail, field?, extra?, logs?}`,
 // which the wasm turns into the API's answer and system log lines.
-// The document's own checks are in packages-check.mjs, the zip reader in packages-zip.mjs.
+// The document's own checks are in packages-check.mjs, the zip reader in packages-zip.mjs, the
+// update install's plan and offer checks in packages-update.mjs.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
-import { Fail, checkedDocument, declaredHosts, packageInvalid, sha256 } from "./packages-check.mjs";
+import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
+import { checkHosts, checkIdentity, documentHostsIn, expectIn, readCache, readOffer, updatePlan, withUpdates } from "./packages-update.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -130,10 +132,7 @@ const MAX_CONCURRENT_READS = 6;
 async function readHosts(MEDIA, docKey) {
   const obj = await MEDIA.get(docKey);
   if (!obj) throw packageInvalid("the document is not in storage");
-  const doc = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await obj.arrayBuffer()));
-  const m = plainObject(doc) && plainObject(doc.files) && typeof doc.files["plugin.toml.json"] === "string" ? JSON.parse(doc.files["plugin.toml.json"]) : null;
-  if (!plainObject(m)) throw packageInvalid("the document has no plugin.toml");
-  return declaredHosts(m);
+  return documentHostsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await obj.arrayBuffer()));
 }
 
 /**
@@ -170,13 +169,16 @@ async function pooled(items, limit, fn) {
   return out;
 }
 
-/** The list: plugin rows add `hosts`, one cached read per distinct document, a few at a time. */
+/**
+ * The list: plugin rows add `hosts`, one cached read per distinct document, a few at a time; the
+ * row an update was found for adds `update` (one read of the update cache).
+ */
 async function listJson(DB, MEDIA) {
-  const rows = await listRows(DB);
+  const [rows, cache] = await Promise.all([listRows(DB), readCache(MEDIA)]);
   const plugins = [...new Map(rows.filter((r) => r.kind === "plugin").map((r) => [r.hash, r])).values()];
   const hosts = new Map();
   await pooled(plugins, MAX_CONCURRENT_READS, async (r) => hosts.set(r.hash, await documentHosts(MEDIA, r)));
-  return { packages: rows.map((r) => (r.kind === "plugin" ? { ...rowJson(r), hosts: hosts.get(r.hash) } : rowJson(r))) };
+  return { packages: withUpdates(rows.map((r) => (r.kind === "plugin" ? { ...rowJson(r), hosts: hosts.get(r.hash) } : rowJson(r))), cache) };
 }
 
 // System log lines the wasm writes (crates/syslog EventKind::ThemeChanged, PluginChanged), as
@@ -353,13 +355,25 @@ const themePost = async (_input, b, body) => install(b, await readCapped(body, M
  * passes the pin; the kind, document and signer go back to the wasm, which loads the theme or
  * plugin and then calls `zip_post` with the kind it checked.
  */
-async function zipOpen(_input, { DB, MEDIA }, body) {
-  const r = await readPackage(await readCapped(body, MAX_FILE_BYTES));
+async function zipOpen({ json }, { DB, MEDIA }, body) {
+  // An update's download (package_update.rs): held to the offer before it is parsed, and to the
+  // package and version it offered before its key or files are looked at.
+  const expect = expectIn(json?.expect);
+  const r = await readPackage(expect ? await readOffer(body, expect, readCapped) : await readCapped(body, MAX_FILE_BYTES));
   if (r.error) throw new Fail("package.invalid", `zip: ${r.error}`, undefined, { reason: r.error });
+  if (expect) checkIdentity(r.ok, expect);
   const { kind, id, document, files, signer } = r.ok;
   await checkPin(DB, kind, id, signer);
+  // Before any file is stored: a refused plugin update leaves nothing behind.
+  if (expect?.kind === "plugin") checkHosts(document, await replacedHosts(DB, MEDIA, id, expect.from), expect);
   for (const [sha, bytes] of files) await storeBlob(MEDIA, sha, bytes);
   return { kind, document: new TextDecoder("utf-8", { ignoreBOM: true }).decode(document), signer: signer && { keyId: signer.keyId, key: signer.key } };
+}
+
+/** The declared hosts of plugin `id`@`from`, the version an update replaces; `[]` when gone or unreadable. */
+async function replacedHosts(DB, MEDIA, id, from) {
+  const row = await packageRow(DB, "plugin", id, from);
+  return (row && (await documentHosts(MEDIA, row))) ?? [];
 }
 
 // The signer zip_open answered, as the wasm hands it back.
@@ -376,6 +390,18 @@ function kindIn(v) {
 
 const zipPost = async ({ json }, b, body) => install(b, await readCapped(body, MAX_THEME_UPLOAD), signerIn(json?.signer), kindIn(json?.kind));
 
+/** Installed theme `id`@`version` becomes active, the active one `previous`; answers its reference. */
+async function activateTheme(DB, id, version) {
+  const row = await packageRow(DB, "theme", id, version);
+  if (!row) throw new Fail("store.not_found", `theme ${id}@${version} is not installed`);
+  const r = packageRef("theme", row.id, row.version, row.hash);
+  if (!r) throw storage("package", `bad row ${id}@${version}`);
+  await d1("activate_theme", () =>
+    DB.batch(ACTIVATE.map((sql, i) => DB.prepare(sql).bind(...(i === 0 ? [row.id, row.version, r.value] : [row.id, row.version])))),
+  );
+  return r.value;
+}
+
 async function activate({ json: j }, { DB, MEDIA }) {
   const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
   const isDefault = j?.default === true;
@@ -385,14 +411,7 @@ async function activate({ json: j }, { DB, MEDIA }) {
     await d1("activate_theme", () => DB.batch(DEACTIVATE.map((sql) => DB.prepare(sql))));
     subject = "default";
   } else if (!isDefault && id !== undefined && version !== undefined) {
-    const row = await packageRow(DB, "theme", id, version);
-    if (!row) throw new Fail("store.not_found", `theme ${id}@${version} is not installed`);
-    const r = packageRef("theme", row.id, row.version, row.hash);
-    if (!r) throw storage("package", `bad row ${id}@${version}`);
-    await d1("activate_theme", () =>
-      DB.batch(ACTIVATE.map((sql, i) => DB.prepare(sql).bind(...(i === 0 ? [row.id, row.version, r.value] : [row.id, row.version])))),
-    );
-    subject = r.value;
+    subject = await activateTheme(DB, id, version);
   } else {
     throw invalid("id", "send id and version of an installed theme, or default: true alone");
   }
@@ -423,15 +442,40 @@ async function pluginActivate({ json: j }, { DB, MEDIA }) {
     await d1("activate_plugin", () => DB.batch(PLUGIN_OFF.map((sql) => bind(sql, [id]))));
     return { body: await listJson(DB, MEDIA), logs: logged("deactivate", id, "plugin") };
   }
+  const subject = await activatePlugin(DB, id, version);
+  return { body: await listJson(DB, MEDIA), logs: logged("activate", subject, "plugin") };
+}
+
+/** Installed plugin `id`@`version` becomes active, its active version `previous`; answers its reference. */
+async function activatePlugin(DB, id, version) {
   const row = await packageRow(DB, "plugin", id, version);
   if (!row) throw new Fail("store.not_found", `plugin ${id}@${version} is not installed`);
   const r = packageRef("plugin", row.id, row.version, row.hash);
   if (!r) throw storage("package", `bad row ${id}@${version}`);
+  const bind = (sql) => (sql === PLUGIN_SET ? DB.prepare(sql) : DB.prepare(sql).bind(id, version));
   // Run even when the row is active already: the last statement then only mends a site value
   // a restore left behind.
-  await d1("activate_plugin", () => DB.batch(PLUGIN_ACTIVATE.map((sql) => bind(sql, [id, version]))));
+  await d1("activate_plugin", () => DB.batch(PLUGIN_ACTIVATE.map(bind)));
   if ((await packageRow(DB, "plugin", id, version))?.status !== "active") throw await pluginRefusal(DB, id, version);
-  return { body: await listJson(DB, MEDIA), logs: logged("activate", r.value, "plugin") };
+  return r.value;
+}
+
+/**
+ * The last step of an update (package_update.rs, after zip_post installed `version`): it becomes
+ * active when `from` still is, so `from` becomes `previous` and a rollback is one click; when
+ * `from` is not active (the owner switched away meanwhile) it stays installed. A repeated or
+ * concurrent call activates nothing twice.
+ */
+async function updateFinish({ json: j }, { DB, MEDIA }) {
+  const kind = kindIn(j?.kind);
+  const [id, version, from] = [j?.id, j?.version, j?.from];
+  if (![id, version, from].every((v) => typeof v === "string")) throw new Fail("internal", "packages: update_finish needs id, version and from");
+  const row = await packageRow(DB, kind, id, version);
+  const r = row && packageRef(kind, row.id, row.version, row.hash);
+  if (!r) throw storage("package", `${kind} ${id}@${version} missing after its install`);
+  const wasActive = (await packageRow(DB, kind, id, from))?.status === "active";
+  if (wasActive) await (kind === "theme" ? activateTheme(DB, id, version) : activatePlugin(DB, id, version));
+  return { body: await listJson(DB, MEDIA), logs: logged("update", r.value, kind) };
 }
 
 // --- Remove -------------------------------------------------------------------------------
@@ -625,6 +669,8 @@ const ROUTES = {
   activate,
   plugin_activate: pluginActivate,
   remove,
+  update_plan: updatePlan,
+  update_finish: updateFinish,
 };
 
 /**

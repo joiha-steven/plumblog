@@ -12,6 +12,11 @@
  * `plugins-empty` (no uploaded plugins).
  * DELETE `/packages/{themes|plugins}/<author>/<name>/<version>` removes an installed version, as the server does: 404 when unknown, 409
  * `package.in_use` for one in use or previous, and answers the list.
+ * With `active`, ink/paper 1.2.0 has an update to 1.3.0 (a changelog with line breaks and markup that must stay text), and
+ * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
+ * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
+ * `hash` / `size` (`package.invalid` with that reason), `download` (`package.download_failed`), `hosts` (a plugin only:
+ * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them).
  * `?role=writer`: 403 on every route.
  */
 
@@ -27,6 +32,7 @@ interface Row {
   signed: boolean;
   stopped?: boolean;
   hosts?: string[];
+  update?: { version: string; size: number; changelog: string };
 }
 
 const DAY = 86_400_000;
@@ -41,6 +47,14 @@ const row = (id: string, version: string, status: Row["status"], ago: number, si
   ...(hosts ? { hosts } : {}),
 });
 const LONG = ["telemetry-collector.eu-west-1.long-example-host.com", "assets.cdn.very-long-subdomain-name.example.org", "api.example.com", "fonts.example.net", "images.example-media-platform.io", "reports.internal-analytics.example.co.uk", "static.example.com", "hooks.example.dev"];
+const UPDATE = {
+  version: "1.3.0",
+  size: 1_843_200,
+  changelog: "New: a dark mode that follows the reader's system setting.\nFixed: long titles no longer overflow on phones.\n\n<script>alert('this stays text')</script>",
+};
+const PLUGIN_UPDATE = { version: "1.2.0", size: 48_000, changelog: "New: swipe between photos on phones." };
+// Sorted, as the server sends them.
+const ADDED_HOSTS = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
 const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
 export function packagesMock(params: URLSearchParams) {
@@ -49,13 +63,13 @@ export function packagesMock(params: URLSearchParams) {
     flag === "empty"
       ? []
       : flag === "active"
-        ? [row("ink/paper", "1.2.0", "active", 1), row("ink/paper", "1.1.0", "previous", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)]
+        ? [{ ...row("ink/paper", "1.2.0", "active", 1), update: UPDATE }, row("ink/paper", "1.1.0", "previous", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)]
         : [row("ink/paper", "1.2.0", "previous", 1, flag !== "unsigned"), row("ink/paper", "1.1.0", "installed", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)];
   const plugins: Row[] =
     flag === "plugins-empty"
       ? []
       : [
-          plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]),
+          { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), ...(flag === "active" ? { update: PLUGIN_UPDATE } : {}) },
           plugin("acme/lightbox", "1.0.0", "previous", 12, true, []),
           plugin("studio/analytics-and-very-long-plugin-identifier-for-wrapping", "2.0.0-beta.1", "installed", 20, false, LONG),
           plugin("acme/seo", "0.4.0", "installed", 30),
@@ -73,6 +87,7 @@ export function packagesMock(params: URLSearchParams) {
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);
     if (method === "PUT" && path === "/api/v1/packages/plugins/active") return activatePlugin<T>(body as JsonBody | undefined);
+    if (method === "POST" && path === "/api/v1/packages/update") return update<T>(body as JsonBody | undefined);
     if (method === "DELETE") return remove<T>(path);
     return undefined;
   };
@@ -86,6 +101,25 @@ export function packagesMock(params: URLSearchParams) {
     if (at.status !== "installed") return fail("package.in_use", 409);
     rows = rows.filter((r) => r !== at);
     return list<T>();
+  }
+
+  /** As the server: the offer installed and used, the old version previous; or the refusal `?update=` names. */
+  function update<T>(body: JsonBody | undefined): Result<T> {
+    const from = rows.find((r) => r.kind === body?.["kind"] && r.id === body?.["id"] && r.update);
+    const refuse = params.get("update");
+    if (!from?.update || refuse === "none") return fail("package.no_update", 409);
+    if (refuse === "unsigned" && body?.["accept_unsigned"] !== true) return fail("package.update_unsigned", 409);
+    if (refuse === "key") return fail("package.key_changed", 409);
+    if (refuse === "hash" || refuse === "size") return fail("package.invalid", 400, { reason: refuse });
+    if (refuse === "download") return fail("package.download_failed", 502, { reason: "status_404" });
+    const added = from.kind === "plugin" && refuse === "hosts" ? ADDED_HOSTS : [];
+    const accepted = body?.["accept_hosts"];
+    const same = Array.isArray(accepted) && accepted.length === added.length && added.every((host, i) => accepted[i] === host);
+    if (added.length && !same) return fail("package.hosts_added", 409, { hosts: added });
+    const { update: offer, ...old } = from;
+    const hosts = from.kind === "plugin" ? [...(from.hosts ?? []), ...added] : undefined;
+    rows = [...rows.map((r) => (r === from ? old : r)), row(from.id, offer.version, "installed", 0, from.signed, from.kind, hosts)];
+    return from.kind === "theme" ? activate<T>({ id: from.id, version: offer.version }) : activatePlugin<T>({ id: from.id, version: offer.version });
   }
 
   function upload<T>(file: Blob): Result<T> {

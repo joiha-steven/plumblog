@@ -500,6 +500,12 @@ const OPTION_DECLARATION: &[Prop] = &[
     nullable("group", Ty::Str),
     nullable("icon", Ty::Str),
     nullable("token", Ty::Str),
+    Prop {
+        name: "was",
+        ty: Ty::Str,
+        list: true,
+        null: true,
+    },
     nullable("min", Ty::Num),
     nullable("max", Ty::Num),
     nullable("step", Ty::Num),
@@ -973,6 +979,7 @@ pub const SHAPES: &[Shape] = &[
     update::LATEST,
     update::TOKEN,
     packages::PACKAGE,
+    packages::UPDATE,
     packages::LIST,
 ];
 

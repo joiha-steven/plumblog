@@ -296,6 +296,7 @@ pub async fn options(ctx: &Ctx, p: &Principal, owner: OptionOwner, input: &Input
     };
     let n = read_name(ctx, owner, input).await?;
     let rows = ctx.store.options(owner, &n).await?;
+    let rows = super::option_carry::with_carried(ctx, owner, &n, rows).await;
     Ok(Reply::json(200, values_json(ctx, "options", &rows)))
 }
 

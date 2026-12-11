@@ -2,7 +2,9 @@
 //! `ROUTES` by `crate::api`. No MCP tools (`tool_name`): raw bodies, and installing code is
 //! the owner's call through the CLI or the admin, not an AI tool's.
 
-use super::{Body, Field, Method, PLUGINS, Route, RouteId, THEMES, Type, opt, path_name, route};
+use super::{
+    Body, Field, Method, PLUGINS, Route, RouteId, THEMES, Type, opt, path_name, req, route,
+};
 
 /// Installed packages (docs/ARCHITECTURE.md, Theme and plugin packages), every status.
 pub(super) const PACKAGE_LIST_ROUTE: Route = route(
@@ -65,6 +67,34 @@ pub(super) const PACKAGE_ZIP_INSTALL_ROUTE: Route = Route {
         &[],
         201,
         "package",
+    )
+};
+
+/// `{kind, id, accept_unsigned?}`: installs the update the daily check found for that package
+/// (`update` in the list) and activates it when the checked version was active; that version
+/// becomes `previous` (activate it again to roll back). Only the address the check accepted is
+/// fetched; the zip must match the offer's sha256 and size, keep the id, and be signed by the
+/// pinned key when there is one (409 `package.key_changed`). 409 `package.no_update` when there
+/// is no update for the version now in place; 409 `package.update_unsigned` for a package with
+/// no pinned key until `accept_unsigned: true` is sent. A plugin also needs `plugin.manage`, and
+/// a plugin update that declares outside hosts the replaced version did not is 409
+/// `package.hosts_added` (`extra.hosts`, sorted) until `accept_hosts` names exactly those.
+/// Session only: an owner's call in the admin.
+pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
+    session_only: true,
+    ..route(
+        RouteId::PackageUpdateInstall,
+        Method::Post,
+        "/api/v1/packages/update",
+        THEMES,
+        &[
+            req("kind", Type::Str),
+            req("id", Type::Str),
+            opt("accept_unsigned", Type::Bool),
+            opt("accept_hosts", Type::Json),
+        ],
+        200,
+        "package_list",
     )
 };
 
