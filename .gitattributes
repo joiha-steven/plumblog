@@ -2,3 +2,10 @@
 # with core.autocrlf would turn them into CRLF and fail the release workflow's Windows CLI tests.
 tools/worker-test/fixtures/*.json text eol=lf
 release/deploy-branch/** text eol=lf
+# Folders the CLI embeds at build time (themes, plugins, locales, guides, migrations): CRLF would
+# add bytes the size checks count and change what the tests compare.
+themes/** text=auto eol=lf
+plugins/** text=auto eol=lf
+locales/** text eol=lf
+guides/** text eol=lf
+migrations/** text eol=lf
