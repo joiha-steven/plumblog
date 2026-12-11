@@ -21,12 +21,14 @@ const PROGRESS_PROPS: &[Prop] = &[
     p("checked", Ty::Int),
     p("started_at", Ty::Int),
 ];
-/// The last good copy: when it finished (seconds), its run id, total bytes and parts.
+/// The last good copy: when it finished (seconds), its run id, total bytes and parts, and whether
+/// it was encrypted for the owner's key (docs/decisions/2026-12-11-encrypted-backups.md).
 const OK_PROPS: &[Prop] = &[
     p("at", Ty::Int),
     p("run", Ty::Str),
     p("bytes", Ty::Int),
     p("parts", Ty::Int),
+    p("encrypted", Ty::Bool),
 ];
 /// The last abandoned copy (seconds) and why: `backup.failed`, `backup.schema_changed`,
 /// `backup.verify_failed` or `backup.row_too_large`; any other stored reason reads `backup.failed`.

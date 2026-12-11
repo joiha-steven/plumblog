@@ -39,6 +39,7 @@ interface Row {
   stopped?: boolean;
   hosts?: string[];
   update?: { version: string; size: number; changelog: string };
+  auto_update?: boolean;
 }
 
 const DAY = 86_400_000;
@@ -63,6 +64,13 @@ const PLUGIN_UPDATE = { version: "1.2.0", size: 48_000, changelog: "New: swipe b
 const ADDED_HOSTS = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
 const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
+/** As the server: `body.value` is the list of `kind:id` entries; every row of those packages carries `auto_update` from then on. */
+function withAutoOn<R extends { kind: string; id: string }>(rows: R[], body?: JsonBody | Blob): R[] {
+  const value = (body as JsonBody | undefined)?.["value"];
+  const on = new Set(Array.isArray(value) ? (value as string[]) : []);
+  return rows.map(({ auto_update: _, ...r }: R & { auto_update?: boolean }) => (on.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r) as R);
+}
+
 export function packagesMock(params: URLSearchParams) {
   const flag = params.get("packages");
   let rows: Row[] =
@@ -86,9 +94,12 @@ export function packagesMock(params: URLSearchParams) {
   const list = <T>(): Result<T> => done<T>({ packages: rows });
 
   return async <T>(method: Method, path: string, body?: JsonBody | Blob): Promise<Result<T> | undefined> => {
-    if (!path.startsWith("/api/v1/packages")) return undefined;
+    const auto = method === "PUT" && path === "/api/v1/settings/package_auto_update";
+    if (!path.startsWith("/api/v1/packages") && !auto) return undefined;
     await new Promise((r) => setTimeout(r, method === "POST" && flag === "slow" ? 20_000 : 300));
     if (params.get("role") === "writer") return fail("auth.forbidden", 403);
+    if (auto && params.get("auto") === "error") return fail("internal", 500);
+    if (auto) return done<T>((rows = withAutoOn(rows, body), undefined));
     if (method === "GET" && path === "/api/v1/packages") return flag === "error" ? fail("internal", 500) : list<T>();
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);
@@ -124,8 +135,7 @@ export function packagesMock(params: URLSearchParams) {
     if (added.length && !same) return fail("package.hosts_added", 409, { hosts: added });
     const { update: offer, ...old } = from;
     if (from.kind === "theme" && refuse === "reverted") {
-      // As the server after a failed smoke render: the update stays installed (the rollback slot is as it was before it),
-      // the one it replaced is in use again, and the daily check's offer still stands.
+      // As the server after a failed smoke render: the update stays installed, the one it replaced is in use, the offer stands.
       rows = [...rows, row(from.id, offer.version, "installed", 0, from.signed)];
       return done<T>({ packages: rows, reverted: { version: from.version, from: offer.version, reason: "/hello-world: undefined value (in post.html:58)" } });
     }
@@ -153,10 +163,8 @@ export function packagesMock(params: URLSearchParams) {
     if (to === undefined) return fail("store.not_found", 404);
     if (to?.status === "active") return list<T>();
     if (to && params.get("use") === "reverted") {
-      // As the server after the version failed its smoke render: nothing moved, the answer says what stays in use.
       const back = rows.find((r) => r.kind === "theme" && r.status === "active");
-      const reverted = { id: to.id, version: to.version, back_id: back?.id ?? "", back_version: back?.version ?? "", reason: "/hello-world: undefined value (in post.html:58)" };
-      return done<T>({ packages: rows, reverted });
+      return done<T>({ packages: rows, reverted: { id: to.id, version: to.version, back_id: back?.id ?? "", back_version: back?.version ?? "", reason: "/hello-world: undefined value (in post.html:58)" } });
     }
     // As the server's batch: the previous slot frees up only when an active one moves into it.
     const moves = rows.some((r) => r.kind === "theme" && r.status === "active");

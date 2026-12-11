@@ -9,7 +9,9 @@ all-features = true
 # Every entry is a table with `reason` (scripts/deps-audit refuses a bare id or an empty reason):
 # what the advisory is, why it cannot reach a blog, and what removes the entry. So is every
 # entry of [bans] skip, skip-tree and deny, and of [licenses] exceptions.
-ignore = []
+ignore = [
+  { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek's AVX-512 backend (nightly-only, or built with target-cpu=native) can compute a wrong Edwards or Ristretto scalar multiplication. We pull it in only through x25519-dalek for `blog backup key` (crates/cli/src/seal.rs), and the advisory itself says the x-only multiplication x25519-dalek uses is unaffected; we use no Edwards, Ristretto or ed25519 code, and release builds are stable Rust. Remove this entry when x25519-dalek can take a patched curve25519-dalek (cargo update -p curve25519-dalek then picks it up)." },
+]
 # A yanked crate in the lockfile is a release its author pulled; treat it like an advisory.
 yanked = "deny"
 

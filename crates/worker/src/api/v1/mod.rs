@@ -20,7 +20,7 @@ mod media_uncleaned;
 pub(crate) mod media_upload;
 mod option_carry;
 mod package_smoke;
-mod package_update;
+pub(crate) mod package_update;
 mod package_use;
 mod packages;
 pub(crate) mod post_body;

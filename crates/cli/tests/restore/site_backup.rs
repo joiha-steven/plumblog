@@ -20,7 +20,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 const BUCKET: &str = "plumblog-media";
-const RUN: &str = "20261206T030000Z";
+pub(super) const RUN: &str = "20261206T030000Z";
 const OLDER: &str = "20261129T030000Z";
 const SAVED: &str = "backups/20261206T030000Z-plumblog.sql";
 const MAX: usize = 100_000;
@@ -29,14 +29,14 @@ const PART: usize = 40_000;
 /// The plugin's dump carries no rows of these (spec, "File format").
 const NO_ROWS: &[&str] = &["sessions", "login_failures", "generated_keys"];
 /// A link written after its post was deleted mid-dump: the cleanup removes it.
-const ORPHAN: &str =
+pub(super) const ORPHAN: &str =
     "INSERT INTO \"post_tags\"(\"post_id\",\"tag_id\",\"position\") VALUES(999,1,0);";
 
 /// Users, tags, four posts (one far over D1's statement limit, with quotes and non-ASCII) and
 /// their links, one search row, and a setting only the backup has. `excerpt_auto` is decided
 /// and `sort_key` kept,
 /// as the Worker does on save; `blog` fills them after migrations otherwise, which would differ.
-fn seed(fake: &Fake) {
+pub(super) fn seed(fake: &Fake) {
     let mut long = String::new();
     for i in 0..15_000 {
         writeln!(long, "{i} it's \u{fc}").unwrap();
@@ -185,7 +185,7 @@ fn reconcile(conn: &Connection, tables: &[String], out: &mut String) {
 }
 
 /// The whole dump as the plugin's parts concatenate to, with `orphan` among the rows.
-fn plugin_dump(conn: &Connection, orphan: &str) -> String {
+pub(super) fn plugin_dump(conn: &Connection, orphan: &str) -> String {
     let objs: Vec<(String, String, String)> = {
         let mut st = conn
             .prepare(
@@ -232,7 +232,7 @@ fn plugin_dump(conn: &Connection, orphan: &str) -> String {
     out + &counts + "-- end of plumblog dump\n"
 }
 
-fn put_object(fake: &Fake, key: &str, body: &str) {
+pub(super) fn put_object(fake: &Fake, key: &str, body: &str) {
     fake.state().objects.insert(
         format!("{BUCKET}/{key}"),
         Object {
@@ -279,7 +279,7 @@ fn manifest(run: &str, text: &str, parts: &[&str]) -> Value {
 }
 
 /// Puts the run's parts and, unless `finished` is false, its manifest into the fake R2.
-fn upload(fake: &Fake, run: &str, text: &str, finished: bool) -> Value {
+pub(super) fn upload(fake: &Fake, run: &str, text: &str, finished: bool) -> Value {
     let parts = split(text);
     for (i, p) in parts.iter().enumerate() {
         put_object(
@@ -374,7 +374,7 @@ fn post_markdown(fake: &Fake, id: i64) -> String {
 }
 
 /// Files left in `backups/` (none are temp files).
-fn saved_files(dir: &TempDir) -> Vec<String> {
+pub(super) fn saved_files(dir: &TempDir) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(dir.0.join("backups")) else {
         return Vec::new();
     };

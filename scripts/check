@@ -310,6 +310,7 @@ cli      serde_json             # Cloudflare API bodies are JSON
 cli      getrandom              # WEBHOOK_KEY, site id and setup code randomness
 cli      toml                   # site.local.toml (read and write)
 cli      ring                   # Ed25519 release signatures (already linked through rustls)
+cli      x25519-dalek           # X25519 key pair for encrypted backups (blog backup key new, restore); the cipher itself is ring
 cli      miniz_oxide            # DEFLATE for release .tar.gz/.zip (pure Rust)
 cli      md-5                   # MD5 of R2 objects: single-part ETags (`blog backup`, later restore)
 cli      rusqlite               # tests only: the fake D1 runs real SQLite

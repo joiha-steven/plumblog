@@ -17,9 +17,10 @@ const SHADOW = ["data", "idx", "content", "docsize", "config"];
 export const NO_ROWS = ["sessions", "login_failures", "media_uploads", "media_upload_parts", "generated_keys"];
 /** `(virtual table, base table)`: search rows ride with their post's page (dump.rs FTS_OF). */
 const FTS_OF = [["posts_fts", "posts"]];
-// Single rows that never travel: this job's own state, read mid-run. Restored, it would make the
-// job resume a run that already finished and write over that run's parts.
-const SKIP_ROWS = { settings: "key <> 'weekly_backup'" };
+// Single rows that never travel: this job's own state, read mid-run (restored, it would make the
+// job resume a run that already finished and write over that run's parts), and the backup key,
+// which belongs to the live site (a copy must never swap or remove it; restore.rs keeps it).
+const SKIP_ROWS = { settings: "key NOT IN ('weekly_backup', 'backup_recipient')" };
 
 const enc = new TextEncoder();
 export const bytes = (s) => enc.encode(s).length;

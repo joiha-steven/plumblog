@@ -12,7 +12,7 @@ import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
 import { updateRevert, useRevert } from "./packages-revert.mjs";
-import { addedHosts, checkHosts, checkIdentity, documentHostsIn, expectIn, hostList, readCache, readOffer, requireAccepted, updatePlan, withUpdates } from "./packages-update.mjs";
+import { addedHosts, checkHosts, checkIdentity, documentHostsIn, expectIn, hostList, readAuto, readCache, readOffer, requireAccepted, updatePlan, withAuto, withUpdates } from "./packages-update.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -175,11 +175,12 @@ async function pooled(items, limit, fn) {
  * row an update was found for adds `update` (one read of the update cache).
  */
 async function listJson(DB, MEDIA) {
-  const [rows, cache] = await Promise.all([listRows(DB), readCache(MEDIA)]);
+  const [rows, cache, auto] = await Promise.all([listRows(DB), readCache(MEDIA), readAuto(DB)]);
   const plugins = [...new Map(rows.filter((r) => r.kind === "plugin").map((r) => [r.hash, r])).values()];
   const hosts = new Map();
   await pooled(plugins, MAX_CONCURRENT_READS, async (r) => hosts.set(r.hash, await documentHosts(MEDIA, r)));
-  return { packages: withUpdates(rows.map((r) => (r.kind === "plugin" ? { ...rowJson(r), hosts: hosts.get(r.hash) } : rowJson(r))), cache) };
+  const listed = rows.map((r) => (r.kind === "plugin" ? { ...rowJson(r), hosts: hosts.get(r.hash) } : rowJson(r)));
+  return { packages: withAuto(withUpdates(listed, cache), auto) };
 }
 
 // System log lines the wasm writes (crates/syslog EventKind::ThemeChanged, PluginChanged), as

@@ -750,6 +750,7 @@ export interface BackupOk {
   run: string;
   bytes: number;
   parts: number;
+  encrypted: boolean;
 }
 export interface BackupError {
   at: number;
@@ -763,6 +764,7 @@ export interface Package {
   status: string;
   installed_at: number;
   update: PackageUpdate | null;
+  auto_update: boolean | null;
 }
 export interface PackageUpdate {
   version: string;
@@ -1437,6 +1439,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "run": "string",
     "bytes": "integer",
     "parts": "integer",
+    "encrypted": "boolean",
   },
   "backup_error": {
     "at": "integer",
@@ -1450,6 +1453,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "status": "string",
     "installed_at": "integer",
     "update": "shape:package_update|null",
+    "auto_update": "boolean|null",
   },
   "package_update": {
     "version": "string",

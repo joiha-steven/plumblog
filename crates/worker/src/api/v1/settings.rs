@@ -109,6 +109,19 @@ pub fn timezones(input: &Input) -> Result<Reply> {
     ))
 }
 
+/// The automatic package updates' list (`plumblog_model::package_auto`), refused when it is not one.
+fn package_auto_value(key: &str, value: &str) -> Result<()> {
+    if key == plumblog_model::package_auto::SETTING
+        && plumblog_model::package_auto::parse(value).is_none()
+    {
+        return Err(invalid(
+            "value",
+            "a JSON list of at most 64 entries like \"theme:<author>/<name>\" or \"plugin:<author>/<name>\"",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManageSettings)?;
     let key = input.str("key").unwrap_or_default();
@@ -123,6 +136,7 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     {
         return Err(invalid("value", "true or false"));
     }
+    package_auto_value(key, &value)?;
     crate::pages::menu::bad_value(key, &value).map_or(Ok(()), |why| Err(invalid("value", why)))?;
     if key == plumblog_model::zone::SETTING {
         // While anonymity mode is on the write itself is refused (migration 0027's trigger):
@@ -923,6 +937,7 @@ mod tests {
         for key in plumblog_store::INTERNAL_SETTING_KEYS.iter().chain(&[
             plumblog_store::SITE_ID_KEY,
             plumblog_store::LAST_BACKUP_KEY,
+            plumblog_store::BACKUP_RECIPIENT_KEY,
             plumblog_model::api::THIS_YEAR_SETTING,
         ]) {
             assert!(writable_key(key).is_err(), "{key}");

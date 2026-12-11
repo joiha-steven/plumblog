@@ -11,13 +11,20 @@
 
 pub mod media;
 mod notes;
+mod recipient;
 mod redirects;
+mod reset;
+mod sealed;
+use reset::{CREDENTIAL_RESET, import_reset_counts, reset_credentials_in};
+pub use reset::{credential_reset_statements, import_reset_sql};
+pub use sealed::KEY_ENV;
 pub mod site_backup;
+mod stopped;
 
 use crate::backup::md5_hex;
 use crate::bundle::Bundle;
 use crate::cloudflare::client::base_override_ok;
-use crate::cloudflare::{ApiError, Call, Client, Endpoint};
+use crate::cloudflare::{Call, Client, Endpoint};
 use crate::d1::{self, Database};
 use crate::deploy::{
     self, Clock, Lock, Site, at_ms, log_events, plain_agent, request_id, start, str_at, utc,
@@ -27,17 +34,13 @@ use crate::setup::{self, Context, Failure, Run, printable};
 use crate::state::{RollbackRecord, SiteState, push_capped};
 use crate::text::Code;
 use plumblog_i18n::{Key, key};
-use plumblog_model::api::ICON_PNG_SETTINGS;
-use plumblog_store::{
-    DEVICE_KEY_KEY, OWNER_RESET_KEYS, SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY,
-    WEEKLY_BACKUP_KEY,
-};
+use plumblog_store::SITE_ID_KEY;
 use plumblog_syslog::{Event, EventKind};
 use serde_json::{Value, json};
-use std::fmt::Write as _;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
+use stopped::{Stopped, api, import_failed, stopped, uncertain, upload_failed, upload_mismatch};
 
 /// How long the import may take before `blog` stops watching it (wrangler polls forever).
 const IMPORT_BUDGET: Duration = Duration::from_mins(30);
@@ -46,8 +49,8 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_mins(30);
 /// The kind of the `rollbacks` record a restore writes.
 const KIND: &str = "file";
 
-/// What the owner asked for.
-#[derive(Clone, Debug, Default)]
+/// What the owner asked for. `Debug` by hand (restore/sealed.rs): it never prints `key_text`.
+#[derive(Clone, Default)]
 pub struct Options {
     /// The `.sql` file, relative to the site folder or absolute.
     pub file: PathBuf,
@@ -61,6 +64,9 @@ pub struct Options {
     pub allow_other_site: bool,
     /// `--from-site-backup`: the weekly backup plugin's run (`""`: the newest), downloaded first.
     pub from_site_backup: Option<String>,
+    /// `--key-file`, else `key_text` (`PLUMBLOG_BACKUP_KEY`): opens an encrypted backup.
+    pub key_file: Option<PathBuf>,
+    pub key_text: Option<String>,
 }
 
 // --- Reading the dump ---
@@ -457,200 +463,6 @@ pub const SELF_PRUNING: &[&str] = &[
 /// --reset-credentials --yes`, [`reset_credentials`]).
 pub const RESET_COMMAND: &str = "blog restore --reset-credentials --yes";
 
-/// What a restore makes unusable, per table: the backup holds every credential as it was
-/// then, so one revoked or ended since (a token, a session, an invite, a code) would work
-/// again. Tokens are revoked, not deleted, so the owner still sees them. Passwords, passkeys
-/// and users stay: changing them would lock the owner out. A backup holds no `login_failures`
-/// (the dump leaves the limiter out), so a restore starts it empty; one an old backup holds stays.
-const CREDENTIAL_RESET: &[(&str, &str)] = &[
-    ("sessions", "DELETE FROM sessions"),
-    (
-        "api_tokens",
-        "UPDATE api_tokens SET revoked_at = ? WHERE revoked_at IS NULL",
-    ),
-    ("invites", "DELETE FROM invites WHERE used_at IS NULL"),
-    // WebAuthn challenges: short-lived, but one taken since the backup would be usable again.
-    ("auth_challenges", "DELETE FROM auth_challenges"),
-    // The owner reset and setup codes, and the PNG icon hashes ([`reset_settings`]).
-    ("settings", ""),
-];
-
-/// Settings rows a restore removes: the one-time codes (every owner reset key and the setup
-/// code, which only works while no user exists; `blog setup` makes a new one), the device key
-/// (a known-device cookie an attacker holds would stay valid; the next sign-in makes a new key,
-/// as `blog admin reset` does), and the hashes
-/// of the admin-drawn PNG icons. A backup holds those rows but not the PNG objects (it copies
-/// what the `media` table lists), so a restored hash would link every page to icons that
-/// answer 404; without it the site serves its SVG icons until Settings draws the PNGs again.
-/// Also the weekly backup job's state, which a dump made before 0.1.3 can hold mid-run: restored,
-/// the job would resume that old run, write over its finished parts and, on a failed check,
-/// delete it (docs/decisions/2026-12-10-weekly-backup.md).
-fn reset_settings() -> Vec<&'static str> {
-    OWNER_RESET_KEYS
-        .iter()
-        .copied()
-        .chain([
-            SETUP_CODE_HASH_KEY,
-            SETUP_CODE_EXPIRES_KEY,
-            DEVICE_KEY_KEY,
-            WEEKLY_BACKUP_KEY,
-        ])
-        .chain(ICON_PNG_SETTINGS)
-        .collect()
-}
-
-/// The statements of the credential reset for the tables in `present`, in order, as
-/// `(sql, params)`; `now` is the revocation time (ms). Public so tools/worker-test replays
-/// this exact SQL (crates/cli/tests/restore writes it to a fixture).
-#[must_use]
-pub fn credential_reset_statements(present: &[&str], now: &str) -> Vec<(String, Vec<String>)> {
-    let keys = reset_settings();
-    CREDENTIAL_RESET
-        .iter()
-        .filter(|(t, _)| present.contains(t))
-        .map(|(table, sql)| match *table {
-            "api_tokens" => ((*sql).to_string(), vec![now.to_string()]),
-            "settings" => (
-                format!(
-                    "DELETE FROM settings WHERE key IN ({})",
-                    vec!["?"; keys.len()].join(", ")
-                ),
-                keys.iter().map(|k| (*k).to_string()).collect(),
-            ),
-            _ => ((*sql).to_string(), Vec::new()),
-        })
-        .collect()
-}
-
-/// Subject of the log row the import's own reset writes; its fields are the rows each delete
-/// removed, which [`check_counts`] subtracts from the dump's counts.
-const IMPORT_RESET_SUBJECT: &str = "restore: credentials reset in the import";
-
-/// The reset log row's request id for a run started at `now_ms`.
-fn import_reset_id(now_ms: i64) -> String {
-    request_id("restore-reset", now_ms).as_str().to_string()
-}
-
-/// A reset parameter as an SQL literal: the time as a number, a settings key quoted.
-fn literal(v: &str) -> String {
-    if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) {
-        v.to_string()
-    } else {
-        format!("'{}'", v.replace('\'', "''"))
-    }
-}
-
-/// The credential reset as SQL text, appended to the import file after the whole dump (every
-/// row, long rows' appended pieces included), so it commits with the import or not at all: no
-/// moment exists when the backup's sessions and tokens work. Only the tables the dump creates
-/// (`present`); step 8 repeats it for tables later migrations add. First a `system_log` row
-/// counting what each delete removes, then the statements of
-/// [`credential_reset_statements`] with their parameters inlined.
-#[must_use]
-pub fn import_reset_sql(present: &[&str], now_ms: i64) -> String {
-    let stmts: Vec<String> = credential_reset_statements(present, &now_ms.to_string())
-        .into_iter()
-        .map(|(sql, params)| {
-            let mut params = params.iter();
-            sql.split('?')
-                .enumerate()
-                .map(|(i, part)| {
-                    let p = if i == 0 {
-                        String::new()
-                    } else {
-                        params.next().map(|v| literal(v)).unwrap_or_default()
-                    };
-                    p + part
-                })
-                .collect()
-        })
-        .collect();
-    let mut out = String::from("\n-- plumblog restore: credential reset\n");
-    if present.contains(&"system_log") {
-        let mut detail = literal(IMPORT_RESET_SUBJECT);
-        for sql in &stmts {
-            let Some(rest) = sql.strip_prefix("DELETE FROM ") else {
-                continue;
-            };
-            let table = rest.split(' ').next().unwrap_or_default();
-            let _ = write!(
-                detail,
-                " || char(10) || {} || char(9) || (SELECT count(*) FROM {rest})",
-                literal(table)
-            );
-        }
-        let _ = writeln!(
-            out,
-            "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
-             VALUES ({now_ms}, {}, {}, NULL, NULL, {detail});",
-            literal(&import_reset_id(now_ms)),
-            literal(EventKind::Migration.as_str()),
-        );
-    }
-    for sql in stmts {
-        let _ = writeln!(out, "{sql};");
-    }
-    out
-}
-
-/// Rows the import's own reset removed per table, from its log row; `None` when it cannot be
-/// read (no `system_log` in the dump, or the read failed).
-fn import_reset_counts(db: &Database, now_ms: i64) -> Option<Vec<(String, u64)>> {
-    let rows = db
-        .rows(
-            // The newest: a backup taken after an earlier restore holds that one's row.
-            "SELECT detail FROM system_log WHERE request_id = ? ORDER BY id DESC LIMIT 1",
-            &[&import_reset_id(now_ms)],
-        )
-        .ok()?;
-    let detail = rows.first()?.get("detail")?.as_str()?.to_string();
-    let mut lines = detail.split('\n');
-    (lines.next()? == IMPORT_RESET_SUBJECT).then_some(())?;
-    lines
-        .map(|l| {
-            let (t, n) = l.split_once('\t')?;
-            Some((t.to_string(), n.parse().ok()?))
-        })
-        .collect()
-}
-
-/// Makes every credential from the backup unusable, in one D1 request after reading which
-/// tables exist (an old backup whose migrations failed may lack one). Every statement only
-/// removes or revokes, so running it twice changes nothing more.
-fn reset_credentials_in(db: &Database, now_ms: i64) -> Result<(), ApiError> {
-    // Constant table names, so quoting them as string literals is safe.
-    let names: Vec<String> = CREDENTIAL_RESET
-        .iter()
-        .map(|(t, _)| format!("'{t}'"))
-        .collect();
-    let present: Vec<String> = db
-        .rows(
-            &format!(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ({})",
-                names.join(", ")
-            ),
-            &[],
-        )?
-        .iter()
-        .filter_map(|r| r.get("name").and_then(Value::as_str).map(str::to_string))
-        .collect();
-    let present: Vec<&str> = present.iter().map(String::as_str).collect();
-    let stmts = credential_reset_statements(&present, &now_ms.to_string());
-    if stmts.is_empty() {
-        return Ok(());
-    }
-    let params: Vec<Vec<&str>> = stmts
-        .iter()
-        .map(|(_, v)| v.iter().map(String::as_str).collect())
-        .collect();
-    let batch: Vec<(&str, &[&str])> = stmts
-        .iter()
-        .zip(&params)
-        .map(|((sql, _), v)| (sql.as_str(), v.as_slice()))
-        .collect();
-    db.batch(&batch).map(drop)
-}
-
 /// What the owner must do after the reset; `date` is the backup's.
 fn after_reset(run: &mut Run, db: &Database, date: &str) {
     run.line(key!("cli.restore.credentials_reset"), &[]);
@@ -829,16 +641,6 @@ fn upload(url: &str, body: &[u8], local: bool) -> Result<Option<String>, UploadF
         .map(|v| v.trim().trim_matches('"').to_string()))
 }
 
-/// How an import step ended badly; `outcome` goes to the record.
-struct Stopped {
-    outcome: &'static str,
-    failure: Failure,
-}
-
-fn stopped(outcome: &'static str, failure: Failure) -> Stopped {
-    Stopped { outcome, failure }
-}
-
 /// Upload and import `sql`; returns the final reply. Each failure says whether the database
 /// may have changed.
 fn import_call(site: &Site, body: Value) -> Call {
@@ -847,20 +649,7 @@ fn import_call(site: &Site, body: Value) -> Call {
         .json(body)
 }
 
-/// The import may have run: the owner checks the site and has the undo command.
-fn uncertain(run: &Run, undo: &str, detail: String) -> Stopped {
-    stopped(
-        "import_uncertain",
-        fail(
-            run,
-            Code::RestoreImportUncertain,
-            key!("cli.error.restore_import_uncertain"),
-            &[("detail", detail), ("undo", undo.to_string())],
-        ),
-    )
-}
-
-fn import(
+pub(crate) fn import(
     run: &mut Run,
     site: &Site,
     clock: &dyn Clock,
@@ -879,7 +668,7 @@ fn import(
         Err(e) if e.code() == Code::NetworkWriteUncertain => {
             return Err(uncertain(run, undo, e.message(run.cx.text)));
         }
-        Err(e) => return Err(stopped("failed", run.api(&e))),
+        Err(e) => return Err(api("failed", run, &e)),
     };
     let mut hide = String::new();
     let reply = if let Some(url) = str_at(&init, "upload_url") {
@@ -891,32 +680,14 @@ fn import(
         );
         let got = upload(url, sql, run.client.is_local()).map_err(|failure| {
             let reason = failure.render(run);
-            stopped(
-                "upload_failed",
-                fail(
-                    run,
-                    Code::RestoreUploadFailed,
-                    key!("cli.error.restore_upload_failed"),
-                    &[("reason", reason)],
-                ),
-            )
+            upload_failed(run, reason)
         })?;
         if !got
             .as_deref()
             .is_some_and(|g| g.eq_ignore_ascii_case(&etag))
         {
-            return Err(stopped(
-                "upload_failed",
-                fail(
-                    run,
-                    Code::RestoreUploadMismatch,
-                    key!("cli.error.restore_upload_mismatch"),
-                    &[
-                        ("got", printable(got.as_deref().unwrap_or("-"))),
-                        ("want", etag.clone()),
-                    ],
-                ),
-            ));
+            let shown = printable(got.as_deref().unwrap_or("-"));
+            return Err(upload_mismatch(run, &shown, &etag));
         }
         run.line(key!("cli.restore.importing"), &[]);
         // From here the import may be running: every failure is "may have been applied".
@@ -948,15 +719,7 @@ fn poll(
         if reply.get("success").and_then(Value::as_bool) == Some(false)
             || str_at(&reply, "status") == Some("error")
         {
-            return Err(stopped(
-                "import_failed",
-                fail(
-                    run,
-                    Code::RestoreImportFailed,
-                    key!("cli.error.restore_import_failed"),
-                    &[("detail", words()), ("undo", undo.to_string())],
-                ),
-            ));
+            return Err(import_failed(run, undo, words()));
         }
         if str_at(&reply, "status") == Some("complete") {
             return Ok(reply);
@@ -1034,18 +797,14 @@ fn check_counts(
             }
         }
         if !wrong.is_empty() {
-            return Err(stopped(
-                "count_mismatch",
-                fail(
-                    run,
-                    Code::RestoreCountMismatch,
-                    key!("cli.error.restore_count_mismatch"),
-                    &[
-                        ("tables", printable(&wrong.join(", "))),
-                        ("undo", undo.to_string()),
-                    ],
-                ),
-            ));
+            let tables = printable(&wrong.join(", "));
+            let failure = fail(
+                run,
+                Code::RestoreCountMismatch,
+                key!("cli.error.restore_count_mismatch"),
+                &[("tables", tables.clone()), ("undo", undo.to_string())],
+            );
+            return Err(stopped("count_mismatch", failure, tables));
         }
     }
     if !pruned.is_empty() {
@@ -1095,10 +854,13 @@ fn after_import(
             ),
         ],
     );
-    let as_failed = |f: Failure| stopped("migration_failed", f);
+    let as_failed = |f: Failure| {
+        let detail = f.message.clone();
+        stopped("migration_failed", f, detail)
+    };
     // The file replaced a half-migrated database too, so a recorded failure no longer
     // describes it.
-    let names = migrations::recorded(db).map_err(|e| as_failed(run.api(&e)))?;
+    let names = migrations::recorded(db).map_err(|e| api("migration_failed", run, &e))?;
     let failed = run.state.migrations.failed.clone();
     run.update(|s| {
         s.migrations.failed = None;
@@ -1109,7 +871,7 @@ fn after_import(
         run.line(key!("cli.rollback.failed_cleared"), &[("name", f.name)]);
     }
     setup::apply_migrations_undoing_to(run, db, false, Some(mark)).map_err(as_failed)?;
-    d1::bump_content_version_above(db, floor).map_err(|e| stopped("restored", run.api(&e)))
+    d1::bump_content_version_above(db, floor).map_err(|e| api("restored", run, &e))
 }
 
 /// Step 2, read only: the database is ours, the backup is this site's (or `--allow-other-site`)
@@ -1204,14 +966,11 @@ fn plan(
 
 /// Step 1: the file, read and checked locally.
 fn read_file(cx: &Context, opts: &Options, shown: &str) -> Result<(Vec<u8>, Dump), Failure> {
-    let bytes = std::fs::read(cx.dir.join(&opts.file)).map_err(|e| {
-        Failure::new(
-            Code::RestoreUnreadable,
-            cx.text,
-            key!("cli.error.restore_unreadable"),
-            &[("path", shown.to_string()), ("reason", e.to_string())],
-        )
-    })?;
+    checked(cx, shown, sealed::read(cx, opts, shown)?)
+}
+
+/// A dump's bytes, read or decrypted, checked as a backup.
+fn checked(cx: &Context, shown: &str, bytes: Vec<u8>) -> Result<(Vec<u8>, Dump), Failure> {
     let not_backup = |r: Reason| {
         Failure::new(
             Code::RestoreNotABackup,
@@ -1241,17 +1000,19 @@ fn replace(
     (mark, undo, date): (&str, &str, &str),
 ) -> Result<(), Stopped> {
     let (drops, sequences) =
-        crate::restore_drop::drop_sql(db).map_err(|e| stopped("failed", run.api(&e)))?;
+        crate::restore_drop::drop_sql(db).map_err(|e| api("failed", run, &e))?;
     // Read again just before the import: the site kept running since step 2.
-    let now = d1::content_version(db).map_err(|e| stopped("failed", run.api(&e)))?;
+    let now = d1::content_version(db).map_err(|e| api("failed", run, &e))?;
     let floor = version_before
         .max(now)
         .unwrap_or(0)
         .saturating_add(VERSION_MARGIN);
     let present: Vec<&str> = dump.counts.iter().map(|(t, _)| t.as_str()).collect();
-    let mut sql = crate::generated_keys::restore_sql(db, drops, bytes)
-        .map_err(|e| stopped("failed", run.api(&e)))?;
+    let mut sql =
+        crate::generated_keys::restore_sql(db, drops, bytes).map_err(|e| api("failed", run, &e))?;
     sql.extend_from_slice(import_reset_sql(&present, run.cx.now_ms).as_bytes());
+    let keep = recipient::keep_sql(db).map_err(|e| api("failed", run, &e))?;
+    sql.extend_from_slice(keep.as_bytes());
     let reply = match import(run, site, clock, &sql, undo) {
         Ok(r) => r,
         // The import may have run: reset anyway, which is safe if it did not (everyone
@@ -1303,19 +1064,20 @@ fn final_reset(run: &mut Run, db: &Database, date: &str, undo: &str) -> Result<(
             after_reset(run, db, date);
             Ok(())
         }
-        Err(e) => Err(stopped(
-            "credentials_not_reset",
-            fail(
+        Err(e) => {
+            let detail = printable(&e.message(run.cx.text));
+            let failure = fail(
                 run,
                 Code::RestoreCredentialsNotReset,
                 key!("cli.error.restore_credentials_not_reset"),
                 &[
-                    ("detail", printable(&e.message(run.cx.text))),
+                    ("detail", detail.clone()),
                     ("command", RESET_COMMAND.to_string()),
                     ("undo", undo.to_string()),
                 ],
-            ),
-        )),
+            );
+            Err(stopped("credentials_not_reset", failure, detail))
+        }
     }
 }
 

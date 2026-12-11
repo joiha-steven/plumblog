@@ -23,12 +23,14 @@ export const r2 = (w, fn, fallback) => {
 export const pageKeys = (w) => r2(w, (db) => db.prepare("SELECT key FROM _mf_objects WHERE key LIKE 'pages/%' ORDER BY key").all().map((r) => r.key), []);
 export const r2Row = (w, key) => r2(w, (db) => db.prepare("SELECT * FROM _mf_objects WHERE key = ?").get(key), undefined);
 /** The object's bytes, from the bucket's blob directory (the one dir next to miniflare's own). */
-export function r2Body(w, row) {
+export function r2Bytes(w, row) {
   const root = join(w.state, "v3", "r2");
   const [bucket, ...more] = readdirSync(root).filter((d) => !d.startsWith("miniflare-"));
   assert.equal(more.length, 0, `one bucket dir under ${root}`);
-  return readFileSync(join(root, bucket, "blobs", row.blob_id), "utf8");
+  return readFileSync(join(root, bucket, "blobs", row.blob_id));
 }
+/** The object's body as UTF-8 text. */
+export const r2Body = (w, row) => r2Bytes(w, row).toString("utf8");
 export const renameR2 = (w, from, to) => r2(w, (db) => db.prepare("UPDATE _mf_objects SET key = ? WHERE key = ?").run(to, from));
 
 /** Runs `fn(db)` on this Worker's Cache API database. */
