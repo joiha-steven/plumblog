@@ -4,6 +4,7 @@
 // local D1; comments are seeded with SQL and approved with an UPDATE (the trigger is the same for
 // every approval route), the cron is fired at a fixed non-daily time.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
 
@@ -173,6 +174,21 @@ describe("comment events", () => {
     assert.deepEqual(outbox(), [], "no second row for the same comment");
     await fire();
     assert.equal(events("comment.approved").length, before, "no second event");
+  });
+
+  test("a comment approved before migration 0049 is not announced again on trash and approve (the file's backfill)", async () => {
+    await settle();
+    seq++;
+    w.exec(`INSERT INTO comments (post_id, author_name, body, body_html, status, created_at) VALUES (${post.id}, 'Old', 'stored approved long ago', '<p>x</p>', 'approved', ${Date.now() + seq})`);
+    const id = w.query("SELECT max(id) id FROM comments")[0].id;
+    await fire();
+    // The state before the migration: nothing remembered. Then the migration's own text runs again.
+    w.exec("DELETE FROM comment_events_seen");
+    w.exec(readFileSync(new URL("../../migrations/0049_comment_events_once.sql", import.meta.url), "utf8"));
+    assert.deepEqual(w.query(`SELECT comment_id FROM comment_events_seen WHERE comment_id = ${id}`).map((r) => r.comment_id), [id], "backfilled");
+    setStatus("trashed", id);
+    approve(id);
+    assert.deepEqual(outbox(), [], "no extra event");
   });
 
   test("a burst of 25 approvals is queued ten per run, each once, within the budget", async () => {

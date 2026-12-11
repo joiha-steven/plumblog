@@ -2,12 +2,15 @@
 -- `edit_locked`, which a comment stored already approved (a trusted browser, the owner) never gets
 -- on purpose (its author may still edit it), so approved -> trashed -> approved again queued a
 -- second `comment.approved`. `comment_events_seen` remembers the comment itself, written in the
--- same statement as the outbox row; the triggers skip a comment that is in it. Nothing is
--- backfilled: comments approved before this file keep the old `edit_locked` guard.
+-- same statement as the outbox row; the triggers skip a comment that is in it. Every comment
+-- approved before this file goes in it too (one insert-select; idempotent), so a trusted
+-- browser's older comment is not announced once more when it is trashed and approved again.
 -- Additive: a new table; the two triggers are dropped and made again under the same names.
 CREATE TABLE IF NOT EXISTS comment_events_seen (
   comment_id INTEGER PRIMARY KEY REFERENCES comments(id) ON DELETE CASCADE
 );
+
+INSERT OR IGNORE INTO comment_events_seen (comment_id) SELECT id FROM comments WHERE status = 'approved';
 
 DROP TRIGGER IF EXISTS comment_events_insert;
 CREATE TRIGGER comment_events_insert AFTER INSERT ON comments

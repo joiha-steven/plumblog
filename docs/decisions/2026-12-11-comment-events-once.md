@@ -6,7 +6,7 @@ Context: `comment_events_update` relied on `edit_locked` ("set by the first appr
 
 - **Remember the comment, not a flag.** New table `comment_events_seen` (one row per comment, deleted with it), written in the same statement as the outbox row; both triggers skip a comment that is in it.
 - **Not `edit_locked` at insert.** Setting it for every approved insert would take the editing window away from trusted browsers, a feature, to fix an unrelated announcement.
-- **No backfill.** Comments approved before this migration keep the old guard (`OLD.edit_locked = 0` still stays in the update trigger), so the migration writes no existing row. A trusted browser's older comment can still be announced one extra time if a moderator trashes and restores it; a backfill over every approved comment was not worth that rare case.
-- **Additive.** A new table; the two triggers are dropped and made again under the same names, so the previous release's Worker, which only writes comments, sees triggers of the same shape.
+- **Backfill, once.** The migration writes every comment approved before it into `comment_events_seen` (one idempotent insert-select), so a trusted browser's older comment is not announced one extra time on trash and approve. The cost is one write per approved comment (D1 counts rows written: 30,000 comments are 30,000 writes against the free plan's 100,000 a day, once); the update trigger still keeps its `OLD.edit_locked = 0` guard.
+- **Additive.** A new table and a backfill into it; the two triggers are dropped and made again under the same names, so the previous release's Worker, which only writes comments, sees triggers of the same shape.
 
 Consequences: migration 0049; hidden in `version_rules`; test `a comment stored already approved (a trusted browser) is announced once: trash and approve again adds nothing`.

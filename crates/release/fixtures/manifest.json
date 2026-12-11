@@ -4355,8 +4355,8 @@
     },
     {
       "expect": {
-        "count": 5,
-        "sha256": "db9cfac2720f5290e726859a5d2cb8f660836e384613673d5ef31e51670d8810"
+        "count": 6,
+        "sha256": "87b33da6c369d04bbd9ef62730338b0375347e93a4d4c5c5d09fe2b1c965889e"
       },
       "input": {
         "migration": "0049_comment_events_once.sql"
