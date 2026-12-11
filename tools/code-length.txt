@@ -5,35 +5,33 @@
 
 # Files
 1280 crates/cli/src/dump.rs
-1381 crates/cli/src/main.rs
+1253 crates/cli/src/main.rs
 # why: #450 restore refuses chained folder redirects before writing: the module and its call (+2; the check itself is in restore/redirects.rs).
-1553 crates/cli/src/restore.rs
-1876 crates/model/src/api.rs
-1058 crates/model/src/shape.rs
-1040 crates/worker/src/api/v1/settings.rs
+1533 crates/cli/src/restore.rs
+1830 crates/model/src/api.rs
+1020 crates/model/src/shape.rs
+845 crates/worker/src/api/v1/settings.rs
 # why: #450 adds the folder lookup, a ReaderSource method of Db that can only live in this impl (+10).
-1070 web/admin/src/api/mock.ts
-1065 web/admin/src/settings.ts
+1067 web/admin/src/api/mock.ts
 
 # Functions
 153 themes/spring/assets/highlight.js arrow
-258 themes/spring/assets/spring.js arrow
-491 web/admin/src/api/mock.ts mockApi
+183 themes/spring/assets/spring.js arrow
+485 web/admin/src/api/mock.ts mockApi
 218 web/admin/src/auth/screens.ts mountAuth
-251 web/admin/src/auth/tokens.ts mountTokens
-243 web/admin/src/comments/screen.ts mountComments
+247 web/admin/src/auth/tokens.ts mountTokens
+240 web/admin/src/comments/screen.ts mountComments
 655 web/admin/src/editor/index.ts mountEditor
 153 web/admin/src/editor/publish.ts draw
 331 web/admin/src/editor/sync.ts startSync
 157 web/admin/src/lists.ts postsList
 404 web/admin/src/media/index.ts mountMedia
-341 web/admin/src/media/upload.ts mountUpload
-232 web/admin/src/options/form.ts buildForm
-161 web/admin/src/options/menu.ts mountMenu
+336 web/admin/src/media/upload.ts mountUpload
+222 web/admin/src/options/form.ts buildForm
+160 web/admin/src/options/menu.ts mountMenu
 179 web/admin/src/redirects/index.ts mountRedirects
-651 web/admin/src/settings.ts generalForm
 260 web/admin/src/tags/pick.ts mountTagPicker
 232 web/admin/src/taxonomy/index.ts mountTaxonomy
 248 web/admin/src/tray.ts mountTray
-394 web/admin/src/users.ts mountUsers
+365 web/admin/src/users.ts mountUsers
 422 web/admin/src/webhooks/index.ts mountWebhooks
