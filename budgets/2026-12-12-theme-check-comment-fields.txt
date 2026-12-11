@@ -1,2 +1,2 @@
-# why: the guide sentence on the new comments-field rule; size measured by CI (run 48868090621, merged with main).
-guides-js 24
+# why: the guide sentence on the new comments-field rule; size measured by CI (run 48877467167, merged with main 5fe9fdab+#831+#832).
+guides-js 44
