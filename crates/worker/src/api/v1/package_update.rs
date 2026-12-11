@@ -403,6 +403,7 @@ async fn tried(
         reference,
         path: &path,
         detail: &detail,
+        pushed: text(out, "pushed_id").zip(text(out, "pushed_version")),
     };
     revert(ctx, p, &failed).await
 }
@@ -417,6 +418,8 @@ struct Failed<'a> {
     reference: &'a str,
     path: &'a str,
     detail: &'a str,
+    /// The theme (id, version) in the rollback slot before the update pushed it out: it goes back.
+    pushed: Option<(String, String)>,
 }
 
 /// Makes `f.back` active again (`update_revert`: the activation moves, held to the site still
@@ -426,6 +429,10 @@ async fn revert(ctx: &Ctx, p: &Principal, f: &Failed<'_>) -> Result<Reply> {
     let ask = Object::new();
     for (k, v) in [("id", f.id), ("from", f.back), ("failing", f.reference)] {
         set(&ask, k, &v.into());
+    }
+    if let Some((id, version)) = &f.pushed {
+        set(&ask, "pushed_id", &id.as_str().into());
+        set(&ask, "pushed_version", &version.as_str().into());
     }
     let event = p
         .event(ctx, EventKind::ThemeUpdateReverted)
@@ -482,6 +489,9 @@ async fn revert(ctx: &Ctx, p: &Principal, f: &Failed<'_>) -> Result<Reply> {
         "reverted",
         &reverted,
     );
+    // Test builds, as on the passing path: the revert path is held to the same budget.
+    #[cfg(feature = "contract-tests")]
+    worker::console_log!("package.update_calls end={}", crate::subrequests::total());
     lazy_js::answer(ctx, p, &out, 200, &[]).await
 }
 

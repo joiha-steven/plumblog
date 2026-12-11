@@ -22,7 +22,11 @@ says so in a notice that stays.
   (`action` `update_unchecked`, `store.failed`) says it was not tried.
 - **Back to the replaced version, conditionally.** `update_revert` runs the activation moves of a
   rollback in one batch, each held to the site row still naming the failing update, the site row
-  last. An owner's switch made in between is never undone. `content_version` is bumped as by any
+  last. An owner's switch made in between is never undone (a Stop or Roll back that wins the
+  race leaves the batch with no effect, logged as `update_revert_skipped`). The failing version
+  goes back to plain `installed`, and the version the update pushed out of the rollback slot
+  (`update_finish` answers it, `update_revert` takes it back) returns to it, so Roll back still
+  leads where it did and the broken version can be removed. `content_version` is bumped as by any
   activation, so pages roll over.
 - **Said, never silent.** `theme.update_reverted` (warning; subject the update, fields `version`
   back in use, `from`, `path`, `detail`) after the update's own `theme.changed`. The answer is
