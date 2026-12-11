@@ -517,7 +517,9 @@ fn is_entity(s: &str) -> bool {
     };
     let body = &s[1..end];
     !body.is_empty()
-        && (body.bytes().all(|c| c.is_ascii_alphanumeric())
+        // A named reference starts with a letter (`&frac12;`); `&106;` is plain text.
+        && (body.starts_with(|c: char| c.is_ascii_alphabetic())
+            && body.bytes().all(|c| c.is_ascii_alphanumeric())
             || body.strip_prefix('#').is_some_and(|n| {
                 !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())
                     || n.strip_prefix('x')
@@ -745,6 +747,15 @@ mod tests {
         assert_eq!(
             sanitize("<math><mtext>&amp;nbsp;</mtext></math>").as_deref(),
             Some("<math><mtext>\u{a0}</mtext></math>")
+        );
+        // `&106;` is not an entity (a name starts with a letter): it is escaped, not passed raw.
+        assert_eq!(
+            sanitize("<math><mi>&106;x</mi></math>").as_deref(),
+            Some("<math><mi>&amp;106;x</mi></math>")
+        );
+        assert_eq!(
+            sanitize("<math><mi>&frac12;&#106;</mi></math>").as_deref(),
+            Some("<math><mi>&frac12;&#106;</mi></math>")
         );
         assert_eq!(sanitize("<math><mi><img src=\"x\"></mi></math>"), None);
         assert_eq!(sanitize("<math><mi>x</mi></math><img src=\"x\">"), None);
