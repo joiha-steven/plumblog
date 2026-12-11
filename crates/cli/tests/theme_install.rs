@@ -676,6 +676,7 @@ mod plugins {
         let a = InstallArgs {
             zip: zip.to_path_buf(),
             no_activate,
+            accept_hosts: vec![],
         };
         let r = install_to(&en(), &t.0, &env(&f.base), &a, &mut out);
         (r, String::from_utf8(out).unwrap())
@@ -746,10 +747,21 @@ mod plugins {
         target: Option<&str>,
         off: Option<&str>,
     ) -> (Result<(), Failure>, String) {
+        run_use_hosts(f, t, target, off, &[])
+    }
+
+    fn run_use_hosts(
+        f: &Fake,
+        t: &Temp,
+        target: Option<&str>,
+        off: Option<&str>,
+        accept: &[&str],
+    ) -> (Result<(), Failure>, String) {
         let mut out = Vec::new();
         let a = UseArgs {
             target: target.map(str::to_string),
             off: off.map(str::to_string),
+            accept_hosts: accept.iter().map(|h| (*h).to_string()).collect(),
         };
         let r = use_to(&en(), &t.0, &env(&f.base), &a, &mut out);
         (r, String::from_utf8(out).unwrap())
@@ -791,6 +803,75 @@ mod plugins {
             let (r, _) = run_use(&f, &t, Some("me/badge@2.0.0"), None);
             let e = r.unwrap_err();
             assert!(e.message.contains(want), "{status}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn added_hosts_are_listed_with_the_command_that_accepts_them() {
+        let f = Fake::start(Box::new(|_, c| {
+            let body: serde_json::Value = serde_json::from_slice(&c.body).unwrap();
+            if body.get("accept_hosts").is_some() {
+                return (200, r#"{"packages":[]}"#.to_string());
+            }
+            let refusal =
+                r#"{"error":"package.hosts_added","hosts":["a.example.com","b.example.com"]}"#;
+            (409, refusal.to_string())
+        }));
+        let (t, _) = setup(&f.base);
+        let (r, _) = run_use(&f, &t, Some("me/badge@2.0.0"), None);
+        let e = r.unwrap_err().message;
+        for want in [
+            "me/badge@2.0.0 talks to outside sites",
+            "a.example.com, b.example.com",
+            "Nothing was switched",
+            "blog plugin use me/badge@2.0.0 --accept-hosts a.example.com,b.example.com",
+        ] {
+            assert!(e.contains(want), "{want}: {e}");
+        }
+        let hosts = ["a.example.com", "b.example.com"];
+        let (r, _) = run_use_hosts(&f, &t, Some("me/badge@2.0.0"), None, &hosts);
+        r.unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(
+            body(&f, 1),
+            serde_json::json!({"id": "me/badge", "version": "2.0.0", "accept_hosts": hosts})
+        );
+    }
+
+    #[test]
+    fn accept_hosts_is_refused_beside_no_activate_or_off() {
+        // clap refuses the pair (exit 2) before any file is read or any call made.
+        let dir = std::env::temp_dir();
+        for args in [
+            &[
+                "plugin",
+                "install",
+                "x.zip",
+                "--no-activate",
+                "--accept-hosts",
+                "a.example.com",
+            ][..],
+            &[
+                "plugin",
+                "use",
+                "--off",
+                "me/badge",
+                "--accept-hosts",
+                "a.example.com",
+            ][..],
+        ] {
+            let out = std::process::Command::new(env!("CARGO_BIN_EXE_blog"))
+                .args(args)
+                .env_clear()
+                .env("PLUMBLOG_LANG", "en")
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+            assert!(
+                stderr.contains("[cli.args_invalid]") && stderr.contains("cannot be used"),
+                "{args:?}: {stderr}"
+            );
         }
     }
 

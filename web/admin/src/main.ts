@@ -6,7 +6,7 @@ import { loadText, readBoot } from "./boot";
 import { followSiteTitle } from "./settings-title";
 import { helpPair } from "./help";
 import { browserZone } from "./zone-clock";
-import { canModerate, havePending } from "./comments/logic";
+import { canModerate, havePending, queuePath } from "./comments/logic";
 import { h } from "./dom";
 import type { Ctx } from "./editor/frame";
 import { dropEarly, earlyPost, listPath, postOnce, REDIRECTS_FIRST, startEarly, startThemes, taxaFirst } from "./early";
@@ -247,6 +247,14 @@ if (isAuth(first)) {
     void import("./editor/type").then((m) => m.startEditorType(true)).catch(() => undefined);
     warm(import("./editor/frame"));
     warm(loadArea("frame"));
+  } else if (first === "comments") {
+    // Comments: the chunks alongside `me`, and the first queue page and the counts as soon as `me` says this user moderates, not
+    // after the chunk has run (the rows were the third hop). Only the default tab (no query): another tab or the threads view reads at open.
+    warm(import("./comments/screen"));
+    warm(import("./comments/pending"));
+    warm(loadArea("comments"));
+    meCall = api.me();
+    warm(meCall.then((r) => r.ok && canModerate(r.value.role) && !location.search && startEarly(api, ["/api/v1/comments/counts", queuePath("pending", null)])));
   } else if (first === "posts") prefetch(api, "post", location.search);
   else if (first === "pages") prefetch(api, "page", location.search);
   else if (first === "account") {

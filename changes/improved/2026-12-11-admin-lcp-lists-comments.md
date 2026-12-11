@@ -1,0 +1,1 @@
+- The admin's Posts list and Comments screen now reach Lighthouse mobile 100: Comments reads its first page beside the sign-in check, the Posts tag filter loads after the first paint, and Comments' tab keys no longer shift when their counts arrive.

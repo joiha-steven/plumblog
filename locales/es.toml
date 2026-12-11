@@ -1619,6 +1619,8 @@ off = "Ya no se usa {id}. Vuelve a usarlo con `blog plugin use`."
 err_target = "\"{target}\" no es id@versión. Escríbelo como tu/mi-plugin@1.2.0."
 err_not_installed = "Esa versión del plugin no está instalada en el sitio. Mira `blog plugin installed`."
 err_conflict = "El sitio no puede activarlo: otro plugin activo tiene el mismo nombre, o ya hay 16 plugins activos. Deja de usar uno con `blog plugin use --off <id>` (mira `blog plugin installed`)."
+accept_hosts_help = "Permite los sitios externos que añade esta versión (separados por comas, tal como los listó el sitio)"
+err_hosts = "{target} se conecta a sitios externos que la versión que usas ahora no usa: {hosts}. No se cambió nada. Si confías en ellos, ejecuta `blog plugin use {target} --accept-hosts {list}`."
 
 [cli.plugin.installed]
 about = "Lista los plugins instalados en el sitio"
@@ -2202,6 +2204,8 @@ update_err_download = "No se pudo descargar la actualización del sitio del auto
 update_hosts_q = "¿Dejar que {id} {version} se conecte a sitios nuevos?"
 update_hosts_hint = "Esta actualización se conecta a sitios externos que tu versión actual no usa. Cuando esté en uso, las páginas de tu blog cargarán contenido de ellos y les enviarán datos, también mientras tienes la sesión iniciada. Actualiza solo si confías en ellos."
 update_hosts_yes = "Permitir y actualizar"
+use_hosts_hint = "Esta versión se conecta a sitios externos que la versión que usas ahora no usa. Cuando esté en uso, las páginas de tu blog cargarán contenido de ellos y les enviarán datos, también mientras tienes la sesión iniciada. Cambia solo si confías en ellos."
+use_hosts_yes = "Permitir y usar"
 
 [admin.status]
 draft = "Borrador"

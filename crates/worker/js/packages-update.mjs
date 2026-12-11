@@ -83,7 +83,7 @@ export async function updatePlan({ json: j }, { DB, MEDIA }) {
 
 // crates/render/src/plugin/hosts.rs MAX_HOSTS: a list the owner accepts is never longer.
 const MAX_HOSTS = 16;
-const hostList = (v) => Array.isArray(v) && v.length <= MAX_HOSTS && v.every((h) => typeof h === "string" && h.length > 0 && h.length <= 253);
+export const hostList = (v) => Array.isArray(v) && v.length <= MAX_HOSTS && v.every((h) => typeof h === "string" && h.length > 0 && h.length <= 253);
 
 /**
  * zip_open's `expect` as the wasm hands it, or null for a plain upload: the offer, `from` (the
@@ -123,12 +123,20 @@ export function checkHosts(document, old, expect) {
   } catch (e) {
     throw offerInvalid("document", `the update's plugin document cannot be read: ${e?.message ?? e}`);
   }
-  const added = addedHosts(next, old);
+  requireAccepted(addedHosts(next, old), expect.accept_hosts, `${expect.id}@${expect.version}`, "installed");
+}
+
+/**
+ * The one answer to hosts a plugin version adds (an update's install, an activation by hand):
+ * none added, or `accept` (null, or the owner's list) naming exactly `added`, else 409
+ * `package.hosts_added` with them in `hosts`.
+ */
+export function requireAccepted(added, accept, what, done) {
   if (added.length === 0) return;
-  const accepted = expect.accept_hosts == null ? null : [...new Set(expect.accept_hosts)].sort();
+  const accepted = accept == null ? null : [...new Set(accept)].sort();
   if (accepted && accepted.length === added.length && accepted.every((h, i) => h === added[i])) return;
   const asked = accepted ? `; the hosts accepted (${accepted.join(", ") || "none"}) are not those` : "";
-  throw new Fail("package.hosts_added", `${expect.id}@${expect.version} adds outside hosts ${added.join(", ")}${asked}; nothing was installed`, undefined, { hosts: added });
+  throw new Fail("package.hosts_added", `${what} adds outside hosts ${added.join(", ")}${asked}; nothing was ${done}`, undefined, { hosts: added });
 }
 
 const offerInvalid = (reason, detail) => new Fail("package.invalid", `${detail}; nothing was stored`, undefined, { reason });

@@ -1619,6 +1619,8 @@ off = "已停用 {id}。用 `blog plugin use` 可以重新啟用。"
 err_target = "\"{target}\" 不是 id@version 格式。請寫成 you/my-plugin@1.2.0 這樣。"
 err_not_installed = "網站上沒有安裝這個外掛版本。見 `blog plugin installed`。"
 err_conflict = "無法啟用:另一個已啟用的外掛同名,或者已經啟用了 16 個外掛。用 `blog plugin use --off <id>` 停用一個(見 `blog plugin installed`)。"
+accept_hosts_help = "允許這個版本新增的外部網站（用逗號分隔，與網站列出的完全一致）"
+err_hosts = "{target} 會連線到你現在用的版本沒有用到的外部網站：{hosts}。沒有切換任何東西。如果你信任它們，請執行 `blog plugin use {target} --accept-hosts {list}`。"
 
 [cli.plugin.installed]
 about = "列出網站上已安裝的外掛"
@@ -2202,6 +2204,8 @@ update_err_download = "無法從作者的網站下載更新。請稍後再試。
 update_hosts_q = "允許 {id} {version} 連線到新的網站嗎？"
 update_hosts_hint = "這個更新會連線到你現在的版本沒有用到的外部網站。啟用後，部落格頁面會從這些網站載入內容並傳送資料給它們，你登入時也一樣。只有信任它們時才更新。"
 update_hosts_yes = "允許並更新"
+use_hosts_hint = "這個版本會連線到你現在用的版本沒有用到的外部網站。啟用後，部落格頁面會從這些網站載入內容並傳送資料給它們，你登入時也一樣。只有信任它們時才切換。"
+use_hosts_yes = "允許並使用"
 
 [admin.status]
 draft = "草稿"
