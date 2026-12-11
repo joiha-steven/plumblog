@@ -15,3 +15,5 @@ guides-js 101
 # why: the Posts screen's backup status line (#711) adds its chunk import to app.js; measured 21307 > cap 21300 by CI (run 48640987378, job 149490146938, on the merge cf32b40 of fb295f8d into main 0d3bf03b); CI's printed line is 10; then main's app.js grew and CI printed add 35 more (98 total): measured 21395 > cap 21363, run 48673236669, job 149604484638, on the merge b0315bc of 8df26ab5 into main 9b301332
 appjs 98
 # why (wasm-raw +12, appjs +53): CI run 48662516597 (jobs 149566890378, 149566890373) on a merge with current main: wasm raw 4383253 > 4383244, app.js 21360 > 21310 (the Posts screen's backup status hook).
+# why: CI job 149626034694 measured worker.wasm gzip 1704233 against 1697881 (+6352; the backup messages and the owner-only status route and shape are in the wasm and its locale files), on the merge e43e268 of 1c6406d1 into main dc1e7ca4; CI's printed line is 6355
+wasm-gzip 6355
