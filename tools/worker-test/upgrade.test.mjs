@@ -17,7 +17,7 @@ import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { after, before, describe, test } from "node:test";
 
 import { diff, packagesAppeared, r2BlobPath, r2Media, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
-import { RELEASES, UPGRADE_ADDS, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
+import { BACKFILLED, RELEASES, UPGRADE_ADDS, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./golden-site.mjs";
 import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
 
@@ -59,7 +59,7 @@ const UPGRADE_TABLES = {
 
 for (const release of RELEASES) {
   describe(`upgrade from v${release.version}`, () => {
-    let stub, rel, stateDir, fake, site, worker, built, secrets, beforeSnap, afterSnap, deployOut, originAfterDeploy, tablesBefore, tablesAfter, rowsBefore;
+    let stub, rel, stateDir, fake, site, worker, built, secrets, beforeSnap, afterSnap, deployOut, originAfterDeploy, tablesBefore, tablesAfter, rowsBefore, idsBefore;
     const workers = [];
 
     before(async () => {
@@ -81,6 +81,7 @@ for (const release of RELEASES) {
       await old.stop({ keepState: true });
       d1Exec(stateDir.dir, `UPDATE settings SET value_json = '${origin}' WHERE key = 'origin'`);
       tablesBefore = tableDigests(stateDir.dir);
+      idsBefore = Object.fromEntries(Object.entries(BACKFILLED).map(([t, b]) => [t, d1Query(stateDir.dir, b.from).map((r) => r.k)]));
       rowsBefore = Object.fromEntries(["d1_migrations", "system_log", "site"].map((t) => [t, d1Query(stateDir.dir, `SELECT * FROM ${t}`).map((r) => JSON.stringify(r))]));
 
       deployOut = deploy(head, site, fake);
@@ -123,7 +124,12 @@ for (const release of RELEASES) {
       const lines = tableDiff(tablesBefore, tablesAfter);
       console.log(`# tables: ${Object.keys(tablesBefore).length} before, ${Object.keys(tablesAfter).length} after; differ:\n${lines.map((l) => `#   ${l}`).join("\n")}`);
       const added = Object.keys(tablesAfter).filter((n) => !(n in tablesBefore));
-      for (const n of added) assert.equal(tablesAfter[n].rows, 0, `${n}, new in this tree's schema, starts empty`);
+      for (const n of added.filter((n) => !(n in BACKFILLED))) assert.equal(tablesAfter[n].rows, 0, `${n}, new in this tree's schema, starts empty`);
+      for (const [n, b] of Object.entries(BACKFILLED)) {
+        assert.ok(added.includes(n), `${n} is new in this tree's schema`);
+        assert.ok(idsBefore[n].length > 0, `${n}: the release's site has rows to backfill from, or the check proves nothing`);
+        assert.deepEqual(d1Query(stateDir.dir, b.rows).map((r) => r.k), idsBefore[n], `${n}: ${b.why}, exactly those`);
+      }
       const changed = lines.map((l) => l.split(":")[0]).filter((n) => !added.includes(n));
       assert.deepEqual(changed, Object.keys(UPGRADE_TABLES).sort(), "exactly the tables an upgrade changes differ");
       const rows = (t) => d1Query(stateDir.dir, `SELECT * FROM ${t}`).map((r) => JSON.stringify(r));
