@@ -2224,6 +2224,8 @@ update_yes = "업데이트"
 update_anyway = "그래도 업데이트"
 updated = "{id}을(를) {version}(으)로 업데이트했어요."
 update_reverted = "{id} {version}(으)로 업데이트하자 사이트를 표시할 수 없어서 {back}(으)로 되돌렸어요. 자세한 내용은 시스템 로그에 있어요."
+use_reverted = "{id} {version}(으)로는 사이트를 표시할 수 없어서 {back}을(를) 계속 사용해요. 자세한 내용은 시스템 로그에 있어요."
+use_reverted_default = "{id} {version}(으)로는 사이트를 표시할 수 없어서 기본 테마를 계속 사용해요. 자세한 내용은 시스템 로그에 있어요."
 update_err_revert = "업데이트로 사이트를 표시할 수 없었고 이전 버전으로 되돌리지도 못했어요. 이전 버전에서 되돌리기를 사용하세요. 자세한 내용은 시스템 로그에 있어요."
 update_err_none = "이 버전의 업데이트가 더 이상 없어요. 페이지를 새로 고쳐 지금 목록을 확인하세요."
 update_err_key = "이 업데이트는 지금 버전과 같은 키로 서명되지 않아서 거부했어요. 바뀐 것은 없어요."
@@ -3215,6 +3217,7 @@ api_limit_refused = "한도 도달"
 package_file_missing = "테마 또는 플러그인 파일 없음"
 theme_engine_output_missing = "테마 글꼴 없음: 최신 blog로 테마를 다시 푸시하세요"
 theme_update_reverted = "테마 업데이트 취소됨: 사이트를 표시할 수 없었어요"
+theme_use_reverted = "테마 전환 취소됨: 사이트를 표시할 수 없었어요"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

@@ -84,7 +84,7 @@ export const call = async (b, route, extra = {}, body) => {
   const out = await handle({ route, params: {}, ...extra }, b, body);
   assert.equal(typeof out, "object");
   if (out.error === undefined) {
-    assert.deepEqual(Object.keys(out).filter((k) => k !== "body" && k !== "logs"), [], "an answer has body and logs only");
+    assert.deepEqual(Object.keys(out).filter((k) => k !== "body" && k !== "logs" && !(route === "activate" && /^(activated|from_|pushed_)/.test(k))), [], "an answer has body and logs only (activate also says what a Use replaced)");
     return { status: OK[route], json: out.body, log: out.logs ?? null };
   }
   assert.ok(out.error in STATUS && typeof out.detail === "string" && out.body === undefined, JSON.stringify(out));

@@ -45,7 +45,7 @@ fn with_reason(code: ErrorCode, detail: &str, reason: &str) -> Error {
     Error::new(code, detail).with_extra("reason", serde_json::Value::from(reason).to_string())
 }
 
-fn text(out: &JsValue, name: &str) -> Option<String> {
+pub(super) fn text(out: &JsValue, name: &str) -> Option<String> {
     lazy_js::field(out, name).as_string()
 }
 
@@ -210,7 +210,7 @@ fn strings(members: &[(&str, &str)]) -> Object {
     o
 }
 
-fn call(route: &str, json: &Object) -> Object {
+pub(super) fn call(route: &str, json: &Object) -> Object {
     let o = Object::new();
     set(&o, "route", &route.into());
     set(&o, "json", json);
@@ -498,7 +498,7 @@ async fn revert(ctx: &Ctx, p: &Principal, f: &Failed<'_>) -> Result<Reply> {
 
 /// A `theme.changed` warning (its error code makes it one) that the smoke of update
 /// `reference` changed nothing: it could not conclude, or the owner switched meanwhile.
-async fn unchecked(
+pub(super) async fn unchecked(
     ctx: &Ctx,
     p: &Principal,
     reference: &str,

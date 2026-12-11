@@ -1,0 +1,1 @@
+- Using or rolling back to an installed theme version now tries your home page and newest post first. If they can't show, the theme in use stays, the admin says so and the system log has the details.

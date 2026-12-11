@@ -2224,6 +2224,8 @@ update_yes = "Actualizar"
 update_anyway = "Actualizar de todos modos"
 updated = "{id} se actualizó a {version}."
 update_reverted = "La actualización a {id} {version} no pudo mostrar tu sitio, así que {back} vuelve a estar en uso. Los detalles están en el registro del sistema."
+use_reverted = "{id} {version} no pudo mostrar tu sitio, así que {back} sigue en uso. Los detalles están en el registro del sistema."
+use_reverted_default = "{id} {version} no pudo mostrar tu sitio, así que tu sitio sigue usando el tema incluido. Los detalles están en el registro del sistema."
 update_err_revert = "La actualización no pudo mostrar tu sitio y no se pudo volver a la versión anterior. Usa Volver atrás en la versión anterior. Los detalles están en el registro del sistema."
 update_err_none = "Ya no hay una actualización para esta versión. Recarga la página para ver la lista actual."
 update_err_key = "Esta actualización no está firmada con la misma clave que tu versión, así que se rechazó. No cambió nada."
@@ -3215,6 +3217,7 @@ api_limit_refused = "Límite alcanzado"
 package_file_missing = "Falta un archivo de tema o plugin"
 theme_engine_output_missing = "Faltan las fuentes del tema: súbelo de nuevo con un blog actual"
 theme_update_reverted = "Actualización de tema deshecha: no pudo mostrar el sitio"
+theme_use_reverted = "Cambio de tema deshecho: no pudo mostrar el sitio"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

@@ -402,20 +402,32 @@ async function activateTheme(DB, id, version) {
   return r.value;
 }
 
+/** What a Use replaces (`from_*` active, `pushed_*` rollback slot); null when already active. */
+async function useBefore(DB, id, version) {
+  const row = await packageRow(DB, "theme", id, version);
+  if (!row || row.status === "active") return null;
+  const one = (status) => d1("packages", async () => (await DB.prepare("SELECT id, version FROM packages WHERE kind = 'theme' AND status = ?1").bind(status).all()).results[0]);
+  const [from, pushed] = await Promise.all([one("active"), one("previous")]);
+  return { ...(from ? { from_id: from.id, from_version: from.version } : {}), ...(pushed ? { pushed_id: pushed.id, pushed_version: pushed.version } : {}) };
+}
+
 async function activate({ json: j }, { DB, MEDIA }) {
   const str = (k) => (typeof j?.[k] === "string" ? j[k] : undefined);
   const isDefault = j?.default === true;
   const [id, version] = [str("id"), str("version")];
-  let subject;
+  let [subject, extra] = [undefined, {}];
   if (isDefault && id === undefined && version === undefined) {
     await d1("activate_theme", () => DB.batch(DEACTIVATE.map((sql) => DB.prepare(sql))));
     subject = "default";
   } else if (!isDefault && id !== undefined && version !== undefined) {
+    const before = await useBefore(DB, id, version);
     subject = await activateTheme(DB, id, version);
+    // `activated` and what it replaced: the wasm tries the theme on the site's pages and hands `before` to `use_revert`.
+    if (before) extra = { activated: subject, activated_id: id, activated_version: version, ...before };
   } else {
     throw invalid("id", "send id and version of an installed theme, or default: true alone");
   }
-  return { body: await listJson(DB, MEDIA), logs: logged("activate", subject) };
+  return { body: await listJson(DB, MEDIA), logs: logged("activate", subject), ...extra };
 }
 
 /** Why `id`@`version` did not become active (PLUGIN_FITS failed, or a concurrent change). */
@@ -538,6 +550,32 @@ async function updateRevert({ json: j }, { DB, MEDIA }) {
   } catch (e) {
     throw new Fail("package.revert_failed", `switching back to ${id}@${from}: ${e?.message ?? e}`);
   }
+  return { body: await listJson(DB, MEDIA), reverted: out.at(-1)?.meta?.changes === 1 };
+}
+
+// Back to what a Use replaced (decision 2026-12-11-use-auto-revert), held to the site row still naming the
+// failing theme and the site row last, as REVERT. `from` is absent when the bundled theme was in use;
+// `pushed` was in the rollback slot (the used row itself, on a Roll back).
+const STATUS = (to, from) => `UPDATE packages SET status = '${to}' WHERE kind = 'theme' AND id = ?1 AND version = ?2 AND status = '${from}' AND ${NAMES(3)}`;
+const PUSHED_BACK = " AND EXISTS (SELECT 1 FROM packages WHERE kind = 'theme' AND id = ?4 AND version = ?5 AND status = 'active')";
+const useSteps = (used, ref, from, pushed) => [
+  [STATUS("installed", "active"), [...used, ref]],
+  ...(from ? [[STATUS("active", "previous"), [...from, ref]]] : []),
+  ...(pushed ? [[STATUS("previous", "installed") + (from ? PUSHED_BACK : ""), [...pushed, ref, ...(from ?? [])]]] : []),
+];
+
+/** `use_revert` `{id, version, ref, from_id?, from_version?, pushed_id?, pushed_version?}`: answers the list and whether the switch back took effect. */
+async function useRevert({ json: j }, { DB, MEDIA }) {
+  const [id, version, ref] = [j?.id, j?.version, j?.ref];
+  if (![id, version, ref].every((v) => typeof v === "string")) throw new Fail("internal", "packages: use_revert needs id, version and ref");
+  const pair = (a, b) => (typeof j[a] === "string" && typeof j[b] === "string" ? [j[a], j[b]] : null);
+  const [from, pushed] = [pair("from_id", "from_version"), pair("pushed_id", "pushed_version")];
+  const back = from && (await packageRow(DB, "theme", ...from).then((r) => r && packageRef("theme", r.id, r.version, r.hash)));
+  if (from && !back) throw new Fail("package.revert_failed", `theme ${from[0]}@${from[1]} is not installed`);
+  const stmts = [...useSteps([id, version], ref, from, pushed), [REVERT_SITE[0], [ref, back ? back.value : null]]].map(([sql, bound]) => DB.prepare(sql).bind(...bound));
+  const out = await DB.batch(stmts).catch((e) => {
+    throw new Fail("package.revert_failed", `switching back from ${id}@${version}: ${e?.message ?? e}`);
+  });
   return { body: await listJson(DB, MEDIA), reverted: out.at(-1)?.meta?.changes === 1 };
 }
 
@@ -735,6 +773,7 @@ const ROUTES = {
   update_plan: updatePlan,
   update_finish: updateFinish,
   update_revert: updateRevert,
+  use_revert: useRevert,
 };
 
 /**

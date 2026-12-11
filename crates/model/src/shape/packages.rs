@@ -63,6 +63,34 @@ pub(super) const UPDATED: Shape = Shape {
     props: UPDATED_PROPS,
 };
 
+/// What `PUT /api/v1/packages/themes/active` answers: the list, then `reverted` when the theme
+/// the owner switched to failed to render the site's pages and the one in use stays (decision
+/// 2026-12-11-use-auto-revert). The update route's `reverted` has another shape; a client tells
+/// them apart by `id`.
+const USED_PROPS: &[Prop] = &[nullable("reverted", Ty::Shape("package_use_reverted"))];
+
+/// `id`, `version`: the theme that failed; `back_id`, `back_version`: what is in use again
+/// (empty when the bundled theme); `reason`: the first page that failed and why, for the log.
+const USE_REVERTED_PROPS: &[Prop] = &[
+    p("id", Ty::Str),
+    p("version", Ty::Str),
+    p("back_id", Ty::Str),
+    p("back_version", Ty::Str),
+    p("reason", Ty::Str),
+];
+
+pub(super) const USED: Shape = Shape {
+    name: "package_used",
+    extends: Some("package_list"),
+    props: USED_PROPS,
+};
+
+pub(super) const USE_REVERTED: Shape = Shape {
+    name: "package_use_reverted",
+    extends: None,
+    props: USE_REVERTED_PROPS,
+};
+
 pub(super) const REVERTED: Shape = Shape {
     name: "package_reverted",
     extends: None,
