@@ -59,7 +59,7 @@ const UPDATE = "POST /api/v1/packages/update";
 const no = (code, status, extra = {}) => ({ ok: false, error: { code, status, ...extra } });
 
 /** Mounts the panel over `rows`; `answers[UPDATE]` is a list of answers given in turn (a function: called, to hold one). */
-async function mount(rows = ROWS, answers = [], { offline = false, kind = "theme" } = {}) {
+async function mount(rows = ROWS, answers = [], { offline = false, kind = "theme", reads = { fail: false } } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.closePop(false);
   document.body.replaceChildren();
@@ -68,7 +68,7 @@ async function mount(rows = ROWS, answers = [], { offline = false, kind = "theme
   const api = {
     call: async (method, path, body) => {
       calls.push([method, path, body]);
-      if (method === "GET") return { ok: true, value: { packages: structuredClone(rows) } };
+      if (method === "GET") return reads.fail ? no("internal", 500) : { ok: true, value: { packages: structuredClone(rows) } };
       const a = answers.shift() ?? { ok: true, value: { packages: structuredClone(AFTER) } };
       return typeof a === "function" ? a() : a;
     },
@@ -358,4 +358,14 @@ test("a Use whose switch back failed: a Use notice that stays, the list read aga
   await new Promise((r) => setTimeout(r, 50));
   await settle();
   assert.equal(noticeText(box), want, "never dismissed by itself");
+});
+
+test("a Use whose switch back failed and whose list could not be read again: the notice says the list may be out of date", async () => {
+  const reads = { fail: false };
+  const { box } = await mount(structuredClone(USE_ROWS), [no("package.revert_failed", 500)], { reads });
+  reads.fail = true;
+  button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
+  await settle();
+  const want = `${en["admin.packages.use_err_revert"].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0")} ${en["admin.packages.use_list_stale"]}`;
+  assert.equal(noticeText(box), want);
 });

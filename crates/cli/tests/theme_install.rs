@@ -501,6 +501,30 @@ fn use_of_a_theme_the_site_could_not_show_names_the_bundled_theme() {
     assert!(r.unwrap_err().message.contains("bundled theme"));
 }
 
+/// The site tried the theme, it failed, and switching back failed too (500 `package.revert_failed`): the broken
+/// theme is live, and the message says to pick a theme by hand instead of a bare code.
+#[test]
+fn use_when_the_switch_back_failed_says_the_broken_theme_is_live() {
+    let f = Fake::start(Box::new(|_, _| {
+        (500, r#"{"error":"package.revert_failed"}"#.to_string())
+    }));
+    let (t, _) = setup(&f.base);
+    let (r, out) = run_use(
+        &f,
+        &t,
+        &UseArgs {
+            target: Some("x/y@1.0.0".into()),
+            default: false,
+        },
+    );
+    let m = r.unwrap_err().message;
+    assert!(
+        m.contains("still live") && m.contains("blog theme use"),
+        "{m}"
+    );
+    assert!(!out.contains("Now active"), "{out}");
+}
+
 #[test]
 fn use_of_a_version_the_site_lacks_says_so() {
     let f = Fake::start(Box::new(|_, _| {
