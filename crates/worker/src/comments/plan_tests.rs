@@ -324,6 +324,30 @@ fn the_gates_pending_check_reads_only_the_pending_index() {
     }
 }
 
+/// The gate's mail half (`entry.mjs`, `due`): the digest is due when it is on, both addresses are
+/// stored, it is past its spacing, and a pending comment is above its cursor. Same partial index, one row at most.
+#[test]
+fn the_gates_mail_check_reads_only_the_pending_index() {
+    let c = db();
+    let sql = "SELECT EXISTS (SELECT 1 FROM mail_state m WHERE m.next_at_ms <= 1 \
+               AND (SELECT value_json FROM settings WHERE key = 'mail_comments') = 'true' \
+               AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_to') \
+               AND EXISTS (SELECT 1 FROM settings WHERE key = 'mail_from') \
+               AND EXISTS (SELECT 1 FROM comments c INDEXED BY comments_pending_id \
+               WHERE c.status = 'pending' AND c.id > m.comment_cursor))";
+    let lines = plan(&c, sql);
+    assert!(
+        lines.iter().any(|l| l.contains("comments_pending_id")),
+        "{lines:?}"
+    );
+    for l in &lines {
+        assert!(
+            !l.contains("comments_status") && !l.contains("comments_post"),
+            "walks a whole-table index: {l}"
+        );
+    }
+}
+
 /// Where a webhook that starts listening begins (`newest_pending`): the last entry of the
 /// partial index, not a scan of the table.
 #[test]

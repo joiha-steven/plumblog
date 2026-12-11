@@ -304,9 +304,12 @@ const COMMENT_QUEUE_ITEM: &[Prop] = &[
 ];
 
 /// `GET /api/v1/comments/setup`: `turnstile` is `ready`, or the first missing piece (`site_key`,
-/// `secret`, `origin`); the limits are the ones the Worker enforces.
+/// `secret`, `origin`); `mail` is the owner digest's state word and `mail_last_sent` when it last
+/// went out (ms, 0 never); the limits are the ones the Worker enforces.
 const COMMENT_SETUP: &[Prop] = &[
     p("turnstile", Ty::Str),
+    p("mail", Ty::Str),
+    p("mail_last_sent", Ty::Int),
     p("edit_minutes", Ty::Int),
     p("rate_count", Ty::Int),
     p("rate_minutes", Ty::Int),
