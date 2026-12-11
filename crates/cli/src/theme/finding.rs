@@ -32,6 +32,7 @@ pub enum Kind {
     ThemeLocaleKey,
     ThemeRenamedKey,
     ThemeCommentsReplies,
+    ThemeCommentsField,
     ThemePageProblem,
     ThemeAssetMissing,
     ThemeTooLarge,
@@ -59,7 +60,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 43] = [
         Self::ThemeLoad,
         Self::ThemeTemplate,
         Self::ThemeTemplateDefault,
@@ -78,6 +79,7 @@ impl Kind {
         Self::ThemeLocaleKey,
         Self::ThemeRenamedKey,
         Self::ThemeCommentsReplies,
+        Self::ThemeCommentsField,
         Self::ThemePageProblem,
         Self::ThemeAssetMissing,
         Self::ThemeTooLarge,
@@ -144,6 +146,7 @@ impl Kind {
             Self::ThemeLocaleKey => "theme.locale_key",
             Self::ThemeRenamedKey => "theme.renamed_key",
             Self::ThemeCommentsReplies => "theme.comments_replies",
+            Self::ThemeCommentsField => "theme.comments_field",
             Self::ThemePageProblem => "theme.page_problem",
             Self::ThemeAssetMissing => "theme.asset_missing",
             Self::ThemeTooLarge => "theme.too_large",
@@ -205,6 +208,10 @@ impl Kind {
     }
 
     /// `(what is wrong, how to fix it)`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one flat list of keys, one arm per rule"
+    )]
     fn keys(self) -> (Key, Key) {
         match self {
             Self::ThemeLoad => (
@@ -274,6 +281,10 @@ impl Kind {
             Self::ThemeCommentsReplies => (
                 key!("cli.finding.theme_comments_replies.what"),
                 key!("cli.finding.theme_comments_replies.fix"),
+            ),
+            Self::ThemeCommentsField => (
+                key!("cli.finding.theme_comments_field.what"),
+                key!("cli.finding.theme_comments_field.fix"),
             ),
             Self::ThemePageProblem => (
                 key!("cli.finding.theme_page_problem.what"),
@@ -536,30 +547,31 @@ mod tests {
             Kind::ThemeLocaleKey => 15,
             Kind::ThemeRenamedKey => 16,
             Kind::ThemeCommentsReplies => 17,
-            Kind::ThemePageProblem => 18,
-            Kind::ThemeAssetMissing => 19,
-            Kind::ThemeTooLarge => 20,
-            Kind::ThemePushed => 21,
-            Kind::FileSecretName => 22,
-            Kind::FileSecretContent => 23,
-            Kind::FileStray => 24,
-            Kind::FileSymlink => 25,
-            Kind::FileAdmin => 26,
-            Kind::FileTooMany => 27,
-            Kind::FileAssetName => 28,
-            Kind::FileTooLarge => 29,
-            Kind::FileNotText => 30,
-            Kind::TextHard => 31,
-            Kind::PluginLoad => 32,
-            Kind::PluginBroken => 33,
-            Kind::PluginCssSize => 34,
-            Kind::PackageId => 35,
-            Kind::PackageVersion => 36,
-            Kind::PackageApi => 37,
-            Kind::PackageUpdateUrl => 38,
-            Kind::PackageHost => 39,
-            Kind::PackageRequires => 40,
-            Kind::PackageInlineScript => 41,
+            Kind::ThemeCommentsField => 18,
+            Kind::ThemePageProblem => 19,
+            Kind::ThemeAssetMissing => 20,
+            Kind::ThemeTooLarge => 21,
+            Kind::ThemePushed => 22,
+            Kind::FileSecretName => 23,
+            Kind::FileSecretContent => 24,
+            Kind::FileStray => 25,
+            Kind::FileSymlink => 26,
+            Kind::FileAdmin => 27,
+            Kind::FileTooMany => 28,
+            Kind::FileAssetName => 29,
+            Kind::FileTooLarge => 30,
+            Kind::FileNotText => 31,
+            Kind::TextHard => 32,
+            Kind::PluginLoad => 33,
+            Kind::PluginBroken => 34,
+            Kind::PluginCssSize => 35,
+            Kind::PackageId => 36,
+            Kind::PackageVersion => 37,
+            Kind::PackageApi => 38,
+            Kind::PackageUpdateUrl => 39,
+            Kind::PackageHost => 40,
+            Kind::PackageRequires => 41,
+            Kind::PackageInlineScript => 42,
         }
     }
 
@@ -568,6 +580,6 @@ mod tests {
         for (i, k) in Kind::ALL.into_iter().enumerate() {
             assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
         }
-        assert_eq!(Kind::ALL.len(), 42);
+        assert_eq!(Kind::ALL.len(), 43);
     }
 }

@@ -1816,6 +1816,10 @@ fix = "Đổi `{old}` thành `{new}` trong mọi file ngôn ngữ mà giao diệ
 what = "Một mẫu trang lặp qua `comments.items` nhưng không đâu đọc `replies`. `items` giờ chỉ chứa bình luận gốc, nên mọi trả lời biến mất khỏi trang."
 fix = "Lặp qua `c.replies` bên trong từng bình luận, hoặc include `core/comments.html` thay cho vòng lặp tự viết."
 
+[cli.finding.theme_comments_field]
+what = "`{path}` không phải trường của mô hình bình luận nên không hiện gì."
+fix = "Dùng một trong: {fields}. Hoặc include `core/comments.html` thay cho phần markup tự viết."
+
 [cli.finding.theme_page_problem]
 what = "Một trang bị thiếu phần: {detail}"
 fix = "Sửa phần mà thông báo nêu."

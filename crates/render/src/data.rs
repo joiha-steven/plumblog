@@ -400,6 +400,46 @@ pub(crate) struct CommentsData<'a> {
     pub more: bool,
 }
 
+/// The names a template can read on `comments` and on each comment, taken from what is
+/// serialized for it, so `blog theme check` never drifts from the real view model.
+#[must_use]
+pub fn comments_fields() -> (Vec<String>, Vec<String>) {
+    let item = CommentItemData {
+        id: 0,
+        author: "",
+        owner: false,
+        initial: String::new(),
+        tone: 0,
+        date_iso: String::new(),
+        date_display: String::new(),
+        html: String::new(),
+        edited: false,
+        reply_to: "",
+        replies: Vec::new(),
+    };
+    let keys = |v: serde_json::Value| -> Vec<String> {
+        v.as_object()
+            .map_or_else(Vec::new, |m| m.keys().cloned().collect())
+    };
+    let item_keys = keys(serde_json::to_value(&item).unwrap_or_default());
+    let section = CommentsData {
+        open: false,
+        items: vec![item],
+        count: 0,
+        action_url: "",
+        turnstile_key: "",
+        subscribe: false,
+        max_length: 0,
+        name_max_length: 0,
+        max_links: 0,
+        more: false,
+    };
+    (
+        keys(serde_json::to_value(&section).unwrap_or_default()),
+        item_keys,
+    )
+}
+
 #[derive(Serialize)]
 pub(crate) struct CommentItemData<'a> {
     pub id: i64,

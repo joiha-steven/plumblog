@@ -1,0 +1,1 @@
+- `blog theme check` now names a misspelled comments field in a theme template (for example `comments.moar`), which used to print nothing and say nothing.

@@ -549,6 +549,14 @@ fn locale_fixtures() -> Vec<Fixture> {
             )
             .unwrap();
         }),
+        // A typo in a comments field prints nothing and says nothing: the check names it.
+        (Kind::ThemeCommentsField, Target::Theme, |d| {
+            std::fs::write(
+                d.join("templates/post.html"),
+                "<h1>{{ post.title }}</h1>{{ post.html }}\n{% if comments %}{{ comments.moar }}{% for c in comments.items %}<p>{{ c.html }}</p>{% for r in c.replies %}{{ r.html }}{% endfor %}{% endfor %}{% endif %}",
+            )
+            .unwrap();
+        }),
     ]
 }
 

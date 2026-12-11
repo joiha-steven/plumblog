@@ -1835,6 +1835,10 @@ fix = "Cambia `{old}` por `{new}` en todos los archivos de idioma del tema."
 what = "Una plantilla recorre `comments.items` pero nada lee `replies`. `items` ahora solo trae los comentarios raíz, así que todas las respuestas desaparecen de la página."
 fix = "Recorre `c.replies` dentro de cada comentario, o incluye `core/comments.html` en vez de tu propio bucle."
 
+[cli.finding.theme_comments_field]
+what = "`{path}` no es un campo del modelo de comentarios, así que no muestra nada."
+fix = "Usa uno de: {fields}. O incluye `core/comments.html` en lugar de tu propio marcado."
+
 [cli.finding.theme_page_problem]
 what = "Una página quedó incompleta: {detail}"
 fix = "Corrige la parte que indica el mensaje."

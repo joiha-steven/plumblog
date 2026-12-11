@@ -1836,6 +1836,10 @@ fix = "Rename `{old}` to `{new}` in every language file the theme ships."
 what = "A template loops `comments.items` but nothing reads `replies`. `items` now holds root comments only, so every reply is dropped from the page."
 fix = "Loop over `c.replies` inside each comment, or include `core/comments.html` instead of your own loop."
 
+[cli.finding.theme_comments_field]
+what = "`{path}` is not a field of the comments view model, so it prints nothing."
+fix = "Use one of: {fields}. Or include `core/comments.html` instead of your own markup."
+
 [cli.finding.theme_page_problem]
 what = "A page was left incomplete: {detail}"
 fix = "Fix the part the message names."

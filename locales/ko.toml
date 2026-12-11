@@ -1835,6 +1835,10 @@ fix = "테마에 포함된 모든 언어 파일에서 `{old}`를 `{new}`로 바�
 what = "템플릿이 `comments.items`를 반복하지만 `replies`를 읽는 곳이 없습니다. `items`는 이제 루트 댓글만 담으므로 모든 답글이 페이지에서 사라집니다."
 fix = "각 댓글 안에서 `c.replies`를 반복하거나, 직접 만든 반복문 대신 `core/comments.html`을 include하세요."
 
+[cli.finding.theme_comments_field]
+what = "`{path}` 는 댓글 뷰 모델에 없는 필드라서 아무것도 출력되지 않습니다."
+fix = "다음 중 하나를 사용하세요: {fields}. 또는 직접 만든 마크업 대신 `core/comments.html` 을 include 하세요."
+
 [cli.finding.theme_page_problem]
 what = "페이지가 덜 완성된 채로 남았어요: {detail}"
 fix = "메시지가 알려 주는 부분을 고치세요."
