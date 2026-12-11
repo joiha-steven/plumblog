@@ -438,7 +438,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     // along (a layout shift on a slow load): the row keeps its place but shows once they settle.
     seg.classList.toggle("wait", !countsSettled());
   };
-  /** The tag filter, a type-to-search field that sits in the row beneath the status keys; its code loads on first sight. */
+  /** The tag filter, a type-to-search field that sits in the row beneath the status keys; its code loads after the first paint (two more request hops otherwise, #229), into a box that is already reserved. */
   const tagField = h("div", { class: "tagfind" });
   const tagRow = h("div", { class: "filters wrap tagrow" }, tagField);
   const mountTagFind = (): void => {
@@ -461,7 +461,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
       tagField.prepend(icon("tag"));
     }, (e: unknown) => console.error(`admin list: tag filter failed to load: ${String(e)}`));
   };
-  mountTagFind();
+  afterPaint(mountTagFind);
   const go = (f: Filter, tag: number | null, series: number | null = navFilter().series): void => {
     const url = new URL(location.href);
     if (f === "all") url.searchParams.delete("status");
