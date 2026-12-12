@@ -30,7 +30,7 @@ test("shared cases: ids, versions, sha256, api ranges and the hash input agree w
   for (const v of CASES.api.invalid) assert.ok(checkApi(v), JSON.stringify(v));
   for (const c of CASES.asset_paths.valid) {
     const got = parseAssetPath(c.path);
-    assert.deepEqual(got && [got.docKey, got.file], [c.doc_key, c.file], c.path);
+    assert.deepEqual(got && [got.kind, got.docKey, got.file], [c.kind, c.doc_key, c.file], c.path);
   }
   for (const p of CASES.asset_paths.invalid) assert.equal(parseAssetPath(p), null, p);
   for (const [p, t] of CASES.content_types.cases) assert.equal(contentType(p), t, p);
@@ -323,6 +323,24 @@ test("serveAsset: listed files only, the same headers as before, from the edge c
   } finally {
     delete globalThis.caches;
   }
+});
+
+test("serveAsset: a plugin's files are served like a theme's, never one kind under the other's path", async () => {
+  const MEDIA = fakeR2();
+  const css = "p{}";
+  const hash = sha("plugin doc");
+  const h16 = hash.slice(0, 16);
+  await MEDIA.put(`packages/blobs/${sha(css)}`, css);
+  await MEDIA.put(`packages/plugin/test/ga/1.0.0-${h16}.json`, JSON.stringify({ kind: "plugin", hash, assets: { "a.css": sha(css) } }));
+  const get = async (kind, path) => {
+    const url = new URL(`https://blog.test/_pkg/${kind}/test/ga/${path}`);
+    return serveAsset(new Request(url), url, { MEDIA }, { waitUntil() {} });
+  };
+  const ok = await get("plugin", `1.0.0-${h16}/a.css`);
+  assert.deepEqual([ok.status, await ok.text(), ok.headers.get("x-content-type-options"), ok.headers.get("etag")], [200, css, "nosniff", `"${sha(css)}"`]);
+  assert.equal((await get("plugin", `1.0.0-${h16}/b.css`)).status, 404, "unlisted file");
+  assert.equal((await get("theme", `1.0.0-${h16}/a.css`)).status, 404, "a plugin's hash under the theme path");
+  assert.equal((await get("widget", `1.0.0-${h16}/a.css`)).status, 404);
 });
 
 test("the asset path never loads the admin code", () => {

@@ -19,6 +19,7 @@ mod option_sheet;
 pub mod options;
 mod plugin;
 pub mod pushed;
+pub mod pushed_plugin;
 mod seo;
 mod theme;
 
@@ -33,6 +34,7 @@ pub use images::{ImageVariant, PostImage, safe as safe_file_name};
 pub use plugin::Plugin;
 pub use plumblog_model::zone::Zone;
 pub use pushed::{PushedTheme, THEME_API};
+pub use pushed_plugin::PushedPlugin;
 pub use theme::{PluginMeta, Report, Theme, ThemeError, ThemeFiles, is_rtl};
 
 /// Flattens a locale file, as the JSON the runtime takes, into `section.key` strings (core `locales/` use the same shape).

@@ -12,6 +12,7 @@ const HASH: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e
 /// The embedded default, renamed `paper`, with `edit` applied to its files.
 fn pushed(edit: impl Fn(&mut PushedTheme)) -> PushedTheme {
     let mut t = PushedTheme {
+        kind: None,
         api: THEME_API,
         name: "paper".into(),
         version: "0.2.0".into(),

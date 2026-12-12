@@ -16,7 +16,7 @@
 
 use crate::d1::D1Store;
 use crate::theme_runtime::{self, LogKind, log, log_once};
-use plumblog_model::package_store::ThemeRef;
+use plumblog_model::package_store::{PackageKind, ThemeRef};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{PushedTheme, Theme};
 use plumblog_store::SiteStore;
@@ -108,7 +108,7 @@ fn refuse(value: &str, detail: &str) -> Read {
 
 /// The installed theme `value` names, read from R2.
 async fn read(value: &str) -> Read {
-    let Some(r) = ThemeRef::parse(value) else {
+    let Some(r) = ThemeRef::parse(PackageKind::Theme, value) else {
         return refuse(value, "not <author>/<name>@<version>#<hash16>");
     };
     // Outside a Worker (native tests) there is no R2 to read.
@@ -187,6 +187,7 @@ mod tests {
 
     fn doc() -> String {
         let mut t = PushedTheme {
+            kind: None,
             api: THEME_API,
             name: "paper".into(),
             version: "1.0.0".into(),
@@ -204,7 +205,7 @@ mod tests {
 
     #[test]
     fn an_installed_theme_loads_with_its_versioned_asset_url_and_tag() {
-        let r = ThemeRef::parse("steven/paper@1.0.0#a1b2c3d4e5f60718").unwrap();
+        let r = ThemeRef::parse(PackageKind::Theme, "steven/paper@1.0.0#a1b2c3d4e5f60718").unwrap();
         let l = load(&r, &doc()).unwrap();
         assert_eq!(l.tag, "-pa1b2c3d4e5f60718");
         assert!(
@@ -214,9 +215,11 @@ mod tests {
             "fonts from the installed theme's own URL"
         );
         // Another hash, another name: refused.
-        let other = ThemeRef::parse("steven/paper@1.0.0#0000000000000000").unwrap();
+        let other =
+            ThemeRef::parse(PackageKind::Theme, "steven/paper@1.0.0#0000000000000000").unwrap();
         assert!(load(&other, &doc()).err().unwrap().contains("hash"));
-        let renamed = ThemeRef::parse("steven/ink@1.0.0#a1b2c3d4e5f60718").unwrap();
+        let renamed =
+            ThemeRef::parse(PackageKind::Theme, "steven/ink@1.0.0#a1b2c3d4e5f60718").unwrap();
         assert!(load(&renamed, &doc()).is_err());
     }
 
@@ -236,7 +239,7 @@ mod tests {
         const VALUE: &str = "steven/paper@1.0.0#a1b2c3d4e5f60718";
         set_test_langs(Some(&["en", "vi", "ja"]));
         // Loaded while the reader asset was not in: partial.
-        let l = load(&ThemeRef::parse(VALUE).unwrap(), &doc()).unwrap();
+        let l = load(&ThemeRef::parse(PackageKind::Theme, VALUE).unwrap(), &doc()).unwrap();
         assert!(l.partial);
         SLOT.with(|s| *s.borrow_mut() = Some((VALUE.to_owned(), Some(Rc::new(l)))));
         // The asset came in, so the copy is stale; the reload's read fails (no R2 natively,

@@ -281,8 +281,8 @@ export default class extends WorkerEntrypoint {
       if (req.method === "GET" && (res.ok || res.status === 304) && /(feed|rss)\.xml$|feed\.json$/.test(url.pathname)) ctx.waitUntil(stats(req, url, env, "feed"));
       return withLoadedMark(secure(res, url), env);
     };
-    // An installed theme's files: no wasm, and the edge cache once seen (packages.mjs).
-    if ((req.method === "GET" || req.method === "HEAD") && url.pathname.startsWith("/_pkg/theme/")) {
+    // An installed theme's or plugin's files: no wasm, and the edge cache once seen (packages.mjs).
+    if ((req.method === "GET" || req.method === "HEAD") && (url.pathname.startsWith("/_pkg/theme/") || url.pathname.startsWith("/_pkg/plugin/"))) {
       const res = await (pkgMod ??= import("./packages.mjs"))
         .then((m) => m.serveAsset(req, url, env, ctx))
         .catch((e) => (console.error(`packages.asset_failed ${url.pathname}: ${e?.stack ?? e}`), new Response(null, { status: 500 })));
