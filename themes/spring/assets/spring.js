@@ -217,6 +217,9 @@
     const ro = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)));
     scrollers.forEach((el) => ro.observe(el));
   } else scrollers.forEach(fit);
+  // A late face can make a box start or stop overflowing while the box keeps its own size,
+  // which the observer does not see: check once more when the fonts are in.
+  if (scrollers.length && d.fonts) d.fonts.ready.then(() => scrollers.forEach(fit));
 
   // Sidenotes: copy each footnote next to its reference. CSS shows it in the margin on wide
   // screens and as a toggle under the sentence on narrow ones; the bottom list stays for print.
