@@ -35,6 +35,7 @@ import { t } from "../i18n";
 import { editHref } from "../router";
 import { toast } from "../ui";
 import { createIdKey, draftKey, dropDraft, type EdState, forgetStoredCreateId, loadDraft, moveDraft } from "./drafts";
+import { NO_FIELDS, type Text, createFields, fieldsInput, sameText as same, textOf } from "./meta";
 
 export interface SyncHost {
   api: Api;
@@ -48,7 +49,8 @@ export interface SyncHost {
   offline(): boolean;
   /** False once the editor left the page. */
   alive(): boolean;
-  text(): [string, string];
+  /** The editor's text and post fields, compared and sent as one. */
+  text(): Text;
   /** Sets the status line ("Saved", "Not saved"). */
   say(text: string): void;
   /** Shows the server copy next to this text and lets the writer pick (index.ts serverChoice). */
@@ -60,6 +62,8 @@ export interface SyncHost {
   live(p: Post): void;
   /** A new post was created from this draft: the editor now knows its id and slug. */
   made(p: Post): void;
+  /** The server answered a save with `p` (its automatic excerpt is the excerpt field's placeholder). */
+  saved(p: Post): void;
   /** Where the renderer's warnings show, under the title. */
   note: HTMLElement;
 }
@@ -178,8 +182,6 @@ export async function settled(key: string, user: number, ms = 8000): Promise<Pos
   return p;
 }
 
-const same = (a: [string, string], b: [string, string] | undefined): boolean => b !== undefined && a[0] === b[0] && a[1] === b[1];
-
 /** Runs `f` after every earlier draft read-modify-write of this editor. */
 export const serial = <T>(st: EdState, f: () => Promise<T>): Promise<T> => {
   const p = st.q.then(f);
@@ -192,8 +194,8 @@ export const serial = <T>(st: EdState, f: () => Promise<T>): Promise<T> => {
  * autosave): its version and text become the base, and the local draft goes when it holds
  * nothing the server lacks. The same drop `tidy` does after a save.
  */
-export async function accept(st: EdState, p: Post, text: () => [string, string]): Promise<void> {
-  Object.assign(st, { base: p.updated_at, version: p.version, server: [p.title, p.markdown] });
+export async function accept(st: EdState, p: Post, text: () => Text): Promise<void> {
+  Object.assign(st, { base: p.updated_at, version: p.version, server: textOf(p) });
   const rev = st.rev;
   await serial(st, async () => {
     if (rev && st.rev === rev && same(text(), st.server) && (await dropDraft(st.key, rev))) st.rev = 0;
@@ -225,7 +227,7 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
   /** The server copy turned out not to be a draft: this editor never sends again. */
   let stopped = false;
   /** Texts of updates that got no answer since the last one answered: any may have landed, so a 409 may be our own. */
-  const lost: [string, string][] = [];
+  const lost: Text[] = [];
 
   /**
    * Every server copy this editor learns of passes here. One that is not a draft stops the
@@ -289,12 +291,12 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     }
     return r;
   };
-  const create = async (title: string, markdown: string): Promise<Result<Post>> => {
+  const create = async ([title, markdown, fields]: Text): Promise<Result<Post>> => {
     addEventListener("beforeunload", hold);
     try {
       const client_id = createId(st.key);
       for (let n = 1; n <= SLUG_TRIES; n++) {
-        const input: PostCreateInput = { lang: o.lang, slug: slugify(title, n), title, markdown, client_id };
+        const input: PostCreateInput = { lang: o.lang, slug: slugify(title, n), title, markdown, client_id, ...createFields(fields) };
         const r = await createOnce(input);
         if (r.ok || r.error.field !== "slug") return r;
       }
@@ -322,14 +324,15 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
       // Moved already (nothing here): read it. Another tab's rev is kept apart: the next save here then asks.
       if (!rev) st.rev = (await loadDraft(st.key))?.rev ?? 0;
       else if (rev !== st.rev) console.warn(`admin editor: draft moved at rev ${rev}, this tab had ${st.rev}`);
-      Object.assign(st, { base: based.base, version: based.version, server: [p.title, p.markdown] });
+      Object.assign(st, { base: based.base, version: based.version, server: textOf(p) });
       history.replaceState(history.state, "", editHref(p.id));
     });
 
   const failed = (e: ApiError) => {
     o.say(t("admin.editor.not_saved"));
     if (e.code === "auth.unauthenticated") return; // the client sends the writer to sign in
-    if (!failing) toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : t("admin.editor.sync.failed"), 6000);
+    // A tag deleted elsewhere while its id sat in the draft: say which field to fix.
+    if (!failing) toast(e.field === "slug_all" ? t("admin.editor.sync.slug_taken") : e.field === "tags" ? t("admin.editor.fields.tags_gone") : t("admin.editor.sync.failed"), 6000);
     failing = true;
   };
 
@@ -349,16 +352,16 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     const p = r.value;
     const draft = learn(p);
     const ours = lost.splice(0);
-    if (same(o.text(), [p.title, p.markdown])) {
-      Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: [p.title, p.markdown] });
+    if (same(o.text(), textOf(p))) {
+      Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: textOf(p) });
       o.say(draft ? t("admin.editor.saved") : t("admin.editor.saved_here"));
       return tidy(st.rev);
     }
     // The server copy is exactly an update of ours whose answer was lost, typed on since: no
     // one else's text to keep, so the newer text goes out on that version.
-    if (draft && ours.some((b) => same([p.title, p.markdown], b))) {
+    if (draft && ours.some((b) => same(textOf(p), b))) {
       console.warn(`admin editor: post ${p.id} version ${p.version} is this editor's unanswered save; sending the newer text`);
-      Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: [p.title, p.markdown] });
+      Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: textOf(p) });
       again = true;
       return;
     }
@@ -412,7 +415,7 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     // An empty new post stays on this device.
     if (id === undefined && !text[0].trim() && !text[1].trim()) return;
     const rev = st.rev;
-    const [title, markdown] = text;
+    const [title, markdown, fields] = text;
     let r: Result<Post>;
     if (id === undefined) {
       const key = st.key;
@@ -424,7 +427,7 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
         if (o.alive()) o.say(t("admin.editor.sync.slow"));
       }, slow);
       try {
-        r = await create(title, markdown);
+        r = await create(text);
       } finally {
         clearTimeout(late);
         lagging = false;
@@ -432,12 +435,12 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
       if (r.ok || refusesContent(r.error.status)) forgetCreateId(key);
       // An earlier attempt's post (same id) that was edited since (another device, while this
       // one had no answer): its text is not ours to overwrite, so the writer picks.
-      const elsewhere = r.ok && r.value.version > 1 && !same(text, [r.value.title, r.value.markdown]);
+      const elsewhere = r.ok && r.value.version > 1 && !same(text, textOf(r.value));
       if (r.ok) {
         id = r.value.id;
         await adopt(r.value, elsewhere ? asCreated(r.value) : basedOn(r.value));
         // Its older text, not edited since: this text goes as an update.
-        if (!elsewhere && !same(text, [r.value.title, r.value.markdown])) again = true;
+        if (!elsewhere && !same(text, textOf(r.value))) again = true;
       } else creates.delete(key);
       done(r.ok ? r.value : undefined);
       if (r.ok && elsewhere && !stopped) {
@@ -453,10 +456,11 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
         return;
       }
     } else {
-      r = await o.api.updatePost(id, { expected_version: st.version ?? 0, title, markdown });
+      // The fields the writer changed ride with the text, on the same version.
+      r = await o.api.updatePost(id, { expected_version: st.version ?? 0, title, markdown, ...fieldsInput(fields, st.server?.[2] ?? NO_FIELDS) });
       // Bounded: past a few, the oldest could not be what the server holds without a newer one.
       if (!r.ok && r.error.code === "network") {
-        lost.push([title, markdown]);
+        lost.push(text);
         if (lost.length > LOST_MAX) lost.shift();
       } else if (r.ok) lost.length = 0;
     }
@@ -468,9 +472,10 @@ export function startSync(o: SyncHost, delay = 3000, slow = 20_000, createMs = 2
     if (r.ok) {
       const p = r.value;
       // What the server holds is its answer, not what was sent: a normalised text is not "confirmed".
-      Object.assign(st, { base: p.updated_at, version: p.version, server: [p.title, p.markdown] });
+      Object.assign(st, { base: p.updated_at, version: p.version, server: textOf(p) });
       last = p;
       failing = false;
+      o.saved(p);
       if (!learn(p)) return;
       if (o.alive()) {
         // Typed while the request was out: that text is not on the server yet.

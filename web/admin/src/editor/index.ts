@@ -20,7 +20,9 @@ import { createEditor, inCode, removeCard, showCard } from "./cm";
 import { HIGHLIGHTS, countWords, heading, highlight, highlightAt, link, linePrefix, wrap } from "./commands";
 import { libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
-import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey, startState } from "./drafts";
+import { type Draft, type SaveResult, draftKey, dropDraft, followMoved, holdOpen, sweepMoved, loadDraft, loadSides, putDraft, putNow, saveDraft, sideKey } from "./drafts";
+import { draftFields, draftText, startState } from "./start";
+import { type Fields, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fieldsOf, sameText, textOf } from "./meta";
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
@@ -152,14 +154,20 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   // holds nothing new and goes; every other is offered, newest first, one choice after another
   // (none comes back on the next open), never taken in silently. Typing meanwhile goes to this
   // page's own copy, never to theirs.
-  const opening: [string, string] = [local?.title ?? post?.title ?? "", local?.body ?? post?.markdown ?? ""];
+  /** Tags, series, cover and excerpt as the editor shows them: the server copy's with the draft's changes (meta.ts). */
+  let fields: Fields = draftFields(fromLocal ? local : undefined, post);
+  const opening: Text = [local?.title ?? post?.title ?? "", local?.body ?? post?.markdown ?? "", fields];
   const offers: { key: string; rev: number }[] = [];
   for (const c of await loadSides(key)) {
-    if (c.draft.title === opening[0] && c.draft.body === opening[1]) await dropDraft(c.key, c.draft.rev);
+    if (sameText(draftText(c.draft, post), opening)) await dropDraft(c.key, c.draft.rev);
     else offers.push({ key: c.key, rev: c.draft.rev });
   }
   if (offers.length) st.paused = true;
   let sync: Sync | undefined;
+  /** The settings panel's state (publish.ts). */
+  const ui: PubUi = {};
+  /** The server's automatic excerpt, the excerpt field's placeholder while none is written. */
+  let autoExcerpt = post?.excerpt_auto ? post.excerpt : "";
   const lang = post?.lang ?? o.lang;
   const pub = newPub(post);
   const start = fromLocal ? local : undefined;
@@ -350,6 +358,12 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     if (s) st.q = st.q.then(() => dropDraft(s.key, s.rev));
     return st.q;
   };
+  /** The fields changed against the server copy, as a draft keeps them; undefined when none. */
+  const metaNow = (): Meta | undefined => {
+    const m = diffFields(fields, st.server?.[2] ?? NO_FIELDS);
+    return Object.keys(m).length ? m : undefined;
+  };
+  const snapshot = (): Omit<Draft, "rev"> => ({ title: titleIn.value, body: view.state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now(), meta: metaNow() });
   const saveNow = async (): Promise<SaveResult> => {
     const mark = edits;
     // `unsaved` stays true while this write waits behind a draft move (st.q): a page hidden
@@ -357,7 +371,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     const landed = () => {
       if (edits === mark) unsaved = false;
     };
-    const d = { title: titleIn.value, body: view.state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now() };
+    const d = snapshot();
     const paused = st.paused;
     // After any draft move or drop sync.ts has queued, so it reads the current key and rev.
     const job = st.q.then(() => (paused ? saveSide(d) : saveDraft(st.key, d, st.rev)));
@@ -409,7 +423,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   setSaved(fromLocal || (post && pub.status === "draft") ? here() : "", true);
 
   /* ---------- two texts: the writer chooses, never a silent pick ---------- */
-  const setText = (tt: string, bb: string) => {
+  const setText = (tt: string, bb: string, ff: Fields) => {
+    fields = ff;
+    ui.draw?.();
     titleIn.value = tt;
     title = tt;
     fit();
@@ -443,13 +459,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     if (st.paused && choiceSlot.childElementCount > 0) return;
     const adopt = () => {
       pendingServer = undefined;
-      Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: [p.title, p.markdown] });
+      Object.assign(st, { hold: false, base: p.updated_at, version: p.version, server: textOf(p) });
     };
     choice(
       t("admin.editor.conflict.server_title"),
       t("admin.editor.conflict.server_hint"),
       [t("admin.editor.conflict.keep_mine"), () => (adopt(), dirty())],
-      [t("admin.editor.conflict.use_saved"), () => (adopt(), setText(p.title, p.markdown))],
+      [t("admin.editor.conflict.use_saved"), () => (adopt(), setText(p.title, p.markdown, fieldsOf(p)))],
     );
   };
   /**
@@ -494,7 +510,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
           if (d) {
             st.base = d.base;
             st.version = d.version;
-            setText(d.title, d.body);
+            // A copy's fields were saved as changes against the server copy, as this page's are.
+            setText(d.title, d.body, applyMeta(st.server?.[2] ?? NO_FIELDS, d.meta));
           }
           await settle(theirs?.rev);
         },
@@ -502,6 +519,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     );
   };
 
+  const text = (): Text => [titleIn.value, view.state.doc.toString(), fields];
   const count = () => {
     const words = countWords(`${titleIn.value} ${view.state.doc.toString()}`);
     // A blank page has no reading time: "0 words, 1 min" would be wrong.
@@ -1172,7 +1190,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
    */
   const leaving = () => {
     if (!unsaved) return void flush();
-    const d = { title: titleIn.value, body: view.state.doc.toString(), base: st.base, version: st.version, savedAt: Date.now() };
+    const d = snapshot();
     const to = ownNext();
     if (putNow(to.key, { ...d, rev: to.rev })) own = to;
     const paused = st.paused;
@@ -1241,13 +1259,17 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
           draft: pub.status === "draft",
           offline: o.offline,
           alive: () => root.isConnected,
-          text: () => [titleIn.value, view.state.doc.toString()],
+          text,
           say: (s) => setSaved(s),
           choose: serverChoice,
           live,
           made: (p) => {
             created(pub, p);
+            autoExcerpt = p.excerpt_auto ? p.excerpt : "";
             ui.draw?.();
+          },
+          saved: (p) => {
+            autoExcerpt = p.excerpt_auto ? p.excerpt : "";
           },
           note,
         });
@@ -1255,11 +1277,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       (e: unknown) => console.error("admin editor: loading the server sync failed; drafts stay on this device", e),
     );
   };
-  const ui: PubUi = {};
   /** The status line follows the text: "Saved" only while the server holds exactly what is here. */
   const line = () => {
-    const sv = st.server;
-    setSaved(sv && sv[0] === titleIn.value && sv[1] === view.state.doc.toString() ? t("admin.editor.saved") : here(), true);
+    setSaved(sameText(text(), st.server) ? t("admin.editor.saved") : here(), true);
   };
   /** `pub.status` changed: the chip, the button and draft saving follow it. */
   const restatus = () => {
@@ -1309,7 +1329,15 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     st,
     lang,
     ui,
-    text: () => [titleIn.value, view.state.doc.toString()],
+    text,
+    fields: () => fields,
+    setFields: (f) => {
+      // Kept like a keystroke: in the local draft first, then autosave (a draft) or Update (live).
+      fields = { ...fields, ...f };
+      dirty();
+    },
+    autoExcerpt: () => autoExcerpt,
+    canUpload: o.upload,
     sync: () => sync,
     offline: o.offline,
     wide,
@@ -1324,6 +1352,9 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     live,
     trashed: () => trashed,
     choose: serverChoice,
+    saved: (p) => {
+      autoExcerpt = p.excerpt_auto ? p.excerpt : "";
+    },
   };
   const loadPublish = (f: (m: typeof import("./publish")) => void) =>
     void import("./publish").then(f, (e: unknown) => {

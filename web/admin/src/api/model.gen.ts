@@ -207,6 +207,7 @@ export interface PostSummary {
   author_id: number;
   title: string;
   excerpt: string;
+  excerpt_auto: boolean;
   word_count: number;
   reading_minutes: number;
   pinned: boolean;
@@ -487,6 +488,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "author_id": "integer",
     "title": "string",
     "excerpt": "string",
+    "excerpt_auto": "boolean",
     "word_count": "integer",
     "reading_minutes": "integer",
     "pinned": "boolean",
@@ -511,6 +513,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "author_id": "integer",
     "title": "string",
     "excerpt": "string",
+    "excerpt_auto": "boolean",
     "word_count": "integer",
     "reading_minutes": "integer",
     "pinned": "boolean",
@@ -540,6 +543,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "author_id": "integer",
     "title": "string",
     "excerpt": "string",
+    "excerpt_auto": "boolean",
     "word_count": "integer",
     "reading_minutes": "integer",
     "pinned": "boolean",

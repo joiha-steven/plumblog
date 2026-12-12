@@ -17,7 +17,7 @@ for (const k of ["document", "location", "history", "Node", "HTMLElement", "addE
 
 const root = new URL("../../", import.meta.url);
 const out = await build({ entryPoints: [new URL("web/admin/src/editor/sync.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
-const { startState } = await import(new URL("web/admin/src/editor/drafts.ts", root).href);
+const { startState } = await import(new URL("web/admin/src/editor/start.ts", root).href);
 const { settled, slugify, startSync } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 const outClient = await build({ entryPoints: [new URL("web/admin/src/api/client.ts", root).pathname], bundle: true, write: false, format: "esm", logLevel: "silent" });
 const client = await import(`data:text/javascript;base64,${Buffer.from(outClient.outputFiles[0].text).toString("base64")}`);
@@ -59,9 +59,11 @@ const settle = async (ms = 40) => {
 /** The keys holding drafts; a created post's new key keeps only a note of where it went (drafts.ts moveDraft). */
 const draftKeys = () => [...rows].filter(([, v]) => typeof v.movedTo !== "string").map(([k]) => k);
 const draft = (title, body, rev, extra = {}) => ({ title, body, base: null, rev, savedAt: 1, ...extra });
+/** A post's settings-panel fields at their defaults (editor/meta.ts): the text is compared and sent with them. */
+const noFields = () => ({ tags: [], series_id: null, cover_media_id: null, excerpt: "" });
 const post = (id, title, markdown, version = 1, warnings = []) => ({
   id, kind: "post", translation_group: id, lang: "en", slug: "s", status: "draft", trashed_from: null, published_at: null, author_id: 1,
-  title, excerpt: "", word_count: 1, reading_minutes: 1, pinned: false, comments_enabled: true, cover_media_id: null, series_id: null,
+  title, excerpt: "", excerpt_auto: true, word_count: 1, reading_minutes: 1, pinned: false, comments_enabled: true, cover_media_id: null, series_id: null,
   series_position: null, created_at: 1, updated_at: 100 + version, version, tags: [], markdown, html: "", media_ids: [], warnings,
 });
 const conflict = (field, version) => ({ ok: false, error: { code: "store.conflict", status: 409, field, ...(version ? { version } : {}) } });
@@ -107,7 +109,7 @@ function editor(api, o = {}) {
     rev: rows.get(o.key ?? newKey())?.rev ?? 0,
     paused: false,
     hold: false,
-    server: o.post && [o.post.title, o.post.markdown],
+    server: o.post && [o.post.title, o.post.markdown, noFields()],
     q: Promise.resolve(),
   };
   e.save = async (title = e.title, body = e.body) => {
@@ -126,8 +128,8 @@ function editor(api, o = {}) {
   e.sync = (o.startSync ?? startSync)(
     {
       api, user: 1, lang: "vi", st: e.st, id: o.post?.id, draft: (o.post?.status ?? "draft") === "draft",
-      offline: () => !e.online, alive: () => e.alive, text: () => [e.title, e.body],
-      say: (s) => e.said.push(s), choose: (p) => e.chosen.push(p), live: (p) => e.lived.push(p), made: (p) => e.made.push(p), note: e.note,
+      offline: () => !e.online, alive: () => e.alive, text: () => [e.title, e.body, e.fields ?? noFields()],
+      say: (s) => e.said.push(s), choose: (p) => e.chosen.push(p), live: (p) => e.lived.push(p), made: (p) => e.made.push(p), saved: () => undefined, note: e.note,
     },
     DELAY,
     o.slow,
@@ -319,7 +321,7 @@ test("a 409 whose server copy is still a draft: after Keep mine the draft autosa
   assert.deepEqual(e.lived, [], "a draft copy does not stop the sync");
   // Keep mine, as index.ts serverChoice does it.
   stale = false;
-  Object.assign(e.st, { hold: false, base: theirs.updated_at, version: theirs.version, server: [theirs.title, theirs.markdown] });
+  Object.assign(e.st, { hold: false, base: theirs.updated_at, version: theirs.version, server: [theirs.title, theirs.markdown, noFields()] });
   await e.save("T", "mine, kept");
   await settle();
   assert.deepEqual(api.calls.at(-1), ["update", 3, { expected_version: 6, title: "T", markdown: "mine, kept" }]);
@@ -338,7 +340,7 @@ test("a 409 whose server copy is published, scheduled or trashed stops sending f
     assert.equal(e.chosen.length, 1, "the writer still picks which text stays here");
     assert.equal(e.said.at(-1), "admin.editor.saved_here");
     // Whatever the pick sets (index.ts adopt clears hold and takes the version), nothing is sent.
-    Object.assign(e.st, { hold: false, base: theirs.updated_at, version: theirs.version, server: [theirs.title, theirs.markdown] });
+    Object.assign(e.st, { hold: false, base: theirs.updated_at, version: theirs.version, server: [theirs.title, theirs.markdown, noFields()] });
     await e.save("T", "mine, kept");
     await settle();
     assert.equal(api.calls.length, 2, `${status}: never sent after it went live`);
@@ -598,7 +600,7 @@ test("what the server confirmed is its answer: a normalised text keeps the draft
   const e = editor(api, { key: "1:post-3", post: post(3, "T", "x", 1), title: "T", body: "x" });
   await e.save("T", "body  ");
   await settle();
-  assert.deepEqual(e.st.server, ["T", "body"]);
+  assert.deepEqual(e.st.server.slice(0, 2), ["T", "body"]);
   assert.equal(rows.get("1:post-3")?.body, "body  ", "the draft stays: the server holds other text");
 });
 
@@ -920,4 +922,95 @@ test("two lost updates in a row: a 409 against either of them asks nothing", asy
   assert.equal(e.chosen.length, 0, "no choice banner");
   assert.equal(s.posts.get(3).markdown, "one two three");
   assert.equal(e.said.at(-1), "admin.editor.saved");
+});
+
+// ---- post fields (tags, series, cover, excerpt: editor/meta.ts) ride with the text ----
+
+/** A server answer that holds what an update sent, fields included (tags as the server keeps them, sorted). */
+const withFields = (p, input) => ({
+  ...p,
+  tags: input.tags ? [...new Set(input.tags)].sort((a, b) => a - b) : p.tags,
+  series_id: "series_id" in input ? input.series_id : p.series_id,
+  cover_media_id: "cover_media_id" in input ? input.cover_media_id : p.cover_media_id,
+  ...("excerpt" in input ? { excerpt: input.excerpt, excerpt_auto: input.excerpt === "" } : {}),
+});
+
+test("fields: an autosave carries only the changed fields on the same version; the draft goes once the server holds them", async () => {
+  reset("/admin/posts/3");
+  const p = post(3, "T", "x", 4);
+  const api = fakeApi({ update: (id, input) => ({ ok: true, value: withFields(post(id, input.title, input.markdown, input.expected_version + 1), input) }) });
+  rows.set("1:post-3", draft("T", "x", 1));
+  const e = editor(api, { key: "1:post-3", post: p, title: "T", body: "x" });
+  e.fields = { ...noFields(), tags: [5, 2], series_id: 1 };
+  await e.save();
+  await settle();
+  const sent = api.calls.filter((c) => c[0] === "update");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0][2], { expected_version: 4, title: "T", markdown: "x", tags: [5, 2], series_id: 1 });
+  assert.equal(rows.has("1:post-3"), false, "the server holds text and fields (tag order does not count): draft dropped");
+  assert.equal(e.said.at(-1), "admin.editor.saved");
+});
+
+test("fields: a server answer without the fields keeps the draft (never 'saved' on text alone)", async () => {
+  reset("/admin/posts/3");
+  const p = post(3, "T", "x", 4);
+  // Answers with the text only, as a server that dropped the fields would.
+  const api = fakeApi();
+  rows.set("1:post-3", draft("T", "x", 1));
+  const e = editor(api, { key: "1:post-3", post: p, title: "T", body: "x" });
+  e.fields = { ...noFields(), cover_media_id: 9 };
+  await e.save();
+  await settle();
+  assert.equal(api.calls.filter((c) => c[0] === "update")[0][2].cover_media_id, 9);
+  assert.equal(rows.has("1:post-3"), true, "the cover is not on the server: the draft stays");
+  assert.equal(e.said.at(-1), "admin.editor.saved_here");
+});
+
+test("fields: a create carries every field set before the first save; a later body goes without the unchanged excerpt", async () => {
+  reset();
+  const api = fakeApi({
+    create: (input) => ({ ok: true, value: withFields(post(7, input.title, input.markdown, 1), input) }),
+    update: (id, input) => ({ ok: true, value: withFields(post(id, input.title, input.markdown, input.expected_version + 1), input) }),
+  });
+  const e = editor(api);
+  e.fields = { ...noFields(), tags: [1], excerpt: "Hi" };
+  await e.save("T", "b");
+  await settle();
+  const create = api.calls.find((c) => c[0] === "create")[1];
+  assert.deepEqual(create.tags, [1]);
+  assert.equal(create.excerpt, "Hi");
+  assert.equal("series_id" in create || "cover_media_id" in create, false, "defaults are not sent");
+  await e.save("T", "b2");
+  await settle();
+  const up = api.calls.filter((c) => c[0] === "update").at(-1)[2];
+  assert.equal("excerpt" in up, false, "the server keeps a written excerpt: it is sent only when changed");
+  assert.equal("tags" in up, false, "unchanged tags are not sent again");
+});
+
+test("fields: a 409 whose server copy has the same text but other fields asks; the same fields too is no choice", async () => {
+  for (const [server, asks] of [
+    [{ tags: [4] }, true],
+    [{ tags: [2] }, false],
+  ]) {
+    reset("/admin/posts/3");
+    const p = post(3, "T", "x", 4);
+    const theirs = { ...post(3, "T", "y", 6), ...server };
+    const api = fakeApi({ update: () => conflict("expected_version", 6), get: () => ({ ok: true, value: theirs }) });
+    const e = editor(api, { key: "1:post-3", post: p, title: "T", body: "x" });
+    e.fields = { ...noFields(), tags: [2] };
+    await e.save("T", "y");
+    await settle();
+    assert.equal(e.chosen.length, asks ? 1 : 0, asks ? "other fields on the server: the writer picks" : "the server already holds this: no banner");
+  }
+});
+
+test("fields: startState treats a draft's field changes like text", () => {
+  const p = post(3, "T", "x", 4);
+  const same = startState("1:post-3", draft("T", "x", 1, { version: 4, meta: { tags: [] } }), p);
+  assert.equal(same.fromLocal, false, "a change back to the server's value is no change");
+  const changed = startState("1:post-3", draft("T", "x", 1, { version: 4, meta: { series_id: 2 } }), p);
+  assert.equal(changed.fromLocal, true, "only a field differs: the draft is still the writer's latest");
+  assert.equal(changed.serverMoved, false);
+  const moved = startState("1:post-3", draft("T", "x", 1, { version: 3, meta: { series_id: 2 } }), p);
+  assert.equal(moved.serverMoved, true, "the server moved on since: the writer picks");
 });

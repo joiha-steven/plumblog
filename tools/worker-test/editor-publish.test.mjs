@@ -468,6 +468,61 @@ test("the settings panel over the text is a modal: focus stays in, the page is h
   }
 });
 
+// The panel's post fields go out with autosave and come back from the server after a reload.
+test("the settings panel sets tags (existing and new), series and excerpt; autosave keeps them across a reload", async () => {
+  const tag = await api("POST", "/api/v1/tags", { slug: "travel", name: "Travel" });
+  assert.equal(tag.status, 201, JSON.stringify(tag.json));
+  const series = await api("POST", "/api/v1/series", { slug: "long-walks", title: "Long walks", description: "" });
+  assert.equal(series.status, 201, JSON.stringify(series.json));
+  const made = await api("POST", "/api/v1/posts", { lang: "en", slug: "fields-panel", title: "Fields panel", markdown: "Start of the post." });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", serviceWorkers: "block" });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(`page error: ${e}`));
+  const gear = page.getByRole("button", { name: tx("admin.editor.pub.settings"), exact: true });
+  const tags = page.getByRole("combobox", { name: tx("admin.editor.fields.tags") });
+  const select = page.getByLabel(tx("admin.editor.fields.series"), { exact: true });
+  const excerpt = page.getByLabel(tx("admin.editor.fields.excerpt"), { exact: true });
+  const chips = () => page.locator(".panel .tags .tag > span").allTextContents();
+  try {
+    await page.goto(at(`/admin/posts/${made.json.id}`));
+    await gear.click();
+    await tags.click();
+    await tags.fill("trav");
+    await page.getByRole("option", { name: "Travel" }).waitFor();
+    await tags.press("ArrowDown");
+    assert.equal(await tags.getAttribute("aria-activedescendant"), await page.getByRole("option", { name: "Travel" }).getAttribute("id"));
+    await tags.press("Enter");
+    await tags.fill("Night trains");
+    await tags.press("Enter");
+    await page.locator(".panel .tags .tag > span", { hasText: "Night trains" }).waitFor();
+    await select.selectOption({ label: "Long walks" });
+    await excerpt.fill("My own excerpt.");
+    await page.locator(".saved", { hasText: new RegExp(`^${tx("admin.editor.saved")}$`) }).waitFor({ timeout: 15_000 });
+
+    const got = await api("GET", `/api/v1/posts/${made.json.id}`);
+    const created = await api("GET", "/api/v1/tags?limit=100");
+    const night = created.json.tags.find((x) => x.name === "Night trains");
+    assert.ok(night, "the new tag was created once");
+    assert.equal(created.json.tags.filter((x) => x.slug === "night-trains").length, 1);
+    assert.deepEqual([...got.json.tags].sort((a, b) => a - b), [tag.json.id, night.id].sort((a, b) => a - b));
+    assert.equal(got.json.series_id, series.json.id);
+    assert.equal(got.json.excerpt, "My own excerpt.");
+
+    await page.reload();
+    await gear.click();
+    await page.locator(".panel .tags .tag:not(.is-pending)").nth(1).waitFor();
+    assert.deepEqual(await chips(), ["Travel", "Night trains"]);
+    assert.equal(await select.inputValue(), String(series.json.id));
+    assert.equal(await excerpt.inputValue(), "My own excerpt.");
+    assert.deepEqual(problems, []);
+  } finally {
+    await context.close();
+  }
+});
+
 // Design audit batch 5: the "more" key sat 8 px high (it shared the list footer's `.more` class),
 // Escape then Tab dropped focus on <body>, and the selection bubble stayed up under a toolbar popover.
 test("toolbar keys share one centre line, Escape then Tab leaves the text for a control, a bar popover replaces the bubble", async () => {

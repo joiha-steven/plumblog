@@ -9,7 +9,7 @@ import { build } from "esbuild";
 import { Window } from "happy-dom";
 
 const win = new Window({ url: "http://localhost/admin/posts/new?draft=abcdefghijkl" });
-for (const k of ["document", "location", "history", "Node", "HTMLElement", "addEventListener", "removeEventListener"]) {
+for (const k of ["document", "location", "history", "Node", "HTMLElement", "addEventListener", "removeEventListener", "ResizeObserver", "getComputedStyle"]) {
   const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
   Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 }
@@ -39,7 +39,8 @@ const out = await build({
     contents: `export * from ${JSON.stringify(src("editor/publish.ts"))};
       export * from ${JSON.stringify(src("editor/pub.ts"))};
       export { startSync } from ${JSON.stringify(src("editor/sync.ts"))};
-      export { startState } from ${JSON.stringify(src("editor/drafts.ts"))};
+      export { startState } from ${JSON.stringify(src("editor/start.ts"))};
+      export { fieldSections, loadNames, newFieldsUi } from ${JSON.stringify(src("editor/fields.ts"))};
       export { initI18n } from ${JSON.stringify(src("i18n.ts"))};`,
     resolveDir: new URL("tools/", root).pathname,
     loader: "ts",
@@ -89,9 +90,11 @@ const until = async (f, ms = 1500) => {
   }
 };
 const quiet = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+/** A post's settings-panel fields at their defaults (editor/meta.ts): the text is compared and sent with them. */
+const noFields = () => ({ tags: [], series_id: null, cover_media_id: null, excerpt: "" });
 const post = (id, o = {}) => ({
   id, kind: "post", translation_group: id, lang: "en", slug: "hello", status: "draft", trashed_from: null, published_at: null, author_id: 1,
-  title: "Hello", excerpt: "", word_count: 1, reading_minutes: 1, pinned: false, comments_enabled: true, cover_media_id: null, series_id: null,
+  title: "Hello", excerpt: "", excerpt_auto: true, word_count: 1, reading_minutes: 1, pinned: false, comments_enabled: true, cover_media_id: null, series_id: null,
   series_position: null, created_at: 1, updated_at: 100, version: 3, tags: [], markdown: "Body", html: "", media_ids: [], warnings: [], ...o,
 });
 const conflict = (field, version) => ({ ok: false, error: { code: "store.conflict", status: 409, field, ...(version ? { version } : {}) } });
@@ -117,6 +120,8 @@ function fakeApi({ update, get, call, create } = {}) {
       return get(id);
     },
     async call(method, path) {
+      // The settings panel's series list (editor/fields.ts): none here, and not one of the calls under test.
+      if (method === "GET" && path.startsWith("/api/v1/series")) return { ok: true, value: { series: [], next_cursor: null } };
       calls.push(["call", method, path]);
       return call ? call() : { ok: true, value: post(7, { status: "trashed" }) };
     },
@@ -149,7 +154,12 @@ function setup(api, p, text = ["Hello", "Body"]) {
   e.body = body;
   e.host = {
     api, root: rootEl, body, pub, st, lang: p?.lang ?? "en", ui: {},
-    text: () => e.text,
+    text: () => [e.text[0], e.text[1], e.fields ?? noFields()],
+    fields: () => e.fields ?? noFields(),
+    setFields: (f) => (e.fields = { ...(e.fields ?? noFields()), ...f }),
+    autoExcerpt: () => "",
+    canUpload: true,
+    saved: () => undefined,
     sync: () => e.sync,
     offline: () => !e.online,
     wide: () => true,
@@ -174,7 +184,7 @@ function setup(api, p, text = ["Hello", "Body"]) {
   };
   e.sync = m.startSync({
     api, user: 1, lang: "en", st, id: p?.id, draft: pub.status === "draft", offline: () => !e.online, alive: () => true,
-    text: () => e.text, say: () => undefined, choose: (s) => e.chosen.push(s), live: (s) => e.host.live(s),
+    text: () => [e.text[0], e.text[1], e.fields ?? noFields()], saved: () => undefined, say: () => undefined, choose: (s) => e.chosen.push(s), live: (s) => e.host.live(s),
     made: (s) => (m.created ?? m.fromPost)?.(pub, s), note: document.createElement("div"),
   }, 5);
   return e;
@@ -314,7 +324,7 @@ test("a 409 from a post published elsewhere adopts its status; Keep mine then au
     await until(() => e.chosen.length === 1);
     assert.equal(e.pub.status, "published", "the new status is adopted");
     // Keep mine, as index.ts serverChoice does it.
-    Object.assign(e.st, { hold: false, base: server.updated_at, version: server.version, server: [server.title, server.markdown] });
+    Object.assign(e.st, { hold: false, base: server.updated_at, version: server.version, server: [server.title, server.markdown, noFields()] });
     e.sync?.changed();
     await quiet(60);
   } finally {
@@ -652,4 +662,68 @@ test("a trashed post: the panel has no Trash; Restore calls the restore route an
   assert.deepEqual(e.lived, [restored]);
   assert.equal(e.st.version, 4, "based on the trashed copy: the restored version is the base");
   assert.equal(toastText(), tx("admin.editor.pub.restored"));
+});
+
+// ---- tag names on the post's chips (editor/fields.ts): a failed lookup never loops or hides a chip ----
+
+/** The Tags field drawn for a post with `tags`, over an Api whose tag lookups answer `byId`. */
+async function tagsPanel(tags, byId) {
+  const asked = [];
+  const api = {
+    async call(method, path) {
+      const one = /^\/api\/v1\/tags\/(\d+)$/.exec(path);
+      if (one) {
+        asked.push(Number(one[1]));
+        return byId(Number(one[1]));
+      }
+      if (path.startsWith("/api/v1/series")) return { ok: true, value: { series: [], next_cursor: null } };
+      return { ok: false, error: { code: "network", status: 0 } };
+    },
+  };
+  const ui = m.newFieldsUi();
+  let fields = { ...noFields(), tags };
+  const host = { api, fieldsUi: ui, fields: () => fields, setFields: (f) => (fields = { ...fields, ...f }), autoExcerpt: () => "", canUpload: false, offline: () => false };
+  const box = document.createElement("div");
+  document.body.replaceChildren(box);
+  box.append(...m.fieldSections(host));
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 5));
+  const chips = () => [...box.querySelectorAll(".tags .tag")].map((c) => ({ text: c.querySelector("span").textContent, cls: c.className, remove: c.querySelector("button")?.getAttribute("aria-label") }));
+  return { asked, ui, box, chips, fields: () => fields };
+}
+
+test("a tag name that cannot load (offline) shows a visible chip with its remove key, asked once, no loop", async () => {
+  const p = await tagsPanel([3, 5], (id) => (id === 5 ? { ok: true, value: { id: 5, slug: "five", name: "Five" } } : { ok: false, error: { code: "network", status: 0 } }));
+  assert.deepEqual(p.asked.sort(), [3, 5], "one request per id, not repeated");
+  assert.deepEqual(p.chips(), [
+    { text: "Tag #3", cls: "tag", remove: "Remove tag Tag #3" },
+    { text: "Five", cls: "tag", remove: "Remove tag Five" },
+  ]);
+  assert.equal(p.ui.nameState.get(3), "failed");
+  p.box.querySelector(".tags .tag button").click();
+  assert.deepEqual(p.fields().tags, [5], "the writer can take it off");
+});
+
+test("a tag deleted elsewhere (404) is marked deleted, says why, and can be removed", async () => {
+  const p = await tagsPanel([4], () => ({ ok: false, error: { code: "store.not_found", status: 404 } }));
+  assert.deepEqual(p.asked, [4]);
+  assert.deepEqual(p.chips(), [{ text: "Deleted tag #4", cls: "tag gone", remove: "Remove tag Deleted tag #4" }]);
+  const err = p.box.querySelector("#pf-tags-err");
+  assert.equal(err.hidden, false);
+  assert.equal(err.textContent, tx("admin.editor.fields.tags_gone"));
+  p.box.querySelector(".tags .tag button").click();
+  assert.deepEqual(p.fields().tags, []);
+  assert.equal(err.hidden, true, "the message goes with the tag");
+});
+
+test("tag names already read by the picker are not asked again", async () => {
+  const ui = m.newFieldsUi();
+  ui.tagCache.list.push({ id: 6, slug: "six", name: "Six" });
+  const asked = [];
+  let settled = 0;
+  m.loadNames(ui, { call: async (_m, path) => (asked.push(path), { ok: true, value: { id: 7, slug: "s", name: "Seven" } }) }, [6, 7], () => settled++);
+  await new Promise((r) => setTimeout(r, 5));
+  m.loadNames(ui, { call: async () => assert.fail("asked twice") }, [6, 7], () => settled++);
+  assert.deepEqual(asked, ["/api/v1/tags/7"]);
+  assert.equal(ui.names.get(6), "Six");
+  assert.equal(settled, 1);
 });
