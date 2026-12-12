@@ -7,8 +7,9 @@ Date: 2026-12-12. Follows 2026-12-08-update-site-count.md.
 ## Why
 
 On the demo, v0.1.2's Settings > Update said it could not check. The Worker's call to
-`api.github.com/repos/.../releases/latest` got HTTP 403 (the request carries a User-Agent, so it is
-GitHub's per-address API limit on Cloudflare's shared addresses), and the counter service was not
+`api.github.com/repos/.../releases/latest` got HTTP 403 (the request carries a User-Agent; it is
+GitHub's 60 per hour limit per address, which Cloudflare's Workers share: from a probe Worker the
+answer was "API rate limit exceeded" with `x-ratelimit-remaining: 0`, after other Workers had used 40 of the 60), and the counter service was not
 deployed, so there was no other answer.
 
 ## Decision
