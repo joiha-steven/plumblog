@@ -32,7 +32,8 @@ pub fn drop_sql(db: &Database) -> Result<(String, Marks), ApiError> {
     };
     let edges = db.rows(
         "SELECT m.name AS child, p.\"table\" AS parent FROM sqlite_master m, \
-         pragma_foreign_key_list(m.name) p WHERE m.type = 'table'",
+         pragma_foreign_key_list(m.name) p WHERE m.type = 'table' \
+         AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\'",
         &[],
     )?;
     let edges: Vec<(String, String)> = edges
