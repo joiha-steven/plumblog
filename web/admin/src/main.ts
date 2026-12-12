@@ -3,6 +3,7 @@
 import { type Api, type Me, type Result, flushLocal, httpApi, session } from "./api/client";
 import { PERMISSION_ROLES } from "./api/model.gen";
 import { loadText, readBoot } from "./boot";
+import { followSiteTitle } from "./settings-title";
 import { helpPair } from "./help";
 import { browserZone } from "./zone-clock";
 import { canModerate } from "./comments/logic";
@@ -20,6 +21,7 @@ import { applyTheme, storedTheme } from "./theme";
 import { afterPaint, chunkFailed, closePop, failed, followNetwork, loadExtra, loadingRows, offlineBanner, offlineDock, setTitle, toast } from "./ui";
 
 const boot = readBoot();
+followSiteTitle(boot, () => setTitle(current(), boot.site)); // a saved title shows without a reload
 initI18n(boot, await loadText(boot.lang));
 applyTheme(storedTheme());
 

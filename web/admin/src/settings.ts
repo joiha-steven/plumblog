@@ -16,6 +16,10 @@ import { resetPhrase, unitText } from "./units";
 import { browserZone, setSiteZone } from "./zone-clock";
 import { zoneField } from "./settings-zone";
 import { holdLeave } from "./settings-leave";
+import { mountJump } from "./settings-jump";
+import { clearBarPadding, saveBar } from "./settings-savebar";
+import { savedKey } from "./settings-title";
+import { fadeEdges } from "./settings-tabs";
 import { chunkFailed, closePop, failed, limitText, loadingRows, openPop, secHeader } from "./ui";
 
 interface Entry {
@@ -53,14 +57,15 @@ export interface SettingsOptions {
 export function settingsNav(role: Role, active: string): HTMLElement {
   const nav = h(
     "nav",
-    { class: "subnav", "aria-label": t("admin.settings.sections") },
+    { class: "subnav tabs-fade", "aria-label": t("admin.settings.sections") },
     ...ENTRIES.filter((e) => PERMISSION_ROLES[e.permission].includes(role)).map((e) =>
       h("a", { href: e.href, "aria-current": e.key === active ? "page" : null }, h("span", {}, e.label())),
     ),
   );
   // On phones the list is a scrolling strip: bring the open section's tab into view before the first
   // paint (instant, nearest), so a section at the end, like Redirects, never opens with its tab off-screen.
-  requestAnimationFrame(() => nav.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  fadeEdges(nav);
+  requestAnimationFrame(() => nav.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "center" }));
   return nav;
 }
 
@@ -70,6 +75,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   const content = h("div", { class: "settings-main" });
   const wrap = h("div", { class: "settings" }, nav, content);
   box.replaceChildren(wrap);
+  clearBarPadding();
   holdLeave(wrap);
   if (active === "general") general(content, api, o.offline, o.role);
   else if (active === "users") usersSection(content, api, o);
@@ -251,7 +257,20 @@ function general(content: HTMLElement, api: Api, offline: () => boolean, role: R
       const alias = !names.includes(mine) && names.length > 0 && r.value.settings?.["anonymity"] !== true
         ? (): Promise<string | undefined> => api.call<Zones>("GET", `/api/v1/timezones?resolve=${encodeURIComponent(mine)}`).then((a) => (a.ok ? (a.value?.resolved ?? undefined) : undefined))
         : undefined;
-      content.replaceChildren(generalForm(api, toText(r.value.settings ?? {}), offline, p.m, PERMISSION_ROLES["settings.manage"].includes(role), { names, alias }, { detected: r.value.settings?.["cloudflare_plan_detected"] === "free" ? "free" : r.value.settings?.["cloudflare_plan_detected"] === "paid" ? "paid" : undefined, plans: r.value.plans }));
+      const plan: PlanInfo = { detected: r.value.settings?.["cloudflare_plan_detected"] === "free" ? "free" : r.value.settings?.["cloudflare_plan_detected"] === "paid" ? "paid" : undefined, plans: r.value.plans };
+      const canEdit = PERMISSION_ROLES["settings.manage"].includes(role);
+      // Discard draws the form again from the saved values (settings-savebar.ts).
+      const draw = (v: Values): void => {
+        content.replaceChildren(generalForm(api, v, offline, p.m, canEdit, { names, alias }, plan));
+        mountJump(content.firstElementChild as HTMLElement, content.parentElement);
+      };
+      content.addEventListener("pb-discard", (e) => {
+        draw((e as CustomEvent<Values>).detail);
+        const head = content.querySelector<HTMLElement>("#set-general");
+        if (head) head.tabIndex = -1;
+        head?.focus();
+      });
+      draw(toText(r.value.settings ?? {}));
       })
       .catch((e: unknown) => {
         // Whatever throws while the form is built must not leave the skeleton up for good.
@@ -671,11 +690,12 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     status.textContent = offline() ? t("admin.settings.offline") : "";
   };
   const save = h("button", { class: "btn primary", type: "submit" }, t("admin.settings.save"));
-  const saveRow = h("div", { class: "btn-row" }, save, status);
+  const bar = saveBar(save, status, () => base);
   // Unreadable text in the cap field reads as "" like an empty field; it still counts as an edit, so Save can say why it refuses.
   const dirty = (): Key[] => KEYS.filter((k) => !same(cur[k], base[k]) || (k === "upload_daily_bytes" && cap.validity.badInput) || (k === "media_file_max_bytes" && fileMax.validity.badInput));
   const refresh = (): void => {
     save.disabled = saving || offline() || !canEdit || dirty().length === 0;
+    bar.sync(dirty().length > 0, saving);
     comments.disabled = saving || offline() || !canEdit;
     multi.box.disabled = comments.disabled;
     anon.box.disabled = comments.disabled;
@@ -714,8 +734,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     ),
     h("section", { class: "sec", "aria-labelledby": "set-cf" }, h("h3", { class: "grp", id: "set-cf" }, t("admin.settings.section_cf")), planField),
     h("section", { class: "sec", "aria-labelledby": "set-privacy" }, h("h3", { class: "grp", id: "set-privacy" }, t("admin.settings.section_privacy")), anon.field),
-    // Sticky at the bottom of the view (settings.css): the form runs several screens tall, and Save and its message stay in reach.
-    h("div", { class: "sec save-bar" }, saveRow),
+    bar.el,
   );
   showOthers();
   showTzNote();
@@ -887,7 +906,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
           setSiteZone(cur[key]);
           showTzNote();
         }
-        drawn ||= key === "site_title" || key === "site_icon";
+        drawn ||= savedKey(key, cur[key]);
       } else {
         setError(key, explain(r.error, key === "site_icon" || key === "site_image", key, key === "multilang" && cur.multilang === OFF), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
