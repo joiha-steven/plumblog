@@ -142,6 +142,80 @@ Users do not need Rust: releases ship the built Worker and `blog` binaries for m
 - Measured (issue #9): server-side PBKDF2 x1000 in workerd about 0.09 ms; x20 000 1.5-2.0 ms alone (9 ms with 15 test files running at once), so a sign-in spends about 2 ms of its 10 ms on the hash, and the one sign-in that upgrades an old hash about 2.1 ms; the browser stretch (600 000) about 46 ms in desktop Chromium and 62 ms in Node on the dev machine, so roughly 0.5-1 s on a slow phone.
 - Rate limits (`plumblog_model::api::RATE_LIMITS`, `crates/worker/src/limits.rs`): Cloudflare's Workers Rate Limiting binding, which counts per data centre and approximately, in fixed windows. `SEARCH_LIMIT` 30 per 60 s per client on anonymous searches wasm answers (`pages/search_limit.rs`); cache hits, answered by entry.mjs before wasm, are never counted. Every miss is counted; one over the limit is still answered when its session or API token validates (`resolve_read_only`, only then, so a search under the limit costs no D1 read), so a forged `Cookie` or `Authorization` header is refused like any other. Key `search:` + hex SHA-256 of the address prefix (IPv4 /32, IPv6 /64, `plumblog_auth::ratelimit::ip_key`); the address is never stored or logged. Over: 429, `Retry-After: 60`, `Cache-Control: no-store` (so neither cache keeps it), plain text `error.search_rate_limited` in the path's language, else the first `Accept-Language` match, else English: no system log entry, as a bot would turn refusals into D1 rows; one Worker log line with the request id. `WRITE_LIMIT` 300 per 60 s on every API and MCP route but GET, per `write:token:<id>` or `write:user:<id>`, checked after access and before input and side effects (uploads in `v1::check_before_body`, before the body is read): 429 `api.rate_limited`, `Retry-After: 60`, and an `api.limit_refused` system log entry (warning; error code `api.rate_limited`) at most once a minute per caller, whatever the code: the caller's minute is claimed in D1 (`log_claims`, primary key (write key, minute), `INSERT OR IGNORE`, so a repeat writes 0 rows; claims older than the minute before go in the same batch), not with a binding, since bindings do not refuse on Free. Because they do not, writes are also counted in D1 (issue #197, migration 0018): when the binding allows (or is missing), one upsert on `rate_counts` (one row per write key: `minute`, `n`, `day`, `day_rows`) counts the write and refuses, writing 0 rows (measured with D1's `meta.rows_written` in `rate-limits.test.mjs`), when the minute already holds 300 or the UTC day's `day_rows` reached the owner setting `write_daily_rows` (default 25 000, 0 to 1 000 000, read inside the same statement; a signed-in owner session only, never a token: 403). A new minute or day resets its count on the same row, so nothing is ever deleted and the table holds one row per caller that ever wrote; a write stamped with an older minute or day (a slow clock) counts into the stored one, so skew never resets a full counter. Windows are fixed minutes, so up to twice the limit can pass across a minute boundary, accepted as with the binding. After the write, the rows the request wrote (the sum of `meta.rows_written` over its D1 statements, batches included) plus 1 for the adding statement go into `day_rows`, so an allowed write costs 2 rows more than before and a refusal none. The day cap counts every API token, the owner's included (agents, MCP), and every non-owner session; the owner's own signed-in session skips it (still counted per minute), because a long writing day of autosaves can pass it (a draft save measured 42 rows written, a post create 38, local D1). One request below the cap always finishes, so a caller can pass it by one request's rows (and by a few if requests run at once at the cap); a request that runs across 00:00 UTC adds its rows to no day. Over the day cap: 429 `api.daily_write_limit` with `resets_at` (ms, next 00:00 UTC) and `Retry-After` until then, logged like `api.rate_limited`; the editor names it and the reset time. A D1 error in either statement allows the write and logs to the Worker log (`console_error`), not the system log, which would fail with it. A missing binding (older deploy, `blog theme dev`, a plan without it) allows and warns once per isolate; a `limit()` that fails allows and logs. `blog deploy` binds both (`type: ratelimit`, `namespace_id` from the script marker, `deploy::ratelimit_namespace`, so sites never share counters); `tools/wrangler.dev.toml` binds them for tests. If Cloudflare refuses the upload with a 4xx (not 401, 403 or 429) whose error names the ratelimit binding type or a `RATE_LIMITS` binding (`deploy::ratelimit_refused`), deploy uploads the same version once more without them, prints `cli.deploy.rate_limits_off` with Cloudflare's refusal (status, codes and messages, the API token and assets JWT hidden, at most 500 characters), keeps that text as `rate_limits_refusal` with `rate_limits_off` in the deploy record and adds `rate_limits = off` and `refusal` to the `system.deploy` log row (nobody has seen that refusal yet); that version runs with search and write limits off (missing bindings allow), the daily upload cap still applies. Any other upload error, or a failed second upload, fails the deploy as before. Cloudflare's real wording of such a refusal has not been seen (the Free plan accepts the bindings). Honestly, against D1's Free allowance of 100 000 rows written a day (Cloudflare D1 pricing, checked 2026-11-30; over it, D1 refuses queries until 00:00 UTC): one token or non-owner user spends at most about 25% of it a day with the default; four or more such callers together, or the owner's own session, still can exhaust it; revoke a leaked token. Not enforced on the Free plan (issue #197): a drill on 2026-11-29 (Free account, data centre HKG, a throwaway site) deployed the bindings (then three, with a since-removed `REFUSAL_LOG_LIMIT`) and Cloudflare accepted them (the version lists them), yet 36 sequential, 121 parallel, 40 one-second-apart and 60 later searches from one address all got 200, 65 `limit()` calls on one key in 26 s all returned `success: true`, and 310 token writes in 48 s got no 429. Our upload metadata (`{name, type: "ratelimit", namespace_id, simple: {limit, period}}`, namespace id a positive integer string) is the shape wrangler 4.160.0 sends, so the cause is not our config. A second drill on 2026-11-30 deployed a minimal Worker twice, by `wrangler deploy` and by our upload path, with the same binding read back (10 per 60 s): 30 sequential, 30 five minutes later and 40 parallel calls on one key were all allowed on both, while `wrangler dev` refused after 10; the platform, not our upload, is why. On Free, then, anonymous search is not limited at all: what bounds it is the search cache (entry.mjs answers repeats without wasm), the 100-character query and 20-result caps, and the Workers request allowance itself; API writes are limited by the D1 counter above; what protects R2 is the daily upload byte cap below, which the same drill showed refusing (429 `media.daily_quota` at a 105-byte cap). `wrangler dev` does enforce the bindings, so tests cover the refusal path.
 - Daily upload cap (exact, D1): uploads and sizes reserve their body length in `upload_usage` (one row per UTC day, migration 0014, no pruning needed) with one statement that refuses to pass the cap, after every input check and before R2. The cap is the setting `upload_daily_bytes`: integer bytes 0 to 2^40 (0 stops uploads), default 2 GiB (R2's free 10 GB takes five days to fill), owner only and session only (`api::SESSION_ONLY_SETTINGS`), so a leaked owner token cannot lift it; a value outside the range is 400 `input.invalid`, a stored one is ignored for the default. `GET /api/v1/reference` lists it under `settings` (key, type, min, max, default) and its routes under `session_only_keys`, which is what an admin field builds on. Over: 429 `media.daily_quota` with `limit_bytes`, `left_bytes`, `resets_at` (next 00:00 UTC) and an `api.limit_refused` entry (error code `media.daily_quota`) at most once a minute per caller, like write refusals, since an encoder backfilling sizes past the cap retries hundreds of times. A put R2 refuses gives its bytes back; bytes of an object stored and then removed (a lost race, a failed row) stay counted.
+- Writes and what limits each: every request the Worker answers that writes to D1 or R2. The `/api/v1` rows come from the route table the router dispatches on; the rest from `crates/worker/src/writes.rs`, and a test fails when this table differs from them.
+
+<!-- write-routes:begin: generated by crates/worker/src/writes.rs; BLESS=1 cargo test -p plumblog-worker writes:: -->
+| Method | Path | Who | Protection |
+|---|---|---|---|
+| POST | `/api/auth/login` | anonymous | sign-in counters |
+| POST | `/api/auth/setup` | anonymous, setup code | sign-in counters |
+| POST | `/api/auth/reset` | anonymous, reset code | sign-in counters |
+| POST | `/api/auth/invite/accept` | anonymous, invite code | sign-in counters |
+| POST | `/api/auth/passkey/login/options` | anonymous | options counter |
+| POST | `/api/auth/passkey/login/verify` | anonymous | passkey counters |
+| POST | `/api/auth/password` | session | re-auth counters |
+| POST | `/api/auth/passkey/register/verify` | session | re-auth counters |
+| DELETE | `/api/auth/passkey/{id}` | session | re-auth counters |
+| PATCH | `/api/auth/me` | session | session only |
+| POST | `/api/auth/logout` | session | session only |
+| POST | `/api/auth/passkey/register/options` | session | none yet (#235) |
+| POST | `/api/auth/tokens` | session | none yet (#235) |
+| DELETE | `/api/auth/tokens/{id}` | session | none yet (#235) |
+| POST | `/mcp` | token or session | write counter (write tools) |
+| POST | `/{slug}/comments`, `/{lang}/{slug}/comments` | anonymous | comment gate |
+| GET | `/api/*` (any route) | session | session renewal |
+| GET | `/*` (reader pages) | anonymous | page store |
+| any | `/__contract`, `/__seed`, `/__option`, `/__moderate`, `/__preview`, `/__instance`, `/__webhooks/*`, `/__crypto`, `/api/__probe/*` | test builds | test builds only |
+| POST | `/api/v1/posts` | token or session, `post.write` | write counter |
+| PATCH | `/api/v1/posts/{id}` | token or session, `post.write` | write counter |
+| POST | `/api/v1/posts/{id}/trash` | token or session, `post.write` | write counter |
+| POST | `/api/v1/posts/{id}/restore` | token or session, `post.write` | write counter |
+| DELETE | `/api/v1/posts/{id}` | token or session, `post.write` | write counter |
+| POST | `/api/v1/tags` | token or session, `post.write` | write counter |
+| PATCH | `/api/v1/tags/{id}` | token or session, `post.write` | write counter |
+| DELETE | `/api/v1/tags/{id}` | token or session, `post.write` | write counter |
+| POST | `/api/v1/series` | token or session, `post.write` | write counter |
+| PATCH | `/api/v1/series/{id}` | token or session, `post.write` | write counter |
+| DELETE | `/api/v1/series/{id}` | token or session, `post.write` | write counter |
+| POST | `/api/v1/media` | token or session, `media.upload` | write counter + upload cap |
+| PATCH | `/api/v1/media/{id}` | token or session, `media.upload` | write counter |
+| DELETE | `/api/v1/media/{id}` | token or session, `media.upload` | write counter |
+| POST | `/api/v1/media/{id}/variants` | token or session, `media.upload` | write counter + upload cap |
+| PUT | `/api/v1/comments/{id}/status` | token or session, `comment.moderate` | write counter |
+| DELETE | `/api/v1/comments/{id}` | token or session, `comment.moderate` | write counter |
+| POST | `/api/v1/webhooks` | token or session, `settings.manage` | write counter |
+| PATCH | `/api/v1/webhooks/{id}` | token or session, `settings.manage` | write counter |
+| DELETE | `/api/v1/webhooks/{id}` | token or session, `settings.manage` | write counter |
+| POST | `/api/v1/webhooks/{id}/secret` | token or session, `settings.manage` | write counter |
+| PUT | `/api/v1/users/{id}/role` | session, `user.manage` | write counter |
+| PUT | `/api/v1/users/{id}/disabled` | session, `user.manage` | write counter |
+| DELETE | `/api/v1/users/{id}` | session, `user.manage` | write counter |
+| POST | `/api/v1/invites` | session, `user.manage` | write counter |
+| DELETE | `/api/v1/invites/{id}` | session, `user.manage` | write counter |
+| PUT | `/api/v1/redirects` | token or session, `settings.manage` | write counter |
+| DELETE | `/api/v1/redirects` | token or session, `settings.manage` | write counter |
+| PUT | `/api/v1/settings/{key}` | token or session, `settings.manage` | write counter |
+| DELETE | `/api/v1/settings/{key}` | token or session, `settings.manage` | write counter |
+| PUT | `/api/v1/themes/{name}/options/{key}` | token or session, `theme.manage` | write counter |
+| DELETE | `/api/v1/themes/{name}/options` | token or session, `theme.manage` | write counter |
+| PUT | `/api/v1/plugins/{name}` | token or session, `plugin.manage` | write counter |
+| PUT | `/api/v1/plugins/{name}/options/{key}` | token or session, `plugin.manage` | write counter |
+| DELETE | `/api/v1/plugins/{name}/options` | token or session, `plugin.manage` | write counter |
+
+- write counter: the `WRITE_LIMIT` binding, then a D1 count per token or session user: 300 per 60 s, and the rows its writes wrote today under the setting `write_daily_rows` (default 25000); the owner's own session: the minute only. Anonymous: 401 before any count.
+- write counter + upload cap: the write counter, checked before the body is read, then the daily byte cap `upload_daily_bytes` (default 2 GiB) before R2.
+- write counter (write tools): tool calls that write dispatch through `/api/v1`, so the write counter (and the upload cap) apply; reads and protocol messages write nothing.
+- sign-in counters: D1 `login_failures` counters per login or code and per address in a 15-minute window, counted before the secret is checked: Turnstile after 5 failures, locked at 20; site-wide cap of 50 anonymous attempts a window, past it each needs Turnstile.
+- options counter: each call writes a challenge row: 20 per address per 15-minute window, inside the site-wide cap of 50.
+- passkey counters: D1 counters per address and per credential, as sign-in, inside the site-wide cap of 50.
+- re-auth counters: the current password (or, for passkeys, one of the user's own passkeys) is re-checked and counted like sign-in (Turnstile after 5, locked at 20), outside the site-wide cap.
+- comment gate: Turnstile, then a D1 count of 5 per address per 10 minutes (only attempts with a valid token count), size caps; a garbage token still costs a siteverify fetch (#236).
+- session only: a signed-in session writes its own rows; no count (a login or password change in `PATCH /api/auth/me` is re-checked like re-auth).
+- none yet (#235): a signed-in session; no count yet.
+- session renewal: at most one D1 write per session per half lifetime (`session::needs_renewal`); media and search read sessions without renewing.
+- page store: a cache miss of a 200 page with no credentials puts one R2 copy (key per deployed version, content version, theme and path; no query string), so writes are bounded by the pages that exist, not by requests; a failed put adds a system log row.
+- test builds only: compiled only with the `contract-tests` feature and enabled only by a variable tools/wrangler.dev.toml sets; never in a release.
+<!-- write-routes:end -->
 
 ## Content
 

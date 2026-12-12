@@ -475,6 +475,7 @@ async fn route(
             format!("API token {name:?} on {path}: /api/auth/ is session only"),
         ));
     }
+    // A new non-GET route here goes in writes::OTHER (the write table in docs/ARCHITECTURE.md).
     match (method, path) {
         (Method::Get, "/api/auth/params") => auth::params(ctx).await,
         (Method::Get, "/api/auth/me") => auth::me(ctx, p).await,
