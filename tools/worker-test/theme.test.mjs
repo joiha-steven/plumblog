@@ -141,6 +141,16 @@ const put = (w, path, value) =>
   });
 
 const count = (text, needle) => text.split(needle).length - 1;
+/**
+ * The Worker log once it holds `needle` (string or regex), or after 5 s. Worker lines reach the
+ * test through wrangler's output a moment after the answer, so a log read right after a request
+ * may miss its line.
+ */
+async function logWith(w, needle) {
+  const has = () => (typeof needle === "string" ? w.log().includes(needle) : needle.test(w.log()));
+  for (let i = 0; i < 100 && !has(); i++) await new Promise((ok) => setTimeout(ok, 50));
+  return w.log();
+}
 
 /** First request after start: the isolate loads its theme here. */
 async function cold(w) {
@@ -188,13 +198,13 @@ describe("pushed theme", () => {
     rmSync(MADE_DIR, { recursive: true, force: true });
   });
 
-  test("a theme made by `blog theme new` and pushed renders with the pushed theme and its font CSS (#110)", () => {
+  test("a theme made by `blog theme new` and pushed renders with the pushed theme and its font CSS (#110)", async () => {
     const { res, html } = first.made;
     assert.equal(res.status, 200, html);
     assert.equal(res.headers.get("x-plumblog-theme"), tagOf(MADE), "the pushed theme served, not the default");
     assert.ok(html.includes("@font-face"), "faces.css is inlined");
     assert.match(html, /\/_theme\/demo-theme\/assets\/fonts\/[a-z-]+\.woff2/);
-    const log = workers.made.log();
+    const log = await logWith(workers.made, "theme.pushed_loaded name=demo-theme");
     assert.equal(count(log, "theme.pushed_loaded name=demo-theme"), 1, log);
     assert.ok(!log.includes("theme.pushed_invalid"), log);
   });
@@ -211,7 +221,7 @@ describe("pushed theme", () => {
     // blog deploy's smoke check reads this to confirm the pushed theme is the one serving.
     assert.equal(res.headers.get("x-plumblog-theme"), tagOf(themeJson("paper")));
     assert.equal((await fetch(`${workers.pushed.url}/`)).headers.get("x-plumblog-cache"), "hit");
-    const log = workers.pushed.log();
+    const log = await logWith(workers.pushed, "theme.pushed_loaded name=paper");
     assert.equal(count(log, "theme.pushed_loaded name=paper"), 1, log);
     assert.ok(!log.includes("theme.pushed_invalid") && !log.includes("theme.pushed_missing"), log);
   });
@@ -247,7 +257,7 @@ describe("pushed theme", () => {
     assert.equal(first.broken.res.status, 200);
     assert.match(first.broken.html, new RegExp(`--c-accent:light-dark\\(${DEFAULT_ACCENT},`));
     for (const path of ["/", "/archive/", "/missing-page"]) await (await fetch(w.url + path)).text();
-    const log = w.log();
+    const log = await logWith(w, "theme.pushed_invalid name=paper");
     assert.equal(count(log, "theme.pushed_invalid name=paper"), 1, log);
     assert.doesNotMatch(first.broken.res.headers.get("etag"), /-t[0-9a-f]{16}-/);
     assert.equal(first.broken.res.headers.get("x-plumblog-theme"), null, "no theme tag on the default");
@@ -260,9 +270,9 @@ describe("pushed theme", () => {
     assert.equal(first.overcap.res.status, 200);
     assert.match(first.overcap.html, new RegExp(`--c-accent:light-dark\\(${DEFAULT_ACCENT},`));
     assert.equal(first.overcap.res.headers.get("x-plumblog-theme"), null);
-    const log = workers.overcap.log();
+    const log = await logWith(workers.overcap, "theme.pushed_invalid name=paper");
     assert.match(log, /theme\.pushed_invalid name=paper detail=theme\.json is \d+ bytes, over 262144/, log);
-    const loaded = workers.atcap.log().match(/theme\.pushed_loaded .*fetch_ms=(\d+) load_ms=(\d+)/);
+    const loaded = (await logWith(workers.atcap, "theme.pushed_loaded")).match(/theme\.pushed_loaded .*fetch_ms=(\d+) load_ms=(\d+)/);
     console.log(
       `cold first GET / with theme.json at the cap (${(AT_CAP.length / 1024).toFixed(0)} KB): wall ${first.atcap.wall.toFixed(1)} ms, ` +
         `${first.atcap.render}; in the Worker fetch ${loaded?.[1]} ms, parse+load ${loaded?.[2]} ms`,
@@ -306,7 +316,7 @@ describe("pushed theme", () => {
       assert.equal(res.headers.get("x-plumblog-theme"), null);
     }
     assert.equal(first.fragile.res.headers.get("x-plumblog-theme"), tagOf(FRAGILE), "home renders with the push");
-    const log = w.log();
+    const log = await logWith(w, "theme.pushed_render_failed");
     assert.equal(count(log, "theme.pushed_render_failed"), 1, log);
     assert.match(log, /theme\.pushed_render_failed name=paper path=\/real-post/);
   });
@@ -327,11 +337,12 @@ describe("pushed theme", () => {
   test("a theme.json that was never pushed falls back to the default", async () => {
     assert.equal(first.missing.res.status, 200);
     assert.match(first.missing.html, new RegExp(`--c-accent:light-dark\\(${DEFAULT_ACCENT},`));
-    assert.equal(count(workers.missing.log(), "theme.pushed_missing name=ghost"), 1, workers.missing.log());
+    const log = await logWith(workers.missing, "theme.pushed_missing name=ghost");
+    assert.equal(count(log, "theme.pushed_missing name=ghost"), 1, log);
   });
 
-  test("cold first render: pushed vs embedded (printed, not gated)", () => {
-    const loaded = workers.pushed.log().match(/theme\.pushed_loaded .*fetch_ms=(\d+) load_ms=(\d+)/);
+  test("cold first render: pushed vs embedded (printed, not gated)", async () => {
+    const loaded = (await logWith(workers.pushed, "theme.pushed_loaded")).match(/theme\.pushed_loaded .*fetch_ms=(\d+) load_ms=(\d+)/);
     for (const k of ["pushed", "embedded"]) {
       const f = first[k];
       console.log(`cold first GET / (${k}): wall ${f.wall.toFixed(1)} ms, ${f.render}`);

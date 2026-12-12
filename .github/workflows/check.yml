@@ -21,10 +21,11 @@ jobs:
   shard:
     name: check shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
-    # A normal run takes ~7 min; a hung Worker test must fail fast, not hold the PR for hours.
-    # worker-test alone may take up to 10 min per shard (tools/worker-test/run.mjs); the rest of
-    # the job about 7.
-    timeout-minutes: 20
+    # Measured on #293 (2026-12-01): shard 1 (build, scripts/check, perf) 11.5 to 16.5 min,
+    # shards 2 to 4 8 to 10 min. worker-test alone may take up to 10 min per shard
+    # (tools/worker-test/run.mjs). 30 leaves a slow runner room, yet a hung test still fails
+    # within the hour rather than holding the PR.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

@@ -774,7 +774,8 @@ async fn failed_disable(ctx: &Ctx, p: &Principal, id: &str, f: Failed) -> Result
     let retried = match cleanup(ctx, id, "disable:cleanup").await {
         Ok(()) => {
             worker::console_warn!(
-                "plugin.toggle_retried id={id} on=false step={} error={} cleanup=done",
+                "[{}] plugin.toggle_retried id={id} on=false step={} error={} cleanup=done",
+                ctx.request_id.as_str(),
                 f.step,
                 f.error.detail
             );
@@ -835,7 +836,8 @@ async fn report(
         Toggle::Disable(Some(false)) => " d1=off",
     };
     worker::console_error!(
-        "plugin.toggle_failed id={id} on={on} step={} error={} cleanup={cleanup} undo={undo}{d1}",
+        "[{}] plugin.toggle_failed id={id} on={on} step={} error={} cleanup={cleanup} undo={undo}{d1}",
+        ctx.request_id.as_str(),
         f.step,
         f.error.detail
     );

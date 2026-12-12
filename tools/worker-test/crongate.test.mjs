@@ -136,6 +136,7 @@ describe("cron gate", () => {
     const g = await fire(w);
     assert.equal(g.why, "error");
     assert.equal(await wasmLoaded(w), true);
+    for (let i = 0; i < 50 && !/cron\.gate failed, wasm runs the jobs/.test(w.log()); i++) await sleep(100);
     assert.match(w.log(), /cron\.gate failed, wasm runs the jobs/);
   });
 });

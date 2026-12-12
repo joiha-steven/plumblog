@@ -30,14 +30,14 @@ after(async () => {
   await Promise.all([bound?.stop(), broken?.stop(), racing?.stop()]);
 });
 
-async function api(w, method, path, body) {
-  const headers = { origin: w.url, authorization: `Bearer ${TOKEN}` };
+async function api(w, method, path, body, ray) {
+  const headers = { origin: w.url, authorization: `Bearer ${TOKEN}`, ...(ray ? { "cf-ray": ray } : {}) };
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(w.url + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
   return { status: res.status, json: text ? JSON.parse(text) : null };
 }
-const toggle = (w, enabled) => api(w, "PUT", "/api/v1/plugins/stats", { enabled });
+const toggle = (w, enabled, ray) => api(w, "PUT", "/api/v1/plugins/stats", { enabled }, ray);
 const listed = async (w) => (await api(w, "GET", "/api/v1/plugins")).json.plugins.find((p) => p.name === "stats");
 const enabledInD1 = (w) => w.query("SELECT enabled FROM plugins WHERE id = 'stats'")[0]?.enabled;
 const page = async (w) => (await fetch(`${w.url}/`)).text();
@@ -175,7 +175,8 @@ test("enable puts the marker, a whole disable runs, enable goes on: both end off
 /** Lines of the Worker log that match `re`. */
 const lines = (w, re) => w.log().split("\n").filter((l) => re.test(l));
 /** The plugin's system log entries with an error code, oldest first. */
-const failures = (w) => w.query("SELECT error_code, detail FROM system_log WHERE kind = 'plugin.changed' AND error_code IS NOT NULL ORDER BY id");
+const failures = (w, ray) =>
+  w.query(`SELECT error_code, detail FROM system_log WHERE kind = 'plugin.changed' AND error_code IS NOT NULL${ray ? ` AND request_id = '${ray}'` : ""} ORDER BY id`);
 
 test("enable's D1 re-read fails after a whole disable ran: 503, and both end off", async () => {
   await interleave("enable:before_marker", false, true, () => enabledInD1(racing) === 1, false, { fail: "enable:check", heldStatus: 503 });
@@ -193,21 +194,25 @@ test("two enables, one fails after the other finished: its undo does not turn of
   await interleave("enable:before_marker", false, true, () => enabledInD1(racing) === 1, true, { second: true, fail: "enable:check", heldStatus: 503 });
 });
 
-/** One toggle from `start` with every point in `fail` injected; returns the answer. */
+/**
+ * One toggle from `start` with every point in `fail` injected; returns the answer. Its log line
+ * and system log entries are found by its own request id (`cf-ray`): an earlier request's line or
+ * entry can land after this one's answer, and must not be counted as its own.
+ */
 async function failedToggle(start, fail, { pattern = /plugin\.toggle_failed/, entries = 1 } = {}) {
   const w = racing;
   reset(w);
   assert.equal((await toggle(w, start)).status, 204);
   for (const f of fail) w.exec(`INSERT INTO test_fail (point) VALUES ('${f}')`);
-  const before = { lines: lines(w, pattern).length, entries: failures(w).length };
-  const r = await toggle(w, !start);
+  const ray = `toggle-${randomBytes(8).toString("hex")}`;
+  const mine = () => lines(w, pattern).filter((l) => l.includes(`[${ray}]`));
+  const r = await toggle(w, !start, ray);
   w.exec("DELETE FROM test_fail");
-  // Earlier tests' lines match too, so wait for this request's own line, not for any.
   const end = Date.now() + 5_000;
-  while (lines(w, pattern).length <= before.lines && Date.now() < end) await new Promise((ok) => setTimeout(ok, 50));
-  assert.equal(lines(w, pattern).length, before.lines + 1, "one log line for the request");
-  assert.equal(failures(w).length, before.entries + entries, "its error entries in the system log");
-  return { r, line: lines(w, pattern).at(-1), entry: failures(w).at(-1) };
+  while ((mine().length === 0 || failures(w, ray).length < entries) && Date.now() < end) await new Promise((ok) => setTimeout(ok, 50));
+  assert.equal(mine().length, 1, "one log line for the request");
+  assert.equal(failures(w, ray).length, entries, "its error entries in the system log");
+  return { r, line: mine()[0], entry: failures(w, ray).at(-1) };
 }
 
 test("enable whose D1 re-read fails: 503, D1 and the marker off again, one line with every outcome", async () => {
