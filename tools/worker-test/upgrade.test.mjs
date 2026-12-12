@@ -126,12 +126,17 @@ for (const release of RELEASES) {
       const added = Object.keys(tablesAfter).filter((n) => !(n in tablesBefore));
       for (const n of added.filter((n) => !(n in BACKFILLED))) assert.equal(tablesAfter[n].rows, 0, `${n}, new in this tree's schema, starts empty`);
       for (const [n, b] of Object.entries(BACKFILLED)) {
+        // A release that already has the table (v0.1.2 has comment_events_seen) has nothing to backfill.
+        if (n in tablesBefore) continue;
         assert.ok(added.includes(n), `${n} is new in this tree's schema`);
         assert.ok(idsBefore[n].length > 0, `${n}: the release's site has rows to backfill from, or the check proves nothing`);
         assert.deepEqual(d1Query(stateDir.dir, b.rows).map((r) => r.k), idsBefore[n], `${n}: ${b.why}, exactly those`);
       }
       const changed = lines.map((l) => l.split(":")[0]).filter((n) => !added.includes(n));
-      assert.deepEqual(changed, Object.keys(UPGRADE_TABLES).sort(), "exactly the tables an upgrade changes differ");
+      // d1_migrations only differs when this tree has migrations the release does not (none right after a release).
+      const newer = readdirSync(new URL("../../migrations", import.meta.url)).filter((f) => f.endsWith(".sql")).length > readdirSync(rel.bundle.migrations).filter((f) => f.endsWith(".sql")).length;
+      const expected = Object.keys(UPGRADE_TABLES).filter((n) => n !== "d1_migrations" || newer).sort();
+      assert.deepEqual(changed, expected, "exactly the tables an upgrade changes differ");
       const rows = (t) => d1Query(stateDir.dir, `SELECT * FROM ${t}`).map((r) => JSON.stringify(r));
       for (const t of ["d1_migrations", "system_log"]) {
         const now = new Set(rows(t));

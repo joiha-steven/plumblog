@@ -79,11 +79,14 @@ for (const release of RELEASES) {
       assert.ok(!(tablesAfter instanceof Error), `a column the release had is gone: ${tablesAfter.message}`);
       const changed = tableDiff(tablesBefore, tablesAfter).filter((l) => !/^\w+: \(none\) -> 0 rows$/.test(l) && !(l.split(":")[0] in BACKFILLED));
       for (const [n, b] of Object.entries(BACKFILLED)) {
+        if (n in tablesBefore) continue; // the release already has the table: nothing to backfill
         assert.ok(idsBefore[n].length > 0, `${n}: the release's site has rows to backfill from, or the check proves nothing`);
         assert.deepEqual(d1Query(stateDir.dir, b.rows).map((r) => r.k), idsBefore[n], `${n}: ${b.why}, exactly those`);
       }
       console.log(`# tables changed by migrate: ${changed.join("; ") || "none"}`);
-      assert.deepEqual(changed.map((l) => l.split(":")[0]).sort(), Object.keys(WINDOW_TABLES).sort());
+      // Right after a release the tree has no migrations the release lacks: nothing changes.
+      const newer = readdirSync(new URL("../../migrations", import.meta.url)).filter((f) => f.endsWith(".sql")).length > readdirSync(rel.bundle.migrations).filter((f) => f.endsWith(".sql")).length;
+      assert.deepEqual(changed.map((l) => l.split(":")[0]).sort(), newer ? Object.keys(WINDOW_TABLES).sort() : []);
     });
 
     test("readers get the release's site item for item, never a 5xx", () => {
@@ -162,6 +165,12 @@ for (const release of RELEASES) {
       const r = await api.call("PUT", "/api/v1/redirects", { body: { from: "/old-folder/*", to: "/tag/*" } });
       console.log(`# folder redirect through v${release.version}: HTTP ${r.status}`);
       assert.ok(r.status < 500, `HTTP ${r.status} ${r.text.slice(0, 200)}`);
+      if ("redirect_prefixes" in tablesBefore) {
+        // A release with folder redirects (0.1.2 on) saves it as one.
+        assert.equal(r.status, 204, r.text.slice(0, 200));
+        assert.equal(rows(stateDir.dir, "SELECT 1 FROM redirect_prefixes"), 1, "one prefix row");
+        return;
+      }
       assert.equal(rows(stateDir.dir, "SELECT 1 FROM redirect_prefixes"), 0, "no prefix row");
       assert.equal(rows(stateDir.dir, "SELECT 1 FROM redirects WHERE from_path = '/old-folder/*'"), r.status === 204 ? 1 : 0, "a plain path row, if taken");
     });

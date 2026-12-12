@@ -10,6 +10,16 @@
         "aarch64-unknown-linux-musl": "51bc9f0773471c826fd0ef2df6cfc30c7bd573f8dfae17589c6f7b3614628a5c",
         "x86_64-unknown-linux-musl": "f3ba71df15e42b2a04da5c69f09b4339fc18e52786fabc3a6ab5aa5836ff5c38"
       }
+    },
+    {
+      "version": "0.1.2",
+      "bundle": "48def7f78c5964555e68ddb3c4cc2c438a070a71def70c981153f7f6c3e2e85c",
+      "cli": {
+        "aarch64-apple-darwin": "7328d657ba8182caa8479d1cd14ade3c37c77992d02f6eee441a19b345bb874b",
+        "x86_64-apple-darwin": "0df37523086c41182565cb78eb72fb0d9f497722cba27b2e933b8ab5091455ab",
+        "aarch64-unknown-linux-musl": "86f530f6693f6e4279791a06d6c0a24633a17eea2d4c1dec3879ca72062a8d24",
+        "x86_64-unknown-linux-musl": "d44b3cfe989e591a1af28696c4862c1fa1540039f655d92cde9f4ed56fd8200f"
+      }
     }
   ]
 }
