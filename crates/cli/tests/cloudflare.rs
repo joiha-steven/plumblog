@@ -697,7 +697,9 @@ fn network_failure_on_a_write_says_it_may_have_happened() {
 #[test]
 fn bad_arguments_exit_2_with_the_code_in_both_languages() {
     for lang in ["en", "vi"] {
-        for args in [&["--bogus"][..], &["guide", "--lang"][..]] {
+        // An unknown argument is never repeated (it may be a pasted secret); a known flag
+        // missing its value is named.
+        for (args, named) in [(&["--bogus"][..], false), (&["guide", "--lang"][..], true)] {
             let out = Command::new(env!("CARGO_BIN_EXE_blog"))
                 .args(["--lang", lang])
                 .args(args)
@@ -705,9 +707,11 @@ fn bad_arguments_exit_2_with_the_code_in_both_languages() {
                 .unwrap();
             let stderr = String::from_utf8_lossy(&out.stderr);
             assert_eq!(out.status.code(), Some(2), "{lang} {args:?}: {stderr}");
-            assert!(
-                stderr.contains("[cli.args_invalid]") && stderr.contains(args[args.len() - 1]),
-                "{stderr}"
+            assert!(stderr.contains("[cli.args_invalid]"), "{stderr}");
+            assert_eq!(
+                stderr.contains(args[args.len() - 1]),
+                named,
+                "{lang} {args:?}: {stderr}"
             );
             assert!(
                 !stderr.contains("unexpected argument") && !stderr.contains("Usage:"),

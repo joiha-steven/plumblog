@@ -1517,7 +1517,10 @@ mod tests {
                     .unwrap_or(&head)
                     .trim_end_matches('.');
                 assert!(msg.starts_with(head.trim_end()), "{lang}: {msg}");
-                assert!(msg.contains(arg), "{lang}: {msg}");
+                // An unknown argument is never repeated (it may be a pasted secret); a known
+                // flag is named.
+                let unknown = sentence == key!("cli.args.unknown");
+                assert_eq!(msg.contains(arg), !unknown, "{lang}: {msg}");
                 for prose in [
                     "unexpected argument",
                     "a value is required",
@@ -1531,6 +1534,34 @@ mod tests {
         }
         // English and Vietnamese differ for every case.
         assert!((0..3).all(|i| seen[i] != seen[i + 3]));
+    }
+
+    /// A stray value on any command, a pasted token most likely, is refused without being
+    /// repeated, whatever the command and whether it looks like a flag or a value.
+    #[test]
+    fn a_stray_argument_is_never_echoed() {
+        const SECRET: &str = "tok_stray_secret_value";
+        let flag = format!("--token={SECRET}");
+        for lang in ["en", "vi"] {
+            let text = Text::new(lang);
+            for args in [
+                &["blog", "stats", "connect", SECRET][..],
+                &["blog", "stats", SECRET],
+                &["blog", "setup", SECRET],
+                &["blog", "token", SECRET],
+                &["blog", "token", "create", "--name", "a", SECRET],
+                &["blog", "deploy", SECRET],
+                &["blog", SECRET],
+                &["blog", "stats", "connect", &flag],
+                &["blog", "setup", &flag],
+            ] {
+                let Outcome::Fail(code, msg) = run(&text, &argv(args)) else {
+                    panic!("{lang} {args:?}: not a failure");
+                };
+                assert_eq!(code, Code::ArgsInvalid, "{lang} {args:?}");
+                assert!(!msg.contains(SECRET), "{lang} {args:?}: {msg}");
+            }
+        }
     }
 
     /// Every `--expires` value reaches `blog token`'s own check (a translated error), not

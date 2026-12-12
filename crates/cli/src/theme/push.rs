@@ -92,6 +92,7 @@ fn ship(
         mut b,
         before,
         pending,
+        plugins_on,
     } = r;
     if pending {
         let list: Vec<String> = b
@@ -144,6 +145,7 @@ fn ship(
         before,
         pending: false,
         export: false,
+        plugins_on,
     };
     let result = deploy::release(run, &site, &b, &mut rec, &flow);
     deploy::finish(run, &db, &mut rec, result)

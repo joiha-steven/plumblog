@@ -78,6 +78,7 @@ codes! {
     DeployLocked => "deploy.locked",
     BundleSymlink => "deploy.bundle_symlink",
     BundleOlder => "deploy.bundle_older",
+    PluginsUnreadable => "deploy.plugins_unreadable",
     CronFailed => "deploy.cron_failed",
     RollbackPlaceholder => "rollback.placeholder",
     ReleaseDevBuild => "release.dev_build",

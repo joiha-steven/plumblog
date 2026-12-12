@@ -345,6 +345,11 @@ fn another_sites_backup_needs_allow_other_site() {
     // A restore uploads no version; the next deploy still counts into this site's own
     // dataset, never the one of the site the backup came from (a drill restoring the demo).
     fake.state().site.script = "plumblog".into();
+    // STATS is bound only while the stats plugin is on.
+    fake.exec(
+        DB,
+        "INSERT OR REPLACE INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1)",
+    );
     ok(&deploy_or_rollback(&fake, &dir, &bundle, None));
     let marker = load(&dir).script_marker.unwrap();
     let st = fake.state();
