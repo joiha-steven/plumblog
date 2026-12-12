@@ -4,7 +4,7 @@
 .stats-page > * { min-width: 0; }
 .st-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-16); }
 .st-live { display: inline-flex; align-items: center; gap: var(--sp-8); font: var(--type-small); color: var(--muted); }
-.st-notes { display: grid; gap: var(--sp-4); }
+.st-notes { display: grid; gap: var(--sp-4); padding-top: var(--sp-16); border-top: 1px solid var(--line); }
 .st-post { display: grid; justify-items: start; gap: var(--sp-8); }
 .st-title { font: var(--type-display); overflow-wrap: anywhere; }
 .st-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--st-card-min), 100%), 1fr)); gap: var(--sp-20) var(--sp-24); margin: 0; padding-top: var(--sp-16); border-top: 1px solid var(--line); }
@@ -17,7 +17,10 @@
 .st-days:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .st-day { flex: 0 1 var(--st-bar-max); min-width: var(--sp-1); min-height: var(--sp-2); border-radius: var(--r-4) var(--r-4) 0 0; background-color: var(--signal); }
 .st-day.read { box-shadow: var(--sel-ring); }
-.st-day.open, .st-swatch { border: 1px dashed var(--signal); background-color: transparent; }
+.st-day.open, .st-swatch.open { border: 1px dashed var(--signal); background-color: transparent; }
+/* A day not counted yet: an empty slot, hatched so it is not told by colour alone. */
+.st-day.gap, .st-swatch.gap { border: 1px dashed var(--faint); background: repeating-linear-gradient(135deg, var(--faint) 0 1px, transparent 1px var(--sp-4)); }
+.st-day.gap { height: 100%; }
 .st-readout { min-height: 1lh; }
 .st-legend { display: flex; align-items: center; gap: var(--sp-8); }
 .st-swatch { display: inline-block; width: var(--icon-md); height: var(--icon-md); border-radius: var(--r-4) var(--r-4) 0 0; }

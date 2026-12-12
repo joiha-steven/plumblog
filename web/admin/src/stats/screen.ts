@@ -13,7 +13,7 @@ import { lang, num, t } from "../i18n";
 import { HREF, go, statsPostHref } from "../router";
 import { seg } from "../seg";
 import { empty, failed, loadingRows } from "../ui";
-import { type Change, RANGES, type Range, change, dayLabel, minSec, noneCounted, pendingTail, pointsChange, rangeOf, readEnd, share, statsPath, todayPath, utcDayStart } from "./query";
+import { type Change, RANGES, type Range, change, dayLabel, daysBetween, dayOf, mergeDays, minSec, noneCounted, pendingTail, pointsChange, rangeOf, readEnd, share, spanLabel, statsPath, todayPath, utcDayStart } from "./query";
 
 export interface Mount {
   /** The owner can open Plugins and run the connect command; a writer is told to ask. */
@@ -63,20 +63,23 @@ const fmtTime = (ms: number | null): string => {
   return m > 0 ? t("admin.stats.time_ms", { m, s }) : t("admin.stats.time_s", { s });
 };
 
-const pctText = (n: number | null): string => (n === null ? t("admin.stats.none") : `${num(n)}%`);
+const pctText = (n: number | null): string => (n === null ? t("admin.stats.none") : t("admin.stats.pct", { n: num(n) }));
 
-function deltaText(c: Change, points: boolean): string {
+function deltaText(c: Change, points: boolean, like: boolean): string {
+  if (!like) return t("admin.stats.delta_gap");
   if (c.kind === "none") return t("admin.stats.delta_none");
   if (c.kind === "same") return t("admin.stats.delta_same");
-  const signed = `${c.n > 0 ? "+" : "\u2212"}${num(Math.abs(c.n))}`;
-  return t("admin.stats.delta", { change: points ? t("admin.stats.delta_pts", { n: signed }) : `${signed}%` });
+  const n = num(Math.abs(c.n));
+  const signed = c.n > 0 ? t("admin.stats.sign_plus", { n }) : t("admin.stats.sign_minus", { n });
+  return t("admin.stats.delta", { change: points ? t("admin.stats.delta_pts", { n: signed }) : t("admin.stats.pct", { n: signed }) });
 }
 
 function fig(label: string, value: string, sub: string, delta: string): HTMLElement {
   return h("div", { class: "st-fig" }, h("dt", { class: "cap" }, label), h("dd", { class: "st-val num" }, value), sub ? h("dd", { class: "hint" }, sub) : null, h("dd", { class: "hint st-delta" }, delta));
 }
 
-function totalsBlock(cur: StatsTotals, prev: StatsTotals): HTMLElement {
+/** `like`: every day of the range is counted, so the change against the days before compares like with like. */
+function totalsBlock(cur: StatsTotals, prev: StatsTotals, like: boolean): HTMLElement {
   return h(
     "section",
     { "aria-labelledby": "st-totals" },
@@ -84,38 +87,51 @@ function totalsBlock(cur: StatsTotals, prev: StatsTotals): HTMLElement {
     h(
       "dl",
       { class: "st-totals" },
-      fig(t("admin.stats.visitors"), num(cur.visitors), "", deltaText(change(cur.visitors, prev.visitors), false)),
-      fig(t("admin.stats.views"), num(cur.views), "", deltaText(change(cur.views, prev.views), false)),
-      fig(t("admin.stats.read_end"), pctText(readEnd(cur)), t("admin.stats.read_end_hint"), deltaText(pointsChange(readEnd(cur), readEnd(prev)), true)),
-      fig(t("admin.stats.engaged"), fmtTime(cur.engaged_ms_median), t("admin.stats.engaged_hint"), deltaText(change(cur.engaged_ms_median, prev.engaged_ms_median), false)),
+      fig(t("admin.stats.visitors"), num(cur.visitors), "", deltaText(change(cur.visitors, prev.visitors), false, like)),
+      fig(t("admin.stats.views"), num(cur.views), "", deltaText(change(cur.views, prev.views), false, like)),
+      fig(t("admin.stats.read_end"), pctText(readEnd(cur)), t("admin.stats.read_end_hint"), deltaText(pointsChange(readEnd(cur), readEnd(prev)), true, like)),
+      fig(t("admin.stats.engaged"), fmtTime(cur.engaged_ms_median), t("admin.stats.engaged_hint"), deltaText(change(cur.engaged_ms_median, prev.engaged_ms_median), false, like)),
     ),
   );
 }
 
+/** A finished day the screen has no numbers for yet: drawn as an empty hatched slot, said as "not counted yet". */
+interface GapDay {
+  day: string;
+  gap: true;
+}
+type Slot = StatsDay | GapDay;
+
+const withNote = (text: string, note: string): string => t("admin.stats.with_note", { text, note });
+
 /** One day as words: the readout under the chart and the label a screen reader gets. */
-const dayText = (d: StatsDay): string => t("admin.stats.day_values", { day: dayLabel(d.day, lang(), true), views: num(d.views), visitors: num(d.visitors) }) + (d.final ? "" : ` (${t("admin.stats.day_open")})`);
+function dayText(d: Slot): string {
+  if ("gap" in d) return t("admin.stats.day_gap", { day: dayLabel(d.day, lang(), true) });
+  const text = t("admin.stats.day_values", { day: dayLabel(d.day, lang(), true), views: num(d.views), visitors: num(d.visitors) });
+  return d.final ? text : withNote(text, t("admin.stats.day_open"));
+}
 
 /**
- * Thin bars for views per day with a baseline. Today (not final) is a hollow dashed bar and has its legend line, so it
- * is not told apart by colour alone. The chart takes focus as one stop: Left/Right/Home/End walk the days and the readout
- * under it (also set by hovering a bar) says the day in words. The same numbers are in a table for screen readers.
+ * Thin bars for views per day with a baseline. Today (not final) is a hollow dashed bar and a day not counted yet is a
+ * hatched empty slot; each has its legend line, so neither is told apart by colour alone. The chart takes focus as one
+ * stop: Left/Right/Home/End walk the days and the readout under it (also set by hovering a bar) says the day in words.
+ * The same numbers are in a table for screen readers.
  */
-function daysBlock(days: readonly StatsDay[]): HTMLElement {
-  const top = Math.max(1, ...days.map((d) => d.views));
+function daysBlock(days: readonly Slot[]): HTMLElement {
+  const top = Math.max(1, ...days.map((d) => ("gap" in d ? 0 : d.views)));
   const readout = h("p", { class: "hint st-readout", "aria-live": "polite" });
   const bars = days.map((d, i) => {
-    const bar = h("span", { class: d.final ? "st-day" : "st-day open" });
-    bar.style.height = d.views === 0 ? "" : `${Math.max(2, Math.round((d.views / top) * 100))}%`;
-    bar.addEventListener("pointerenter", () => pick(i, false));
+    const bar = h("span", { class: "gap" in d ? "st-day gap" : d.final ? "st-day" : "st-day open" });
+    if (!("gap" in d)) bar.style.height = d.views === 0 ? "" : `${Math.max(2, Math.round((d.views / top) * 100))}%`;
+    bar.addEventListener("pointerenter", () => pick(i));
     return bar;
   });
   let at = -1;
-  function pick(i: number, scroll: boolean): void {
+  function pick(i: number): void {
     at = Math.max(0, Math.min(days.length - 1, i));
     bars.forEach((b, k) => b.classList.toggle("read", k === at));
     const d = days[at];
     if (d) readout.textContent = dayText(d);
-    if (scroll) chart.focus();
   }
   const chart = h("div", { class: days.length > 45 ? "st-days dense" : "st-days", role: "group", tabindex: "0", "aria-label": t("admin.stats.chart_label") }, bars);
   chart.addEventListener("keydown", (e) => {
@@ -123,7 +139,7 @@ function daysBlock(days: readonly StatsDay[]): HTMLElement {
     const to = move[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    pick(to, false);
+    pick(to);
   });
   chart.addEventListener("pointerleave", () => {
     at = -1;
@@ -132,7 +148,12 @@ function daysBlock(days: readonly StatsDay[]): HTMLElement {
   });
   const first = days[0];
   const last = days.at(-1);
-  const rows = days.map((d) => h("tr", {}, h("th", { scope: "row" }, dayLabel(d.day, lang(), true), d.final ? null : ` (${t("admin.stats.day_open")})`), h("td", {}, num(d.views)), h("td", {}, num(d.visitors))));
+  const rows = days.map((d) => {
+    const name = "gap" in d || d.final ? dayLabel(d.day, lang(), true) : withNote(dayLabel(d.day, lang(), true), t("admin.stats.day_open"));
+    const cells = "gap" in d ? [h("td", { colspan: "2" }, t("admin.stats.gap_cell"))] : [h("td", {}, num(d.views)), h("td", {}, num(d.visitors))];
+    return h("tr", {}, h("th", { scope: "row" }, name), cells);
+  });
+  const legend = (cls: string, text: string): HTMLElement => h("p", { class: "hint st-legend" }, h("span", { class: `st-swatch ${cls}`, "aria-hidden": "true" }), text);
   return h(
     "section",
     { class: "st-sec", "aria-labelledby": "st-days" },
@@ -140,7 +161,8 @@ function daysBlock(days: readonly StatsDay[]): HTMLElement {
     chart,
     first && last ? h("div", { class: "st-axis hint", "aria-hidden": "true" }, h("span", {}, dayLabel(first.day, lang())), h("span", {}, dayLabel(last.day, lang()))) : null,
     readout,
-    days.some((d) => !d.final) ? h("p", { class: "hint st-legend" }, h("span", { class: "st-swatch", "aria-hidden": "true" }), t("admin.stats.legend_today")) : null,
+    days.some((d) => !("gap" in d) && !d.final) ? legend("open", t("admin.stats.legend_today")) : null,
+    days.some((d) => "gap" in d) ? legend("gap", t("admin.stats.legend_gap")) : null,
     h(
       "div",
       { class: "sr" },
@@ -249,16 +271,17 @@ function depthBlock(cur: StatsTotals): HTMLElement {
 
 type Rep = StatsReport | StatsPostReport;
 
-/** What the figures are not: today left out, samples, days left out, and how much of the reading depth was measured. */
-function notes(r: Rep, today: Rep | undefined, todayErr: string | undefined, now: number): HTMLElement {
+/** What the figures are not, one line each at the foot of the screen: today left out, samples, days left out, and how much of the reading depth was measured. */
+function notes(r: Rep, today: Rep | undefined, todayErr: string | undefined, now: number, like: boolean): HTMLElement {
   const list = (days: readonly string[]): string => days.map((d) => dayLabel(d, lang())).join(", ");
-  const lines: string[] = [t("admin.stats.note_utc", { time: utcDayStart(now, lang()) })];
+  const lines: string[] = [t("admin.stats.note_complete"), t("admin.stats.note_utc", { time: utcDayStart(now, lang()) })];
   const day = today?.days[0];
   if (day) lines.push(t("admin.stats.note_today", { views: num(day.views), visitors: num(day.visitors) }));
   if (r.approximate || today?.approximate) lines.push(t("admin.stats.note_approx"));
   const measured = share(r.totals.depth_views, r.totals.views);
   if (measured !== null) lines.push(t("admin.stats.note_depth", { pct: measured }));
   if (r.pending_days.length) lines.push(t("admin.stats.note_pending", { count: r.pending_days.length, days: list(r.pending_days) }));
+  if (!like) lines.push(t("admin.stats.note_unlike"));
   if (r.unrecorded_days.length) lines.push(t("admin.stats.note_unrecorded", { count: r.unrecorded_days.length, days: list(r.unrecorded_days) }));
   const code = r.error ?? todayErr ?? today?.error ?? null;
   if (code !== null) lines.push(t("admin.stats.note_error", { code }));
@@ -304,10 +327,10 @@ function controls(range: Range, live: HTMLElement | null): HTMLElement {
   return h("div", { class: "st-bar" }, seg(t("admin.stats.ranges"), RANGES, range, rangeName, pick), live);
 }
 
-function siteBody(r: StatsReport, days: readonly StatsDay[], range: Range): Child[] {
+function siteBody(r: StatsReport, days: readonly Slot[], range: Range, like: boolean): Child[] {
   const b = r.breakdowns;
   return [
-    totalsBlock(r.totals, r.prev_totals),
+    totalsBlock(r.totals, r.prev_totals, like),
     daysBlock(days),
     postsBlock(r.posts, range),
     h(
@@ -319,10 +342,10 @@ function siteBody(r: StatsReport, days: readonly StatsDay[], range: Range): Chil
   ];
 }
 
-function postBody(r: StatsPostReport, days: readonly StatsDay[]): Child[] {
+function postBody(r: StatsPostReport, days: readonly Slot[], like: boolean): Child[] {
   const b = r.breakdowns;
   return [
-    totalsBlock(r.totals, r.prev_totals),
+    totalsBlock(r.totals, r.prev_totals, like),
     depthBlock(r.totals),
     daysBlock(days),
     h("div", { class: "st-sources" }, r.detail_since ? h("p", { class: "hint" }, t("admin.stats.detail_since", { date: dayLabel(r.detail_since, lang()) })) : null, h("div", { class: "st-grid" }, bucketList("channel", b.channel), bucketList("ref", b.ref), bucketList("country", b.country), bucketList("device", b.device))),
@@ -372,10 +395,14 @@ export function mountStats(box: HTMLElement, api: Api, o: Mount): void {
       setLive(today && "live" in today ? (today.live?.visitors_5m ?? undefined) : undefined);
       return;
     }
-    const days = [...r.days, ...(todayDay ? [todayDay] : [])];
-    const compare = h("p", { class: "hint" }, t("admin.stats.compare_with", { days: r.days.length, from: dayLabel(r.from, lang()), to: dayLabel(r.to, lang()), prev_from: dayLabel(r.prev_from, lang()), prev_to: dayLabel(r.prev_to, lang()) }));
-    const body = site ? siteBody(r, days, range) : postBody(r, days);
-    box.replaceChildren(h("div", { class: "stats-page" }, head, compare, notes(r, today, todayErr, now), body));
+    // A finished day not counted yet (pending, or left out by the second read) is an empty slot, never a bar of 0.
+    const pending = new Set(r.pending_days);
+    const days: Slot[] = [...r.days.map((d): Slot => (pending.has(d.day) ? { day: d.day, gap: true } : d)), ...daysBetween(r.to, dayOf(now)).map((d): Slot => ({ day: d, gap: true })), ...(todayDay ? [todayDay] : [])];
+    // Pending days inside the range are left out of the totals, so the change against the days before is not like with like.
+    const like = !r.pending_days.some((d) => d >= r.from && d <= r.to);
+    const span = h("p", { class: "hint" }, t("admin.stats.span", { range: spanLabel(r.from, r.to, lang()), prev: spanLabel(r.prev_from, r.prev_to, lang()) }));
+    const body = site ? siteBody(r, days, range, like) : postBody(r, days, like);
+    box.replaceChildren(h("div", { class: "stats-page" }, head, span, body, notes(r, today, todayErr, now, like)));
     setLive(today && "live" in today ? (today.live?.visitors_5m ?? undefined) : undefined);
   };
 
@@ -407,7 +434,8 @@ export function mountStats(box: HTMLElement, api: Api, o: Mount): void {
       const skip = pendingTail(main.pending_days, now);
       if (skip > 0 && skip < main.days.length) {
         const again = await get(statsPath(range, now - (1 + skip) * day, o.post));
-        if (again.ok) main = { ...again.value, pending_days: main.pending_days };
+        // The earlier span can hold pending days of its own; both answers' are reported.
+        if (again.ok) main = { ...again.value, pending_days: mergeDays(main.pending_days, again.value.pending_days) };
       }
       draw(main, tod.ok ? tod.value : undefined, tod.ok ? undefined : tod.error.code);
       poll();

@@ -69,3 +69,17 @@ export const dayLabel = (day: string, lang: string, long = false): string =>
 
 /** True when no view and no reader was counted in these totals. */
 export const noneCounted = (sum: StatsTotals): boolean => sum.views === 0 && sum.visitors === 0;
+
+/** A span of UTC days as one short phrase in the reader's language ("Nov 26 – Dec 2", "26–30 thg 11"). */
+export const spanLabel = (from: string, to: string, lang: string): string =>
+  new Intl.DateTimeFormat(lang, { day: "numeric", month: "short", timeZone: "UTC" }).formatRange(Date.parse(`${from}T00:00:00Z`), Date.parse(`${to}T00:00:00Z`));
+
+/** The UTC days strictly between `after` and `before`, oldest first (the finished days a range left out). */
+export function daysBetween(after: string, before: string): string[] {
+  const out: string[] = [];
+  for (let ms = Date.parse(`${after}T00:00:00Z`) + DAY_MS; ms < Date.parse(`${before}T00:00:00Z`); ms += DAY_MS) out.push(dayOf(ms));
+  return out;
+}
+
+/** The days named by either answer, each once, oldest first. */
+export const mergeDays = (a: readonly string[], b: readonly string[]): string[] => [...new Set([...a, ...b])].sort();
