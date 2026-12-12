@@ -109,6 +109,124 @@ pub async fn taxon_usage_counts<S: Store>(db: &S) -> Check {
     )
 }
 
+/// The admin lists carry the published listed posts of each tag and series (summed over
+/// languages): drafts, scheduled, trashed posts and pages are not counted. `*_by_posts` is most
+/// used first, ties by name (tags) or slug (series), paged by offset, and agrees with the
+/// by-name pages.
+pub async fn taxon_post_counts<S: Store>(db: &S) -> Check {
+    let u = user(db, "mai").await?;
+    // Names in order a < b < c < d < e; posts c 3 (two languages), b 2, d 2, a 1, e 0.
+    let mut tags = Vec::new();
+    for k in ["a", "b", "c", "d", "e"] {
+        tags.push(tag(db, k).await?);
+    }
+    let mut ser = Vec::new();
+    for k in ["s1", "s2", "s3"] {
+        ser.push(series(db, k).await?);
+    }
+    let published = [
+        ("en", vec![2, 1, 0], 1),
+        ("vi", vec![2, 1, 3], 1),
+        ("en", vec![2, 3], 2),
+    ];
+    for (i, (lang, ts, sr)) in published.into_iter().enumerate() {
+        let mut p = post(u, lang, &format!("p{i}"), PostStatus::Published);
+        p.tag_ids = ts.iter().map(|k| tags[*k]).collect();
+        p.series_id = Some(ser[sr]);
+        save(db, p).await?;
+    }
+    for (i, status) in [PostStatus::Draft, PostStatus::Scheduled]
+        .into_iter()
+        .enumerate()
+    {
+        let mut p = post(u, "en", &format!("hidden{i}"), status);
+        p.tag_ids = vec![tags[4], tags[0]];
+        p.series_id = Some(ser[0]);
+        save(db, p).await?;
+    }
+    let mut page = post(u, "en", "about", PostStatus::Published);
+    page.kind = PostKind::Page;
+    page.tag_ids = vec![tags[4]];
+    save(db, page).await?;
+    let mut gone = post(u, "en", "gone", PostStatus::Published);
+    gone.tag_ids = vec![tags[4]];
+    let gone = save(db, gone).await?;
+    ok("trash_post", db.trash_post(gone, T0).await)?;
+
+    let tg = |v: &[(Tag, i64)]| -> Vec<(String, i64)> {
+        v.iter().map(|(t, n)| (t.slug.clone(), *n)).collect()
+    };
+    let want = |v: &[(&str, i64)]| -> Vec<(String, i64)> {
+        v.iter().map(|(k, n)| ((*k).to_owned(), *n)).collect()
+    };
+    let (by_name, next) = ok("tags_page_counted", db.tags_page_counted(None, 10).await)?;
+    eq!(
+        "tags by name with counts",
+        tg(&by_name),
+        want(&[("a", 1), ("b", 2), ("c", 3), ("d", 2), ("e", 0)])
+    )?;
+    eq!("no more", next.is_none(), true)?;
+    let (page1, next) = ok("tags_page_counted 2", db.tags_page_counted(None, 2).await)?;
+    let (page2, _) = ok(
+        "tags_page_counted after",
+        db.tags_page_counted(next.as_ref(), 2).await,
+    )?;
+    eq!(
+        "counts survive paging",
+        (tg(&page1), tg(&page2)),
+        (want(&[("a", 1), ("b", 2)]), want(&[("c", 3), ("d", 2)]))
+    )?;
+    let (top, more) = ok("tags_by_posts", db.tags_by_posts(0, 10).await)?;
+    eq!(
+        "tags by posts, ties by name",
+        tg(&top),
+        want(&[("c", 3), ("b", 2), ("d", 2), ("a", 1), ("e", 0)])
+    )?;
+    eq!("tags by posts: all fit", more, false)?;
+    let (mid, more) = ok("tags_by_posts mid", db.tags_by_posts(2, 2).await)?;
+    eq!(
+        "offset page",
+        (tg(&mid), more),
+        (want(&[("d", 2), ("a", 1)]), true)
+    )?;
+    let (end, more) = ok("tags_by_posts end", db.tags_by_posts(4, 2).await)?;
+    eq!("last page", (tg(&end), more), (want(&[("e", 0)]), false))?;
+    let (past, more) = ok("tags_by_posts past", db.tags_by_posts(50, 2).await)?;
+    eq!("past the end", (past.len(), more), (0, false))?;
+    series_counts(db).await
+}
+
+/// The series half of [`taxon_post_counts`]: s1 has 0 posts, s2 2, s3 1.
+async fn series_counts<S: Store>(db: &S) -> Check {
+    let sl = |v: &[(Series, i64)]| -> Vec<(String, i64)> {
+        v.iter().map(|(t, n)| (t.slug.clone(), *n)).collect()
+    };
+    let want = |v: &[(&str, i64)]| -> Vec<(String, i64)> {
+        v.iter().map(|(k, n)| ((*k).to_owned(), *n)).collect()
+    };
+    let (by_slug, more) = ok(
+        "series_page_counted",
+        db.series_page_counted(None, 10).await,
+    )?;
+    eq!(
+        "series by slug with counts",
+        (sl(&by_slug), more),
+        (want(&[("s1", 0), ("s2", 2), ("s3", 1)]), false)
+    )?;
+    let (top, more) = ok("series_by_posts", db.series_by_posts(0, 2).await)?;
+    eq!(
+        "series by posts",
+        (sl(&top), more),
+        (want(&[("s2", 2), ("s3", 1)]), true)
+    )?;
+    let (rest, more) = ok("series_by_posts 2", db.series_by_posts(2, 2).await)?;
+    eq!(
+        "series offset",
+        (sl(&rest), more),
+        (want(&[("s1", 0)]), false)
+    )
+}
+
 /// Past the sidebar's cap ([`crate::TAG_COUNT_CAP`]) usage still counts every post.
 pub async fn tag_usage_is_not_capped<S: Store>(db: &S) -> Check {
     let mai = user(db, "mai").await?;

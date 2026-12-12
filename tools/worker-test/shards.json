@@ -116,6 +116,7 @@
   "syslog.test.mjs": 35.7,
   "taxon-counts.test.mjs": 17.5,
   "taxonomy-moves.test.mjs": 17,
+  "taxonomy-sort.test.mjs": 12,
   "theme.test.mjs": 104.3,
   "token-cache.test.mjs": 27.1,
   "tokens.test.mjs": 23.1,
@@ -188,6 +189,7 @@
    "search.test.mjs",
    "stats.test.mjs",
    "taxon-counts.test.mjs",
+   "taxonomy-sort.test.mjs",
    "token-cache.test.mjs"
   ],
   "4": [

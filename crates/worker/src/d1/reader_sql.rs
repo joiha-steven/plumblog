@@ -826,6 +826,43 @@ pub(super) fn tags_by_name(cols: &str) -> String {
     )
 }
 
+/// Published listed posts of a tag or series, summed over languages, read from the counter
+/// rows (migration 0016) by their primary key; no row means 0. Never touches posts or links.
+pub(super) fn counted(table: &str, key: &str, outer: &str) -> String {
+    format!("COALESCE((SELECT SUM(posts) FROM {table} c WHERE c.{key} = {outer}.id), 0)")
+}
+
+/// The tag columns of an admin list plus the post count (4th column).
+pub(super) fn tag_cols_counted(cols: &str) -> String {
+    format!("{cols}, {}", counted("tag_counts", "tag_id", "tags"))
+}
+
+/// The series columns of an admin list plus the post count (last column).
+pub(super) fn series_cols_counted(cols: &str) -> String {
+    format!(
+        "{cols}, {}",
+        counted("series_counts", "series_id", "series")
+    )
+}
+
+/// Tags most used first, then display-name order, `LIMIT ? OFFSET ?`. Reads every tag and its
+/// counter rows (tags x languages), sorts them, and returns the page: bounded by the number of
+/// tags, never by posts. `cols`: id, slug, name; the count is the 4th column.
+pub(super) fn tags_by_posts(cols: &str) -> String {
+    format!(
+        "SELECT {} AS n FROM tags ORDER BY n DESC, sort_key, id LIMIT ? OFFSET ?",
+        tag_cols_counted(cols)
+    )
+}
+
+/// As [`tags_by_posts`] for series; ties by slug.
+pub(super) fn series_by_posts(cols: &str) -> String {
+    format!(
+        "SELECT {} AS n FROM series ORDER BY n DESC, slug LIMIT ? OFFSET ?",
+        series_cols_counted(cols)
+    )
+}
+
 /// Every comment by id after a cursor id (0 = from the start), for export: a range of the
 /// primary key, so a page reads its own rows plus one, however many are spam. No status
 /// filter: `status` leads no index that also orders by id.
@@ -1952,6 +1989,58 @@ pub(in crate::d1) mod plans {
         let (k0, _) = page("k0", 9100);
         assert!(k0.iter().take_while(|&&i| i % 7 == 0).all(|&i| i > 9100));
         assert_eq!(k0[0], 9107);
+    }
+
+    /// The admin lists with a post count: the count is a counter-row probe by primary key per
+    /// tag or series; `posts`, `post_tags` and `posts_series` are never read. The by-posts sort
+    /// reads every tag or series once (by design) and sorts it.
+    #[test]
+    fn counted_lists_read_only_counter_rows() {
+        let c = db();
+        let tag_cols = "id, slug, name";
+        let ser_cols = "id, slug, title, description";
+        let tag_probe = "SEARCH c USING PRIMARY KEY (tag_id=?)";
+        let ser_probe = "SEARCH c USING PRIMARY KEY (series_id=?)";
+        let tag_name = tags_by_name(&tag_cols_counted(tag_cols));
+        check(
+            &c,
+            "tags by name, counted",
+            &tag_name,
+            &[
+                "SEARCH tags USING INDEX tags_sort_key (sort_key=? AND id>?)",
+                "SEARCH tags USING INDEX tags_sort_key (sort_key>?)",
+                tag_probe,
+            ],
+            false,
+        );
+        check(
+            &c,
+            "series by slug, counted",
+            &taxonomy_page("series", &series_cols_counted(ser_cols)),
+            &[
+                "SEARCH series USING INDEX sqlite_autoindex_series_1 (slug>?)",
+                ser_probe,
+            ],
+            false,
+        );
+        for (name, sql, probe, table) in [
+            ("tags by posts", tags_by_posts(tag_cols), tag_probe, "tags"),
+            (
+                "series by posts",
+                series_by_posts(ser_cols),
+                ser_probe,
+                "series",
+            ),
+        ] {
+            check_scans(&c, name, &sql, &[probe], true, &[table]);
+            let all = plan(&c, &sql).join("\n");
+            for t in ["posts", "post_tags", "posts_series"] {
+                assert!(
+                    !all.contains(&format!(" {t} ")) && !all.ends_with(&format!(" {t}")),
+                    "{name}: reads {t}:\n{all}"
+                );
+            }
+        }
     }
 
     /// The export listings: a primary-key range read in key order, nothing else.
