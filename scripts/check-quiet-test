@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Tests scripts/check-quiet: short output on a pass, failing lines on a fail, exit code kept.
+# Run by scripts/check.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "check-quiet-test: FAIL: $1" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# A stand-in for scripts/check: noisy steps, then the exit code given as $1.
+cat > "$tmp/fake" <<'F'
+source scripts/check-quiet
+check_quiet_start "$QLOG"
+trap 'check_quiet_report $?' EXIT
+for i in 1 2 3 4 5 6 7 8 9 10; do echo "check: step $i"; echo "noise $i"; done
+if [ "$1" -ne 0 ]; then echo "check: FAIL: thing broke" >&2; exit "$1"; fi
+F
+
+QLOG="$tmp/ok.log" out=$(QLOG="$tmp/ok.log" bash "$tmp/fake" 0 2>&1) || fail "pass: exit code not 0"
+[ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] || fail "pass: expected one line, got: $out"
+printf '%s' "$out" | grep -q "all passed (10 steps" || fail "pass: no summary line"
+[ "$(wc -l < "$tmp/ok.log")" -eq 20 ] || fail "pass: the log lost lines"
+
+rc=0
+out=$(QLOG="$tmp/bad.log" bash "$tmp/fake" 3 2>&1) || rc=$?
+[ "$rc" -eq 3 ] || fail "fail: exit code changed to $rc"
+printf '%s' "$out" | grep -q "check: FAIL: thing broke" || fail "fail: the failing line is not shown"
+printf '%s' "$out" | grep -q "FAILED (exit 3)" || fail "fail: no failure summary"
+grep -q "noise 1" "$tmp/bad.log" || fail "fail: the log lost lines"
+echo "check-quiet-test: ok"
