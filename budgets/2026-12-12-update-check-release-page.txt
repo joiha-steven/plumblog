@@ -1,0 +1,2 @@
+# why: the update check falls back to the release page when GitHub's API refuses (redirectTag + the page base); measured 33881 by CI on a merge with main 18a938f5e (cap 33577)
+update-js 307

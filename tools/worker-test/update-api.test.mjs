@@ -190,16 +190,16 @@ test("GitHub's API limiting this address: the release page still names the newes
   fake.state.apiLimited = true;
   try {
     const next = bump(running, 1);
-    const s = await offer(makeRelease(key, next), { refresh: true });
+    const s = await offer(makeRelease(key, next));
     assert.equal(s.latest.version, next, JSON.stringify(s));
     assert.equal(s.available, true, "the files are still checked and the update is offered");
     assert.equal(s.latest.published_at, 0, "no date or notes without the API");
     // The call carries our User-Agent: GitHub answers 403 to a request without one.
-    const api = fake.calls.filter((c) => c.path === `/repos/${REPO}/releases/latest`).at(-1);
+    const api = fake.calls.filter((c) => c.path === "/repos/joiha-steven/plumblog/releases/latest").at(-1);
     assert.equal(api.headers["user-agent"], "plumblog-updater");
     // Both the API and the page failing is still "unreachable".
     fake.state.pageDown = true;
-    const down = await offer(makeRelease(key, next), { refresh: true });
+    const down = await offer(makeRelease(key, next));
     assert.deepEqual([down.available, down.blocked, down.latest], [false, "github_unreachable", null]);
   } finally {
     fake.state.apiLimited = false;
