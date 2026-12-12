@@ -3,12 +3,20 @@
 # workflow_dispatch is a dry run: everything is built and uploaded as workflow artifacts,
 # nothing is signed and no release is created.
 # Publishing that release runs only `deploy-branch` (every other job starts from `verify`,
-# which skips on it).
+# which skips on it). The same two jobs run by hand for an existing tag: Actions > release >
+# Run workflow with `deploy_tag` (main's scripts, the tag's signed release; for a release
+# whose own run could not build the branch).
 name: release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
+    inputs:
+      deploy_tag:
+        description: "Only build the deploy branch for this released tag (vX.Y.Z, the latest release); no dry run"
+        required: false
+        default: ""
+        type: string
   release:
     types: [published]
 
@@ -26,8 +34,9 @@ defaults:
 
 jobs:
   verify:
-    # The publish event is for deploy-branch alone; skipping here skips every build job.
-    if: github.event_name != 'release'
+    # The publish event and a by-hand deploy_tag run are for deploy-branch alone; skipping here
+    # skips every build job.
+    if: github.event_name != 'release' && inputs.deploy_tag == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -287,8 +296,9 @@ jobs:
   # templates, makes the lockfile itself, and keeps git's own files outside the tree.
   deploy-verify:
     if: >-
-      github.event_name == 'release' && github.repository == 'joiha-steven/plumblog'
-      && !github.event.release.draft && !github.event.release.prerelease
+      github.repository == 'joiha-steven/plumblog' && (
+        (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease)
+        || (github.event_name == 'workflow_dispatch' && inputs.deploy_tag != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -296,7 +306,7 @@ jobs:
     outputs:
       sha256: ${{ steps.download.outputs.sha256 }}
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event.release.tag_name || inputs.deploy_tag }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -307,7 +317,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $TAG is not vX.Y.Z"; exit 1; }
-          [ "$TAG" = "v$(scripts/package-release version)" ] || { echo "::error::$TAG does not match Cargo.toml"; exit 1; }
+          # A by-hand run is main's checkout and an older tag: the signed release is what is verified.
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            [ "$TAG" = "v$(scripts/package-release version)" ] || { echo "::error::$TAG does not match Cargo.toml"; exit 1; }
+          fi
           latest=$(gh api "repos/$GH_REPO/releases/latest" -q .tag_name)
           [ "$latest" = "$TAG" ] || { echo "::error::$TAG is not the latest release ($latest): the deploy branch stays"; exit 1; }
       # The hash is taken here, before rustup and cargo: no third-party code has run yet.
@@ -339,7 +352,7 @@ jobs:
       group: deploy-branch
       cancel-in-progress: false
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event.release.tag_name || inputs.deploy_tag }}
       GH_REPO: ${{ github.repository }}
     steps:
       # This tag's scripts and templates (plain bash, sed, tar; nothing built).

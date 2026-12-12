@@ -130,6 +130,15 @@ echo 'echo pwned' > "$gb/worker/.git/hooks/pre-commit"
 if scripts/build-deploy-branch "$gb" "$tmp/out-git" 2> /dev/null; then fail "accepted a bundle holding .git"; fi
 (cd "$gb" && tar -czf "$tmp/gitbundle.tar.gz" bundle.json worker assets migrations)
 if scripts/build-deploy-branch "$tmp/gitbundle.tar.gz" "$tmp/out-gitgz" 2> /dev/null; then fail "accepted an archive holding .git"; fi
+# An archive made before the packer dropped worker-build's .gitignore (v0.1.2) is accepted, and
+# the file stays out of the tree; a folder with the same file is still refused.
+ob=$tmp/oldbundle
+cp -R "$b" "$ob"
+echo target > "$ob/worker/.gitignore"
+(cd "$ob" && tar -czf "$tmp/oldbundle.tar.gz" bundle.json worker assets migrations)
+scripts/build-deploy-branch "$tmp/oldbundle.tar.gz" "$tmp/out-old" > /dev/null || fail "refused an archive with worker/.gitignore"
+[ ! -e "$tmp/out-old/worker/.gitignore" ] || fail "worker/.gitignore reached the tree"
+if scripts/build-deploy-branch "$ob" "$tmp/out-oldDir" 2> /dev/null; then fail "accepted a folder with worker/.gitignore"; fi
 # The archive must hash to the verified copy's sha256, checked before it is even listed.
 a=$tmp/plumblog-bundle-v9.8.7.tar.gz
 if command -v sha256sum > /dev/null; then sum=$(sha256sum "$a"); else sum=$(shasum -a 256 "$a"); fi

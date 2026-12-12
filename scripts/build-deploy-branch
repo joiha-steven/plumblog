@@ -34,6 +34,9 @@ if [ -f "$src" ]; then
   tar -xzf "$src" -C "$tmp" || fail "unpacking $src"
   [ -z "$(find "$tmp" ! -type f ! -type d)" ] || fail "$src holds links or special files"
   src=$tmp
+  # v0.1.2's bundle carries the .gitignore worker-build wrote (packers since drop it). It is the
+  # one git file allowed, only from an archive and only at this path; it must not reach the branch.
+  [ ! -f "$src/worker/.gitignore" ] || [ -L "$src/worker/.gitignore" ] || rm "$src/worker/.gitignore"
 fi
 [ -d "$src" ] || fail "$src is neither a bundle dir nor a file"
 # The branch is committed as it is: no git metadata may ride in from the bundle.
