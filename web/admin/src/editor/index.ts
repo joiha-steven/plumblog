@@ -26,6 +26,7 @@ import { type Fields, type Meta, NO_FIELDS, type Text, applyMeta, diffFields, fi
 import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
+import type { FrameStart } from "./frame";
 
 export interface EditorOptions {
   root: HTMLElement;
@@ -41,6 +42,8 @@ export interface EditorOptions {
   upload: boolean;
   /** Whether the network is gone (or the mock says so). */
   offline: () => boolean;
+  /** Where the writer left the read-only frame (frame.ts) this editor replaces, read at the swap. */
+  start?: () => FrameStart;
 }
 
 type Mode = "write" | "split" | "preview";
@@ -251,6 +254,8 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
     ),
     edBody,
   );
+  // The frame's last scroll and click, taken at the swap (the awaits above can take a while).
+  const from = o.start?.();
   o.root.replaceChildren(root);
 
   /* ---------- modes and preview ---------- */
@@ -1378,7 +1383,13 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   pubBtn.addEventListener("click", () => loadPublish((m) => m.publishClick(host, pubBtn)));
   gear.addEventListener("click", () => loadPublish((m) => m.togglePanel(host)));
   pubState();
-  if (!body && !title) titleIn.focus();
+  // Taken over from the frame: its scroll, and the caret where the writer clicked in it.
+  if (from?.scroll) write.scrollTop = from.scroll;
+  if (from?.title) titleIn.focus({ preventScroll: true });
+  else if (from?.caret !== undefined) {
+    view.focus();
+    view.dispatch({ selection: { anchor: Math.min(from.caret, view.state.doc.length) } });
+  } else if (!body && !title) titleIn.focus();
   else if (!phone()) {
     view.focus();
     view.dispatch({ selection: { anchor: 0 } });

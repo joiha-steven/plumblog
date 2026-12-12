@@ -38,6 +38,12 @@
 .cm-line { padding: 0 !important; }
 .cm-cursor { border-left: 2px solid var(--accent) !important; }
 .cm-selectionBackground, .cm-editor .cm-content ::selection, .cm-focused .cm-selectionBackground { background: var(--sel) !important; }
+/* The frame (editor/frame.ts): the editor read-only while CodeMirror loads, in CodeMirror's boxes
+   (its base theme for .cm-editor, .cm-content and .cm-lineWrapping, with the glue above), so the
+   text does not move when the editor replaces it. */
+.fr { position: relative; display: flex; flex-direction: column; color: var(--ink-text); }
+.fr-content { display: block; line-height: var(--lh-cm); white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; tab-size: 4; cursor: text; }
+.fr .cm-placeholder { display: inline-block; vertical-align: top; user-select: none; }
 /* Upload card shown in the text while an image is compressed and sent. */
 .cm-upload { padding-block: var(--sp-12); }
 .up { display: grid; gap: var(--sp-12); padding: var(--sp-16); border: 1px solid var(--line); border-radius: var(--r-12); background: var(--field); color: var(--muted); font: var(--type-small); }

@@ -1,0 +1,416 @@
+// The editor's early post GET and read-only frame (web/admin/src/main.ts `editor`, editor/frame.ts):
+// the post is asked for once, at boot beside `me`, and the editor reads that very answer; every
+// failed answer ends in the screen it ended in before the frame; the frame paints before the
+// editor chunk is in, keeps keys from doing anything, hands its place over, and stays with Try
+// again when the editor chunk fails. The real entry runs in happy-dom (as chunk-retry.test.mjs);
+// boot.ts is replaced, and the editor chunk is a module this test holds back, fails or lets in.
+// Box metrics, typing and the caret need a real browser: tools/worker-test/editor-frame.test.mjs.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { build } from "esbuild";
+import { Window } from "happy-dom";
+
+const root = new URL("../../", import.meta.url).pathname;
+const win = new Window({ url: "http://localhost/admin/" });
+for (const k of ["document", "Node", "HTMLElement", "Element", "addEventListener", "removeEventListener", "getComputedStyle", "requestAnimationFrame", "matchMedia"]) {
+  const v = typeof win[k] === "function" && !/^[A-Z]/.test(k) ? win[k].bind(win) : win[k];
+  Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+}
+Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+const nav = { onLine: true };
+Object.defineProperty(globalThis, "navigator", { value: nav, configurable: true, writable: true });
+
+const page = { path: "/admin/", reloads: 0, assigned: [] };
+Object.defineProperty(globalThis, "location", {
+  value: {
+    get pathname() {
+      return page.path;
+    },
+    get href() {
+      return `http://localhost${page.path}`;
+    },
+    search: "",
+    origin: "http://localhost",
+    reload: () => void page.reloads++,
+    assign: (u) => void page.assigned.push(u),
+  },
+  configurable: true,
+  writable: true,
+});
+
+const ME = { id: 1, role: "owner", login: "o", display_name: "O", slug: "o", email: "o@x" };
+const POST = { id: 7, title: "A title", markdown: "First line.\n\n## A heading\nLast line.", status: "draft", lang: "en", tags: [], tag_names: [] };
+
+/** Per test: how `me` and the post answer, and every request made. */
+let api;
+const reset = (over = {}) => {
+  api = { calls: [], me: 200, post: 200, meGate: null, ...over };
+};
+const reply = (status, body) => new Response(JSON.stringify(body), { status });
+globalThis.fetch = async (path, init) => {
+  const p = String(path);
+  api.calls.push(`${init?.method ?? "GET"} ${p}`);
+  if (p === "/api/auth/me") {
+    if (api.meGate) await api.meGate;
+    if (api.me === "offline") throw new TypeError("Failed to fetch");
+    if (api.me === 500) return reply(500, { error: "internal" });
+    return api.me === 200 ? reply(200, { user: ME }) : reply(401, { error: "auth.unauthenticated" });
+  }
+  if (p === "/api/v1/posts/7") {
+    if (api.post === "offline") throw new TypeError("Failed to fetch");
+    if (api.post === 200) return reply(200, POST);
+    const code = { 401: "auth.unauthenticated", 403: "auth.forbidden", 404: "post.not_found" }[api.post];
+    return reply(api.post, { error: code });
+  }
+  return reply(200, {});
+};
+
+/** The editor chunk, as this test lets it in: held until `release`, or failing as a gone chunk does. */
+const ed = { gate: Promise.resolve(), release: () => {}, fail: false, mounts: [], mountGate: Promise.resolve() };
+globalThis.__ed = ed;
+const hold = () => {
+  ed.gate = new Promise((r) => (ed.release = r));
+};
+const EDITOR = `
+await globalThis.__ed.gate;
+if (globalThis.__ed.fail) throw new TypeError("Failed to fetch dynamically imported module");
+// As index.ts does: some awaits (drafts in IndexedDB), then the frame's state is read at the swap.
+export async function mountEditor(o) {
+  await globalThis.__ed.mountGate;
+  globalThis.__ed.mounts.push({ ...o, start: o.start?.() });
+  const el = document.createElement("div");
+  el.className = "ed-mounted";
+  o.root.replaceChildren(el);
+}`;
+
+const STUB = `
+export const readBoot = () => ({ lang: "en", langs: ["en"], site: "S", nonce: "" });
+export const loadText = async () => ({
+  messages: { "admin.state.retry": "Try again", "admin.state.network_title": "No connection", "admin.state.error_title": "Something went wrong", "admin.state.error_hint": "Code {code}" },
+  fallback: {},
+});
+export const areaUrl = (lang, area) => "/admin/i18n/" + lang + "/" + area + ".js";
+export async function loadAreaText() {
+  return { messages: { "admin.editor.loading": "Loading the editor", "admin.editor.title_label": "Title" }, fallback: {} };
+}`;
+const out = await build({
+  entryPoints: [`${root}web/admin/src/main.ts`],
+  bundle: true,
+  write: false,
+  format: "esm",
+  logLevel: "silent",
+  define: { MOCK: "false" },
+  nodePaths: [`${root}tools/node_modules`],
+  plugins: [
+    {
+      name: "stubs",
+      setup: (b) => {
+        b.onLoad({ filter: /web\/admin\/src\/boot\.ts$/ }, () => ({ contents: STUB, loader: "js" }));
+        // Left out of the bundle: a module of its own per page load, so it can wait and fail like a chunk.
+        b.onResolve({ filter: /^\.\/editor\/index$/ }, () => ({ path: "__EDITOR__", external: true }));
+        // A frame chunk that never answers, when a test asks for one.
+        b.onLoad({ filter: /web\/admin\/src\/editor\/frame\.ts$/ }, async (a) => ({
+          contents: `if (globalThis.__frameHangs) await new Promise(() => {});\n${readFileSync(a.path, "utf8")}`,
+          loader: "ts",
+        }));
+      },
+    },
+  ],
+});
+const code = out.outputFiles[0].text;
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const settle = async () => {
+  for (let i = 0; i < 30; i++) await tick();
+};
+let run = 0;
+const quiet = async (f) => {
+  const log = [console.error, console.warn];
+  console.error = console.warn = () => {};
+  try {
+    return await f();
+  } finally {
+    [console.error, console.warn] = log;
+  }
+};
+/** One page load of the real entry at `path`. */
+async function open(path) {
+  page.path = path;
+  page.reloads = 0;
+  page.assigned = [];
+  ed.mounts = [];
+  document.body.replaceChildren();
+  const n = run++;
+  const editorUrl = `data:text/javascript;base64,${Buffer.from(`${EDITOR}\n//${n}`).toString("base64")}`;
+  await quiet(async () => {
+    await import(`data:text/javascript;base64,${Buffer.from(`${code.replaceAll("__EDITOR__", editorUrl)}\n//${n}`).toString("base64")}`);
+    await settle();
+  });
+}
+const postGets = () => api.calls.filter((c) => c === "GET /api/v1/posts/7").length;
+const alertText = () => document.querySelector("[role=alert]")?.textContent ?? "";
+const retryButton = () => [...document.querySelectorAll("[role=alert] button")].find((b) => b.textContent === "Try again");
+
+test("leaving the edit route before `me` answers drops the early answer: a later open asks again", async () => {
+  reset();
+  let answerMe;
+  api.meGate = new Promise((r) => (answerMe = r));
+  ed.gate = Promise.resolve();
+  const loading = open("/admin/posts/7");
+  await settle();
+  assert.equal(postGets(), 1, "asked at boot");
+  // Another post's editor (a list screen would need list fixtures): any route but post 7's.
+  page.path = "/admin/posts/8";
+  window.dispatchEvent(new win.PopStateEvent("popstate"));
+  answerMe();
+  await loading;
+  await settle();
+  page.path = "/admin/posts/7";
+  window.dispatchEvent(new win.PopStateEvent("popstate"));
+  await quiet(settle);
+  assert.equal(postGets(), 2, "the post is read again, not the boot-time copy");
+  assert.equal(ed.mounts.at(-1).post.title, POST.title);
+});
+
+for (const [what, failure] of [
+  ["offline", "offline"],
+  ["a 500", 500],
+]) {
+  test(`\`me\` ${what}, then Try again: the post is asked for again and the editor opens`, async () => {
+    reset({ me: failure, post: "offline" });
+    ed.gate = Promise.resolve();
+    await open("/admin/posts/7");
+    assert.ok(retryButton(), "the failed state with Try again");
+    assert.equal(postGets(), 1);
+    assert.equal(ed.mounts.length, 0);
+    api.me = 200;
+    api.post = 200;
+    await quiet(async () => {
+      retryButton().click();
+      await settle();
+    });
+    assert.equal(postGets(), 2, "not the early answer from before the failure");
+    assert.equal(ed.mounts.length, 1, "the editor opens");
+    assert.equal(ed.mounts[0].post.title, POST.title);
+  });
+}
+
+test("scroll and a click while the editor is mounting (before the swap) are kept", async () => {
+  reset();
+  hold();
+  let swap;
+  ed.mountGate = new Promise((r) => (swap = r));
+  try {
+    await open("/admin/posts/7");
+    const frame = document.querySelector("[data-frame]");
+    assert.ok(frame);
+    ed.release();
+    await settle();
+    assert.equal(ed.mounts.length, 0, "mountEditor started, not swapped yet");
+    frame.querySelector(".ed-write").scrollTop = 200;
+    frame.querySelector("textarea.title-in").click();
+    swap();
+    await settle();
+    assert.equal(ed.mounts.length, 1);
+    assert.deepEqual(ed.mounts[0].start, { scroll: 200, title: true });
+  } finally {
+    ed.mountGate = Promise.resolve();
+  }
+});
+
+test("a frame chunk that never answers does not hold the editor back", async () => {
+  reset();
+  ed.gate = Promise.resolve();
+  globalThis.__frameHangs = true;
+  try {
+    await open("/admin/posts/7");
+    assert.equal(ed.mounts.length, 1, "the editor mounted without the frame");
+    assert.equal(ed.mounts[0].start, undefined);
+  } finally {
+    globalThis.__frameHangs = false;
+  }
+});
+
+test("edit route: the post is asked for at boot beside `me`, and only once", async () => {
+  reset();
+  let answerMe;
+  api.meGate = new Promise((r) => (answerMe = r));
+  hold();
+  const loading = open("/admin/posts/7");
+  await settle();
+  assert.ok(api.calls.includes("GET /api/auth/me"));
+  assert.equal(postGets(), 1, "asked before `me` answered");
+  answerMe();
+  await loading;
+  await settle();
+  ed.release();
+  await settle();
+  assert.equal(ed.mounts.length, 1, "the editor mounted");
+  assert.equal(ed.mounts[0].post.title, POST.title, "with the early answer");
+  assert.equal(postGets(), 1, "one request, never two");
+});
+
+test("new post: nothing is asked for beyond `me`", async () => {
+  reset();
+  ed.gate = Promise.resolve();
+  await open("/admin/posts/new");
+  assert.deepEqual(api.calls.filter((c) => c.includes("/api/v1/")), []);
+  assert.equal(ed.mounts.length, 1);
+  assert.equal(ed.mounts[0].post, undefined);
+});
+
+test("the post answers 401: sign-in, as before", async () => {
+  reset({ post: 401 });
+  ed.gate = Promise.resolve();
+  await open("/admin/posts/7");
+  assert.ok(page.assigned.length >= 1, "went to sign-in");
+  assert.ok(page.assigned.every((u) => u === "/admin/signin?next=%2Fadmin%2Fposts%2F7"), String(page.assigned));
+  assert.equal(ed.mounts.length, 0);
+  assert.equal(document.querySelector("[data-frame]"), null, "no frame drawn for a post never read");
+});
+
+test("`me` and the post both answer 401: sign-in, as before", async () => {
+  reset({ me: 401, post: 401 });
+  ed.gate = Promise.resolve();
+  await open("/admin/posts/7");
+  assert.ok(page.assigned.length >= 1);
+  assert.ok(page.assigned.every((u) => u === "/admin/signin?next=%2Fadmin%2Fposts%2F7"), String(page.assigned));
+  assert.equal(ed.mounts.length, 0);
+});
+
+for (const [status, code] of [
+  [403, "auth.forbidden"],
+  [404, "post.not_found"],
+]) {
+  test(`the post answers ${status}: the error screen with its code and Try again, as before`, async () => {
+    reset({ post: status });
+    ed.gate = Promise.resolve();
+    await open("/admin/posts/7");
+    assert.match(alertText(), new RegExp(`Something went wrong.*Code ${code.replace(".", "\\.")}`));
+    assert.ok(retryButton());
+    assert.ok(document.querySelector(".side, nav, header"), "inside the admin shell");
+    assert.equal(document.querySelector("[data-frame]"), null);
+    assert.equal(ed.mounts.length, 0);
+    assert.equal(postGets(), 1);
+  });
+}
+
+test("offline: No connection with Try again, which asks for the post again", async () => {
+  reset({ post: "offline" });
+  ed.gate = Promise.resolve();
+  await open("/admin/posts/7");
+  assert.match(alertText(), /No connection/);
+  assert.equal(document.querySelector("[data-frame]"), null);
+  assert.equal(postGets(), 1);
+  api.post = 200;
+  await quiet(async () => {
+    retryButton().click();
+    await settle();
+  });
+  assert.equal(postGets(), 2);
+  assert.equal(ed.mounts.length, 1, "the editor opens once the post answers");
+});
+
+test("the frame paints before the editor, read-only, and hands over scroll and the title click", async () => {
+  reset();
+  hold();
+  await open("/admin/posts/7");
+  const frame = document.querySelector("[data-frame]");
+  assert.ok(frame, "the frame is drawn while the editor chunk is held");
+  assert.equal(ed.mounts.length, 0);
+  const title = frame.querySelector("textarea.title-in");
+  assert.equal(title.value, POST.title);
+  assert.ok(title.hasAttribute("readonly"), "the title is read-only");
+  const lines = [...frame.querySelectorAll(".fr-content .cm-line")];
+  assert.deepEqual(
+    lines.map((l) => [l.textContent, l.className]),
+    [
+      ["First line.", "cm-line"],
+      ["", "cm-line"],
+      ["## A heading", "cm-line cm-h2"],
+      ["Last line.", "cm-line"],
+    ],
+  );
+  assert.equal(frame.querySelector("[contenteditable]"), null, "nothing in the frame is editable");
+  const tools = frame.querySelector(".tools");
+  assert.equal(tools.getAttribute("aria-busy"), "true");
+  assert.equal(tools.querySelector("[role=status]").textContent, "Loading the editor");
+  assert.equal(document.querySelector("[role=toolbar]"), null, "no toolbar a test or a reader could take for the editor's");
+  // Keys at the frame: nothing changes, nothing is sent.
+  const before = api.calls.length;
+  for (const type of ["keydown", "keypress", "input", "keyup"]) title.dispatchEvent(new win.KeyboardEvent(type, { key: "x", bubbles: true }));
+  await settle();
+  assert.equal(title.value, POST.title);
+  assert.deepEqual(api.calls.slice(before), [], "no request while the frame is up");
+  // The writer scrolled and clicked the title.
+  frame.querySelector(".ed-write").scrollTop = 120;
+  title.click();
+  ed.release();
+  await settle();
+  assert.equal(ed.mounts.length, 1);
+  assert.deepEqual(ed.mounts[0].start, { scroll: 120, title: true });
+  assert.equal(document.querySelector("[data-frame]"), null, "replaced in place");
+  assert.ok(document.querySelector(".ed-mounted"));
+});
+
+test("new post: the frame shows the body placeholder", async () => {
+  reset();
+  hold();
+  await open("/admin/posts/new");
+  const line = document.querySelector("[data-frame] .fr-content .cm-line");
+  assert.ok(line?.querySelector("span.cm-placeholder"), "the placeholder where CodeMirror draws it");
+  assert.equal(document.querySelector("[data-frame] textarea.title-in").value, "");
+  ed.release();
+  await settle();
+  assert.equal(ed.mounts.length, 1);
+  assert.equal(ed.mounts[0].start?.caret, undefined);
+});
+
+test("editor chunk gone online: the frame stays read-only with Try again, which reloads", async () => {
+  reset();
+  hold();
+  ed.fail = true;
+  nav.onLine = true;
+  try {
+    await open("/admin/posts/7");
+    ed.release();
+    await settle();
+    const frame = document.querySelector("[data-frame]");
+    assert.ok(frame, "the frame stays");
+    assert.ok(frame.querySelector("textarea.title-in").hasAttribute("readonly"));
+    assert.equal(frame.querySelector(".tools").getAttribute("aria-busy"), null, "no longer says loading");
+    const retry = retryButton();
+    assert.ok(retry && frame.contains(retry), "Try again in the frame");
+    retry.click();
+    await settle();
+    assert.equal(page.reloads, 1, "online: a reload (the old chunk name is gone for good)");
+  } finally {
+    ed.fail = false;
+  }
+});
+
+test("editor chunk fails offline: Try again tries again without a reload", async () => {
+  reset();
+  hold();
+  ed.fail = true;
+  nav.onLine = false;
+  try {
+    await open("/admin/posts/7");
+    ed.release();
+    await settle();
+    assert.ok(document.querySelector("[data-frame]"));
+    const retry = retryButton();
+    assert.ok(retry);
+    await quiet(async () => {
+      retry.click();
+      await settle();
+    });
+    assert.equal(page.reloads, 0);
+    assert.equal(postGets(), 2, "editor() ran again");
+    assert.ok(document.querySelector("[data-frame]") && retryButton(), "still the frame with Try again (the chunk is still failing)");
+  } finally {
+    ed.fail = false;
+    nav.onLine = true;
+  }
+});

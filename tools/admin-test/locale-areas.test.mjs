@@ -25,6 +25,7 @@ const areaOf = (key) => (CORE_KEYS.has(key) ? null : (AREA_KEYS.get(key) ?? AREA
 // --- Which areas each lazy entry loads (its import() sites call loadArea for these) ---
 const LOADS = {
   "editor/index.ts": ["editor"],
+  "editor/frame.ts": ["editor"], // the read-only frame drawn while the editor chunk loads
   "editor/sync.ts": ["editor"],
   "editor/paste-md.ts": ["editor"],
   "editor/publish.ts": ["editor"],
