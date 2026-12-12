@@ -1,6 +1,6 @@
 # AGENTS.md
 
-How to work on plumblog. What to build, and why, is in `docs/architecture/` (the index `docs/ARCHITECTURE.md` says which file covers what); UI and design rules in `docs/design.md`; read the file you are touching. The owner does not read code: report with evidence (output, screenshots, scores).
+How to work on plumblog. Where files live: `MAP.md`. What to build, and why, is in `docs/architecture/` (the index `docs/ARCHITECTURE.md` says which file covers what); UI and design rules in `docs/design.md`; read the file you are touching. The owner does not read code: report with evidence (output, screenshots, scores).
 
 ## Commands
 
@@ -48,7 +48,7 @@ cargo run -p plumblog-cli -- guide # the `blog` CLI
 ## Done means
 
 - The PR's required statuses `check` and `fresh` green on a merge with current main (`main` is protected: every change lands as a PR, skill `land-pr`). Push and read CI; never the full check locally. Never bypass or weaken `scripts/check`; if a rule is wrong, change it in the same commit and say why.
-- Bug fix: a test that failed before and passes after. Feature: "do this, see that" steps, including empty, offline and no-permission cases. UI change: skill `ui-review` (shots at its widths, light and dark, en and vi; zoom; Lighthouse 100).
+- Bug fix: a test that failed before and passes after. Feature: "do this, see that" steps, including empty, offline and no-permission cases. UI change: skill `ui-review` (shots at its widths, light and dark, en and vi; zoom; Lighthouse 100). Screenshots are for layout: `scale: 0.5` unless a detail needs full size; read text with `get_page_text`/`read_page`, never shoot a page to read it.
 - Docs in the same PR: the `docs/architecture/` file, the guide, the README line and a `changes/` file for what an owner would notice.
 
 ## Repeat mistakes (each came back in recent PRs; the fix is the check or skill named)

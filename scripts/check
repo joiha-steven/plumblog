@@ -423,7 +423,7 @@ step "markdown allowlist"
 bad=""
 for f in "${files[@]}"; do
   case "$f" in
-    README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|docs/ARCHITECTURE.md) ;;
+    README.md|AGENTS.md|CLAUDE.md|MAP.md|CHANGELOG.md|docs/ARCHITECTURE.md) ;;
     # The design document, one file per area (step "architecture limits").
     docs/architecture/*.md) ;;
     # The owner reads progress here (asked for it 2026-11-29); one file, not a notes folder.
@@ -498,7 +498,7 @@ step "english-only paths"
 bad=""
 for f in "${files[@]}"; do
   case "$f" in
-    README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|LICENSE|NOTICE|Cargo.toml|Cargo.lock|docs/ARCHITECTURE.md) continue ;;
+    README.md|AGENTS.md|CLAUDE.md|MAP.md|CHANGELOG.md|LICENSE|NOTICE|Cargo.toml|Cargo.lock|docs/ARCHITECTURE.md) continue ;;
     plugins/*/README.md) printf '%s' "$f" | LC_ALL=C grep -Eq '^plugins/[a-z0-9-]+/README\.md$' && continue ;;
     # The deploy branch's README (scripts/build-deploy-branch): GitHub shows it to people who click Deploy.
     release/deploy-branch/README.md) continue ;;
