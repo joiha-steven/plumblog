@@ -7,13 +7,14 @@ use super::same_origin;
 use crate::d1::D1Store;
 use crate::keys;
 use crate::pages::core_text;
-use plumblog_comments::{PREVIEWS_PER_WINDOW, trust};
+use plumblog_comments::{MINE_PER_WINDOW, PREVIEWS_PER_WINDOW, trust};
 use plumblog_model::{Error, ErrorCode};
 use plumblog_store::comment;
 use worker::{Env, Request, Response, Result, console_error};
 
 thread_local! {
     static PREVIEWS: std::cell::RefCell<plumblog_comments::CheckCounts> = std::cell::RefCell::default();
+    static MINES: std::cell::RefCell<plumblog_comments::CheckCounts> = std::cell::RefCell::default();
 }
 
 /// JSON, never a page: `nosniff`, no store, and `Vary: Cookie` because `mine` depends on it.
@@ -75,6 +76,14 @@ pub async fn mine(req: &Request, env: &Env, lang: Option<&str>, slug: &str) -> R
     else {
         return nothing();
     };
+    // A cheap per-address cap before D1, like preview's: a script in a loop costs memory, not reads.
+    let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX);
+    let ip = req.headers().get("cf-connecting-ip").ok().flatten();
+    if let Some(Ok(k)) = ip.as_deref().map(plumblog_auth::ratelimit::ip_key) {
+        if !MINES.with(|c| c.borrow_mut().take_up_to(&k, now, MINE_PER_WINDOW)) {
+            return refusal(&Error::new(ErrorCode::CommentRateLimited, "too many lookups"));
+        }
+    }
     let Ok(d1) = env.d1("DB") else {
         return nothing();
     };
@@ -87,7 +96,6 @@ pub async fn mine(req: &Request, env: &Env, lang: Option<&str>, slug: &str) -> R
     let Ok(hash) = super::key_hash(&key).await else {
         return nothing();
     };
-    let now = i64::try_from(worker::Date::now().as_millis()).unwrap_or(i64::MAX);
     let own = match comment::own_on_post(&store, &hash, post).await {
         Ok(Some(rows)) if !rows.is_empty() => rows,
         Ok(_) => return nothing(),

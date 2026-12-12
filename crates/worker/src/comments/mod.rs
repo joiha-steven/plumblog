@@ -540,7 +540,9 @@ async fn store_post(
             } else {
                 Done::Pending
             };
-            Accept::Stored(done, fresh.then(|| trust::set_cookie(&key)))
+            // The key is set again each time (same value, longer life), with the flag next to it, so a
+            // browser that got its key before the flag existed gets the flag now.
+            Accept::Stored(done, Some(trust::set_cookie(&key)))
         }
         Err(e) if e.code == ErrorCode::CommentForm => keyed(e),
         Err(e) => {
@@ -578,7 +580,7 @@ async fn change_own(
         )
     };
     match res {
-        Ok(()) => Accept::Stored(done, None),
+        Ok(()) => Accept::Stored(done, Some(trust::set_cookie(key))),
         Err(e) => {
             console_error!(
                 "comments: own change refused code={} detail={}",
