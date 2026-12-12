@@ -3,6 +3,36 @@
 What got done, day by day, newest first. Short: the why behind a choice belongs in a decision
 file in `docs/decisions/`, the detail in the PR or issue. The PM writes it once a day; feature PRs never touch it.
 
+## 2026-12-12
+
+Done:
+- **v0.1.2 Alpha released.** Signed and attested; a v0.1.1 `blog update --check` sees it;
+  notes are the CHANGELOG section after a truth pass (#835). The first tag run failed its
+  file-set check on a stray CI artifact and was re-tagged before publish; the release job now
+  downloads only release artifacts and the dry run checks the same file set (#837). Windows
+  CLI tests needed LF checkouts: one repo-wide `.gitattributes` rule (#835).
+- **Deploy to Cloudflare button.** The release run could not build the `deploy` branch
+  (`worker/.gitignore` in the bundle); packers drop it and refuse `.git*` (#839), and a
+  by-hand `deploy_tag` run built the branch for v0.1.2 (#842). Not yet clicked for real.
+- **Update check.** GitHub's API limits Cloudflare's shared addresses (403), so the admin's
+  check fell back to nothing; it now reads the tag from the release page (#841, decision
+  `2026-12-12-update-check-release-page`; ships in 0.1.3). The update counter is deployed
+  (decision `2026-12-08-update-site-count`).
+- **Last 0.1.2 issues.** Comments: Email binding kept on deploy (#829), comment pages past 100
+  (#831), compact comment type (#832), `blog theme check` knows the comments fields (#833);
+  #621 closed. Packages: `blog theme/plugin update` (#830), failed install changes nothing
+  (#828), own-account update docs (#827); #456 closed.
+- **Tests.** Media backfill flake was the test's wait, fixed with a forced race (#836); upgrade
+  matrix and window tests run v0.1.2 (#838).
+- **Docs and site.** README for 0.1.2 with a "Not there yet" list and two new pictures (#843);
+  landing updated with real-screen scenes, Lighthouse 100 on / and /features.
+- **Demo.** Deployed main `5694ca53`; Settings > Update says up to date at 0.1.2.
+
+Open:
+- #457 the Deploy button needs a real click by the owner.
+- #651 needs a Free-plan Cloudflare account.
+- #723, #622 after 0.1.2 by decision.
+
 ## 2026-12-11
 
 Done:
@@ -37,7 +67,7 @@ Done:
 
 Open:
 - #805 code-length list waits for the open PRs that touch long files.
-- 0.1.2 is tagged by the owner.
+- 0.1.2 is tagged by the owner (done 2026-12-12).
 
 ## 2026-12-10
 
