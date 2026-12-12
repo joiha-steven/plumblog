@@ -15,6 +15,8 @@ export const PRODUCTION = Object.freeze({
   githubApi: `https://api.github.com/repos/${REPO}`,
   // Release files, by tag then name; GitHub answers with a redirect to one of `redirects`.
   githubDownload: `https://github.com/${REPO}/releases/download`,
+  // The page that redirects to the newest release's tag: no API, so no API rate limit.
+  githubLatest: `https://github.com/${REPO}/releases/latest`,
   redirects: Object.freeze(["https://objects.githubusercontent.com/", "https://release-assets.githubusercontent.com/"]),
   cloudflare: "https://api.cloudflare.com/client/v4",
   counter: COUNTER_URL,
@@ -41,6 +43,7 @@ export function bases(test) {
   return {
     githubApi: local(PRODUCTION.githubApi),
     githubDownload: local(PRODUCTION.githubDownload),
+    githubLatest: local(PRODUCTION.githubLatest),
     redirects: [`${test.base}/`],
     cloudflare: local(PRODUCTION.cloudflare),
     counter: local(PRODUCTION.counter),

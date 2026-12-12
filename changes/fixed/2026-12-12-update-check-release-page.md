@@ -1,0 +1,1 @@
+- Settings > Update could say it cannot check for a new version, because GitHub limits its API by address and a Worker's address is shared. It now asks GitHub's release page for the newest version when the API says no, and still checks the signature and every file. In that case the admin shows a link to the release page and no date or notes (#841).

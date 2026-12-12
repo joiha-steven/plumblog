@@ -100,8 +100,26 @@ async function fetchLatest(c) {
   };
 }
 
-/** GitHub's latest release as the API gives it; null when there is none. Throws `Unreachable`. */
+/**
+ * GitHub's latest release: the API's answer, or when the API does not answer (it limits requests
+ * per address, and Workers share addresses: HTTP 403) the tag the release page redirects to,
+ * as `{ tag_name }` alone (no notes and no date; the files are checked as usual). Null when
+ * there is none. Throws `Unreachable`.
+ */
 async function githubDoc(b) {
+  try {
+    return await apiDoc(b);
+  } catch (e) {
+    if (!(e instanceof Unreachable)) throw e;
+    const tag = await redirectTag(b).catch(() => null);
+    if (!tag) throw e;
+    console.error(`update: GitHub API gave no answer (${e.message}), using the release page`);
+    return { tag_name: tag };
+  }
+}
+
+/** The API's answer; null when the repository has no release. Throws `Unreachable`. */
+async function apiDoc(b) {
   const res = await guard(send("GET", `${b.githubApi}/releases/latest`, { "user-agent": USER_AGENT, accept: "application/vnd.github+json" }));
   if (res.status === 404) return null;
   if (res.status !== 200) throw new Unreachable(`releases/latest: HTTP ${res.status}`);
@@ -110,6 +128,19 @@ async function githubDoc(b) {
   } catch (e) {
     throw e instanceof Unreachable ? e : new Unreachable(`releases/latest: ${e.name}`);
   }
+}
+
+/** The `vX.Y.Z` the release page redirects to; null when it redirects anywhere else. */
+async function redirectTag(b) {
+  const res = await send("GET", b.githubLatest, { "user-agent": USER_AGENT });
+  await res.body?.cancel();
+  if (res.status < 300 || res.status >= 400) return null;
+  const to = new URL(res.headers.get("location") ?? "", b.githubLatest);
+  const base = new URL(b.githubLatest);
+  const prefix = base.pathname.replace(/\/latest$/, "/tag/");
+  if (to.origin !== base.origin || !to.pathname.startsWith(prefix)) return null;
+  const tag = to.pathname.slice(prefix.length);
+  return /^v\d+\.\d+\.\d+$/.test(tag) ? tag : null;
 }
 
 /** The answer with the higher version (GitHub's on a tie or when either tag is unreadable). */
