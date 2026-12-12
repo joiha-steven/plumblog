@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Quiet mode for scripts/check. Sourced, not run.
+# Why: a full run prints hundreds of lines that land in an AI session's context and are re-read
+# on every later turn. Quiet by default: everything goes to a log file; the terminal gets one
+# line when it passes, or the failing lines plus the log tail when it fails. The exit code is
+# never changed. `--verbose`, CHECK_VERBOSE=1 and CI keep the full stream.
+
+check_quiet_on=""
+check_quiet_log=""
+
+check_quiet_start() { # <log path>
+  check_quiet_log=$1
+  mkdir -p "$(dirname "$check_quiet_log")"
+  exec 3>&1 4>&2
+  exec > "$check_quiet_log" 2>&1
+  check_quiet_on=1
+}
+
+# Call from the EXIT trap with the exit code ($?), as the trap's last command.
+check_quiet_report() { # <exit code>
+  [ -n "$check_quiet_on" ] || return 0
+  check_quiet_on=""
+  exec 1>&3 2>&4
+  if [ "$1" -eq 0 ]; then
+    echo "check: all passed ($(grep -c '^check: ' "$check_quiet_log") steps; full log: $check_quiet_log)"
+    return 0
+  fi
+  grep -nE 'FAIL|not ok|error' "$check_quiet_log" | head -30 || true
+  echo "--- last 25 lines ---"
+  tail -25 "$check_quiet_log"
+  echo "check: FAILED (exit $1); full log: $check_quiet_log (rerun with --verbose for the stream)"
+}
