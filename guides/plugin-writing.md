@@ -24,7 +24,15 @@ as `plugin.options.<key>`.
 `requires` (optional) lists Worker binding names the plugin needs, such as `requires = ["STATS"]`.
 While the site lacks one, the plugin is inactive and renders nothing, even when switched on. Its
 row in Settings shows "Not working yet: redeploy the site with the command blog deploy."; running
-`blog deploy` adds the binding and the plugin starts.
+`blog deploy` adds the binding and the plugin starts. A plugin with `requires` has server code, so it
+cannot be installed as a package (`blog plugin check` warns); it can only ship bundled.
+
+`[capabilities]` (optional) lists the outside hosts the plugin loads from or sends to:
+`hosts = ["api.example.com"]` (lowercase DNS names, each once, at most 16; no scheme, path, port,
+wildcard or IP; only the exact name counts). `blog plugin check` and install read the plugin's
+partials, CSS, JS and locales and refuse any host they name that is not listed. This is a
+declaration checked by reading the files, not a sandbox: reader pages get no per-plugin CSP and a
+plugin can still build a URL at run time, so install only plugins whose signer you trust.
 
 **Partials.** A partial only fills its slot: no `extends`, `block`, `include`, `import`, `from`,
 `autoescape`, `| safe`, `| tojson`. It sees `site`, `page` (`page.kind`: `post`, `home`, `tag`...;

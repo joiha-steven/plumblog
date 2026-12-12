@@ -30,7 +30,7 @@ pub use data::{
     UNSET_ORIGIN, YearItem,
 };
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};
-pub use plugin::Plugin;
+pub use plugin::{MAX_HOSTS, Plugin, check_host, check_hosts, package_problems, undeclared_hosts};
 pub use plumblog_model::zone::Zone;
 pub use pushed::{PushedTheme, THEME_API};
 pub use theme::{PluginMeta, Report, Theme, ThemeError, ThemeFiles, is_rtl};

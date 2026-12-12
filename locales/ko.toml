@@ -1563,6 +1563,14 @@ fix = "이렇게 쓰세요: api = { min = N, max = N }. 1부터 시작하는 정
 what = "`update_url`이 올바르지 않아요."
 fix = "일반 https:// 주소를 쓰세요(공개 호스트여야 하고, localhost나 사설 주소, 사용자 이름이나 비밀번호, 공백, #프래그먼트는 안 되며 512자 이하여야 해요). 아니면 이 줄을 지우세요. 없으면 패키지의 업데이트를 확인하지 않아요."
 
+[cli.finding.package_host]
+what = "{file}에 선언되지 않은 호스트가 있습니다: {host}."
+fix = "plugin.toml의 [capabilities] hosts에 추가하거나(hosts = [\"{host}\"]) 해당 링크나 요청을 지우세요. 이름이 정확히 같아야 하며, example.com은 a.example.com을 포함하지 않습니다."
+
+[cli.finding.package_requires]
+what = "이 플러그인은 패키지로 설치할 수 없습니다: Worker 바인딩이 필요합니다."
+fix = "`requires`는 서버 코드를 뜻하며 패키지에는 담을 수 없습니다. 블로그에 내장하는 방식으로는 계속 쓸 수 있습니다."
+
 [cli.finding.package]
 id_missing = "`id`가 없어요."
 id_type = "`id`는 \"jane/spring\" 같은 텍스트여야 해요. 받은 값: {got}."
@@ -1591,6 +1599,7 @@ update_url_userinfo = "`update_url`에는 사용자 이름이나 비밀번호를
 update_url_control = "`update_url`에는 공백이나 제어 문자를 넣을 수 없어요: \"{got}\"."
 update_url_fragment = "`update_url`에는 #프래그먼트를 넣을 수 없어요: \"{got}\"."
 update_url_length = "`update_url`이 512자보다 길어요."
+host_invalid = "`[capabilities] hosts`가 올바르지 않습니다: {detail}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the

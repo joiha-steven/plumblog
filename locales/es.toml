@@ -1563,6 +1563,14 @@ fix = "Define api = { min = N, max = N } con números enteros desde 1, con min n
 what = "`update_url` no es válida."
 fix = "Usa una dirección https:// normal (un host público, no localhost ni una dirección privada, sin usuario ni contraseña, sin espacios, sin #fragmento, de 512 caracteres como máximo), o quita la línea: sin ella, nunca se buscan actualizaciones del paquete."
 
+[cli.finding.package_host]
+what = "Un archivo ({file}) nombra un host sin declarar: {host}."
+fix = "Añádelo a [capabilities] hosts en plugin.toml (hosts = [\"{host}\"]) o quita el enlace o la petición. Solo cuenta el nombre exacto: example.com no cubre a.example.com."
+
+[cli.finding.package_requires]
+what = "Este plugin no se puede instalar como paquete: necesita bindings del Worker."
+fix = "`requires` implica código de servidor, que un paquete nunca incluye. El plugin aún puede ir incluido con el blog."
+
 [cli.finding.package]
 id_missing = "Falta `id`."
 id_type = "`id` debe ser texto como \"jane/spring\", pero es {got}."
@@ -1591,6 +1599,7 @@ update_url_userinfo = "`update_url` no debe contener usuario ni contraseña: \"{
 update_url_control = "`update_url` no debe contener espacios ni caracteres de control: \"{got}\"."
 update_url_fragment = "`update_url` no debe contener un #fragmento: \"{got}\"."
 update_url_length = "`update_url` tiene más de 512 caracteres."
+host_invalid = "`[capabilities] hosts` no es válido: {detail}."
 
 [cli.guide_token]
 # `blog guide token`. Button and field names (Create Token, Account Resources...) are the

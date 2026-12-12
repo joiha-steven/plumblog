@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! README.md            for people; allowed, ignored by the loader, not embedded
-//! plugin.toml          name, version, id, api, slots, css, js, requires, [groups.*], [options.*]
+//! plugin.toml          name, version, id, api, slots, css, js, requires, [capabilities], [groups.*], [options.*]
 //! partials/<slot>.html one per declared slot
 //! assets/              served at <assets_url>/<path in assets/>
 //! locales/<lang>.toml  the plugin's own text; partials call t("section.key")
@@ -20,6 +20,9 @@ use crate::theme::{Catalogs, Descriptions, ThemeError, ThemeFiles, catalogs, loc
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use std::collections::BTreeMap;
+
+mod hosts;
+pub use hosts::{MAX_HOSTS, check_host, check_hosts, package_problems, undeclared_hosts};
 
 /// The manifest as the loader reads it (`plugin.toml` converted to JSON).
 pub(crate) const MANIFEST: &str = "plugin.toml.json";
@@ -52,10 +55,20 @@ pub(crate) struct Manifest {
     /// Worker binding names (`STATS`) the plugin needs; without one it counts as not active.
     #[serde(default)]
     requires: Vec<String>,
+    /// What the plugin reaches outside the site (see `hosts`).
+    #[serde(default)]
+    capabilities: Option<Capabilities>,
     #[serde(default)]
     groups: BTreeMap<String, Group>,
     #[serde(default)]
     options: BTreeMap<String, OptionDecl>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Capabilities {
+    #[serde(default)]
+    hosts: Vec<String>,
 }
 
 /// A plugin that passed every load check. Whether it is enabled is the site's choice
@@ -73,6 +86,7 @@ pub struct Plugin {
     /// Public URLs, loaded deferred when enabled.
     pub(crate) js: Vec<String>,
     pub(crate) requires: Vec<String>,
+    pub(crate) hosts: Vec<String>,
     pub(crate) catalogs: Catalogs,
 }
 
@@ -117,7 +131,9 @@ impl Plugin {
                 m.name
             )));
         }
+        let hosts = m.capabilities.map(|c| c.hosts).unwrap_or_default();
         check_slots(&m.slots)
+            .and_then(|()| check_hosts(&hosts))
             .and_then(|()| check_requires(&m.requires))
             .map_err(|e| err(format!("plugin.toml: {e}")))?;
         for path in files.paths() {
@@ -196,6 +212,7 @@ impl Plugin {
             css: css::minify(&css_src),
             js,
             requires: m.requires,
+            hosts,
             catalogs: catalogs(strings),
         })
     }
@@ -214,6 +231,12 @@ impl Plugin {
     #[must_use]
     pub fn requires(&self) -> &[String] {
         &self.requires
+    }
+
+    /// Outside hosts it declares in `[capabilities] hosts`; none when absent.
+    #[must_use]
+    pub fn hosts(&self) -> &[String] {
+        &self.hosts
     }
 
     #[must_use]
