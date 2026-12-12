@@ -357,7 +357,7 @@ test("a writer cannot delete another's picture (no button); the server's 403 is 
 });
 
 test("a failing API shows an error with Try again, not a blank screen; a slow one shows placeholders", async () => {
-  const { context, page, problems, logged } = await open(w, "owner", "/admin/", { allow: /loading the library failed|api: GET \/api\/v1\/media|net::ERR_FAILED/ });
+  const { context, page, problems, logged } = await open(w, "owner", "/admin/", { allow: /loading the library failed|the blog answered with an error|api: GET \/api\/v1\/media|net::ERR_FAILED/ });
   try {
     await page.locator("h1").waitFor();
     await page.route("**/api/v1/media?**", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"internal"}' }));
@@ -1060,7 +1060,7 @@ test("an upload does not replace the first page's Try again; the picture shows o
   let fail = true;
   const setup = (page) =>
     page.route("**/api/v1/media?limit*", (route) => (fail ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"internal"}' }) : route.continue()));
-  const { context, page, problems } = await open(w3, "will", "/admin/media", { allow: /loading the library failed|status of 500|admin media: uploading/, setup });
+  const { context, page, problems } = await open(w3, "will", "/admin/media", { allow: /loading the library failed|the blog answered with an error|status of 500|admin media: uploading/, setup });
   try {
     const alert = page.locator(".media [role=alert]").first();
     await alert.getByText(tx("admin.state.error_title")).waitFor();

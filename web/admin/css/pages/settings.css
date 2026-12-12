@@ -20,8 +20,9 @@
 .acct, .settings-box { padding: var(--stack) max(var(--gutter), env(safe-area-inset-right, 0px)) var(--sp-32) max(var(--gutter), env(safe-area-inset-left, 0px)); }
 .acct-kv { display: grid; gap: var(--sp-12); }
 .pk-list { display: grid; }
-.pk { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) 0; border-top: 1px solid var(--line); }
-.pk:first-child { border-top: 0; padding-top: 0; }
+.pk { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12); border-radius: var(--r-12); margin-inline: calc(-1 * var(--sp-12)); transition: background-color var(--dur-1) var(--ease); }
+.pk + .pk { margin-top: var(--sp-4); }
+.pk:hover { background-color: rgb(var(--tint) / var(--a-hover)); }
 .pk-main { flex: 1; min-width: 0; display: grid; gap: var(--sp-2); }
 .pk-name { font: var(--type-item-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-meta { display: flex; flex-wrap: wrap; column-gap: var(--sp-8); font: var(--type-meta); color: var(--muted); }
