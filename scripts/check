@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 source scripts/check-lock
 check_lock_acquire
 
-ENTRY_GZIP_BUDGET_BYTES=3072 # 2048 until the R2 page read path (docs/ARCHITECTURE.md budgets)
+ENTRY_GZIP_BUDGET_BYTES=5568 # 2048 until the R2 page read path, 3072 until analytics collection (POST /_pb/hit and feed points: 5,561 B measured; docs/ARCHITECTURE.md budgets)
 # Not a platform limit (Workers allow 64 MiB uncompressed, no compressed limit): growth
 # discipline and startup cost. Why these numbers: docs/ARCHITECTURE.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=$((1536 * 1024))

@@ -940,3 +940,34 @@ fn search_rows_match_their_posts_when_a_post_is_edited_mid_dump() {
     assert_eq!(before["posts_fts"], after["posts_fts"]);
     assert!(page_queries(&fake, "posts").len() >= 3);
 }
+
+#[test]
+fn the_analytics_salt_never_reaches_a_backup_or_comes_back_on_restore() {
+    let (fake, dir) = set_up();
+    seed(&fake);
+    fake.exec(
+        DB,
+        "INSERT INTO stats_salt (day, salt) VALUES ('2026-09-21', \
+         X'5A17C0FFEE5A17C0FFEE5A17C0FFEE5A17C0FFEE5A17C0FFEE5A17C0FFEE5A17')",
+    );
+    let text = dumped(&fake, &dir);
+    assert!(text.contains("CREATE TABLE stats_salt"), "schema kept");
+    assert!(!text.contains("INSERT INTO \"stats_salt\""), "no salt row");
+    assert!(!text.to_uppercase().contains("5A17C0FFEE"), "no salt bytes");
+    assert!(
+        text.contains("-- rows \"stats_salt\" 0"),
+        "counted as empty"
+    );
+    let count = |c: &Connection| -> i64 {
+        c.query_row("SELECT COUNT(*) FROM stats_salt", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(count(&import_into_empty(&text)), 0);
+    restore_file(&fake, &dir)
+        .unwrap_or_else(|(e, out)| panic!("{:?}: {}\n{out}", e.code, e.message));
+    assert_eq!(
+        count(&fake.state().sqlite[DB]),
+        0,
+        "restore brings no salt back"
+    );
+}

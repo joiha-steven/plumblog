@@ -381,7 +381,8 @@ export async function seedSample(worker) {
   if (res.status !== 200) throw new Error(`/__seed: ${res.status} ${await res.text()}`);
 }
 
-export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null } = {}) {
+export async function startWorker({ seedSql = null, vars = {}, port: pinned = null, assets = ASSETS_DIR, state = null, main = join(OUT, "entry.mjs") } = {}) {
+  // `main`: a test-only module wrapping the build's entry.mjs (stats.test.mjs fakes bindings there).
   // `state`: the dir a previous worker left (stop({ keepState: true })): same D1 and cache, new isolate.
   const entry = { state: state ?? mkdtempSync(join(RUN_DIR, "plumblog-wrangler-")), pgid: null, pgidFile: null, portLock: null, keepState: false };
   live.add(entry);
@@ -415,7 +416,7 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
   // The inspector port 0 lets the OS pick: nothing here connects to it.
   const child = spawn(
     WRANGLER,
-    ["dev", join(OUT, "entry.mjs"), "--assets", assets, ...common, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", "0",
+    ["dev", main, "--assets", assets, ...common, "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", "0",
       "--show-interactive-dev-session=false", "--log-level", "log",
       // Serves /__scheduled so tests can fire the cron trigger.
       "--test-scheduled",
