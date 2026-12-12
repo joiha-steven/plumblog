@@ -65,16 +65,19 @@ pub trait LogStore {
     /// Counts one write in `rate_counts` (one row per key) unless a limit refuses it, in one
     /// atomic upsert that writes nothing on a refusal:
     /// - the minute: `n` counts writes in `slot.minute` (ms / 60 000) up to `minute_limit`;
-    /// - the day: refused while `day_rows` (rows written in `slot.day`, ms / 86 400 000,
-    ///   added by [`Self::add_day_rows`]) is at the cap `day_cap` names; [`DayCap::None`]
-    ///   never refuses.
+    /// - the day: refused when `day_rows` (rows written in `slot.day`, ms / 86 400 000) plus
+    ///   `slot.reserve` would pass the cap `day_cap` names; an allowed write adds
+    ///   `slot.reserve` to `day_rows` in the same step, so writes counted together cannot all
+    ///   pass just under the cap ([`Self::add_day_rows`] then trades it for the real rows).
+    ///   [`DayCap::None`] never refuses and reserves nothing.
     ///
     /// A later minute or day restarts its count; an earlier one (a clock behind another
     /// isolate's) counts in the stored one, so it never resets a full count. A limit of 0
     /// refuses every write. A refusal says which limit; when both are full, the minute.
     async fn count_write(&self, slot: &WriteSlot<'_>) -> Result<Counted>;
     /// Adds `rows` to `key`'s `day_rows` while its row is still on `day`; a row on another
-    /// day (or none) is left as it is. One statement.
+    /// day (or none) is left as it is. `rows` is negative when a write wrote less than it
+    /// reserved; `day_rows` never goes below 0. One statement.
     async fn add_day_rows(&self, key: &str, day: i64, rows: i64) -> Result<()>;
 }
 
@@ -86,6 +89,9 @@ pub struct WriteSlot<'a> {
     pub minute_limit: u32,
     pub day: i64,
     pub day_cap: DayCap,
+    /// Rows a write under a [`DayCap::Setting`] reserves in its day; ignored for
+    /// [`DayCap::None`].
+    pub reserve: i64,
 }
 
 /// The daily row cap of a write.

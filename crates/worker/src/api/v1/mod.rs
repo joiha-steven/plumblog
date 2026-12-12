@@ -135,14 +135,15 @@ fn is_write(route: &Route) -> bool {
     route.method != M::Get
 }
 
-/// The write limits of this token or session user. Per minute (`api::WRITE_LIMIT`): the
-/// binding first (free, and it refuses on a paid plan and locally), then a D1 count per UTC
-/// minute (`LogStore::count_write`), since the binding never refuses on the Free plan (issue
-/// #197). Per day: the D1 rows its writes wrote today stay under the setting
-/// `write_daily_rows`, counted in the same statement and added after the write
-/// ([`settle_writes`]); the owner's own session is not capped by the day (a long day of
-/// autosaves may pass it). A D1 error allows the write, as a missing binding does: a broken
-/// counter must not stop every write. A refusal is logged to the system log at most once a
+/// The write limits of this caller's user, shared by all its tokens and sessions (tokens cost
+/// nothing to mint, #235). Per minute (`api::WRITE_LIMIT`): the binding first (free, and it
+/// refuses on a paid plan and locally), then a D1 count per UTC minute
+/// (`LogStore::count_write`), since the binding never refuses on the Free plan (issue #197).
+/// Per day: the D1 rows its writes wrote today stay under the setting `write_daily_rows`; a
+/// write reserves `api::WRITE_ROWS_ESTIMATE` rows in the same statement, traded for its real
+/// rows after it ([`settle_writes`]); the owner's own session is not capped by the day (a long
+/// day of autosaves may pass it). A D1 error allows the write, as a missing binding does: a
+/// broken counter must not stop every write; a refusal D1 made stays one. A refusal is logged to the system log at most once a
 /// minute per caller ([`log_refusal`]), so a client hammering past a limit does not turn each
 /// refusal into a log row.
 ///
@@ -219,7 +220,8 @@ fn day_exempt(p: &Principal) -> bool {
 }
 
 /// What the D1 counter says of this write (see [`write_limit`]); `Allowed` on a D1 error. An
-/// allowed write under the day cap is noted in `ctx`, so [`settle_writes`] adds its rows.
+/// allowed write under the day cap reserved its estimate and is noted in `ctx`, so
+/// [`settle_writes`] trades that for its rows.
 async fn counted(ctx: &Ctx, p: &Principal, key: &str, rid: &str) -> Counted {
     let day = ctx.now.div_euclid(DAY_MS);
     let exempt = day_exempt(p);
@@ -235,6 +237,7 @@ async fn counted(ctx: &Ctx, p: &Principal, key: &str, rid: &str) -> Counted {
         } else {
             DayCap::Setting(daily_rows_setting())
         },
+        reserve: api::WRITE_ROWS_ESTIMATE,
     };
     let by = match ctx.store.count_write(&slot).await {
         Ok(by) => by,
@@ -256,10 +259,11 @@ pub async fn settled<T>(ctx: &Ctx, answer: impl Future<Output = T>) -> T {
     out
 }
 
-/// After a capped write: adds every D1 row this request wrote (D1's own `rows_written` of each
-/// statement, the counter's included), plus the one this adds, to the caller's day. Runs once
-/// per request, whatever it answered: a write that failed half-way still spent its rows. A
-/// D1 error is logged; the rows then go uncounted.
+/// After a capped write: trades its reservation (`api::WRITE_ROWS_ESTIMATE`) for every D1 row
+/// this request wrote (D1's own `rows_written` of each statement, the counter's included), plus
+/// the one this adds, in the caller's day. Runs once per request, whatever it answered: a write
+/// that failed half-way still spent its rows. A D1 error is logged; the reservation then stays
+/// in place of the rows.
 async fn settle_writes(ctx: &Ctx) {
     let Some((key, day)) = ctx.write_day.take() else {
         return;
@@ -269,22 +273,20 @@ async fn settle_writes(ctx: &Ctx) {
         .saturating_add(1);
     #[cfg(feature = "contract-tests")]
     worker::console_log!("write_rows {key} day={day} rows={rows}");
-    if let Err(e) = ctx.store.add_day_rows(&key, day, rows).await {
+    let more = rows.saturating_sub(api::WRITE_ROWS_ESTIMATE);
+    if let Err(e) = ctx.store.add_day_rows(&key, day, more).await {
         worker::console_error!(
-            "[{}] adding {rows} written rows to {key}'s day failed, not counted: {e}",
-            ctx.request_id.as_str()
+            "[{}] adding {rows} written rows to {key}'s day failed, not counted (its {}-row \
+             reservation stays): {e}",
+            ctx.request_id.as_str(),
+            api::WRITE_ROWS_ESTIMATE
         );
     }
 }
 
-/// The limit key of a token or a session user.
+/// The limit key of a caller: its user's, whatever token or session it writes with.
 fn caller_key(p: &Principal) -> Result<String> {
-    let user = p.user()?;
-    let token = match p {
-        Principal::Token { token_id, .. } => Some(*token_id),
-        _ => None,
-    };
-    Ok(limits::write_key(token, user.id.0))
+    Ok(limits::write_key(p.user()?.id.0))
 }
 
 /// One `api.limit_refused` system log entry for a refusal with `code`, at most once a minute

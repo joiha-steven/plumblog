@@ -241,7 +241,7 @@ function extraOf(err: unknown, retryAfter: string | null | undefined): Extra {
 }
 
 /**
- * A write answered 429 `api.rate_limited` (300 a minute per token or session) waits for
+ * A write answered 429 `api.rate_limited` (300 a minute per user, all its tokens and sessions) waits for
  * `Retry-After` and is sent once more (`./retry`, loaded only then); a second 429 is returned as it is, so the
  * screen says so. Only writes come here (GET is never limited), and `send` builds its body each
  * time, so a file or blob is sent whole again. A daily-cap refusal never retries: the cap holds

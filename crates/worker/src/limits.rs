@@ -82,12 +82,11 @@ pub fn search_key(prefix_hash: &str) -> String {
     format!("search:{prefix_hash}")
 }
 
-/// The write key of a token or a session user. Ids are no secret, so they are not hashed.
-pub fn write_key(token_id: Option<i64>, user_id: i64) -> String {
-    match token_id {
-        Some(t) => format!("write:token:{t}"),
-        None => format!("write:user:{user_id}"),
-    }
+/// The write key of a user, shared by all its tokens and sessions: a signed-in writer can mint
+/// tokens at no cost, so a count per token would be no limit. Ids are no secret, so they are
+/// not hashed.
+pub fn write_key(user_id: i64) -> String {
+    format!("write:user:{user_id}")
 }
 
 #[cfg(test)]
@@ -97,8 +96,7 @@ mod tests {
 
     #[test]
     fn keys_have_their_namespace() {
-        assert_eq!(write_key(Some(7), 3), "write:token:7");
-        assert_eq!(write_key(None, 3), "write:user:3");
+        assert_eq!(write_key(3), "write:user:3");
         assert_eq!(search_key("ab12"), "search:ab12");
     }
 
