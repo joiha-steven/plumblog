@@ -7,7 +7,7 @@ preview_hidden = "HTML tuỳ chỉnh đang bật nhưng không hiện trong bả
 
 [groups]
 code = "Mã"
-code_help = "Mã ở đây chạy với mọi người xem, kể cả bạn khi đang đăng nhập. Chỉ dán mã từ nguồn bạn tin."
+code_help = "Mã ở đây chạy với mọi người xem, kể cả bạn khi đang đăng nhập. Chỉ dán mã từ nguồn bạn tin. Trang đọc chặn <object>, <embed> và <base>, nên mã cần đến chúng sẽ không chạy ở đây."
 
 [options]
 head = "Trong <head>"

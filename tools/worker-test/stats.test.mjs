@@ -12,7 +12,8 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { r2File, startWorker } from "./harness.mjs";
+import { chromium } from "playwright-core";
+import { quietRoutes, r2File, startWorker } from "./harness.mjs";
 import { wrapperSource } from "./stats-fake.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -180,8 +181,39 @@ test("Origin: null with Sec-Fetch-Site: same-origin (a no-referrer page) accepte
 for (const site of ["cross-site", "same-site", "none", undefined]) {
   test(`Origin: null with Sec-Fetch-Site ${site ?? "missing"} dropped`, () => dropped(view(), { headers: { origin: "null", "sec-fetch-site": site } }));
 }
-test("no Sec-Fetch-Site and no Origin (old browser) accepted", async () => {
-  await accepted(view(), { headers: { "sec-fetch-site": undefined, origin: undefined } });
+// A forged hit from curl or a script sends neither header (audit 2026-12-03); a browser too old
+// for Sec-Fetch-Site still sends Origin on a POST.
+test("no Sec-Fetch-Site and no Origin (not a browser) dropped", () => dropped(view(), { headers: { "sec-fetch-site": undefined, origin: undefined } }));
+test("Sec-Fetch-Site: none (typed, not sent by a page) dropped", () => dropped(view(), { headers: { "sec-fetch-site": "none", origin: undefined } }));
+test("no Sec-Fetch-Site with this site's Origin (old browser) accepted", async () => {
+  await accepted(view(), { headers: { "sec-fetch-site": undefined } });
+});
+test("Sec-Fetch-Site: same-origin without Origin accepted", async () => {
+  await accepted(view(), { headers: { origin: undefined } });
+});
+// The headers above are what a real browser's beacon sends: a page view in Chrome still counts.
+test("a real browser's page view is counted", async () => {
+  worker.exec("INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1) ON CONFLICT (id) DO UPDATE SET enabled = 1");
+  // A page cached before the switch has no beacon.
+  worker.exec("UPDATE site SET content_version = content_version + 1 WHERE id = 1");
+  await points();
+  // Not webdriver and not a headless UA: the beacon skips both, as it should for real bots.
+  const browser = quietRoutes(await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-blink-features=AutomationControlled"] }));
+  try {
+    const page = await (await browser.newContext({ userAgent: DESKTOP })).newPage();
+    const res = await page.goto(`${worker.url}/`);
+    assert.equal(res.status(), 200);
+    assert.ok((await res.text()).includes("/_pb/hit"), "the page carries the beacon");
+    let ps = [];
+    for (const end = Date.now() + 10_000; ps.length === 0 && Date.now() < end; ) {
+      await new Promise((ok) => setTimeout(ok, 100));
+      ps = await points();
+    }
+    assert.equal(ps.length, 1, "one view counted");
+    assert.deepEqual(ps[0].blobs.slice(0, 2), ["view", "/"]);
+  } finally {
+    await browser.close();
+  }
 });
 
 const BAD = {

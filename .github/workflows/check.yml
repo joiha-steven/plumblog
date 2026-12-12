@@ -21,10 +21,12 @@ jobs:
   shard:
     name: check shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
-    # A normal run takes ~7 min; a hung Worker test must fail fast, not hold the PR for hours.
-    # worker-test alone may take up to 10 min per shard (tools/worker-test/run.mjs); the rest of
-    # the job about 7.
-    timeout-minutes: 20
+    # A hung Worker test must fail fast, not hold the PR for hours: worker-test stops itself after
+    # 10 min per shard (tools/worker-test/run.mjs). Shard 1 (the rest of scripts/check, then
+    # perf) took 16-19 min warm on main on 2026-12-03, and a Cargo.lock change builds cold
+    # (+2-4 min); a job cut by this timeout saves no cache, so a cold shard 1 stayed cold on
+    # every rerun. 30 leaves room for both and still ends a hang.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

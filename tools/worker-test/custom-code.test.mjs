@@ -101,9 +101,9 @@ test("off or empty, the reader page is unchanged; set, the code reaches the cach
   assert.equal(now.cache, "miss", "the option write replaced the cached copy");
   assert.ok(now.html.includes("<style>body{outline:3px solid rgb(1,2,3)} a::after{content:'<\\/style><script>bad()</script>'}</style>"), now.html);
   assert.ok(now.html.includes(`${script}\n</body>`), "custom HTML just before </body>");
-  // The reader CSP is unchanged: only frame-ancestors, so the owner's inline code runs.
+  // The reader CSP is unchanged and has no script or style rule, so the owner's inline code runs.
   assert.equal(now.csp, bare.csp);
-  assert.equal(now.csp, "frame-ancestors 'none'");
+  assert.equal(now.csp, "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
 
   // The admin's API gives the code back only as JSON text, never as a page.
   const opts = await call("GET", "/api/v1/plugins/custom-html/options");

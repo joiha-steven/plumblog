@@ -108,14 +108,24 @@ pub fn check(url: &str, policy: Policy) -> Result<Target, Blocked> {
         if !public_v6(ip) {
             return Err(Blocked::IpNotPublic);
         }
-        return Ok(Target { host, port });
+        return https_port(host, port);
     }
     check_name(&host)?;
-    Ok(Target { host, port })
+    https_port(host, port)
 }
 
-/// Any port is allowed: the host rules are what keep requests off internal networks, and
-/// receivers on e.g. 8443 are legitimate. An empty port (`host:`) is refused as ambiguous.
+/// 443 only, checked after the host so a private address keeps its own reason: an open port
+/// lets a webhook probe services on a public host's other ports (admin panels, databases) and
+/// read the outcome in the delivery log.
+fn https_port(host: String, port: Option<u16>) -> Result<Target, Blocked> {
+    match port {
+        Some(p) if p != 443 => Err(Blocked::BadPort),
+        _ => Ok(Target { host, port }),
+    }
+}
+
+/// Reads the port; `check` then allows only 443 (decision 2026-12-03-webhook-port-443-only).
+/// An empty port (`host:`) is refused as ambiguous.
 fn split_port(authority: &str) -> Result<(&str, Option<u16>), Blocked> {
     let (host, port) = if authority.starts_with('[') {
         let close = authority.find(']').ok_or(Blocked::Malformed)?;
@@ -261,7 +271,6 @@ mod tests {
                 None,
             ),
             ("HTTPS://example.com/", "example.com", None),
-            ("https://example.com:8443/hook", "example.com", Some(8443)),
             ("https://example.com:443/", "example.com", Some(443)),
             ("https://example.com./", "example.com.", None),
             (
@@ -271,7 +280,6 @@ mod tests {
             ),
             ("https://a-b.c0.example/", "a-b.c0.example", None),
             ("https://93.184.216.34/", "93.184.216.34", None),
-            ("https://8.8.8.8:8080/", "8.8.8.8", Some(8080)),
             (
                 "https://[2606:4700:4700::1111]/",
                 "[2606:4700:4700::1111]",
@@ -325,6 +333,10 @@ mod tests {
             ("https://-example.com/", BadHost),
             // Ports.
             ("https://example.com:/", BadPort),
+            ("https://example.com:8443/hook", BadPort),
+            ("https://8.8.8.8:8080/", BadPort),
+            ("https://example.com:80/", BadPort),
+            ("https://[2606:4700:4700::1111]:22/", BadPort),
             ("https://example.com:0/", BadPort),
             ("https://example.com:65536/", BadPort),
             ("https://example.com:+443/", BadPort),

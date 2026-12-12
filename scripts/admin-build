@@ -114,7 +114,12 @@ list=$(printf '%s\n' $files | sed 's/.*/"&"/' | paste -sd, -)
 
 # Hashed chunks and area text files never change: cache them for a year. Everything else
 # revalidates, so a deploy is seen on the next load.
+# The `/*` rule gives every static file (admin, theme, plugin assets) the security headers the
+# Worker's entry adds to its own answers; it sets no Cache-Control, so the rules below keep theirs.
 cat > "$out/_headers" <<'HEADERS'
+/*
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000
 /admin/chunks/*
   Cache-Control: public, max-age=31536000, immutable
 /admin/encode/*
