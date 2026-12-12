@@ -22,6 +22,9 @@ export PLUMBLOG_ADMIN_PRELOAD="$PWD/target/admin.preload"
 # The release profile with wasm-opt, as scripts/check's size budget (which builds without the
 # preload list, a few hundred bytes smaller).
 (cd crates/worker && "$wb" --release --out-dir "$out/worker") >&2 || fail "worker-build failed"
+# worker-build writes a .gitignore into its output dir; a release holds no git metadata
+# (scripts/package-release refuses it, scripts/build-deploy-branch too).
+rm -f "$out/worker/.gitignore"
 scripts/worker-entry "$out/worker" || fail "worker entry (above)"
 scripts/assemble-assets "$out/assets" target/admin || fail "assembling assets (above)"
 cp -R migrations "$out/migrations"

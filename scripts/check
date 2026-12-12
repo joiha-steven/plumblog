@@ -12,10 +12,12 @@ cd "$(dirname "$0")/.."
 source scripts/check-mode
 fast=false
 text=false
+verbose=false
 for a in "$@"; do
   case "$a" in
     --fast) fast=true ;;
     --text) text=true ;;
+    --verbose) verbose=true ;;
     *) echo "check: FAIL: unknown argument $a" >&2; exit 1 ;;
   esac
 done
@@ -28,6 +30,16 @@ fi
 # shellcheck source=scripts/check-lock
 source scripts/check-lock
 check_lock_acquire
+
+# Quiet by default (scripts/check-quiet): one line on a pass, failing lines on a fail, exit code
+# unchanged. CI, --verbose and CHECK_VERBOSE=1 stream everything.
+# shellcheck source=scripts/check-quiet
+source scripts/check-quiet
+list_file=""
+if ! $verbose && [ -z "${CI:-}" ] && [ -z "${CHECK_VERBOSE:-}" ]; then
+  check_quiet_start target/check.log
+fi
+trap 'rc=$?; rm -f "$list_file"; check_lock_release; check_quiet_report "$rc"' EXIT
 
 ENTRY_GZIP_BUDGET_BYTES=5886 # base; growth goes in budgets/. History: 3246 until the https redirect (dropping the port) and the intended Cache-Control on cache hits (3,436 B measured), 3214 until the cron gate named the stats rollup window (3,246 B measured, main then 3,211); 2048 until the R2 page read path, 3072 until analytics collection (5,561 B measured), 5568 until the hit salt moved to R2 (+80 B measured), 5648 until the hit deleted yesterday's salt and replaced a corrupt one (+154 B measured), 5802 until main's redirects kept the query (+21 B measured), 5823 until analytics moved to stats.mjs, imported only for hits and feeds (3,214 B measured; docs/ARCHITECTURE.md budgets)
 # The analytics module (crates/worker/js/stats.mjs): parsed on an isolate's first hit or feed fetch only.
@@ -92,6 +104,7 @@ if [ "$(git config core.hooksPath || true)" != "scripts/hooks" ]; then
 fi
 
 step "check lock"
+scripts/check-quiet-test || fail "check quiet tests (above)"
 scripts/check-lock-test || fail "check lock tests (above)"
 
 step "no merge conflict markers"
@@ -388,7 +401,6 @@ fi
 # Files git would track: tracked + untracked, minus ignored, minus deleted.
 # Written to a file first so a git failure fails the check instead of vanishing in a pipe.
 list_file=$(mktemp)
-trap 'rm -f "$list_file"; check_lock_release' EXIT
 git -c core.quotePath=false ls-files -z --cached --others --exclude-standard > "$list_file" \
   || fail "git ls-files failed"
 files=()
@@ -411,7 +423,7 @@ step "markdown allowlist"
 bad=""
 for f in "${files[@]}"; do
   case "$f" in
-    README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|docs/ARCHITECTURE.md) ;;
+    README.md|AGENTS.md|CLAUDE.md|MAP.md|CHANGELOG.md|docs/ARCHITECTURE.md) ;;
     # The design document, one file per area (step "architecture limits").
     docs/architecture/*.md) ;;
     # The owner reads progress here (asked for it 2026-11-29); one file, not a notes folder.
@@ -486,7 +498,7 @@ step "english-only paths"
 bad=""
 for f in "${files[@]}"; do
   case "$f" in
-    README.md|AGENTS.md|CLAUDE.md|CHANGELOG.md|LICENSE|NOTICE|Cargo.toml|Cargo.lock|docs/ARCHITECTURE.md) continue ;;
+    README.md|AGENTS.md|CLAUDE.md|MAP.md|CHANGELOG.md|LICENSE|NOTICE|Cargo.toml|Cargo.lock|docs/ARCHITECTURE.md) continue ;;
     plugins/*/README.md) printf '%s' "$f" | LC_ALL=C grep -Eq '^plugins/[a-z0-9-]+/README\.md$' && continue ;;
     # The deploy branch's README (scripts/build-deploy-branch): GitHub shows it to people who click Deploy.
     release/deploy-branch/README.md) continue ;;
@@ -793,6 +805,9 @@ if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "pack
 rm "$fx/in/worker/index_bg.wasm"
 if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release packaged a bundle without a wasm"; fi
 cp "$fx/clean.wasm" "$fx/in/worker/index_bg.wasm"
+printf 'target\n' > "$fx/in/worker/.gitignore"
+if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release accepted a .gitignore (worker-build writes one; build-bundle strips it)"; fi
+rm "$fx/in/worker/.gitignore"
 ln -s index.js "$fx/in/worker/link.js"
 if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release accepted a symlink"; fi
 rm -rf "$fx"
