@@ -1,0 +1,1 @@
+- The deploy branch can be built by hand for a released tag: Actions > release > Run workflow with `deploy_tag` set to `vX.Y.Z` (the latest release). It runs main's scripts on the signed release, and accepts v0.1.2's bundle, which holds a `worker/.gitignore` that never reaches the branch (#842).

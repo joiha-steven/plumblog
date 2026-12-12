@@ -37,6 +37,8 @@ abs_dir() { mkdir -p "$1" && (cd "$1" && pwd); }
 check_names() {
   bad=$(cd "$1" && find . \( -type f -o -type d \) -print | LC_ALL=C grep -v '^[A-Za-z0-9._/@+-]*$' || true)
   [ -z "$bad" ] || fail "unsupported characters in file names under $1 (allowed: A-Z a-z 0-9 . _ / @ + -): $bad"
+  git=$(find "$1" -name '.git*' -print)
+  [ -z "$git" ] || fail "git metadata in a release (a bundle never holds .gitignore or .git*): $git"
   other=$(find "$1" ! -type f ! -type d -print)
   [ -z "$other" ] || fail "symlinks or special files are not allowed in a release: $other"
 }
