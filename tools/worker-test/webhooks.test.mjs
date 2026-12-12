@@ -419,3 +419,69 @@ test("API writes queue their webhook in the write's own batch: create, update, u
   await until("deliveries sent", () => sql("SELECT count(*) AS n FROM webhook_deliveries WHERE next_at_ms IS NOT NULL")[0].n === 0);
   sql(`DELETE FROM posts WHERE id = ${newId}`);
 });
+
+test("a replayed update or create (lost answer, sent again) queues no second event", async () => {
+  await create("/ok", "post.published,post.updated,post.deleted");
+  const count = () => sql("SELECT count(*) AS n FROM webhook_deliveries")[0].n;
+  // A create sent twice with its client_id: the second answers with the first's post.
+  const body = { title: "Replay me", slug: "replay-me", markdown: "Once.", status: "published", client_id: "replay-create-1" };
+  const made = await api("POST", "/posts", body);
+  const id = made.post?.id ?? made.id;
+  assert.equal(count(), 1, "the create queued its post.published");
+  const again = await api("POST", "/posts", body);
+  assert.equal(again.post?.id ?? again.id, id, "the replay answers with the same post");
+  assert.equal(count(), 1, "a replayed create queues nothing");
+  // An update sent twice from the same version: the second finds the post already equal.
+  const v = sql(`SELECT version FROM posts WHERE id = ${id}`)[0].version;
+  const edit = { expected_version: v, title: "Replay me, edited" };
+  await api("PATCH", `/posts/${id}`, edit);
+  assert.deepEqual(sql("SELECT event FROM webhook_deliveries ORDER BY id").map((r) => r.event), ["post.published", "post.updated"]);
+  await api("PATCH", `/posts/${id}`, edit);
+  assert.equal(count(), 2, "a replayed update queues nothing");
+  sql(`DELETE FROM posts WHERE id = ${id}`);
+});
+
+test("a trash that misses on a conflict queues nothing; its retry (permission checked again) queues one post.deleted", async () => {
+  await create("/ok", "post.published,post.updated,post.deleted");
+  // A writer, with a token, owning a published post.
+  const now = Date.now();
+  const writer = `plb_${randomBytes(32).toString("base64url")}`;
+  const sha = createHash("sha256").update(writer).digest("hex");
+  sql(
+    "INSERT INTO users (login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) " +
+      `VALUES ('race-writer', 'race-writer', 'Race Writer', 'writer', NULL, NULL, ${now}, ${now}); ` +
+      "INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) " +
+      `SELECT id, 'race', '${sha}', 'writer', 0, NULL, NULL FROM users WHERE login = 'race-writer'; ` +
+      "INSERT INTO posts (kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at) " +
+      `SELECT 'post', 0, 'en', 'race-post', 'published', ${now - 1000}, id, 'Race', 'x', '<p>x</p>', ${now}, ${now} FROM users WHERE login = 'race-writer'; ` +
+      "UPDATE posts SET translation_group = id WHERE slug = 'race-post';",
+  );
+  const id = sql("SELECT id FROM posts WHERE slug = 'race-post'")[0].id;
+  const owner = sql("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")[0].id;
+  // The race, made certain: the trash batch's first statement (the content-version bump, run
+  // because the post is live) gives the post to the owner and moves its version, so the
+  // trash itself misses and the handler reads the post again.
+  sql(
+    "CREATE TRIGGER race_reassign AFTER UPDATE OF content_version ON site " +
+      `WHEN (SELECT author_id FROM posts WHERE id = ${id}) <> ${owner} BEGIN ` +
+      `UPDATE posts SET author_id = ${owner}, version = version + 1 WHERE id = ${id}; END;`,
+  );
+  try {
+    const res = await fetch(`${worker.url}/api/v1/posts/${id}/trash`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${writer}`, origin: worker.url },
+    });
+    const text = await res.text();
+    const row = sql(`SELECT status, author_id, version FROM posts WHERE id = ${id}`)[0];
+    assert.equal(row.author_id, owner, "the race happened: the post now belongs to the owner");
+    assert.equal(row.version, 3, "1, moved by the race to 2, trashed by the retry to 3");
+    // Writers hold post.delete_any (Permission::roles), so the re-check lets this one through.
+    assert.equal(res.status, 200, text);
+    assert.equal(row.status, "trashed");
+    // The missed first try ran its queue statement too: changes() = 0 kept it from inserting.
+    const queued = sql("SELECT event, payload FROM webhook_deliveries ORDER BY id");
+    assert.deepEqual(queued.map((r) => [r.event, JSON.parse(r.payload).data.post_id]), [["post.deleted", id]], "one webhook, one row: the retry's");
+  } finally {
+    sql(`DROP TRIGGER IF EXISTS race_reassign; DELETE FROM posts WHERE id = ${id}; DELETE FROM api_tokens WHERE name = 'race'; DELETE FROM users WHERE login = 'race-writer';`);
+  }
+});

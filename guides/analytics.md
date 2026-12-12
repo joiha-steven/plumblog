@@ -26,8 +26,18 @@ blog stats connect
 4. Put it in `STATS_READ_TOKEN`, as an environment variable or a line in the folder's `.env`
    (never on the command line), then run `blog stats connect`. It asks Cloudflare one question
    with the token (an Analytics Engine SQL `SHOW TABLES`) and, only if that works, stores it as
-   the Worker secret `STATS_READ_TOKEN`. `blog` keeps no copy and never prints it; after this
-   you may remove it from `.env`. Run it again to replace the token; deploys keep it.
+   the Worker secret `STATS_READ_TOKEN`, with the account id as `STATS_ACCOUNT_ID` (the Worker
+   needs both to read; a site connected before the id was stored shows its numbers only after
+   you run this again). `blog` keeps no copy and never prints the token; after this you may
+   remove it from `.env`. Run it again to replace the token; deploys keep it.
+
+## Reading the numbers
+
+`blog stats show` prints the finished days from the site's own database (no Analytics Engine
+token needed): totals, the 10 most read posts and the top 5 channels, referrers and countries.
+`--from` and `--to` (YYYY-MM-DD; default the 7 days up to yesterday), `--post ID` for one
+post's days and how far readers read, `--json` for a script. Today's estimate is not in it:
+the admin and the MCP tool `stats_get` have it.
 
 ## When it fails
 

@@ -399,6 +399,8 @@ pub enum RouteId {
     WebhookRotateSecret,
     UserList,
     LogList,
+    StatsGet,
+    StatsPost,
     UserRole,
     UserDisabled,
     UserDelete,
@@ -646,6 +648,9 @@ const LOG: &[Field] = &[
     query("cursor", Type::Str),
     query("limit", Type::Int),
 ];
+/// Analytics reads: an inclusive UTC day range, `YYYY-MM-DD`; default the last 7 days.
+const STATS_RANGE: &[Field] = &[query("from", Type::Str), query("to", Type::Str)];
+const STATS_POST: &[Field] = &[path("id"), query("from", Type::Str), query("to", Type::Str)];
 const VALUE: &[Field] = &[path_name("key"), req("value", Type::Json)];
 const USERS: Access = Access::Require(Permission::ManageUsers);
 const USER_ROLE: &[Field] = &[path("id"), req("role", Type::Str)];
@@ -1172,6 +1177,29 @@ pub const ROUTES: &[Route] = &[
         200,
         "log_page",
     ),
+    // Site analytics for a day range (default the last 7 days, at most 400): totals, the
+    // previous period, days, top posts and breakdowns. Any signed-in caller (a read token
+    // too) may read. `plugin_on` / `connected` say why there are no numbers; `error` that the
+    // live part (today, the last 5 minutes) failed while the stored days still answered.
+    route(
+        RouteId::StatsGet,
+        Method::Get,
+        "/api/v1/stats",
+        Access::Read,
+        STATS_RANGE,
+        200,
+        "stats_report",
+    ),
+    // The same range for one post, with where its readers came from (last 90 days only).
+    route(
+        RouteId::StatsPost,
+        Method::Get,
+        "/api/v1/stats/posts/{id}",
+        Access::Read,
+        STATS_POST,
+        200,
+        "stats_post_report",
+    ),
     user_admin(
         RouteId::UserRole,
         Method::Put,
@@ -1458,6 +1486,8 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::WebhookRotateSecret => Some("webhook_rotate_secret"),
         RouteId::UserList => Some("user_list"),
         RouteId::LogList => Some("log_list"),
+        RouteId::StatsGet => Some("stats_get"),
+        RouteId::StatsPost => Some("stats_post"),
         RouteId::PostList => Some("post_list"),
         RouteId::PostGet => Some("post_get"),
         RouteId::PostCreate => Some("post_create"),

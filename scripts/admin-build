@@ -22,7 +22,10 @@ cd "$(dirname "$0")/.."
 # (every `error.*` ships in core, and it added `error.post.multilang_off` in two languages) and
 # the editor's one settings read for the new post's language. CI also measures ~20 bytes above
 # a local build, so a margin under that is not a margin.
-SHELL_JS_BUDGET=$((23 * 1024))
+# Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
+# swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
+# the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
+SHELL_JS_BUDGET=23808
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so

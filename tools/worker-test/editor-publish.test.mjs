@@ -408,8 +408,9 @@ test("Restore on a Trashed list row brings the post back as a draft", async () =
   }
 });
 
-// Over the text (with a scrim) the settings panel is a modal dialog; beside it (wide), part of the page.
-test("the settings panel over the text is a modal: focus stays in, the page is held, every way out returns focus", async () => {
+// Over the text (with a scrim) the settings panel is a modal dialog; in the margin beside it (wide),
+// part of the page. Either way the text column stays where it was (it used to be pushed left).
+test("the settings panel over the text is a modal: focus stays in, the text never moves, every way out returns focus", async () => {
   const made = await api("POST", "/api/v1/posts", { lang: "en", slug: "modal-panel", title: "Modal panel", markdown: "Start." });
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const context = await browser.newContext({ viewport: { width: 768, height: 1024 }, locale: "en-US", serviceWorkers: "block" });
@@ -419,14 +420,16 @@ test("the settings panel over the text is a modal: focus stays in, the page is h
   page.on("pageerror", (e) => problems.push(`page error: ${e}`));
   const gear = page.getByRole("button", { name: tx("admin.editor.pub.settings"), exact: true });
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.getAttribute("data-act") ?? document.activeElement?.tagName);
-  const held = () => page.evaluate(() => [document.documentElement.classList.contains("lock"), getComputedStyle(document.querySelector(".pane")).overflowY]);
+  const textX = () => page.evaluate(() => document.querySelector(".ed-write .cm-content").getBoundingClientRect().x);
   try {
     await page.goto(at(`/admin/posts/${made.json.id}`));
+    await page.locator(".ed-write .cm-content").waitFor();
+    const closedX = await textX();
     await gear.click();
     const dialog = page.getByRole("dialog", { name: tx("admin.editor.pub.settings") });
     await dialog.waitFor();
     assert.equal(await dialog.getAttribute("aria-modal"), "true");
-    assert.deepEqual(await held(), [true, "hidden"], "the page behind does not scroll");
+    assert.equal(await textX(), closedX, "the text does not move under the drawer");
 
     // Tab from the last control wraps to the first (the close key), Shift+Tab from the first to the last.
     const close = dialog.getByRole("button", { name: tx("admin.editor.pub.close") });
@@ -444,13 +447,11 @@ test("the settings panel over the text is a modal: focus stays in, the page is h
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     assert.equal(await focused(), tx("admin.editor.pub.settings"));
-    assert.deepEqual(await held(), [false, "auto"]);
     await gear.click();
     await dialog.waitFor();
     await page.mouse.click(20, 600);
     await dialog.waitFor({ state: "detached" });
     assert.equal(await focused(), tx("admin.editor.pub.settings"));
-    assert.deepEqual(await held(), [false, "auto"]);
     await gear.click();
     await close.click();
     await dialog.waitFor({ state: "detached" });
@@ -459,11 +460,44 @@ test("the settings panel over the text is a modal: focus stays in, the page is h
     // Wide: the panel sits beside the text, no dialog, nothing held.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.reload();
+    await page.locator(".ed-write .cm-content").waitFor();
+    const wideX = await textX();
     await gear.click();
     const side = page.getByRole("complementary", { name: tx("admin.editor.pub.settings") });
     await side.waitFor();
     assert.equal(await page.getByRole("dialog").count(), 0);
-    assert.deepEqual(await held(), [false, "auto"]);
+    assert.equal(await page.locator(".scrim").count(), 0);
+    assert.equal(await textX(), wideX, "the text stays put beside the panel");
+    const gap = await page.evaluate(() => document.querySelector(".panel").getBoundingClientRect().left - document.querySelector(".ed-write .col").getBoundingClientRect().right);
+    assert.ok(gap >= 0, `the panel sits clear of the text column, gap ${gap}`);
+    // Text selected at the end of a long line: the format bubble stops short of the panel.
+    await page.locator(".ed-write .cm-content").click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("A line long enough to wrap: it runs right up to the edge of the writing column and on past it, twice over, so that its first row is full.");
+    // Home goes to the start of the last row; one left is the end of the full row above it.
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowLeft");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+ArrowLeft");
+    await page.locator(".bubble").waitFor();
+    const overlap = await page.evaluate(() => document.querySelector(".bubble").getBoundingClientRect().right - document.querySelector(".panel").getBoundingClientRect().left);
+    assert.ok(overlap < 0, `the bubble stays clear of the panel, overlap ${overlap}`);
+    // Narrowed while open with the cursor in the text, it turns into the drawer over the text, a
+    // modal dialog again, and focus moves into it: keys no longer reach the hidden text.
+    await page.keyboard.press("End");
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await dialog.waitFor();
+    assert.equal(await dialog.getAttribute("aria-modal"), "true");
+    await page.waitForFunction(() => document.querySelector(".panel").contains(document.activeElement));
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await gear.click();
+    // Text typed into the tag field but not yet a tag is still there after closing and reopening.
+    await page.locator(".panel #pf-tags").fill("half typed");
+    await close.click();
+    await dialog.waitFor({ state: "detached" });
+    await gear.click();
+    assert.equal(await page.locator(".panel #pf-tags").inputValue(), "half typed");
     assert.deepEqual(problems, []);
   } finally {
     await context.close();

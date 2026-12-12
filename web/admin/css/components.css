@@ -256,19 +256,27 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .side { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); padding: var(--sp-12) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); padding-left: max(var(--sp-16), env(safe-area-inset-left, 0px)); overflow: auto; }
 /* The mark's left edge lines up with the nav icons and the captions (one 12 px inset); the name follows it. */
 .site { display: flex; align-items: center; gap: var(--sp-8); height: calc(var(--head-h) - var(--sp-12) * 2); padding: 0 var(--sp-12); margin-bottom: var(--sp-8); font: var(--type-item-strong); }
-.mark { width: var(--mark-size); height: var(--mark-size); border-radius: var(--r-round); display: grid; place-items: center; background: var(--ink); color: var(--ink-fg); flex: none; }
-.mark svg { width: var(--icon-md); height: var(--icon-md); }
+.mark { position: relative; width: var(--mark-size); height: var(--mark-size); flex: none; }
+.mark::before, .mark::after { content: ""; position: absolute; inset: 0; background-color: var(--brand-plum); -webkit-mask: var(--mark-fruit) center / contain no-repeat; mask: var(--mark-fruit) center / contain no-repeat; }
+.mark::after { background-color: var(--brand-leaf); -webkit-mask-image: var(--mark-leaf); mask-image: var(--mark-leaf); }
+/* High contrast would turn the fills into the page colour and the mark would vanish: draw it in the text colour. */
+@media (forced-colors: active) { .mark::before, .mark::after { forced-color-adjust: none; background-color: CanvasText; } }
 .mark.lg { width: var(--mark-size-lg); height: var(--mark-size-lg); }
-.mark.lg svg { width: var(--icon-lg); height: var(--icon-lg); }
 .nav { display: grid; gap: var(--sp-2); }
 .side .cap { padding: var(--sp-20) var(--sp-12) var(--sp-6); }
 .side .spacer { flex: 1; min-height: var(--sp-16); }
 .main { min-width: 0; height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--surface); }
+/* A route change builds the next page in the same cell, hidden and inert, until its data is in (shell.ts `reveal`).
+   Opacity, not visibility: Chrome could still report the page hidden when its title took focus right after. */
+.shell > .main { grid-row: 1; grid-column: -2; }
+.main.arriving { opacity: 0; pointer-events: none; }
 /* A modal sheet is open: the page behind it does not scroll. */
 .lock .main { overflow: hidden; }
 /* Navigation item: one component for the sidebar, settings sections, menus and the account entry. */
 .nav a, .nav button, .subnav a, .menu-item, .me { display: flex; align-items: center; gap: var(--sp-12); width: 100%; min-width: 0; height: var(--ctl); padding: 0 var(--sp-12); border: 0; border-radius: var(--r-10); background-color: transparent; color: var(--muted); font: var(--type-item); text-align: left; text-decoration: none; white-space: nowrap; }
 .menu-item { color: var(--text); }
+/* View blog sits at the sidebar's foot from 600 px up; the account menu carries it only on phones. */
+@media (min-width: 600px) { .menu-item.phone { display: none; } }
 .menu-item svg { color: var(--muted); }
 .menu-item .k { margin-left: auto; font: var(--type-meta); color: var(--faint); }
 .nav a[aria-current="page"], .nav a.is-sel, .nav button[aria-current="true"], .subnav a[aria-current="page"] { color: var(--text); }
@@ -314,7 +322,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 @media (max-width: 599px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .side { position: fixed; z-index: var(--z-bar); left: max(var(--bar-gap), env(safe-area-inset-left, 0px)); right: max(var(--bar-gap), env(safe-area-inset-right, 0px)); bottom: calc(var(--bar-gap) + env(safe-area-inset-bottom, 0px)); max-width: var(--bar-max); margin-inline: auto; flex-direction: row; align-items: center; gap: 0; overflow: visible; padding: var(--sp-4); border: 0; border-radius: var(--r-pill); background: var(--glass); -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); backdrop-filter: blur(var(--blur)) saturate(var(--glass-sat)); box-shadow: var(--sh-glass); }
-  .site, .side .spacer { display: none; }
+  /* View blog moves into the account menu: the bar holds the five main places only. */
+  .site, .side .spacer, .side .foot { display: none; }
   .nav { display: contents; }
   /* Equal columns (basis 0, no gap), so the icons sit evenly whatever the label lengths, each wider than a touch target.
      Keys (their hover and press) are rounded squares, not pills: a key-wide pill's curve crossed a long label's corners. */
@@ -348,6 +357,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 /* ===== Page header: title left, actions right, search always the rightmost control ===== */
 .head { position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--sp-8); height: var(--head-h); padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px)); background: var(--surface); }
 .head h1 { font: var(--type-page); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A page title takes focus after a route change so screen readers announce the page; it is not a control, so no ring
+   (the browser draws one for programmatic focus, in Safari even after a click). Real controls keep theirs. */
+:is(h1, h2)[tabindex="-1"]:focus { outline: none; }
 .head .find { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); min-width: 0; }
 .head .find .input { max-width: var(--find-w); }
 /* Filters under the header: same place on every page that has them. */
@@ -538,16 +550,17 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .toast { position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--toast-y) + env(safe-area-inset-bottom, 0px)); translate: -50% 0; display: flex; gap: var(--sp-12); align-items: center; max-width: calc(100vw - var(--sp-32)); padding: var(--sp-12) var(--sp-20); border-radius: var(--r-pill); background: var(--ink); color: var(--ink-fg); font: var(--type-small); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 .toast button, .toast a { color: inherit; font-weight: var(--fw-semibold); background: none; border: 0; text-decoration: underline; padding: 0; }
 .scrim { position: fixed; inset: 0; z-index: var(--z-scrim); background: var(--scrim); animation: fade var(--dur-2) var(--ease); }
-/* Drawer (post settings): a sheet inset from the edges like every floating surface, as tall as its content, scrolling on its own. */
-.panel { display: none; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); overflow: auto; overscroll-behavior: contain; }
+/* Drawer (post settings): it never moves the text (editor/publish.ts place). It hangs in the editor
+   body under the header, like every floating surface inset from the edges and clear of the pane's
+   scrollbar (--bar), as tall as its content. Over the text: a sheet sliding in from the right,
+   leaving the header's toggle on the scrim, which closes it. */
+.panel { display: none; position: absolute; z-index: var(--z-drawer); top: var(--sp-12); right: max(var(--gutter), calc(var(--bar, 0px) + var(--sp-8)), env(safe-area-inset-right, 0px)); width: min(var(--drawer-w), calc(100% - var(--gutter) * 2)); max-height: calc(100% - var(--sp-12) * 2 - env(safe-area-inset-bottom, 0px)); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); overflow: auto; overscroll-behavior: contain; animation: slide var(--dur-2) var(--ease); }
 .panel-open .panel { display: block; }
-.ed.wide .panel { align-self: start; margin: var(--sp-8); max-height: calc(100% - var(--sp-16)); }
-/* Without room beside the text it floats over it. */
-.ed:not(.wide) .panel { position: fixed; z-index: var(--z-drawer); top: calc(var(--sp-8) + env(safe-area-inset-top, 0px)); right: max(var(--sp-8), env(safe-area-inset-right, 0px)); width: min(var(--drawer-w), calc(100% - var(--sp-16))); max-height: calc(100% - var(--sp-16) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); animation: slide var(--dur-2) var(--ease); }
-/* Phones: a full-width sheet from the bottom, with a grab handle on its header. */
+/* In the empty margin right of the text, as wide as the margin allows up to --drawer-w (--beside-w): no scrim, part of the page. */
+.panel.beside { width: var(--beside-w, var(--drawer-w)); animation-name: fade; }
+/* Phones: a full-height sheet, the same content. */
 @media (max-width: 599px) {
-  .ed:not(.wide) .panel { top: auto; right: 0; bottom: 0; left: 0; width: 100%; max-height: calc(100% - var(--sp-48) - env(safe-area-inset-top, 0px)); border-width: 1px 0 0; border-radius: var(--r-16) var(--r-16) 0 0; animation-name: rise; }
-  .ed:not(.wide) .panel-head::before { content: ""; position: absolute; top: var(--sp-6); left: 50%; translate: -50% 0; width: var(--grab-w); height: var(--grab-h); border-radius: var(--r-pill); background: var(--line-ctl); }
+  .panel:not(.beside) { position: fixed; inset: 0; width: 100%; max-height: none; padding-top: env(safe-area-inset-top, 0px); border: 0; border-radius: 0; box-shadow: none; animation-name: rise; }
 }
 .panel-head { position: sticky; top: 0; z-index: var(--z-sticky-in); display: flex; align-items: center; gap: var(--sp-8); height: var(--head-h); padding: 0 var(--gutter); background: var(--bg); border-bottom: 1px solid var(--line); }
 .panel-head h2 { flex: 1; }

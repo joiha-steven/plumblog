@@ -125,6 +125,8 @@ fn connect_checks_the_token_then_stores_it_and_can_run_again() {
         panic!("{:?}: {}\n{}", e.code, e.message, r.out);
     }
     assert_eq!(secret(&fake, "STATS_READ_TOKEN").as_deref(), Some(READ));
+    // The Worker also needs the account id for the SQL API's URL.
+    assert_eq!(secret(&fake, "STATS_ACCOUNT_ID").as_deref(), Some("acc1"));
     // One check, with the read token only (never the owner's token), body `SHOW TABLES`.
     let checks = sql_checks(&fake);
     assert_eq!(checks.len(), 1);
@@ -155,6 +157,7 @@ fn connect_checks_the_token_then_stores_it_and_can_run_again() {
     let r = connect_as(&fake, &dir, GOOD, newer, "en");
     assert!(r.result.is_ok(), "{}", r.shown());
     assert_eq!(secret(&fake, "STATS_READ_TOKEN").as_deref(), Some(newer));
+    assert_eq!(secret(&fake, "STATS_ACCOUNT_ID").as_deref(), Some("acc1"));
     assert_eq!(secret(&fake, "WEBHOOK_KEY"), webhook);
 }
 
@@ -166,6 +169,7 @@ fn a_wrong_token_is_a_401_message_and_nothing_is_stored() {
     assert!(r.shown().contains("401"), "{}", r.shown());
     assert!(r.shown().contains("Nothing was stored"), "{}", r.shown());
     assert_eq!(secret(&fake, "STATS_READ_TOKEN"), None);
+    assert_eq!(secret(&fake, "STATS_ACCOUNT_ID"), None);
     assert_eq!(secret_puts(&fake), 0);
 }
 
@@ -378,4 +382,328 @@ fn the_token_comes_from_the_environment_or_env_file_never_argv() {
     );
     // The refusal never echoes the stray value: it may be the secret itself.
     assert!(!stderr.contains("tok_argv_value"), "{stderr}");
+}
+
+// --- `blog stats show` ---
+
+/// NOW is 2026-09-21 (UTC): the default range is 2026-09-14 to 2026-09-20.
+fn show_as(fake: &Fake, dir: &TempDir, opts: &stats::Show, lang: &str) -> Ran {
+    let mut c = client(fake, GOOD);
+    let migs = migrations::bundled();
+    let text = Text::new(lang);
+    let cx = Context {
+        dir: &dir.0,
+        migrations: &migs,
+        now_ms: NOW,
+        text: &text,
+    };
+    let mut buf = Vec::new();
+    let result = stats::show(&mut c, None, opts, &cx, &mut buf);
+    Ran {
+        result,
+        out: String::from_utf8(buf).unwrap(),
+    }
+}
+
+fn show(fake: &Fake, dir: &TempDir) -> Ran {
+    show_as(fake, dir, &stats::Show::default(), "en")
+}
+
+fn seed(fake: &Fake, sql: &str) {
+    let st = fake.state();
+    st.sqlite
+        .get("db-1")
+        .unwrap()
+        .execute_batch(&format!("PRAGMA foreign_keys = OFF; {sql}"))
+        .unwrap();
+}
+
+const SEED_ROWS: &str = "
+INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1);
+INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
+  VALUES (1, 'post', 1, 'en', 'alpha', 'published', 1, 1, 'Alpha', 'x', '<p>x</p>', 1, 1),
+         (2, 'post', 2, 'en', 'beta', 'published', 1, 1, 'Beta', 'x', '<p>x</p>', 1, 1);
+INSERT INTO stats_daily (day, kind, key, visitors, views, depth_views, reached_25, reached_50, reached_75, reached_100, engaged_ms_median) VALUES
+  ('2026-09-14', 'site', '', 3, 6, 4, 4, 3, 3, 2, 2000),
+  ('2026-09-18', 'site', '', 5, 10, 6, 6, 5, 4, 3, 4000),
+  ('2026-09-21', 'site', '', 90, 99, 0, 0, 0, 0, 0, NULL),
+  ('2026-09-14', 'post', '1', 3, 4, 3, 3, 2, 2, 1, NULL),
+  ('2026-09-18', 'post', '1', 4, 6, 3, 3, 3, 2, 2, NULL),
+  ('2026-09-18', 'post', '2', 2, 6, 4, 4, 3, 2, 2, NULL),
+  ('2026-09-14', 'channel', 'direct', 3, 4, 0, 0, 0, 0, 0, NULL),
+  ('2026-09-18', 'channel', 'direct', 3, 5, 0, 0, 0, 0, 0, NULL),
+  ('2026-09-18', 'channel', 'search', 2, 2, 0, 0, 0, 0, 0, NULL),
+  ('2026-09-18', 'channel', '(other)', 0, 3, 0, 0, 0, 0, 0, NULL),
+  ('2026-09-18', 'country', 'VN', 2, 7, 0, 0, 0, 0, 0, NULL);
+";
+
+#[test]
+fn show_prints_finished_days_totals_top_posts_and_keys_and_never_today() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    seed(&fake, SEED_ROWS);
+    let before = fake.requests().len();
+    let r = show(&fake, &dir);
+    assert!(r.result.is_ok(), "{}", r.shown());
+    let o = &r.out;
+    assert!(
+        o.contains("Statistics 2026-09-14 to 2026-09-20, finished days only (2 of 7 days)."),
+        "{o}"
+    );
+    assert!(
+        o.contains("Visitors 8 (a reader back on another day counts again), views 16."),
+        "{o}"
+    );
+    assert!(o.contains("measured on 63% of views; of those, 50% were read to the end. Engaged time, median: 4.0 s."), "{o}");
+    assert!(o.contains("  Alpha: 10 views, 50% read to the end"), "{o}");
+    assert!(
+        o.find("Alpha").unwrap() < o.find("Beta").unwrap(),
+        "most viewed first: {o}"
+    );
+    assert!(
+        o.contains("Top channels:\n  direct: 9 views\n  search: 2 views\n"),
+        "{o}"
+    );
+    assert!(!o.contains("(other)"), "{o}");
+    assert!(o.contains("Top countries:\n  VN: 7 views"), "{o}");
+    assert!(
+        !o.contains("Top referrers"),
+        "empty groups are left out: {o}"
+    );
+    assert!(!o.contains("99"), "today's row is never read: {o}");
+    assert!(
+        o.contains("Today's estimate is in the admin and in the MCP tool stats_get."),
+        "{o}"
+    );
+    // Read only: no secret put, nothing but the lookups and D1 reads.
+    assert!(
+        fake.requests()[before..]
+            .iter()
+            .all(|r| r.method != "PUT" || r.path.ends_with("/query")),
+        "only reads"
+    );
+}
+
+#[test]
+fn show_a_post_lists_its_days_and_read_through() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    seed(&fake, SEED_ROWS);
+    let opts = stats::Show {
+        post: Some(1),
+        ..stats::Show::default()
+    };
+    let r = show_as(&fake, &dir, &opts, "en");
+    assert!(r.result.is_ok(), "{}", r.shown());
+    let o = &r.out;
+    assert!(
+        o.contains("Post 1 \"Alpha\", 2026-09-14 to 2026-09-20: 10 views, 7 visitors."),
+        "{o}"
+    );
+    assert!(
+        o.contains("  2026-09-14: 4 views, 3 visitors\n  2026-09-18: 6 views, 4 visitors"),
+        "{o}"
+    );
+    assert!(
+        o.contains("Read through (of 6 views measured): 25% 100%, 50% 83%, 75% 67%, 100% 50%."),
+        "{o}"
+    );
+    let opts = stats::Show {
+        post: Some(77),
+        ..stats::Show::default()
+    };
+    assert!(
+        show_as(&fake, &dir, &opts, "en")
+            .out
+            .contains("No post with id 77.")
+    );
+}
+
+#[test]
+fn show_json_is_one_machine_readable_line() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    seed(&fake, SEED_ROWS);
+    let opts = stats::Show {
+        json: true,
+        from: Some("2026-09-14".into()),
+        to: Some("2026-09-18".into()),
+        ..stats::Show::default()
+    };
+    let r = show_as(&fake, &dir, &opts, "en");
+    let v: serde_json::Value = serde_json::from_str(r.out.trim()).expect(&r.out);
+    assert_eq!(v["views"], 16);
+    assert_eq!(v["visitors"], 8);
+    assert_eq!(v["read_to_end_pct"], 50);
+    assert_eq!(v["engaged_ms_median"], 4000);
+    assert_eq!(v["posts"][0]["title"], "Alpha");
+    assert_eq!(v["channel"][0]["key"], "direct");
+    assert_eq!(v["channel"][0]["views"], 9);
+}
+
+#[test]
+fn show_says_plainly_when_the_plugin_is_off_or_nothing_is_rolled_up() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    let r = show(&fake, &dir);
+    assert!(r.out.contains("The stats plugin is off"), "{}", r.out);
+    seed(
+        &fake,
+        "INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1);",
+    );
+    let r = show(&fake, &dir);
+    assert!(r.result.is_ok());
+    assert!(
+        r.out
+            .contains("No finished days with statistics between 2026-09-14 and 2026-09-20"),
+        "{}",
+        r.out
+    );
+}
+
+#[test]
+fn show_refuses_bad_dates_and_ids_before_any_request() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    let before = fake.requests().len();
+    let bad = |from: Option<&str>, to: Option<&str>, post: Option<i64>| {
+        let opts = stats::Show {
+            from: from.map(Into::into),
+            to: to.map(Into::into),
+            post,
+            json: false,
+        };
+        let r = show_as(&fake, &dir, &opts, "en");
+        assert_eq!(code(&r), Code::ArgsInvalid, "{from:?} {to:?} {post:?}");
+    };
+    bad(Some("2026-9-1"), None, None);
+    bad(Some("2026-02-30"), None, None);
+    bad(Some("x'; DROP TABLE posts; --"), None, None);
+    bad(Some("2026-09-18"), Some("2026-09-14"), None);
+    bad(None, Some("2026-09-22"), None);
+    bad(Some("2025-08-01"), Some("2026-09-20"), None);
+    bad(None, None, Some(0));
+    assert_eq!(fake.requests().len(), before);
+    // Today is allowed as the last day, but it is cut to yesterday (see the test below).
+    let ok = stats::Show {
+        to: Some("2026-09-21".into()),
+        ..stats::Show::default()
+    };
+    assert!(show_as(&fake, &dir, &ok, "en").result.is_ok());
+}
+
+const NO_DEPTH_ROWS: &str = "
+INSERT INTO plugins (id, enabled, updated_at) VALUES ('stats', 1, 1);
+INSERT INTO posts (id, kind, translation_group, lang, slug, status, published_at, author_id, title, markdown, html, created_at, updated_at)
+  VALUES (1, 'post', 1, 'en', 'alpha', 'published', 1, 1, 'Alpha', 'x', '<p>x</p>', 1, 1);
+INSERT INTO stats_daily (day, kind, key, visitors, views, depth_views, reached_25, reached_50, reached_75, reached_100, engaged_ms_median) VALUES
+  ('2026-09-18', 'site', '', 5, 10, 0, 0, 0, 0, 0, NULL),
+  ('2026-09-18', 'post', '1', 4, 6, 0, 0, 0, 0, 0, NULL);
+";
+
+#[test]
+fn show_never_prints_a_percent_sign_after_n_a() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    seed(&fake, NO_DEPTH_ROWS);
+    for (lang, na) in [("en", "n/a"), ("vi", "kh\u{f4}ng c\u{f3}")] {
+        for post in [None, Some(1)] {
+            let opts = stats::Show {
+                post,
+                ..stats::Show::default()
+            };
+            let r = show_as(&fake, &dir, &opts, lang);
+            assert!(r.result.is_ok(), "{}", r.shown());
+            assert!(r.out.contains(na), "{lang} {post:?}: {}", r.out);
+            assert!(
+                !r.out.contains(&format!("{na}%")),
+                "{lang} {post:?}: {}",
+                r.out
+            );
+        }
+    }
+}
+
+#[test]
+fn show_cuts_an_end_of_today_to_yesterday_and_counts_only_finished_days() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    seed(&fake, SEED_ROWS);
+    let opts = stats::Show {
+        from: Some("2026-09-15".into()),
+        to: Some("2026-09-21".into()),
+        ..stats::Show::default()
+    };
+    let r = show_as(&fake, &dir, &opts, "en");
+    assert!(r.result.is_ok(), "{}", r.shown());
+    let o = &r.out;
+    assert!(
+        o.contains("Today is not finished, so the range ends yesterday, 2026-09-20."),
+        "{o}"
+    );
+    assert!(
+        o.contains("Statistics 2026-09-15 to 2026-09-20, finished days only (1 of 6 days)."),
+        "{o}"
+    );
+    assert!(!o.contains("99"), "today's row stays out: {o}");
+    // A range that already ends on a finished day says nothing about it.
+    assert!(!show(&fake, &dir).out.contains("Today is not finished"));
+    let vi = show_as(&fake, &dir, &opts, "vi");
+    assert!(
+        vi.out
+            .contains("H\u{f4}m nay ch\u{1b0}a k\u{1ebf}t th\u{fa}c"),
+        "{}",
+        vi.out
+    );
+}
+
+#[test]
+fn show_says_the_figures_are_approximate_when_a_day_was_sampled() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    seed(&fake, SEED_ROWS);
+    assert!(!show(&fake, &dir).out.contains("approximate"));
+    seed(
+        &fake,
+        "INSERT INTO stats_daily (day, kind, key, visitors, views, depth_views, reached_25, reached_50, reached_75, reached_100, engaged_ms_median)
+           VALUES ('2026-09-18', 'sampled', '', 0, 4, 0, 0, 0, 0, 0, NULL);",
+    );
+    let r = show(&fake, &dir);
+    assert!(
+        r.out
+            .contains("sampled some of these days, so the figures are approximate."),
+        "{}",
+        r.out
+    );
+    // The sampled marker is not a day: still 2 finished days.
+    assert!(r.out.contains("(2 of 7 days)"), "{}", r.out);
+    let post = stats::Show {
+        post: Some(1),
+        ..stats::Show::default()
+    };
+    assert!(
+        show_as(&fake, &dir, &post, "en")
+            .out
+            .contains("approximate")
+    );
+    let json = stats::Show {
+        json: true,
+        ..stats::Show::default()
+    };
+    let v: serde_json::Value =
+        serde_json::from_str(show_as(&fake, &dir, &json, "en").out.trim()).unwrap();
+    assert_eq!(v["approximate"], true);
+    let vi = show_as(&fake, &dir, &stats::Show::default(), "vi");
+    assert!(vi.out.contains("l\u{1ea5}y m\u{1eab}u"), "{}", vi.out);
+}
+
+#[test]
+fn show_speaks_vietnamese_too() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    seed(&fake, SEED_ROWS);
+    let r = show_as(&fake, &dir, &stats::Show::default(), "vi");
+    assert!(
+        r.out
+            .contains("Th\u{1ed1}ng k\u{ea} 2026-09-14 \u{111}\u{1ebf}n 2026-09-20"),
+        "{}",
+        r.out
+    );
+    assert!(
+        r.out
+            .contains("B\u{e0}i \u{111}\u{1ecd}c nhi\u{1ec1}u nh\u{1ea5}t:"),
+        "{}",
+        r.out
+    );
 }
