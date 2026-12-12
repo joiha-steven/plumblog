@@ -86,6 +86,11 @@ struct Axes {
     opsz: Option<Axis>,
     ital: Option<Axis>,
     slnt: Option<Axis>,
+    /// Fraunces' softness and "wonk" (its quirky letter forms): pinned for a restrained cut.
+    #[serde(rename = "SOFT")]
+    soft: Option<Axis>,
+    #[serde(rename = "WONK")]
+    wonk: Option<Axis>,
 }
 
 /// One variable-font instance the script builds into subsets.
@@ -144,6 +149,11 @@ pub(crate) struct Stack {
     pub(crate) text: String,
     pub(crate) display: String,
     pub(crate) mono: String,
+    /// A fourth stack for the small labels (kickers, dates, navigation) of a style that sets them
+    /// in a face of their own; the theme's CSS reads the family by name, and its fallback face is
+    /// built like the others.
+    #[serde(default)]
+    pub(crate) label: Option<String>,
     /// The family whose measured width estimates the measure in characters.
     pub(crate) text_family: Option<String>,
 }
@@ -355,8 +365,11 @@ mod tests {
         for (name, json) in SETS {
             let set = parse(json).unwrap();
             let stacks = format!(
-                "{} {} {}",
-                set.stack.text, set.stack.display, set.stack.mono
+                "{} {} {} {}",
+                set.stack.text,
+                set.stack.display,
+                set.stack.mono,
+                set.stack.label.as_deref().unwrap_or("")
             );
             for fam in &set.generated.families {
                 if let Some(fb) = &fam.fallback {

@@ -360,16 +360,13 @@ fn the_default_width_is_byte_identical_to_unset() {
 
 #[test]
 fn width_wins_over_a_style_that_sets_its_own_measure() {
-    // magazine (a draft, so offered here only) sets --measure 31 x fs; the chosen width must
-    // come after it in the cascade, and the default width keeps the style's own measure.
+    // A style that sets its own --measure (given to Book's sheet here): the chosen width must come
+    // after it in the cascade, and the default width keeps the style's own measure.
     let files: Vec<(String, String)> = theme_files()
         .into_iter()
         .map(|(path, text)| {
-            let text = if path == "theme.toml" {
-                text.replace(
-                    "css = \"styles/magazine.css\", draft = true",
-                    "css = \"styles/magazine.css\"",
-                )
+            let text = if path == "styles/book.css" {
+                format!("{text}\n:root {{ --measure: calc(31 * var(--fs)); }}\n")
             } else {
                 text
             };
@@ -379,20 +376,20 @@ fn width_wins_over_a_style_that_sets_its_own_measure() {
     let magazine = "--measure:calc(31 * var(--fs))";
     for (width, own) in [(900, Some(width_sheet(900))), (608, None)] {
         let mut chosen = BTreeMap::new();
-        chosen.insert("style".to_owned(), serde_json::json!("magazine"));
+        chosen.insert("style".to_owned(), serde_json::json!("book"));
         chosen.insert("width".to_owned(), serde_json::json!(width));
         let theme = load(&files, &chosen);
         let css = theme.css();
-        let style_at = css.rfind(magazine).expect("magazine.css is in");
+        let style_at = css.rfind(magazine).expect("the style sheet is in");
         if let Some(sheet) = own {
             let width_at = css.rfind(&sheet).expect("width sheet is in");
             assert!(
                 style_at < width_at,
-                "{width}: magazine's --measure comes after the width sheet"
+                "{width}: the style's --measure comes after the width sheet"
             );
         } else {
             let mut magazine_only = BTreeMap::new();
-            magazine_only.insert("style".to_owned(), serde_json::json!("magazine"));
+            magazine_only.insert("style".to_owned(), serde_json::json!("book"));
             assert_eq!(
                 css,
                 load(&files, &magazine_only).css(),
@@ -532,6 +529,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("style.css", style),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -562,6 +560,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("style.css", style),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
@@ -676,6 +675,7 @@ fn post_flags_reach_templates() {
         ("style.css", ""),
         ("styles/writer.css", ""),
         ("styles/book.css", ""),
+        ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),

@@ -665,7 +665,7 @@ describe("api v1 site", () => {
     // A value the active theme's declaration refuses is refused at write time, not stored
     // to be replaced by the default at render time. Undeclared keys are kept, as before.
     const before = w.query("SELECT * FROM extension_options ORDER BY owner_kind, owner_id, key");
-    for (const [key, value] of [["excerpt_words", 41], ["excerpt_words", 500], ["accent", "#336699"], ["style", "magazine"]]) {
+    for (const [key, value] of [["excerpt_words", 41], ["excerpt_words", 500], ["accent", "#336699"], ["style", "zine"]]) {
       assertError(await api(w, "PUT", `/api/v1/themes/spring/options/${key}`, { as: AS.ownerToken, body: { value } }), 400, "input.invalid", "value");
     }
     assert.deepEqual(w.query("SELECT * FROM extension_options ORDER BY owner_kind, owner_id, key"), before, "nothing stored");

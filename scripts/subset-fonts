@@ -139,7 +139,10 @@ def build_set(name):
             old.unlink()
     for s in data["source"]:
         if not s.get("measure_only"):
-            (out_dir / s["license_out"]).write_bytes(zips[s["name"]].read(s["license"]))
+            lic = s["license"]
+            # "repo:<path>": the release archive ships no license file, so the text is kept in the repo.
+            data_lic = Path(lic[5:]).read_bytes() if lic.startswith("repo:") else zips[s["name"]].read(lic)
+            (out_dir / s["license_out"]).write_bytes(data_lic)
 
     files, measured = [], {}
     for b in builds:

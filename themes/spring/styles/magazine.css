@@ -1,72 +1,148 @@
-/* DRAFT style, not offered to owners and not shipped until it reaches the writer standard
-   (all widths, light and dark, every control state, Lighthouse 100). Loaded after style.css. */
-/* Home */
-.intro { margin: 0 0 3em; max-width: 30em; font-size: 1.2em; line-height: 1.55; color: var(--c-text-2); }
-.feature { margin-bottom: 3.5em; }
-.feature a, .entry { display: block; text-decoration: none; color: inherit; }
-.feature img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); margin-bottom: 1.4em; background: var(--c-surface); }
-.feature-title { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.2rem); line-height: 1.15; letter-spacing: -.022em; transition: color var(--state); }
-.feature .excerpt { margin-top: .6em; font-size: 1.06em; }
-.feature a:hover .feature-title, .entry:hover .entry-title { color: var(--c-accent); }
-.excerpt { margin: .35em 0 0; color: var(--c-text-2); line-height: 1.6; }
-.year { margin-bottom: 2.5em; }
-.year-label { display: flex; align-items: center; gap: .9em; margin: 0 0 1.25em; font: var(--w-head) .9em/1 var(--ty-head-font); color: var(--c-text-2); font-feature-settings: "tnum"; }
-.year-label::after { content: ""; flex: 1; height: 1px; background: var(--c-rule); }
-.posts { list-style: none; padding: 0; margin: 0; display: grid; gap: 2em; }
-/* Phones: thumbnail beside the title only, excerpt full width. Wider: thumbnail beside it all. */
-.entry { display: grid; grid-template-columns: 1fr auto; gap: 0 1.25rem; align-items: start; }
-.entry > :not(.thumb) { grid-column: 1 / -1; }
-.entry > .entry-title { grid-column: 1; }
-.thumb { grid-column: 2; grid-row: 1; }
-.entry-title { font-size: 1.22em; line-height: 1.3; letter-spacing: -.015em; transition: color var(--state); }
-.entry .meta { margin-top: .5em; }
-.thumb { width: 4.5rem; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: var(--c-surface); margin-top: .2em; }
-.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur-2) var(--ease); }
-.entry:hover .thumb img { transform: scale(var(--zoom)); }
-@media (min-width: 40rem) {
-  .entry > :not(.thumb) { grid-column: 1; }
-  .thumb { width: 8.5rem; aspect-ratio: 4 / 3; grid-row: 1 / 4; }
-}
-/* Wide screens: the year hangs in the left margin and stays in view while its posts scroll. */
-@media (min-width: 64rem) {
-  .year { display: grid; grid-template-columns: 6rem 1fr; gap: 0 2rem; margin-left: -8rem; }
-  .year-label { position: sticky; top: 1.5rem; align-self: start; justify-content: flex-end; margin: .35em 0 0; }
-  .year-label::after { display: none; }
-}
+/* MAGAZINE: many posts, photos and sections. A front page: a heavy rule and a large nameplate, a
+   row of sections between double rules, a lead story over a card grid, a kicker over each headline,
+   a serif text under tight display headlines, pull quotes, figures that break the column.
+   Loaded after style.css; its type (Source Serif 4 text, Fraunces headlines, Inter labels) comes
+   from the Magazine font set through `[typography.styles.style.magazine]`.
 
-/* C "Editorial": big display type, wide whitespace, one bold accent moment (the pinned post). */
-:root { --measure: calc(31 * var(--fs)); }
-.site-name { font-size: 1.15em; letter-spacing: -.02em; }
-h1 { font-size: clamp(2.4rem, 1.4rem + 4vw, 4rem); line-height: 1.04; letter-spacing: -.035em; }
-.post-head { margin-bottom: 3.5em; }
-.post-head .meta { margin-bottom: 1.6em; }
-.standfirst { font-size: 1.3em; line-height: 1.45; color: var(--c-text); margin-top: 1em; }
-.prose h2 { font-size: 1.75em; letter-spacing: -.028em; line-height: 1.15; margin-top: 2.4em; }
-blockquote { border: 0; padding: 0; font: var(--w-head) 1.35em/1.35 var(--ty-head-font); letter-spacing: -.015em; }
-/* Code is set dark on every page: a deliberate object, not a grey box. */
-.code, pre { color-scheme: dark; background: var(--c-bg); color: var(--c-code); }
-.code pre { background: none; }
-.copy { background: var(--c-surface); border-color: var(--c-rule); }
-/* Home */
-.intro { font: var(--w-head) clamp(1.6rem, 1.1rem + 2vw, 2.4rem)/1.15 var(--ty-head-font); letter-spacing: -.025em; color: var(--c-text); max-width: none; margin-bottom: 1.6em; }
-.feature a { padding: clamp(1.25rem, 4vw, 2.25rem); border-radius: 12px; background: var(--c-accent); color: var(--c-on-accent); }
-.feature img { border-radius: 6px; margin-bottom: 1.5em; }
-.feature .meta, .feature .excerpt { color: color-mix(in srgb, var(--c-on-accent) 80%, transparent); }
-.feature a:hover .feature-title { color: inherit; }
-.feature-title { font-size: clamp(1.7rem, 1.2rem + 2vw, 2.5rem); }
-.year-label { font-size: 2.4em; letter-spacing: -.03em; color: var(--c-rule); }
-.year-label::after { display: none; }
-.posts { gap: 2.4em; }
-.entry-title { font-size: 1.45em; line-height: 1.2; letter-spacing: -.02em; }
-.thumb { width: 7rem; aspect-ratio: 3 / 2; border-radius: 6px; }
-@media (min-width: 40rem) { .thumb { width: 10rem; aspect-ratio: 3 / 2; } }
-@media (min-width: 64rem) { .year { grid-template-columns: 8rem 1fr; margin-left: -10rem; } .year-label { margin-top: -.15em; } }
+   One rhythm: u is the body line. Every vertical space is a multiple of u/2 (a list item u/4), and
+   every label is at least 13 px, so the voice comes from weight, tracking and colour, never from
+   capitals or a smaller size. */
+:root {
+  --u: var(--ty-line);
+  --ty-gap: var(--u);
+  --ty-lg: calc(var(--ty-size) * 1.7); /* section titles */
+  --ui: Inter, Inter-fallback, system-ui, sans-serif;
+  --lab: .8125rem; /* the smallest a reader must read */
+  --features: "kern", "liga";
+  /* Crisp paper, near-black ink and a hot accent; every pair measured: text 18:1 and 15.6:1, secondary 7.3:1 and 8.2:1, accent 5.2:1 and 6.7:1. */
+  --c-bg: light-dark(#fdfcfa, #111010); --c-text: light-dark(#14110f, #ede8e1); --c-text-2: light-dark(#58524c, #b0a89e);
+  --c-rule: light-dark(#d9d3ca, #3a3532); --c-surface: light-dark(#f1ede6, #1c1a19); --c-field: light-dark(#f4f0ea, #0b0a0a);
+  --c-accent: light-dark(#c8321f, #ff6a4d); --c-on-accent: light-dark(#ffffff, #140805); --c-border: light-dark(#8a837b, #7b746c);
+  --c-code: light-dark(#2b2622, #e6dfd6);
+}
+.kicker, .meta, .sections, .issue, .site-foot, .toc, .pager, .tools, .btn, .tags, figcaption, .comments .count, .lang-chips, .lang-badge { font-family: var(--ui); }
+.meta, .tags, .lang-chips a, .lang-badge, .foot-credit, .foot-links, .pager a { font-size: var(--lab); }
+
+/* The nameplate: a heavy rule on the content edges, the tools, the name, the standing line, then
+   the sections between double rules. */
+.site-head { flex-wrap: wrap; justify-content: center; gap: 0; padding-block: 0; }
+.site-head::before { content: ""; flex: 1 0 100%; order: -1; height: 8px; background: var(--c-text); }
+.site-head::after { display: none; }
+.site-head .tools { order: 0; flex: 1 0 100%; justify-content: flex-end; }
+.site-name { letter-spacing: -.045em; }
+.site-head .site-name { order: 1; flex: 1 0 100%; display: block; text-align: center; overflow: visible; white-space: normal; text-overflow: clip; line-height: 1;
+  font: 700 clamp(2.4rem, 1.3rem + 5.6vw, 5.2rem)/1 var(--ty-head-font); padding-block: calc(var(--u) * .5) 0; }
+.issue { order: 2; flex: 1 0 100%; margin: calc(var(--u) * .5) 0 var(--u); text-align: center; font: 600 1rem/1.4 var(--ui); letter-spacing: .02em; color: var(--c-text-2); }
+.sections { order: 3; flex: 1 0 100%; display: flex; gap: 0 calc(var(--u) * 1.5); justify-content: safe center; overflow-x: auto; scrollbar-width: none; border-block: 4px double var(--c-text); }
+.sections a { flex: none; display: flex; align-items: center; min-height: var(--tap); font: 700 var(--lab)/1 var(--ui); letter-spacing: .06em; text-decoration: none; color: var(--c-text); }
+.sections a:hover { color: var(--c-accent); }
+.sections a[aria-current] { color: var(--c-accent); box-shadow: inset 0 -3px var(--c-accent); }
+@media (min-width: 48rem) { .menu-panel .site-nav, .menu-panel .menu-browse { display: none; } }
+.site-foot::before { height: 4px; background: var(--c-text); }
+.foot-credit, .foot-links { font: 600 var(--lab)/1.4 var(--ui); letter-spacing: .03em; }
+
+/* Kickers and small print. */
+.kicker { display: block; font: 700 var(--lab)/1.3 var(--ui); letter-spacing: .06em; color: var(--c-accent); }
+.kicker a { color: inherit; text-decoration: none; }
+.meta { font: 600 var(--lab)/1.4 var(--ui); letter-spacing: .03em; }
+
+/* Home. The standing line is in the nameplate; the intro is not repeated. */
+.intro { display: none; }
+.posts.pinned { margin-bottom: calc(var(--u) * 2); }
+.year-label { font: 700 1.5em/1 var(--ty-head-font); letter-spacing: -.02em; color: var(--c-text); font-feature-settings: "lnum"; margin-bottom: var(--u); }
+.year-label::after { background: var(--c-text); height: 3px; }
+.year:not(:last-of-type) { margin-bottom: calc(var(--u) * 2); }
+
+/* Cards: a bold rule over each, the picture, the kicker, a tight title. Cards in a row are as
+   tall as the row, so the dates line up; a card with no picture is as tall as its words. */
+.posts.cards { --row: calc(var(--u) * 2); }
+.posts.cards > li { border-top: 3px solid var(--c-text); padding-top: calc(var(--u) * .5); }
+.posts.cards .entry { gap: calc(var(--u) * .5); }
+.posts.cards .entry > .thumb { margin: 0; border-radius: 0; }
+.posts.cards .entry > .entry-title { font: 700 clamp(1.25rem, 1.05rem + .6vw, 1.5rem)/1.15 var(--ty-head-font); letter-spacing: -.022em; text-wrap: balance; }
+.posts.cards .entry > .excerpt { font-size: var(--ty-sm, .9375rem); line-height: 1.5; }
+.posts.cards .entry > .meta { padding-top: 0; }
+.posts.cards .entry:hover > .entry-title, .entry:hover .entry-title { color: var(--c-accent); }
+/* No Latin tracking in CJK. */
+.posts.cards .entry > .entry-title:is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
+.posts.cards > li:first-child .entry > .entry-title:is(:lang(ja), :lang(zh)) { letter-spacing: 0; }
+/* A card without a picture is a text card: a tinted panel, a bigger headline, a longer deck. */
+.posts.cards .entry > .thumb.is-empty { display: none; }
+.posts.cards > li:has(.thumb.is-empty) { align-self: start; }
+.posts.cards > li:has(.thumb.is-empty) .entry { background: var(--c-surface); padding: var(--u) var(--u) calc(var(--u) * .5); border-bottom: 3px solid var(--c-accent); }
+.posts.cards > li:has(.thumb.is-empty) .entry > .entry-title { font-size: clamp(1.5rem, 1.2rem + .9vw, 1.9rem); line-height: 1.1; }
+.posts.cards > li:has(.thumb.is-empty) .entry > .excerpt { -webkit-line-clamp: 6; line-clamp: 6; font-size: 1.0625rem; font-style: italic; }
+.posts.cards > li:has(.thumb.is-empty) .entry > .meta { margin-top: calc(var(--u) * .5); }
+/* The lead story: the pinned post when there is one, else the newest. */
+.posts.cards > li:first-child { grid-column: 1 / -1; border-top-width: 8px; }
+.posts.cards > li:first-child .entry > .entry-title { font-size: clamp(1.9rem, 1.3rem + 2.4vw, 3.1rem); line-height: 1.05; letter-spacing: -.03em; -webkit-line-clamp: 5; line-clamp: 5; }
+.posts.cards > li:first-child .entry > .excerpt { font-size: 1.125rem; -webkit-line-clamp: 5; line-clamp: 5; }
+@container (min-width: 40rem) {
+  /* The words sit together in the middle of the picture's height; the date follows the deck. */
+  .posts.cards > li:first-child .entry { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-rows: 1fr repeat(4, auto) 1fr; gap: 0 calc(var(--u) * 1.5); }
+  .posts.cards > li:first-child .entry > .thumb { grid-column: 1; grid-row: 1 / -1; aspect-ratio: 4 / 3; }
+  .posts.cards > li:first-child .entry > .kicker { grid-column: 2; grid-row: 2; margin-bottom: calc(var(--u) * .5); }
+  .posts.cards > li:first-child .entry > .entry-title { grid-column: 2; grid-row: 3; }
+  .posts.cards > li:first-child .entry > .excerpt { grid-column: 2; grid-row: 4; margin-top: calc(var(--u) * .5); }
+  .posts.cards > li:first-child .entry > .meta { grid-column: 2; grid-row: 5; margin-top: var(--u); }
+}
+/* The plain list: denser, a kicker over each title. */
+.posts:not(.cards) { display: grid; gap: calc(var(--u) * 1.5); }
+.entry { color: inherit; text-decoration: none; }
+.entry-title { letter-spacing: -.02em; }
+.posts:not(.cards) .entry > .excerpt { margin-block: calc(var(--u) * .25) calc(var(--u) * .5); }
+
+/* A post: kicker, a large tight headline, the deck, a credit line, then the cover. */
+.post-head { display: flex; flex-direction: column; margin-bottom: calc(var(--u) * 2); padding-top: var(--u); }
+.post-head > .kicker { order: 0; margin-bottom: calc(var(--u) * .5); }
+.post-head > .meta.series { order: 0; margin-bottom: calc(var(--u) * .5); }
+h1 { font-size: clamp(2.6rem, 1.4rem + 4.6vw, 4.8rem); line-height: 1; letter-spacing: -.04em; text-wrap: balance; }
+.post-head > h1 { order: 1; }
+.standfirst { font: italic 400 1.3em/1.4 var(--ty-font); color: var(--c-text); margin-top: var(--u); }
+.post-head > .standfirst { order: 2; }
+/* The credit line: the author first and in ink, the date and reading time after it, a rule above. */
+.post-head > .meta:not(.series) { order: 3; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0; margin: var(--u) 0 0; padding-top: calc(var(--u) * .5); border-top: 1px solid var(--c-text); letter-spacing: .04em; }
+.post-head > .meta:not(.series) > * { margin: 0; }
+.post-head > .meta:not(.series) > .byline { order: -1; color: var(--c-text); font-weight: 800; margin-inline-end: 1em; padding-inline-end: 1em; border-inline-end: 1px solid var(--c-border); }
+.post-head > .meta:not(.series) > * + *::before { display: none; }
+.post-head > .meta:not(.series) > time { margin-inline-end: 1em; }
+.post-head > .meta:not(.series) > .lang-chips { margin-inline: 1em 0; }
+.post-head > .cover { order: 4; }
+.cover { margin: var(--u) 0 0 !important; }
+@media (min-width: 40rem) { .cover { margin-inline: calc((100% - var(--lay-x)) / 2) !important; } }
+.cover img { border-radius: 0; }
+.prose figure img, video { border-radius: 0; }
+figcaption { margin-top: calc(var(--u) * .5); padding-top: calc(var(--u) * .25); border-top: 1px solid var(--c-text); font: 500 var(--lab)/1.45 var(--ui); color: var(--c-text-2); }
+/* Contents: a boxed list under a heavy rule, numbered. */
+.toc { border-top: 4px solid var(--c-text); background: var(--c-surface); padding: calc(var(--u) * .5) var(--u); margin-bottom: calc(var(--u) * 2); font: .9375rem/1.45 var(--ui); color: var(--c-text); }
+.toc h2 { font: 700 var(--lab)/1.3 var(--ui); letter-spacing: .06em; margin: 0 0 calc(var(--u) * .25); color: var(--c-accent); }
+.toc > ol { border: 0; counter-reset: toc; }
+.toc > ol > li { counter-increment: toc; }
+.toc a { min-height: 0; padding: .3em 0 .3em 2em; border-radius: 0; position: relative; }
+.toc a::before { content: counter(toc, decimal-leading-zero); position: absolute; left: 0; top: .3em; bottom: auto; width: auto; background: none; font: 700 var(--lab)/1.6 var(--ui); color: var(--c-accent); font-variant-numeric: tabular-nums; }
+[dir="rtl"] .toc a { padding: .3em 2em .3em 0; }
+[dir="rtl"] .toc a::before { left: auto; right: 0; }
+.toc ol ol { display: none; }
+
+/* The text: section titles under a bold rule, three lines above and one below. */
+.prose p { margin: 0 0 var(--u); }
+.prose h2 { font-family: var(--ty-head-font); margin: calc(var(--u) * 3) 0 calc(var(--u) * .5); padding-top: calc(var(--u) * .5); border-top: 3px solid var(--c-text); text-wrap: balance; }
+.prose h3 { font-family: var(--ty-head-font); margin: calc(var(--u) * 2) 0 calc(var(--u) * .5); }
+.prose h2 + h3 { margin-top: var(--u); }
+.prose li { margin-block: 0; }
+.prose li + li, .prose li > :is(ul, ol) { margin-top: calc(var(--u) * .25); }
+/* A pull quote: big, tight, under an accent rule. */
+blockquote { margin: calc(var(--u) * 2) 0; padding: calc(var(--u) * .5) 0 0; border: 0; border-top: 4px solid var(--c-accent); font: 700 clamp(1.5rem, 1.2rem + 1.2vw, 2.05rem)/1.18 var(--ty-head-font); letter-spacing: -.02em; color: var(--c-text); }
+blockquote p { margin: 0; }
+blockquote cite, blockquote footer { display: block; margin-top: calc(var(--u) * .5); font: 700 var(--lab)/1.3 var(--ui); font-style: normal; letter-spacing: .06em; color: var(--c-text-2); }
+hr { margin: calc(var(--u) * 2) 0; border: 0; height: 3px; background: var(--c-text); }
+.code { background: var(--c-surface); border: 0; border-top: 3px solid var(--c-text); border-radius: 0; color: var(--c-code); }
+.footnotes { margin-top: calc(var(--u) * 3); padding-top: var(--u); }
+.footnotes li { margin-block: calc(var(--u) * .5); }
 
 /* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker
-   stroke whose edges wander (two edge layers repeating at different lengths, so the wobble never
-   lines up), a lighter second pass near the top, and ends that thin out; an underline like a
-   pen line, slightly tilted and thinning at one end. Each fragment of a wrapped highlight gets its own stroke.
-   An unknown color stays yellow. */
+   stroke whose edges wander, a lighter second pass near the top, and ends that thin out. An
+   unknown color stays yellow. */
 mark {
   --mark: var(--c-mark-yellow);
   --pass: color-mix(in srgb, var(--mark) 55%, transparent);
@@ -84,13 +160,4 @@ mark {
 }
 mark[data-color="green"] { --mark: var(--c-mark-green); }
 mark[data-color="pink"] { --mark: var(--c-mark-pink); }
-/* On a marker, links and note numbers keep the text color, so any accent stays readable. */
 mark a, mark a:hover, mark .fnref a { color: inherit; }
-u {
-  text-decoration: none;
-  padding-bottom: .14em;
-  background: linear-gradient(179.5deg, transparent calc(100% - .19em), color-mix(in srgb, currentColor 80%, transparent) calc(100% - .16em) calc(100% - .07em), transparent calc(100% - .03em));
-  border-radius: 0 0 .6em .15em / 0 0 .2em .1em;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}

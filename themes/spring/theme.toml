@@ -36,6 +36,13 @@ size = [18, 20]
 leading = 1.65
 measure = 30
 
+# Magazine: a serif text, Fraunces headlines, Inter labels.
+[typography.styles.style.magazine]
+font_set = "magazine"
+size = [18, 20]
+leading = 1.6
+measure = 34
+
 [js]
 # Theme toggle, sidenotes, copy-code button. Deferred; every page works fully without it.
 files = ["assets/spring.js"]
@@ -64,7 +71,7 @@ default = "writer"
 choices = [
   { value = "writer", label = "options.style_writer", css = "styles/writer.css" },
   { value = "book", label = "options.style_book", css = "styles/book.css" },
-  { value = "magazine", label = "options.style_magazine", css = "styles/magazine.css", draft = true },
+  { value = "magazine", label = "options.style_magazine", css = "styles/magazine.css" },
 ]
 
 [options.width]

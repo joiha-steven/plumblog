@@ -1158,6 +1158,7 @@ fn a_style_s_font_files_must_exist() {
     let (_t, dir) = fresh_theme("t");
     edit(&dir, "theme.toml", |s| {
         let s = s.replacen("font_set = \"writer\"", "font_set = \"system\"", 1);
+        let s = s.replace("[typography.styles.style.magazine]", "[unused_magazine]");
         format!("{s}\n[typography.styles.style.magazine]\nfont_set = \"writer\"\n")
     });
     assert!(

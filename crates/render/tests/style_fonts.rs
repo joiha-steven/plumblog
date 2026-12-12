@@ -67,11 +67,25 @@ fn page(lang: &str) -> PageInfo {
 }
 
 /// Spring with `extra` appended to its `[typography]` table (a `[typography.styles...]` table).
+/// Spring's theme.toml with its own style tables set aside (renamed, so they name nothing), for
+/// the tests that bring their own.
+fn bare_toml() -> String {
+    let t = theme_files()
+        .into_iter()
+        .find(|(p, _)| p == "theme.toml")
+        .unwrap()
+        .1;
+    t.replace("[typography.styles.style.book]", "[unused_book]")
+        .replace("[typography.styles.style.magazine]", "[unused_magazine]")
+}
+
 fn spring_with(extra: &str) -> Vec<(String, String)> {
     theme_files()
         .into_iter()
         .map(|(p, t)| {
             if p == "theme.toml" {
+                // The tests bring their own Magazine table: the shipped one steps aside.
+                let t = without_table(&t, "[typography.styles.style.magazine]");
                 (p, format!("{t}\n{extra}\n"))
             } else {
                 (p, t)
@@ -109,11 +123,7 @@ const SYSTEM_WRITER: &str = "[typography.styles.style.writer]\nfont_set = \"syst
 
 #[test]
 fn the_converter_writes_a_whole_block_for_each_style() {
-    let src = theme_files()
-        .into_iter()
-        .find(|(p, _)| p == "theme.toml")
-        .unwrap()
-        .1;
+    let src = bare_toml();
     let src = format!("{src}\n{SYSTEM_WRITER}");
     let json = plumblog_i18n::toml_to_json(&src).unwrap();
     let out: serde_json::Value =
@@ -137,15 +147,11 @@ fn the_converter_writes_a_whole_block_for_each_style() {
         "the theme's own set is kept"
     );
     // No styles table: no by_style entry at all, so a theme that names none is unchanged.
-    let plain = theme_files()
-        .into_iter()
-        .find(|(p, _)| p == "theme.toml")
-        .unwrap()
-        .1;
+    let plain = bare_toml();
     // Spring itself now declares Book's: take it out to see a theme that names none.
     let plain = plain.replace(
-        "[typography.styles.style.book]\nfont_set = \"book\"",
-        "[unused]\nfont_set = \"book\"",
+        "[unused_book]\nfont_set = \"book\"",
+        "[unused_book]\nfont_set = \"book\"",
     );
     let json = plumblog_i18n::toml_to_json(&plain).unwrap();
     let out: serde_json::Value =
@@ -182,12 +188,7 @@ fn a_style_that_is_not_picked_changes_nothing() {
 #[test]
 fn a_style_table_the_engine_refuses_is_an_error() {
     let src = |extra: &str| {
-        let t = theme_files()
-            .into_iter()
-            .find(|(p, _)| p == "theme.toml")
-            .unwrap()
-            .1;
-        let t = t.replace("[typography.styles.style.book]", "[unused]");
+        let t = bare_toml();
         format!("{t}\n{extra}\n")
     };
     let unknown = src("[typography.styles.style.magazine]\nfont_set = \"nope\"\n");
@@ -220,11 +221,7 @@ fn each_style_preloads_only_its_own_fonts() {
 
 #[test]
 fn a_style_table_for_a_choice_the_theme_does_not_offer_is_refused() {
-    let t = theme_files()
-        .into_iter()
-        .find(|(p, _)| p == "theme.toml")
-        .unwrap()
-        .1;
+    let t = bare_toml();
     let typo = format!("{t}\n[typography.styles.style.nope]\nfont_set = \"system\"\n");
     let json = plumblog_i18n::toml_to_json(&typo).unwrap();
     let err = plumblog_render::convert::with_typography(&typo, &json).unwrap_err();
@@ -343,6 +340,15 @@ fn writer_is_byte_identical_on_every_page_kind_whatever_other_styles_carry() {
     assert_eq!(plain, pages(&theme_files(), None));
 }
 
+/// `text` without the table that starts at `header`, up to the blank line after it.
+fn without_table(text: &str, header: &str) -> String {
+    let start = text.find(header).unwrap();
+    let end = text[start..]
+        .find("\n\n")
+        .map_or(text.len(), |e| start + e + 2);
+    format!("{}{}", &text[..start], &text[end..])
+}
+
 /// Spring as shipped, minus Book's own type table.
 fn spring_without_book_table() -> Vec<(String, String)> {
     theme_files()
@@ -351,9 +357,7 @@ fn spring_without_book_table() -> Vec<(String, String)> {
             if p != "theme.toml" {
                 return (p, t);
             }
-            let start = t.find("[typography.styles.style.book]").unwrap();
-            let end = t[start..].find("\n\n").map_or(t.len(), |e| start + e + 2);
-            (p, format!("{}{}", &t[..start], &t[end..]))
+            (p, without_table(&t, "[typography.styles.style.book]"))
         })
         .collect()
 }
@@ -448,11 +452,7 @@ fn a_saved_style_that_no_longer_exists_falls_back_to_the_themes_fonts() {
 
 #[test]
 fn style_tables_without_an_engine_or_under_two_options_are_refused_in_words() {
-    let t = theme_files()
-        .into_iter()
-        .find(|(p, _)| p == "theme.toml")
-        .unwrap()
-        .1;
+    let t = bare_toml();
     let level0 = t.replace(
         "engine = 1\nfont_set = \"writer\"",
         "level0 = 1\nfont = \"Georgia, serif\"\nsize = [18, 20]\nleading = 1.6\nmeasure = 30",

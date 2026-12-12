@@ -138,6 +138,20 @@
     </details>
     {%- endif %}
   </div>
+  {#- Magazine's nameplate: a standing line under the name and the section row under a double rule.
+      The same links as the menu (shown there on a phone), spread out where there is room. #}
+  {%- if theme.options.style == "magazine" %}
+  {%- set ix = site.indexes %}
+  {%- if theme.options.show_description and site.description %}<p class="issue">{{ site.description }}</p>{% endif %}
+  {%- if site.nav or ix.tags_url or ix.series_url or ix.archive_url %}
+  <nav class="sections" aria-label="{{ t("nav.site") }}">
+    {%- for item in site.nav %}<a href="{{ item.url }}"{% if item.current %} aria-current="page"{% endif %}>{{ item.label }}</a>{% endfor %}
+    {%- if ix.tags_url %}<a href="{{ ix.tags_url }}">{{ t("browse.tags") }}</a>{% endif %}
+    {%- if ix.series_url %}<a href="{{ ix.series_url }}">{{ t("browse.series") }}</a>{% endif %}
+    {%- if ix.archive_url %}<a href="{{ ix.archive_url }}">{{ t("browse.archive") }}</a>{% endif %}
+  </nav>
+  {%- endif %}
+  {%- endif %}
   {%- if site.search_url %}
   <div class="search-panel" id="search_panel" hidden data-error="{{ t("search.error") }}" data-all="{{ t("search.see_all") }}">
     <form class="search-bar" role="search" action="{{ site.search_url }}" method="get">

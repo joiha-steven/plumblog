@@ -271,6 +271,8 @@ fn push_refuses_a_style_font_file_that_is_missing_in_the_owners_language() {
     let theme = paper(&dir);
     edit(&theme, "theme.toml", |s| {
         let s = s.replacen("font_set = \"writer\"", "font_set = \"system\"", 1);
+        // Magazine's own table steps aside for the one this test writes.
+        let s = s.replace("[typography.styles.style.magazine]", "[unused_magazine]");
         format!("{s}\n[typography.styles.style.magazine]\nfont_set = \"writer\"\n")
     });
     let skip = fake.requests().len();
