@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Prints Cargo's real target dir: $CARGO_TARGET_DIR if set, else what Cargo resolves (worktrees share
+# the main checkout's one through .claude/worktrees/.cargo/config.toml, so never assume ./target).
+# Cargo outputs and pinned tools live there; per-worktree scratch (admin build, worker-test, logs) stays in ./target.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+  case "$CARGO_TARGET_DIR" in /*) echo "$CARGO_TARGET_DIR" ;; *) echo "$PWD/$CARGO_TARGET_DIR" ;; esac
+  exit 0
+fi
+cargo metadata --no-deps --format-version 1 --offline 2>/dev/null \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])' \
+  || { echo "target-dir: FAIL: cargo metadata failed" >&2; exit 1; }

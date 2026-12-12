@@ -15,7 +15,7 @@ From the repo (or worktree) root:
 
 ```sh
 scripts/build-bundle "$SCRATCH/bundle"         # worker + assets + migrations, as a release ships
-cargo build --release -p plumblog-cli          # target/release/blog
+cargo build --release -p plumblog-cli          # $(scripts/target-dir)/release/blog
 ```
 
 A source-built `blog` refuses to deploy without `--bundle <dir>` (`release.dev_build`).
@@ -29,7 +29,7 @@ code, so send its output to a file and never paste it.
 
 ```sh
 mkdir "$SCRATCH/site" && cd "$SCRATCH/site"
-B=<repo>/target/release/blog
+B=$(<repo>/scripts/target-dir)/release/blog
 $B setup --name plumblog-drill-<topic> --lang en > setup.log 2>&1
 $B deploy --bundle "$SCRATCH/bundle" > deploy.log 2>&1; grep -E "Smoke|Deployed" deploy.log
 ```

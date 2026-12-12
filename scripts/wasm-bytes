@@ -12,9 +12,10 @@ cd "$(dirname "$0")/.."
 command -v twiggy >/dev/null || { echo "wasm-bytes: FAIL: twiggy not found (cargo install twiggy)" >&2; exit 1; }
 wasm=${1:-}
 if [ -z "$wasm" ]; then
-  CARGO_TARGET_DIR=target/wasm-measure CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=0 \
+  measure=$(scripts/target-dir)/wasm-measure
+  CARGO_TARGET_DIR=$measure CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=0 \
     cargo build -q --release --target wasm32-unknown-unknown -p plumblog-worker >&2
-  wasm=target/wasm-measure/wasm32-unknown-unknown/release/plumblog_worker.wasm
+  wasm=$measure/wasm32-unknown-unknown/release/plumblog_worker.wasm
 fi
 csv=$(mktemp)
 trap 'rm -f "$csv"' EXIT

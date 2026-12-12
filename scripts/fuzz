@@ -29,7 +29,7 @@ done
 
 rustup toolchain install "$FUZZ_NIGHTLY" --profile minimal > /dev/null || fail "installing $FUZZ_NIGHTLY failed"
 
-cf_dir=target/tools/cargo-fuzz-$CARGO_FUZZ_VERSION
+cf_dir=$(scripts/target-dir)/tools/cargo-fuzz-$CARGO_FUZZ_VERSION
 mkdir -p "$cf_dir/bin"
 if [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ]; then
   # The tarball is kept and its sha256 checked on every run, then unpacked again: a cached binary
@@ -57,8 +57,8 @@ elif [ ! -x "$cf_dir/bin/cargo-fuzz" ]; then
   # pinned version with its own lockfile.
   cargo install -q "cargo-fuzz@$CARGO_FUZZ_VERSION" --locked --root "$cf_dir" || fail "cargo install cargo-fuzz failed"
 fi
-export PATH="$PWD/$cf_dir/bin:$PATH"
-export CARGO_TARGET_DIR=$PWD/target/fuzz-build
+export PATH="$cf_dir/bin:$PATH"
+export CARGO_TARGET_DIR=$(scripts/target-dir)/fuzz-build
 
 # The prebuilt cargo-fuzz is a musl binary and defaults to a musl target, which the nightly does not
 # have installed (every nightly run failed in under a second); build for the toolchain's own host.

@@ -63,8 +63,8 @@ wb=$(scripts/worker-build) || fail "worker-build unavailable"
 # --no-opt: wasm-opt is for deploy size; tests want the fastest correct build.
 # Arguments after `--` go to cargo build. contract-tests adds the /__contract route, which
 # empties the database to run the store contract suite on D1. Its own target dir keeps that
-# wasm away from target/wasm32-unknown-unknown/release, the deploy and size-budget build.
-contract_target="$PWD/target/contract-tests"
+# wasm away from <target dir>/wasm32-unknown-unknown/release, the deploy and size-budget build.
+contract_target="$(scripts/target-dir)/contract-tests"
 (cd crates/worker && "$wb" --release --no-opt --out-dir "../../$out" \
   -- --features contract-tests --target-dir "$contract_target") \
   || fail "worker-build failed"
