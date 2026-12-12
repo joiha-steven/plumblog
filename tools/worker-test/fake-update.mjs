@@ -166,8 +166,16 @@ export async function startFake() {
       res.end(JSON.stringify(v));
     };
     const p = url.pathname;
+    // The release page github.com redirects to the newest tag (the API's fallback).
+    if (p === `/${REPO}/releases/latest`) {
+      if (state.release === "down" || state.pageDown) return json(503, { message: "unavailable" });
+      if (!state.release) return json(404, { message: "Not Found" });
+      res.writeHead(302, { location: `http://${req.headers.host}/${REPO}/releases/tag/${state.release.tag}` });
+      return res.end();
+    }
     if (p === `/repos/${REPO}/releases/latest`) {
       if (state.release === "down") return json(503, { message: "unavailable" });
+      if (state.apiLimited) return json(403, { message: "API rate limit exceeded" });
       if (!state.release) return json(404, { message: "Not Found" });
       const r = state.release;
       return json(200, { tag_name: r.tag, published_at: r.published_at, body: r.body, html_url: "https://evil.example/x" });

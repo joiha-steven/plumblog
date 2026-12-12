@@ -119,7 +119,8 @@ export function latestView(l: Latest): HTMLElement {
     "div",
     { class: "upd-latest" },
     h("h3", { class: "grp" }, t("admin.update.available", { version: l.version })),
-    h("p", { class: "hint" }, t("admin.update.released", { date: dateOf(l.published_at) })),
+    // No date when GitHub's API gave no answer and only the tag is known (published_at 0).
+    l.published_at > 0 ? h("p", { class: "hint" }, t("admin.update.released", { date: dateOf(l.published_at) })) : null,
     l.notes_html.trim() !== "" ? h("div", { class: "field" }, h("strong", { class: "label" }, t("admin.update.notes_title")), notes) : null,
   );
 }
