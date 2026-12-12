@@ -25,11 +25,11 @@ export interface UploadCtx {
   changed: () => void;
 }
 
-export function mountUploader(c: UploadCtx): { hint: HTMLElement; startBackfill: () => void } {
+export function mountUploader(c: UploadCtx): { hint: HTMLElement; startBackfill: () => void; add: (files: File[]) => void } {
   const { top, box } = c;
   const tray = mountTray(box, { label: t("admin.media.tray_label"), focusFallback: () => top.querySelector<HTMLElement>(".up-add .btn"), summary: (s) => (s.failed ? t("admin.media.tray_sum_failed", { done: String(s.done), total: String(s.total), failed: String(s.failed) }) : t("admin.media.tray_sum", { done: String(s.done), total: String(s.total) })) });
   const up = mountUpload({ api: c.api, box, main: c.main, tray, added: c.added, existing: c.existing, show: c.show });
   top.append(up.button);
   const startBackfill = mountBackfill({ api: c.api, me: c.me, box, tray, place: c.place, changed: c.changed });
-  return { hint: up.hint, startBackfill };
+  return { hint: up.hint, startBackfill, add: up.add };
 }

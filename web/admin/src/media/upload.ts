@@ -35,6 +35,8 @@ export interface Uploader {
   button: HTMLElement;
   /** "Drop pictures here". */
   hint: HTMLElement;
+  /** Sends files as a drop would: those dropped before this module had loaded. */
+  add(files: File[]): void;
 }
 
 const pct = (n: number): string => String(Math.round(n * 100));
@@ -258,5 +260,5 @@ export function mountUpload(host: UploadHost): Uploader {
   };
   document.addEventListener("paste", onPaste);
 
-  return { button, hint };
+  return { button, hint, add };
 }

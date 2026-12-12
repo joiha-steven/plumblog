@@ -504,7 +504,7 @@ test("trashing a published post says it is offline now; Undo restores it and reo
   assert.equal(toastText(), tx("admin.editor.pub.restored"));
 });
 
-test("trashing a draft says only that it moved; a failed Undo says so and stays on the list", async () => {
+test("trashing a draft says only that it moved; a failed Undo says the connection is down and stays on the list", async () => {
   let n = 0;
   const api = fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : { ok: false, error: { code: "network", status: 0 } }) });
   const e = setup(api, post(7));
@@ -514,8 +514,68 @@ test("trashing a draft says only that it moved; a failed Undo says so and stays 
   await until(() => toastLine() === tx("admin.editor.pub.trashed"));
   undoBtn().click();
   await until(() => api.calls.length === 2);
-  await until(() => toastText() === tx("admin.editor.pub.failed"));
+  await until(() => toastText() === tx("admin.state.network_title"));
   assert.equal(location.pathname, "/admin/");
+});
+
+const trashIt = async (api, p = post(7)) => {
+  const e = setup(api, p);
+  m.openPanel(e.host);
+  document.querySelector('[data-act="trash"]').click();
+  clickIn(".confirm .btn.danger");
+  await until(() => toastLine() === tx(p.status === "published" ? "admin.editor.pub.trashed_offline" : "admin.editor.pub.trashed"));
+  return e;
+};
+const failing = (error) => {
+  let n = 0;
+  return fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : { ok: false, error }) });
+};
+
+test("Undo failing while offline says the connection is down, and focus lands on the page title", async () => {
+  const api = failing({ code: "network", status: 0 });
+  await trashIt(api);
+  const h1 = document.createElement("h1");
+  h1.tabIndex = -1;
+  document.body.append(h1);
+  undoBtn().click();
+  await until(() => toastText() === tx("admin.state.network_title"));
+  assert.equal(document.activeElement, h1);
+});
+
+test("Undo failing for another reason says the post is in the trash", async () => {
+  const api = failing({ code: "internal", status: 500 });
+  await trashIt(api);
+  undoBtn().click();
+  await until(() => toastText() === tx("admin.editor.pub.undo_failed"));
+  assert.match(toastText(), /trash/);
+});
+
+test("while Undo restores, a Restoring status shows; after it, focus is not on the body", async () => {
+  let release;
+  let n = 0;
+  const api = fakeApi({ call: () => (++n === 1 ? { ok: true, value: post(7, { status: "trashed" }) } : new Promise((r) => (release = () => r({ ok: true, value: post(7) })))) });
+  await trashIt(api);
+  const h1 = document.createElement("h1");
+  h1.tabIndex = -1;
+  document.body.append(h1);
+  undoBtn().focus();
+  undoBtn().click();
+  await until(() => toastText() === tx("admin.editor.pub.restoring"));
+  assert.equal(document.querySelector(".toast").getAttribute("role"), "status");
+  release();
+  await until(() => toastText() === tx("admin.editor.pub.restored"));
+  assert.equal(document.activeElement, h1);
+});
+
+test("an Undo confirmed by keyboard takes focus; confirmed by pointer it does not", async () => {
+  await trashIt(fakeApi());
+  assert.equal(document.activeElement, undoBtn(), "click with detail 0 is a key press");
+  const e = setup(fakeApi(), post(7));
+  m.openPanel(e.host);
+  document.querySelector('[data-act="trash"]').click();
+  document.querySelector(".confirm .btn.danger").dispatchEvent(new win.MouseEvent("click", { bubbles: true, detail: 1 }));
+  await until(() => toastLine() === tx("admin.editor.pub.trashed"));
+  assert.notEqual(document.activeElement, undoBtn());
 });
 
 test("a stale version opens the choice and sends nothing more", async () => {

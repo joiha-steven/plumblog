@@ -404,15 +404,20 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   let usageFailed = false;
   // When the limit starts over: the reader's time, then UTC, as the media screen says it.
   const reset = (un: Units, at: number): { time: string } => ({ time: un.resetPhrase(at, lang()) });
+  /** A failed read (or number formats that did not load): `text`, then Try again beside it, in the kept room. */
+  const usageRetry = (text: string): void => {
+    usageFailed = true;
+    usageLine.classList.add("act");
+    usageLine.replaceChildren(
+      h("span", {}, text),
+      h("button", { class: "linkbtn", type: "button", onclick: () => ((usageLine.textContent = t("admin.settings.upload_usage_loading")), usageLine.classList.remove("act"), showUsage(loadUsage(api))) }, t("admin.state.retry")),
+    );
+  };
   const paintUsage = (u: UploadUsage | null, un: Units): void => {
     usageFailed = !u;
     usageLine.classList.toggle("act", !u);
-    // A failed read gets Try again beside its text (online, a 500 would otherwise stay until a reload); it fits the kept room.
-    if (!u)
-      usageLine.replaceChildren(
-        h("span", {}, t("admin.settings.upload_usage_unavailable", reset(un, (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000))),
-        h("button", { class: "linkbtn", type: "button", onclick: () => ((usageLine.textContent = t("admin.settings.upload_usage_loading")), usageLine.classList.remove("act"), showUsage(loadUsage(api))) }, t("admin.state.retry")),
-      );
+    // A failed read gets Try again beside its text (online, a 500 would otherwise stay until a reload).
+    if (!u) usageRetry(t("admin.settings.upload_usage_unavailable", reset(un, (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000)));
     else if (u.limit_bytes === 0) usageLine.textContent = t("admin.settings.upload_usage_off");
     // A small use still shows: 0.04 and not 0.
     else usageLine.textContent = t("admin.settings.upload_usage", { used: gib(u.used_bytes), limit: gibUnit(un, u.limit_bytes), ...reset(un, u.resets_at) });
@@ -422,8 +427,11 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     const n = ++usageSeq;
     void Promise.all([read, import("./units")]).then(
       ([u, un]) => n === usageSeq && paintUsage(u, un),
-      // The usage line keeps saying "loading"; the rest of the form works without it.
-      (e: unknown) => console.error("admin settings: the number formats failed to load", e),
+      // The rest of the form works without it; the line says so and offers Try again (the import is retried then).
+      (e: unknown) => {
+        console.error("admin settings: the number formats failed to load", e);
+        if (n === usageSeq) usageRetry(t("admin.state.network_title"));
+      },
     );
   };
   const capField = field("upload_daily_bytes", t("admin.settings.upload_limit"), t("admin.settings.upload_limit_hint"), cap);
@@ -715,8 +723,10 @@ function afterPaint(form: HTMLElement, fn: () => void): void {
     clearTimeout(timer);
     fn();
   };
-  // A browser without paint timing (Safari, Firefox) has no LCP to keep clear: go on at once.
-  if (typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("largest-contentful-paint")) return void setTimeout(go);
+  // A browser without paint timing (Safari, Firefox) has no LCP to keep clear: go on at once. Nor
+  // has a screen opened from inside the admin: Chrome stops reporting largest paints at the first
+  // click or key, so the observer would only ever meet the timer.
+  if (navigator.userActivation?.hasBeenActive || typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("largest-contentful-paint")) return void setTimeout(go);
   timer = setTimeout(go, 1000);
   seen = new PerformanceObserver((list) => {
     if (list.getEntries().some((e) => form.contains((e as LargestContentfulPaint).element))) setTimeout(go);

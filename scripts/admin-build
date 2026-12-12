@@ -25,7 +25,10 @@ cd "$(dirname "$0")/.."
 # Raised to 23808 by the admin shell polish (2026-12-03): local 23536, +429 over main: the page
 # swap that keeps the old page until the new one has its data (shell.ts `reveal`), and
 # the View blog link with its icon and two core keys. The mark moved to CSS to pay for part of it.
-SHELL_JS_BUDGET=23808
+# Raised to 24040 by the toast action (Undo for a trash): local 23938, +149 over the 23789 before it.
+# The toast now holds still under the pointer or focus (WCAG 2.2.1), keeps an action toast from being
+# replaced by a plain one, and carries the button; ui.ts is in the shell, the Undo text is not.
+SHELL_JS_BUDGET=24040
 CHUNK_JS_BUDGET=$((110 * 1024))
 CSS_BUDGET=$((20 * 1024))
 # The sign-in, setup, invite and account screens: a lazy part like the editor, but small, so

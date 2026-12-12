@@ -96,7 +96,15 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
 
   // ---- upload (only for those the API lets add pictures; its module loads after the mount) ----
   // Kept here, small: a file dropped outside the drop target must never make the browser leave the admin.
-  guardFileDrops(box, main);
+  /** The upload part's sender once it is in; files dropped before that wait in `dropped`. */
+  let send: ((files: File[]) => void) | undefined;
+  const dropped: File[] = [];
+  guardFileDrops(box, main, (files) => {
+    if (send || !canUpload(me)) return;
+    // Dropped before the upload module was in: started now, the files go once it is.
+    dropped.push(...files);
+    startUploader();
+  });
   /** The upload part: started once the first view has painted, so its module is not counted in the page's LCP. */
   let uploader = false;
   const startUploader = (): void => {
@@ -109,6 +117,8 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
         const up = mountUploader({ api, me, box, main, top, added: addNew, existing: showExisting, show: (m) => select(m), place: (el) => ((sizes = el), tail.after(el)), changed: () => placeHint() });
         hint = up.hint;
         startBackfill = up.startBackfill;
+        send = up.add;
+        if (dropped.length) send(dropped.splice(0));
         placeHint();
         // The first tiles may already be on screen: then nothing else is waiting to start it.
         if (firstShown) runBackfill();
@@ -116,9 +126,14 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
       (e: unknown) => {
         console.error("admin media: the upload part failed to load", e);
         toast(t("admin.state.network_title"));
+        // The next drop (or the first page's retry) tries again; what was dropped is said lost by the toast.
+        uploader = false;
+        dropped.length = 0;
       },
     );
   };
+  // Opened from inside the admin: no first-load paint to keep clear, so Upload comes with the screen.
+  if (navigator.userActivation?.hasBeenActive) startUploader();
 
   function runBackfill(): void {
     const start = startBackfill;
@@ -240,8 +255,10 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
       emptyView = false;
     }
     // The very first load takes the page the shell already asked for; every later one asks.
-    const r = await (early ?? api.media(queryFor(filter, cursor)));
+    // Taken before the await: a filter clicked while it is on its way asks for its own page.
+    const p = early ?? api.media(queryFor(filter, cursor));
     early = undefined;
+    const r = await p;
     if (mine !== gen) return;
     if (!r.ok) {
       if (r.error.code === "auth.unauthenticated") return;
@@ -304,7 +321,9 @@ export function mountMedia(box: HTMLElement, me: Me, api: Api, top: HTMLElement,
       fn();
     };
     // A browser without paint timing has no LCP to keep clear: go on at once.
-    if (typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("largest-contentful-paint")) return void setTimeout(go);
+    // Past the first screen of an untouched load, Chrome reports no more largest paints (it stops at
+    // the first click or key): waiting for one would only ever meet the timer.
+    if (navigator.userActivation?.hasBeenActive || typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("largest-contentful-paint")) return void setTimeout(go);
     timer = setTimeout(go, 1000);
     seen = new PerformanceObserver((list) => {
       if (list.getEntries().some((e) => box.contains((e as LargestContentfulPaint).element))) setTimeout(go);
