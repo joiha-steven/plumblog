@@ -796,6 +796,20 @@ cp "$fx/clean.wasm" "$fx/in/worker/index_bg.wasm"
 ln -s index.js "$fx/in/worker/link.js"
 if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release accepted a symlink"; fi
 rm -rf "$fx"
+# The release job refuses anything but the release files (a stray `budget-sizes.txt` from the
+# reused check workflow broke v0.1.2's first run): the check passes on the exact set, fails on one more.
+fx=target/package-release-files-test
+rm -rf "$fx"
+mkdir -p "$fx"
+v=$(scripts/package-release version)
+for f in "plumblog-bundle-v$v.tar.gz" "plumblog-update-v$v.blob" "plumblog-update-v$v.json" \
+  "blog-v$v-aarch64-apple-darwin.tar.gz" "blog-v$v-x86_64-apple-darwin.tar.gz" \
+  "blog-v$v-x86_64-unknown-linux-musl.tar.gz" "blog-v$v-aarch64-unknown-linux-musl.tar.gz" \
+  "blog-v$v-x86_64-pc-windows-msvc.zip"; do : > "$fx/$f"; done
+scripts/package-release files "$fx" 2> /dev/null || fail "package-release files refused the exact release set"
+: > "$fx/budget-sizes.txt"
+if scripts/package-release files "$fx" 2> /dev/null; then fail "package-release files accepted an extra file"; fi
+rm -rf "$fx"
 # --- end release pipeline ---
 
 echo "check: all passed"

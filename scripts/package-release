@@ -5,6 +5,7 @@
 #   scripts/package-release bundle <bundle-dir> <out-dir>    plumblog-bundle-vX.Y.Z.tar.gz (+ bundle.json inside)
 #   scripts/package-release cli <target> <binary> <out-dir>  blog-vX.Y.Z-<target>.tar.gz (.zip on Windows)
 #   scripts/package-release sums <dir>                       <dir>/SHA256SUMS
+#   scripts/package-release files <dir>                      fail unless <dir> holds exactly the release files
 # The bundle is reproducible for a given tar and gzip: sorted entries, fixed mtime, uid, gid and
 # modes, ustar format (no pax atime/ctime, no xattrs), gzip -n. GNU tar (CI) and bsdtar (macOS)
 # write different header bytes, so hashes match per platform, not across them.
@@ -161,10 +162,29 @@ cmd_sums() {
 
 [ $# -ge 1 ] || fail "usage: package-release version|bundle|cli|sums ..."
 sub=$1; shift
+# The files a release holds, before SHA256SUMS: the bundle, the update pack, one archive per target.
+cmd_files() {
+  [ $# -eq 1 ] || fail "usage: package-release files <dir>"
+  v=$(version)
+  want=$({
+    echo "plumblog-bundle-v$v.tar.gz"
+    echo "plumblog-update-v$v.blob"
+    echo "plumblog-update-v$v.json"
+    for t in $TARGETS; do
+      ext=tar.gz
+      if [ "${t#*-windows-}" != "$t" ]; then ext=zip; fi
+      echo "blog-v$v-$t.$ext"
+    done
+  } | LC_ALL=C sort)
+  have=$(cd "$1" && find . -mindepth 1 | sed 's|^\./||' | LC_ALL=C sort)
+  [ "$want" = "$have" ] || { printf 'want:\n%s\nhave:\n%s\n' "$want" "$have" >&2; fail "release files differ"; }
+}
+
 case "$sub" in
+  files) cmd_files "$@" ;;
   version) [ $# -eq 0 ] || fail "usage: package-release version"; version ;;
   bundle) cmd_bundle "$@" ;;
   cli) cmd_cli "$@" ;;
   sums) cmd_sums "$@" ;;
-  *) fail "unknown command $sub (version, bundle, cli, sums)" ;;
+  *) fail "unknown command $sub (version, bundle, cli, sums, files)" ;;
 esac
