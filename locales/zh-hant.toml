@@ -1999,6 +1999,12 @@ plugin_hosts = "這個外掛程式聲明它會連線到：{hosts}"
 plugin_hosts_none = "這個外掛程式聲明它不會連線到任何外部網站。"
 other_kind = "這個檔案是外掛程式，不是佈景主題。它已安裝：請在「設定 > 外掛程式」中查看。"
 plugin_other_kind = "這個檔案是佈景主題，不是外掛程式。它已安裝：請在「設定 > 外觀」中查看。"
+remove = "移除"
+remove_q = "移除 {id} {version}？"
+remove_hint = "它會從這個部落格中刪除。之後可以重新上傳 zip。"
+remove_yes = "移除"
+removed = "已移除 {id} {version}。"
+in_use = "它正在使用，或保留用於回復，所以無法移除。請重新整理頁面查看目前的清單。"
 
 [admin.status]
 draft = "草稿"

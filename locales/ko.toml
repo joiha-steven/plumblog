@@ -1999,6 +1999,12 @@ plugin_hosts = "이 플러그인은 다음 사이트와 통신한다고 밝혔�
 plugin_hosts_none = "이 플러그인은 외부 사이트와 통신하지 않는다고 밝혔어요."
 other_kind = "이 파일은 테마가 아니라 플러그인입니다. 설치되었으니 설정 > 플러그인에서 확인하세요."
 plugin_other_kind = "이 파일은 플러그인이 아니라 테마입니다. 설치되었으니 설정 > 디자인에서 확인하세요."
+remove = "삭제"
+remove_q = "{id} {version}을(를) 삭제할까요?"
+remove_hint = "이 블로그에서 삭제돼요. zip 파일은 나중에 다시 올릴 수 있어요."
+remove_yes = "삭제"
+removed = "{id} {version}을(를) 삭제했어요."
+in_use = "사용 중이거나 되돌리기용으로 보관 중이라 삭제할 수 없어요. 페이지를 새로 고쳐 지금 목록을 확인하세요."
 
 [admin.status]
 draft = "초안"

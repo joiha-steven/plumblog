@@ -164,6 +164,9 @@ stable_codes! {
         // A package id's author key is pinned by its first signed install: a zip signed by
         // another key, or not signed, is refused. Nothing was stored.
         PackageKeyChanged => "package.key_changed",
+        // A package version is the active one or the rollback (`previous`) of its id, so it
+        // cannot be removed: switch away from it first. Nothing was removed.
+        PackageInUse => "package.in_use",
         // D1 refused because the Free plan's daily row read or write limit is used up: every
         // query fails until 00:00 UTC. The error carries `resets_at` (ms, the next 00:00 UTC).
         DailyLimit => "store.daily_limit",
@@ -661,6 +664,7 @@ mod tests {
         (ErrorCode::PackageInvalid, "package.invalid"),
         (ErrorCode::PackageIncomplete, "package.incomplete"),
         (ErrorCode::PackageKeyChanged, "package.key_changed"),
+        (ErrorCode::PackageInUse, "package.in_use"),
         (ErrorCode::DailyLimit, "store.daily_limit"),
         (
             ErrorCode::LanguagesOverBudget,

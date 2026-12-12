@@ -1999,6 +1999,12 @@ plugin_hosts = "Este plugin dice que se conecta con: {hosts}"
 plugin_hosts_none = "Este plugin dice que no se conecta con ningún sitio externo."
 other_kind = "Ese archivo es un plugin, no un tema. Ya está instalado: lo encontrarás en Ajustes > Plugins."
 plugin_other_kind = "Ese archivo es un tema, no un plugin. Ya está instalado: lo encontrarás en Ajustes > Apariencia."
+remove = "Quitar"
+remove_q = "¿Quitar {id} {version}?"
+remove_hint = "Se elimina de este blog. Puedes volver a subir el zip más tarde."
+remove_yes = "Quitar"
+removed = "Se quitó {id} {version}."
+in_use = "Está en uso o se guarda para volver atrás, así que no se puede quitar. Recarga la página para ver la lista actual."
 
 [admin.status]
 draft = "Borrador"

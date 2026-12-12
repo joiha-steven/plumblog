@@ -1999,6 +1999,12 @@ plugin_hosts = "这个插件声明它会连接：{hosts}"
 plugin_hosts_none = "这个插件声明它不会连接任何外部网站。"
 other_kind = "这个文件是插件，不是主题。它已安装：请在“设置 > 插件”中查看。"
 plugin_other_kind = "这个文件是主题，不是插件。它已安装：请在“设置 > 外观”中查看。"
+remove = "移除"
+remove_q = "移除 {id} {version}？"
+remove_hint = "它会从这个博客中删除。以后可以重新上传 zip。"
+remove_yes = "移除"
+removed = "已移除 {id} {version}。"
+in_use = "它正在使用，或保留用于回滚，所以不能移除。请刷新页面查看当前列表。"
 
 [admin.status]
 draft = "草稿"

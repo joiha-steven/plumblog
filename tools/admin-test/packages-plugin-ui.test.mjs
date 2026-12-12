@@ -141,7 +141,7 @@ test("a signed plugin is used in one click; the list above is told", async () =>
   await settle();
   assert.ok(box.querySelector(".confirm"), "the first Use belongs to the unsigned plugin");
   m.closePop(false);
-  [...box.querySelectorAll(".pk")].find((r) => r.dataset.pkg === "acme/seo@0.4.0").querySelector("button").click();
+  [...box.querySelectorAll(".pk")].find((r) => r.dataset.pkg === "acme/seo@0.4.0").querySelector(".pk-end button").click();
   await settle();
   assert.deepEqual(puts(calls).at(-1), ["PUT", "/api/v1/packages/plugins/active", { id: "acme/seo", version: "0.4.0" }]);
   assert.equal(changed.n, 1);
@@ -298,4 +298,68 @@ test("a theme zip uploaded here is installed but sent to Appearance: no row, no 
   assert.match(box.querySelector("[role=status]").textContent, /a theme, not a plugin.*Settings > Appearance/);
   assert.equal(button(box, "Use it now"), undefined);
   assert.deepEqual(rowsOf(box), before);
+});
+
+test("Remove shows only on installed rows, under the state line; the end keeps its one action", async () => {
+  const { box } = await mount();
+  const state = [...box.querySelectorAll(".pk")].map((r) => [r.querySelector(".pk-end").textContent, [...r.querySelectorAll("button")].some((b) => b.textContent === "Remove")]);
+  assert.ok(state.some(([, has]) => has));
+  for (const [end, has] of state) assert.equal(has, end === "Use", `row with "${end}"`);
+});
+
+test("Remove asks first, then deletes by the encoded path; the list is drawn again, a toast, focus on the heading", async () => {
+  const { box, calls } = await mount(ROWS, { "DELETE /api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0": () => ({ ok: true, value: { packages: ROWS.filter((r) => !(r.id === "studio/analytics-and-very-long-plugin-identifier-for-wrapping" && r.version === "2.0.0")) } }) });
+  const before = box.querySelectorAll(".pk").length;
+  button(box, "Remove").click();
+  await settle();
+  assert.equal(calls.filter((c) => c[0] === "DELETE").length, 0, "nothing sent before the answer");
+  assert.ok(box.textContent.includes("Remove studio/analytics-and-very-long-plugin-identifier-for-wrapping 2.0.0?"));
+  assert.match(box.textContent, /deleted from this blog\. You can upload the zip again later/);
+  confirmBtn(box, "Remove").click();
+  await settle();
+  assert.deepEqual(calls.at(-1).slice(0, 2), ["DELETE", "/api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0"]);
+  assert.equal(box.querySelectorAll(".pk").length, before - 1);
+  assert.equal(box.querySelector(".confirm"), null);
+  assert.equal(document.querySelector(".toast")?.textContent, "Removed studio/analytics-and-very-long-plugin-identifier-for-wrapping 2.0.0.");
+  assert.equal(document.activeElement?.tagName, "H3");
+});
+
+test("Remove: Cancel sends nothing", async () => {
+  const { box, calls } = await mount();
+  button(box, "Remove").click();
+  await settle();
+  confirmBtn(box, "Cancel").click();
+  await settle();
+  assert.equal(calls.filter((c) => c[0] === "DELETE").length, 0);
+});
+
+test("Remove: in use and gone are said in the question, with what to do", async () => {
+  for (const [code, status, re] of [["package.in_use", 409, /in use or kept for rolling back.*Reload the page/], ["store.not_found", 404, /isn't installed anymore\. Reload the page/]]) {
+    const { box, calls } = await mount(ROWS, { "DELETE /api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0": () => no(code, status) });
+    const n = box.querySelectorAll(".pk").length;
+    button(box, "Remove").click();
+    await settle();
+    confirmBtn(box, "Remove").click();
+    await settle();
+    assert.equal(calls.filter((c) => c[0] === "DELETE").length, 1);
+    assert.match(box.querySelector(".confirm [role=alert]").textContent, re);
+    assert.equal(box.querySelectorAll(".pk").length, n, "the list is left as it was");
+    assert.equal(confirmBtn(box, "Remove").disabled, false, "the question can be tried again or cancelled");
+  }
+});
+
+test("Remove: no permission is said in the question; offline sends nothing", async () => {
+  const denied = await mount(ROWS, { "DELETE /api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0": () => no("auth.forbidden", 403) });
+  button(denied.box, "Remove").click();
+  await settle();
+  confirmBtn(denied.box, "Remove").click();
+  await settle();
+  assert.equal(denied.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.no_permission_hint"]);
+  const off = await mount(ROWS, {}, { offline: true });
+  button(off.box, "Remove").click();
+  await settle();
+  confirmBtn(off.box, "Remove").click();
+  await settle();
+  assert.equal(off.calls.filter((c) => c[0] === "DELETE").length, 0);
+  assert.equal(off.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.network_title"]);
 });

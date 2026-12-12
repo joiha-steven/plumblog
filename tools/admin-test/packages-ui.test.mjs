@@ -57,7 +57,7 @@ const ROWS = [row("ink/paper", "1.2.0", "active"), row("ink/paper", "1.1.0", "pr
  * Mounts the panel over `rows`; `answers` overrides a route's answer (a function: called for it, to hold the answer).
  * Returns the box, the calls and how often `changed` ran.
  */
-async function mount(rows = ROWS, answers = {}, { remount = false } = {}) {
+async function mount(rows = ROWS, answers = {}, { remount = false, offline = false } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.closePop(false);
   document.body.replaceChildren();
@@ -82,13 +82,15 @@ async function mount(rows = ROWS, answers = {}, { remount = false } = {}) {
   const box = document.createElement("div");
   document.body.append(box);
   // `remount`: as Appearance does (options/index.ts), a switch draws the block afresh, focus passed through.
-  const o = { kind: "theme", offline: () => false, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
+  const o = { kind: "theme", offline: () => offline, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
   m.mountPackages(box, api, o);
   await settle();
   return { box, calls, changed };
 }
 const rowsOf = (box) => [...box.querySelectorAll(".pk")].map((r) => [r.querySelector(".pk-name").textContent, r.querySelector(".pk-meta")?.textContent ?? "", [...r.querySelectorAll(".pk-end button, .pk-end .usr-tag")].map((b) => b.textContent).join("|")]);
 const button = (box, text) => [...box.querySelectorAll("button")].find((b) => b.textContent === text);
+const confirmBtn = (box, text) => [...box.querySelectorAll(".confirm button")].find((b) => b.textContent === text);
+const no = (code, status) => ({ ok: false, error: { code, status } });
 
 test("each version shows its state and its one action", async () => {
   const { box } = await mount();
@@ -277,4 +279,68 @@ test("a call that rejects instead of answering still frees the block, and says s
   } finally {
     console.error = e;
   }
+});
+
+test("Remove shows only on installed rows, under the state line; the end keeps its one action", async () => {
+  const { box } = await mount();
+  const state = [...box.querySelectorAll(".pk")].map((r) => [r.querySelector(".pk-end").textContent, [...r.querySelectorAll("button")].some((b) => b.textContent === "Remove")]);
+  assert.ok(state.some(([, has]) => has));
+  for (const [end, has] of state) assert.equal(has, end === "Use", `row with "${end}"`);
+});
+
+test("Remove asks first, then deletes by the encoded path; the list is drawn again, a toast, focus on the heading", async () => {
+  const { box, calls } = await mount(ROWS, { "DELETE /api/v1/packages/themes/studio/harbor/0.3.0": () => ({ ok: true, value: { packages: ROWS.filter((r) => !(r.id === "studio/harbor" && r.version === "0.3.0")) } }) });
+  const before = box.querySelectorAll(".pk").length;
+  button(box, "Remove").click();
+  await settle();
+  assert.equal(calls.filter((c) => c[0] === "DELETE").length, 0, "nothing sent before the answer");
+  assert.ok(box.textContent.includes("Remove studio/harbor 0.3.0?"));
+  assert.match(box.textContent, /deleted from this blog\. You can upload the zip again later/);
+  confirmBtn(box, "Remove").click();
+  await settle();
+  assert.deepEqual(calls.at(-1).slice(0, 2), ["DELETE", "/api/v1/packages/themes/studio/harbor/0.3.0"]);
+  assert.equal(box.querySelectorAll(".pk").length, before - 1);
+  assert.equal(box.querySelector(".confirm"), null);
+  assert.equal(document.querySelector(".toast")?.textContent, "Removed studio/harbor 0.3.0.");
+  assert.equal(document.activeElement?.tagName, "H3");
+});
+
+test("Remove: Cancel sends nothing", async () => {
+  const { box, calls } = await mount();
+  button(box, "Remove").click();
+  await settle();
+  confirmBtn(box, "Cancel").click();
+  await settle();
+  assert.equal(calls.filter((c) => c[0] === "DELETE").length, 0);
+});
+
+test("Remove: in use and gone are said in the question, with what to do", async () => {
+  for (const [code, status, re] of [["package.in_use", 409, /in use or kept for rolling back.*Reload the page/], ["store.not_found", 404, /isn't installed anymore\. Reload the page/]]) {
+    const { box, calls } = await mount(ROWS, { "DELETE /api/v1/packages/themes/studio/harbor/0.3.0": () => no(code, status) });
+    const n = box.querySelectorAll(".pk").length;
+    button(box, "Remove").click();
+    await settle();
+    confirmBtn(box, "Remove").click();
+    await settle();
+    assert.equal(calls.filter((c) => c[0] === "DELETE").length, 1);
+    assert.match(box.querySelector(".confirm [role=alert]").textContent, re);
+    assert.equal(box.querySelectorAll(".pk").length, n, "the list is left as it was");
+    assert.equal(confirmBtn(box, "Remove").disabled, false, "the question can be tried again or cancelled");
+  }
+});
+
+test("Remove: no permission is said in the question; offline sends nothing", async () => {
+  const denied = await mount(ROWS, { "DELETE /api/v1/packages/themes/studio/harbor/0.3.0": () => no("auth.forbidden", 403) });
+  button(denied.box, "Remove").click();
+  await settle();
+  confirmBtn(denied.box, "Remove").click();
+  await settle();
+  assert.equal(denied.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.no_permission_hint"]);
+  const off = await mount(ROWS, {}, { offline: true });
+  button(off.box, "Remove").click();
+  await settle();
+  confirmBtn(off.box, "Remove").click();
+  await settle();
+  assert.equal(off.calls.filter((c) => c[0] === "DELETE").length, 0);
+  assert.equal(off.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.network_title"]);
 });

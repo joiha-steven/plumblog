@@ -13,7 +13,8 @@ pub use caps::*;
 pub use menu::*;
 use packages::{
     PACKAGE_BLOB_PUT_ROUTE, PACKAGE_LIST_ROUTE, PACKAGE_PLUGIN_ACTIVATE_ROUTE,
-    PACKAGE_THEME_ACTIVATE_ROUTE, PACKAGE_THEME_INSTALL_ROUTE, PACKAGE_ZIP_INSTALL_ROUTE,
+    PACKAGE_PLUGIN_REMOVE_ROUTE, PACKAGE_THEME_ACTIVATE_ROUTE, PACKAGE_THEME_INSTALL_ROUTE,
+    PACKAGE_THEME_REMOVE_ROUTE, PACKAGE_ZIP_INSTALL_ROUTE,
 };
 pub use tool_name::tool_name;
 use update::{UPDATE_PROBE_ROUTE, UPDATE_RUN_ROUTE, UPDATE_STATUS_ROUTE, UPDATE_TOKEN_ROUTE};
@@ -530,6 +531,8 @@ pub enum RouteId {
     PackageZipInstall,
     PackageThemeActivate,
     PackagePluginActivate,
+    PackageThemeRemove,
+    PackagePluginRemove,
     UpdateStatus,
     UpdateToken,
     UpdateRun,
@@ -1760,6 +1763,8 @@ pub const ROUTES: &[Route] = &[
     PACKAGE_ZIP_INSTALL_ROUTE,
     PACKAGE_THEME_ACTIVATE_ROUTE,
     PACKAGE_PLUGIN_ACTIVATE_ROUTE,
+    PACKAGE_THEME_REMOVE_ROUTE,
+    PACKAGE_PLUGIN_REMOVE_ROUTE,
 ];
 
 /// Path field values of a matched route, in pattern order.
@@ -2039,6 +2044,8 @@ mod tests {
                                 | RouteId::PackageZipInstall
                                 | RouteId::PackageThemeActivate
                                 | RouteId::PackagePluginActivate
+                                | RouteId::PackageThemeRemove
+                                | RouteId::PackagePluginRemove
                         ),
                     "{:?} is not a tool",
                     r.id
