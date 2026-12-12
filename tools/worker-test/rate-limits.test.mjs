@@ -5,7 +5,7 @@
 // inside one window first waits for a fresh one when too little of the current is left. Each
 // test uses its own addresses and tokens, so no counter is shared with another test.
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
@@ -233,7 +233,7 @@ describe("writes", () => {
 // log each counter statement's D1 meta: `rate_count <key> minute=.. allowed=.. rows_read=..
 // rows_written=..`.
 describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () => {
-  const FREE = { a: newSecret(), b: newSecret(), broken: newSecret(), owner: newSecret(), day: newSecret(), cost: newSecret() };
+  const FREE = { a: newSecret(), b: newSecret(), broken: newSecret(), owner: newSecret(), day: newSecret(), cost: newSecret(), settle: newSecret(), autosave: newSecret() };
   const FREE_OWNER_SESSION = b64u(randomBytes(32));
   const FREE_WRITER_SESSION = b64u(randomBytes(32));
   let free;
@@ -252,7 +252,9 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
         (33, 102, 'free-broken', ${sq(sha256hex(FREE.broken))}, 'writer', ${T}, NULL, NULL),
         (34, 101, 'free-owner-bot', ${sq(sha256hex(FREE.owner))}, 'owner', ${T}, NULL, NULL),
         (35, 102, 'free-day', ${sq(sha256hex(FREE.day))}, 'writer', ${T}, NULL, NULL),
-        (36, 102, 'free-cost', ${sq(sha256hex(FREE.cost))}, 'writer', ${T}, NULL, NULL);
+        (36, 102, 'free-cost', ${sq(sha256hex(FREE.cost))}, 'writer', ${T}, NULL, NULL),
+        (37, 102, 'free-settle', ${sq(sha256hex(FREE.settle))}, 'writer', ${T}, NULL, NULL),
+        (38, 102, 'free-autosave', ${sq(sha256hex(FREE.autosave))}, 'writer', ${T}, NULL, NULL);
       INSERT INTO media (id, r2_key, mime, bytes, width, height, created_at, uploaded_by) VALUES
         (901, 'o/901.jpg', 'image/jpeg', 10, 4, 3, ${T}, 102),
         (902, 'o/902.jpg', 'image/jpeg', 10, 4, 3, ${T}, 102),
@@ -450,6 +452,96 @@ describe("writes on D1 alone (no rate limit binding, as on the Free plan)", () =
       assert.match(free.log(), /write count for write:token:33 failed, allowing: /);
     } finally {
       free.exec("ALTER TABLE rate_counts_away RENAME TO rate_counts");
+    }
+  });
+
+  test("a D1 error adding a write's rows to its day keeps the write and logs it with the request id and key, no secret", async () => {
+    const key = "write:token:37";
+    // Fails only settle's UPDATE (day_rows grows, n and minute unchanged). The counter's upsert
+    // always changes n or minute and never raises day_rows, so it still counts.
+    free.exec(`CREATE TRIGGER settle_fails BEFORE UPDATE ON rate_counts
+      WHEN NEW.n = OLD.n AND NEW.minute = OLD.minute AND NEW.day_rows > OLD.day_rows
+      BEGIN SELECT RAISE(ABORT, 'settle test'); END`);
+    try {
+      await freshWindow(10);
+      // Two writes: the first inserts the counter row, the second takes the upsert's update path.
+      for (const n of [1, 2]) {
+        const rid = `settle-${n}-${randomBytes(6).toString("hex")}`;
+        const mark = free.log().length;
+        const r = await api("POST", "/api/v1/tags", { bearer: FREE.settle, body: { slug: `settle-${n}`, name: `Settle ${n}` }, headers: { "cf-ray": rid }, on: free });
+        assert.equal(r.status, 201, `write ${n}: ${r.text}`);
+        const log = free.log().slice(mark);
+        assert.match(log, new RegExp(`\\[${rid}\\] adding \\d+ written rows to ${key}'s day failed, not counted: .*settle test`), `write ${n}: ${log}`);
+        assert.ok(!log.includes(FREE.settle), "the token's secret is not in the log");
+        assert.ok(!log.includes(sha256hex(FREE.settle)), "nor its hash");
+      }
+      assert.deepEqual(free.query(`SELECT n, day_rows FROM rate_counts WHERE key = ${sq(key)}`)[0], { n: 2, day_rows: 0 }, "both counted; neither's rows added");
+    } finally {
+      free.exec("DROP TRIGGER IF EXISTS settle_fails");
+    }
+  });
+
+  test("D1 rows one editor autosave writes (the admin's exact requests), measured", async () => {
+    // What web/admin/src/editor/sync.ts sends 3 s after the last keystroke (trailing debounce):
+    // the first save of a new post is POST /api/v1/posts {lang, slug, title, markdown, client_id};
+    // every later one PATCH /api/v1/posts/{id} {expected_version, title, markdown}.
+    const words = "the quiet river runs past old stone walls where morning light finds every window and small boats wait for wind".split(" ");
+    const para = (i) => Array.from({ length: 60 }, (_, j) => words[(i * 7 + j) % words.length]).join(" ") + ".";
+    const body = (extra = "") =>
+      Array.from({ length: 25 }, (_, i) => (i % 5 === 0 ? `## Part ${i / 5 + 1}\n\n` : "") + para(i)).join("\n\n") + extra + "\n";
+    const md = body();
+    const count = md.split(/\s+/).filter(Boolean).length;
+    assert.ok(count >= 1500, `about 1,500 words: ${count}`);
+    const title = "A long walk by the river";
+    /** One request; D1's rows per statement in it, their sum, and what settle added to the day. */
+    const measure = async (as, method, path, b) => {
+      const mark = free.log().length;
+      const r = await api(method, path, { ...site(as), body: b, on: free });
+      const log = free.log().slice(mark);
+      const stmts = [...log.matchAll(/d1\.rows (\S+) written=(\d+)/g)].map((m) => [m[1], Number(m[2])]);
+      const added = [...log.matchAll(/write_rows \S+ day=\d+ rows=(\d+)/g)].map((m) => Number(m[1]));
+      return { r, stmts, total: stmts.reduce((t, [, n]) => t + n, 0), added };
+    };
+    const owner = site({ cookie: FREE_OWNER_SESSION });
+    const tags = [];
+    for (const slug of ["river", "walks", "autumn"]) {
+      const t = await api("POST", "/api/v1/tags", { ...owner, body: { slug: `as-${slug}`, name: slug }, on: free });
+      assert.equal(t.status, 201, t.text);
+      tags.push(t.json.id);
+    }
+    const out = {};
+    for (const [who, as] of [["owner session", { cookie: FREE_OWNER_SESSION }], ["writer token", { bearer: FREE.autosave }]]) {
+      const slug = `autosave-${who.replace(" ", "-")}`;
+      const tiny = await measure(as, "POST", "/api/v1/posts", { lang: "en", slug: `${slug}-tiny`, title: "A", markdown: "", client_id: randomUUID() });
+      assert.equal(tiny.r.status, 201, tiny.r.text);
+      const create = await measure(as, "POST", "/api/v1/posts", { lang: "en", slug, title, markdown: md, client_id: randomUUID() });
+      assert.equal(create.r.status, 201, create.r.text);
+      // Tags come from the tag field, not autosave: set once here, not measured.
+      const tagged = await api("PATCH", `/api/v1/posts/${create.r.json.id}`, { ...site(as), body: { expected_version: create.r.json.version, tags }, on: free });
+      assert.equal(tagged.status, 200, tagged.text);
+      const sentence = await measure(as, "PATCH", `/api/v1/posts/${tagged.json.id}`, { expected_version: tagged.json.version, title, markdown: body("\n\nAnd then the rain came down over the hills.") });
+      assert.equal(sentence.r.status, 200, sentence.r.text);
+      const word = await measure(as, "PATCH", `/api/v1/posts/${tagged.json.id}`, { expected_version: sentence.r.json.version, title, markdown: body("\n\nAnd then the snow came down over the hills.") });
+      assert.equal(word.r.status, 200, word.r.text);
+      out[who] = { tiny, create, sentence, word };
+      for (const m of Object.values(out[who])) {
+        assert.ok(m.total > 0, `${who}: D1 reported rows written`);
+        if (as.bearer) assert.deepEqual(m.added, [m.total], `${who}: settle adds D1's own total`);
+      }
+      // Measured 2026-11-30: rows follow the schema's rows and indexes, not the text's length
+      // (create 26, save 33 for the owner; +1 for settle when capped). A range, so an added
+      // index moves it without failing; a cost that grows with the text would.
+      const o = out[who];
+      assert.equal(o.tiny.total, o.create.total, `${who}: a first save costs the same, title only or ${count} words`);
+      assert.equal(o.sentence.total, o.word.total, `${who}: a save costs the same, a sentence or one word`);
+      for (const m of Object.values(o)) assert.ok(m.total >= 10 && m.total <= 60, `${who}: ${m.total} rows, expected 10..60`);
+    }
+    const show = (m) => `${m.total} ${JSON.stringify(m.stmts)}`;
+    for (const [who, o] of Object.entries(out)) {
+      console.log(
+        `autosave rows_written (${who}): first save, title only ${show(o.tiny)}; first save, ${count} words ${show(o.create)}; ` +
+          `save after a new sentence (3 tags) ${show(o.sentence)}; save after a one-word edit (3 tags) ${show(o.word)}`,
+      );
     }
   });
 });
