@@ -266,7 +266,11 @@ enum ThemeAction {
 
 #[derive(Subcommand)]
 enum PluginAction {
-    Check { dir: std::path::PathBuf },
+    Check {
+        dir: std::path::PathBuf,
+    },
+    #[command(flatten)]
+    Pkg(plumblog_cli::package::pack::PluginPackage),
 }
 
 /// `blog admin`'s help texts.
@@ -431,14 +435,16 @@ fn theme_help(c: clap::Command, text: &Text) -> clap::Command {
 fn plugin_help(c: clap::Command, text: &Text) -> clap::Command {
     let t = |k: Key| text.t(k, &[]);
 
-    c.about(t(key!("cli.plugin.about")))
+    let c = c
+        .about(t(key!("cli.plugin.about")))
         .mut_subcommand("check", |c| {
             c.about(t(key!("cli.plugin.check.about")))
                 .mut_arg("dir", |a| {
                     a.help(t(key!("cli.plugin.check.dir_help")))
                         .value_name(leak(t(key!("cli.plugin.dir_value"))))
                 })
-        })
+        });
+    plumblog_cli::package::pack::plugin_help(c, text)
 }
 
 /// The clap command with every help text in `text`'s language.
@@ -1092,6 +1098,9 @@ fn theme_command(text: &Text, command: Command) -> Result<String, (Code, String)
         Command::Plugin {
             action: PluginAction::Check { dir },
         } => theme::check_plugin(text, &dir),
+        Command::Plugin {
+            action: PluginAction::Pkg(a),
+        } => a.run(text),
         Command::Theme {
             action: ThemeAction::Pkg(a),
         } => a.run(text),

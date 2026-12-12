@@ -1359,8 +1359,8 @@ err_half = "{path} 存在，但沒有 {other}：先前的 keygen 在中途停止
 [cli.theme.verify]
 about = "以部落格安裝前的檢查方式，檢查套件 zip"
 zip_help = "套件 zip"
-signed = "{id} {version}：{count} 個檔案，已以金鑰 {key} 簽署。"
-unsigned = "{id} {version}：{count} 個檔案，未簽署。"
+signed = "{kind} {id} {version}：{count} 個檔案，已以金鑰 {key} 簽署。"
+unsigned = "{kind} {id} {version}：{count} 個檔案，未簽署。"
 err_invalid = "{path} 不是部落格可安裝的套件：{reason}"
 
 [cli.package.bad]
@@ -1418,6 +1418,32 @@ dir_value = "資料夾"
 [cli.plugin.check]
 about = "依 blog 載入的方式檢查外掛程式資料夾，並確認它能在預設佈景主題上正常顯示"
 dir_help = "外掛程式資料夾（資料夾名稱就是外掛程式的名稱）"
+
+[cli.plugin.pack]
+about = "檢查外掛並打包成一個 zip，用於分享或安裝；提供金鑰則會簽署"
+dir_help = "外掛資料夾（會先檢查，有錯誤就停止打包）"
+key_help = "用 `blog plugin keygen` 產生的私密金鑰檔；不提供則 zip 不簽署"
+out_help = "寫入 zip 的資料夾（預設：目前位置）"
+err_invalid = "無法打包外掛：{reason}"
+err_problems = "無法打包外掛：{problems}"
+err_build = "無法打包外掛：{path}：{reason}。"
+no_id = "plugin.toml 需要形如 `author/name` 的 `id` 才能打包。"
+
+[cli.plugin.keygen]
+about = "產生用於替套件簽署的作者金鑰：一個要保管的私密檔和一個要公開的公開金鑰"
+dir_help = "寫入 package.key 和 minisign.pub 的資料夾（請放在外掛資料夾之外）"
+
+[cli.plugin.verify]
+about = "像部落格安裝前那樣檢查一個套件 zip"
+zip_help = "套件 zip"
+
+[cli.package.kind]
+theme = "主題"
+plugin = "外掛"
+
+[cli.package.wrong]
+not_theme = "{path} 是外掛，不是主題。請用 `blog plugin pack`。"
+not_plugin = "{path} 是主題，不是外掛。請用 `blog theme pack`。"
 
 [cli.finding]
 error = "錯誤"

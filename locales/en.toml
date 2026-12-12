@@ -1359,8 +1359,8 @@ err_half = "{path} exists without {other}: an earlier keygen stopped halfway. De
 [cli.theme.verify]
 about = "Check a package zip the way a blog will before installing it"
 zip_help = "The package zip"
-signed = "{id} {version}: {count} files, signed with key {key}."
-unsigned = "{id} {version}: {count} files, unsigned."
+signed = "{kind} {id} {version}: {count} files, signed with key {key}."
+unsigned = "{kind} {id} {version}: {count} files, unsigned."
 err_invalid = "{path} is not a package a blog will install: {reason}"
 
 [cli.package.bad]
@@ -1418,6 +1418,32 @@ dir_value = "FOLDER"
 [cli.plugin.check]
 about = "Check a plugin folder the way the blog loads it, and that it renders on the default theme"
 dir_help = "The plugin folder (its name is the plugin's name)"
+
+[cli.plugin.pack]
+about = "Check a plugin and pack it into one zip to share or install, signed with your key if you give one"
+dir_help = "The plugin folder (checked first; any error stops the pack)"
+key_help = "Your secret key file from `blog plugin keygen`; without it the zip is unsigned"
+out_help = "The folder to write the zip in (default: here)"
+err_invalid = "The plugin cannot be packed: {reason}"
+err_problems = "The plugin cannot be packed: {problems}"
+err_build = "Cannot pack the plugin: {path}: {reason}."
+no_id = "plugin.toml needs an `id` like `author/name` to be packed."
+
+[cli.plugin.keygen]
+about = "Make your author key for signing packages: a secret file to keep and a public key to publish"
+dir_help = "The folder to write package.key and minisign.pub in (keep it outside your plugin folder)"
+
+[cli.plugin.verify]
+about = "Check a package zip the way a blog will before installing it"
+zip_help = "The package zip"
+
+[cli.package.kind]
+theme = "theme"
+plugin = "plugin"
+
+[cli.package.wrong]
+not_theme = "{path} is a plugin, not a theme. Use `blog plugin pack`."
+not_plugin = "{path} is a theme, not a plugin. Use `blog theme pack`."
 
 [cli.finding]
 error = "error"

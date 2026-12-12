@@ -1359,8 +1359,8 @@ err_half = "{path} existe sin {other}: un keygen anterior se detuvo a medias. El
 [cli.theme.verify]
 about = "Revisa el zip de un paquete como lo hará un blog antes de instalarlo"
 zip_help = "El zip del paquete"
-signed = "{id} {version}: {count} archivos, firmado con la clave {key}."
-unsigned = "{id} {version}: {count} archivos, sin firmar."
+signed = "{kind} {id} {version}: {count} archivos, firmado con la clave {key}."
+unsigned = "{kind} {id} {version}: {count} archivos, sin firmar."
 err_invalid = "{path} no es un paquete que un blog instalaría: {reason}"
 
 [cli.package.bad]
@@ -1418,6 +1418,32 @@ dir_value = "CARPETA"
 [cli.plugin.check]
 about = "Revisa la carpeta de un plugin como lo carga el blog, y comprueba que se muestra bien con el tema predeterminado"
 dir_help = "La carpeta del plugin (su nombre es el del plugin)"
+
+[cli.plugin.pack]
+about = "Revisa un plugin y lo empaqueta en un zip para compartir o instalar, firmado con tu clave si das una"
+dir_help = "La carpeta del plugin (se revisa primero; cualquier error detiene el empaquetado)"
+key_help = "Tu archivo de clave secreta de `blog plugin keygen`; sin él, el zip queda sin firmar"
+out_help = "La carpeta donde escribir el zip (por defecto: aquí)"
+err_invalid = "No se puede empaquetar el plugin: {reason}"
+err_problems = "No se puede empaquetar el plugin: {problems}"
+err_build = "No se puede empaquetar el plugin: {path}: {reason}."
+no_id = "plugin.toml necesita un `id` como `autor/nombre` para empaquetarse."
+
+[cli.plugin.keygen]
+about = "Crea tu clave de autor para firmar paquetes: un archivo secreto que guardas y una clave pública que publicas"
+dir_help = "La carpeta donde escribir package.key y minisign.pub (mantenla fuera de la carpeta de tu plugin)"
+
+[cli.plugin.verify]
+about = "Revisa un zip de paquete como lo hará un blog antes de instalarlo"
+zip_help = "El zip del paquete"
+
+[cli.package.kind]
+theme = "tema"
+plugin = "plugin"
+
+[cli.package.wrong]
+not_theme = "{path} es un plugin, no un tema. Usa `blog plugin pack`."
+not_plugin = "{path} es un tema, no un plugin. Usa `blog theme pack`."
 
 [cli.finding]
 error = "error"

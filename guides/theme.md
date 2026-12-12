@@ -45,6 +45,7 @@ A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets
    blog theme keygen ~/keys
    blog theme pack paper --key ~/keys/package.key
    ```
+   Plugins do the same with `blog plugin pack|keygen|verify` (no `requires`, every host declared).
 6. Deploy-based: `blog theme push`, `blog theme rollback` (`--to <id>`), `push --default`.
 
 Every theme file is public: no tokens, keys or private notes (check refuses the obvious ones).
