@@ -793,6 +793,9 @@ if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "pack
 rm "$fx/in/worker/index_bg.wasm"
 if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release packaged a bundle without a wasm"; fi
 cp "$fx/clean.wasm" "$fx/in/worker/index_bg.wasm"
+printf 'target\n' > "$fx/in/worker/.gitignore"
+if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release accepted a .gitignore (worker-build writes one; build-bundle strips it)"; fi
+rm "$fx/in/worker/.gitignore"
 ln -s index.js "$fx/in/worker/link.js"
 if scripts/package-release bundle "$fx/in" "$fx/c" 2> /dev/null; then fail "package-release accepted a symlink"; fi
 rm -rf "$fx"
