@@ -42,10 +42,22 @@ impl Set {
             .collect()
     }
 
-    /// The references, for a log line about the whole set.
-    pub fn refs(&self) -> String {
-        let refs: Vec<String> = self.docs.iter().map(|(r, _)| r.value()).collect();
-        refs.join(",")
+    pub fn len(&self) -> usize {
+        self.docs.len()
+    }
+
+    /// The plugins at `picked` (indices into the set), loaded afresh like [`Set::plugins`].
+    pub fn plugins_at(&self, picked: &[usize]) -> Vec<Plugin> {
+        picked
+            .iter()
+            .filter_map(|&i| self.docs.get(i))
+            .filter_map(|(r, d)| Plugin::load(&r.id.name, d, &r.assets_url()).ok())
+            .collect()
+    }
+
+    /// The reference of the plugin at `i`, for its log line.
+    pub fn ref_at(&self, i: usize) -> String {
+        self.docs.get(i).map(|(r, _)| r.value()).unwrap_or_default()
     }
 }
 

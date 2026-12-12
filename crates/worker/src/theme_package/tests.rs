@@ -267,6 +267,93 @@ fn a_failed_plugin_read_leaves_the_set_incomplete_until_it_loads() {
     reset();
 }
 
+/// A set of `names`, each a good plugin that passes every check alone.
+fn set_of(names: &[&str]) -> Set {
+    let mut fake = Fake::default();
+    let refs: Vec<String> = names
+        .iter()
+        .zip(1u8..)
+        .map(|(name, n)| {
+            let v = value(name, n);
+            fake.put(&v, plugin_doc(name, n, ""));
+            v
+        })
+        .collect();
+    futures_lite_block(plugin_package::read(
+        Some(&refs.join(",")),
+        &fake.fetch(),
+        true,
+    ))
+}
+
+/// The default theme with `p`, as `build` makes it when no installed theme renders.
+fn default_with(p: Vec<Plugin>) -> Result<Loaded, String> {
+    let (theme, partial, tag) = theme_runtime::with_plugins(p)?;
+    Ok(Loaded {
+        theme,
+        tag,
+        partial,
+        installed: false,
+        incomplete: false,
+    })
+}
+
+fn has(p: &[Plugin], name: &str) -> bool {
+    p.iter().any(|x| x.name() == name)
+}
+
+#[test]
+fn a_combined_build_failure_drops_only_the_plugins_that_cause_it() {
+    reset();
+    let set = set_of(&["alpha", "beta", "gamma"]);
+    let calls = std::cell::Cell::new(0);
+    let names_of = |l: &Loaded| -> Vec<String> {
+        l.theme
+            .plugin_names()
+            .iter()
+            .map(|n| (*n).to_owned())
+            .collect()
+    };
+    // Each builds alone; alpha and beta together do not: beta (the later one) goes.
+    let l = with_or_without(&set, false, |p| {
+        calls.set(calls.get() + 1);
+        if has(&p, "alpha") && has(&p, "beta") {
+            return Err("alpha and beta together".into());
+        }
+        default_with(p)
+    })
+    .expect("a theme");
+    let n = names_of(&l);
+    assert!(
+        n.contains(&"alpha".into()) && n.contains(&"gamma".into()),
+        "{n:?}"
+    );
+    assert!(!n.contains(&"beta".into()), "{n:?}");
+    assert!(
+        calls.get() <= 3 + 2,
+        "bounded by the set: {} builds",
+        calls.get()
+    );
+    // One plugin breaks any build it is in: only it goes, the good ones after it stay.
+    let l = with_or_without(&set, false, |p| {
+        if has(&p, "alpha") {
+            return Err("alpha breaks it".into());
+        }
+        default_with(p)
+    })
+    .expect("a theme");
+    let n = names_of(&l);
+    assert!(
+        n.contains(&"beta".into()) && n.contains(&"gamma".into()),
+        "{n:?}"
+    );
+    assert!(!n.contains(&"alpha".into()), "{n:?}");
+    // The base itself fails: no plugin is blamed, the error is the base's.
+    let e = with_or_without(&set, false, |_| Err::<Loaded, _>("base".to_owned()));
+    assert_eq!(e.err().as_deref(), Some("base"));
+    reset();
+}
+
 /// Polls a future that never waits (no I/O happens on these paths).
 fn futures_lite_block<F: std::future::Future>(f: F) -> F::Output {
     let mut f = std::pin::pin!(f);
