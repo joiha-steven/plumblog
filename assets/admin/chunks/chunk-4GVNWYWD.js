@@ -1,0 +1,1 @@
+import{k as n,l as r}from"./chunk-2APXCPHV.js";import{d as i}from"./chunk-L456EKDO.js";import{cLCPVZ3OZ_d as e,cLCPVZ3OZ_h as s,cLCPVZ3OZ_j as a}from"../app.js";var c=t=>`${n(t.bytes,s())} · ${t.kind==="picture"?r(t):i(t.mime,t.src.slice(t.src.lastIndexOf("/")+1))}`,d=t=>e("span",{class:t},e("span",{class:"lamp"}),a("admin.media.no_alt"));export{c as a,d as b};

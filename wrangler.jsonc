@@ -1,0 +1,71 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "assets"
+  },
+  "base_dir": "worker",
+  "compatibility_date": "2026-11-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "plumblog",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "find_additional_modules": true,
+  "main": "worker/entry.mjs",
+  "name": "plumblog",
+  "no_bundle": true,
+  "preview_urls": false,
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "plumblog-media"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "SEARCH_LIMIT",
+      "namespace_id": "1065084382",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    },
+    {
+      "name": "WRITE_LIMIT",
+      "namespace_id": "674586819",
+      "simple": {
+        "limit": 300,
+        "period": 60
+      }
+    }
+  ],
+  "rules": [
+    {
+      "fallthrough": false,
+      "globs": [
+        "*.js",
+        "*.mjs"
+      ],
+      "type": "ESModule"
+    },
+    {
+      "fallthrough": false,
+      "globs": [
+        "*.wasm"
+      ],
+      "type": "CompiledWasm"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/10 * * * *"
+    ]
+  },
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA"
+  },
+  "workers_dev": true
+}

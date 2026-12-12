@@ -1,0 +1,19 @@
+{
+  "name": "plumblog",
+  "version": "0.1.2",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.160.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SETUP_SECRET": {
+        "description": "Make up a long random value, **at least 20 characters** (a password manager can make one). When the deploy is done, open `/admin/setup` on your new site and type it there to create your account. Keep it private until then: whoever has it can claim the blog."
+      }
+    }
+  }
+}

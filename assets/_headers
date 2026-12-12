@@ -1,0 +1,57 @@
+/*
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000
+/admin/chunks/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/css/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/encode/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/scrub/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/app.js
+  Cache-Control: no-cache
+/admin/app.css
+  Cache-Control: no-cache
+/admin/sw.js
+  Cache-Control: no-cache
+/admin/fonts/*
+  Cache-Control: public, max-age=604800
+/admin/i18n/en.js
+  Cache-Control: no-cache
+/admin/i18n/es.js
+  Cache-Control: no-cache
+/admin/i18n/ja.js
+  Cache-Control: no-cache
+/admin/i18n/ko.js
+  Cache-Control: no-cache
+/admin/i18n/vi.js
+  Cache-Control: no-cache
+/admin/i18n/zh-hans.js
+  Cache-Control: no-cache
+/admin/i18n/zh-hant.js
+  Cache-Control: no-cache
+/admin/i18n/en/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/i18n/es/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/i18n/ja/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/i18n/ko/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/i18n/vi/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/i18n/zh-hans/*
+  Cache-Control: public, max-age=31536000, immutable
+/admin/i18n/zh-hant/*
+  Cache-Control: public, max-age=31536000, immutable
+/theme/spring/7db0844666ce37b5/*
+  Cache-Control: public, max-age=31536000, immutable
+/plugin/*/7db0844666ce37b5/*
+  Cache-Control: public, max-age=31536000, immutable
+/theme/*
+  Access-Control-Allow-Origin: *
+/plugin/*
+  Access-Control-Allow-Origin: *
+/_theme/*
+  Content-Security-Policy: sandbox

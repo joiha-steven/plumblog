@@ -1,0 +1,1 @@
+export default {"messages":{"admin.install.steps":"Tap {share}, then Add to Home Screen.","admin.install.title":"Add plumblog to your Home Screen","admin.install.why":"Drafts stay safe on this device and comment alerts work."},"fallback":{}};

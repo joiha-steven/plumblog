@@ -1,0 +1,1 @@
+var e=r=>r.map(t=>t.type==="literal"?t.value.replace(/ /g," "):t.value).join(""),s=(r,t,n,a={})=>e(new Intl.NumberFormat(n,{unitDisplay:"short",...a,style:"unit",unit:t}).formatToParts(r)),i=(r,t,n)=>e(new Intl.DateTimeFormat(t,{hour:"2-digit",minute:"2-digit",...n?{timeZone:n}:{}}).formatToParts(r)),u=(r,t,n)=>`${i(r,t,n)} (00:00 UTC)`;export{e as a,s as b,i as c,u as d};

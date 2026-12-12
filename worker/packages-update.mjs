@@ -1,0 +1,145 @@
+import { MAX_ROWS, isSha256, isVersion, packageId, plainObject } from "./packages.mjs";
+import { Fail, declaredHosts, sha256 } from "./packages-check.mjs";
+
+const CACHE_KEY = "_plumblog/package-updates/cache.json";
+const MAX_CACHE = 1024 * 1024;
+
+export const cacheKey = (kind, id) => (kind === "plugin" ? `plugin:${id}` : id);
+
+export async function readCache(MEDIA) {
+  try {
+    const obj = await MEDIA.get(CACHE_KEY);
+    if (!obj) return {};
+    if (obj.size > MAX_CACHE) throw new Error(`${obj.size} bytes, over ${MAX_CACHE}`);
+    const doc = JSON.parse(await obj.text());
+    return plainObject(doc) && plainObject(doc.packages) ? doc.packages : {};
+  } catch (e) {
+    console.warn(`package.update_cache_unreadable detail=${e?.message ?? e}`);
+    return {};
+  }
+}
+
+export function offerFor(entry, version) {
+  if (!plainObject(entry) || entry.from !== version || !plainObject(entry.update)) return null;
+  const u = entry.update;
+  const sized = Number.isSafeInteger(u.size) && u.size > 0;
+  if (!isVersion(u.version) || typeof u.url !== "string" || !isSha256(u.sha256) || !sized) return null;
+  return { version: u.version, url: u.url, sha256: u.sha256, size: u.size, changelog: typeof u.changelog === "string" ? u.changelog : "" };
+}
+
+export function withUpdates(rows, cache) {
+  const active = new Set(rows.filter((r) => r.status === "active").map((r) => `${r.kind} ${r.id}`));
+  return rows.map((r) => {
+    if (r.status !== "active" && active.has(`${r.kind} ${r.id}`)) return r;
+    const o = offerFor(cache[cacheKey(r.kind, r.id)], r.version);
+    return o ? { ...r, update: { version: o.version, size: o.size, changelog: o.changelog, url: o.url, sha256: o.sha256 } } : r;
+  });
+}
+
+export async function readAuto(DB) {
+  try {
+    const row = await DB.prepare("SELECT value_json FROM settings WHERE key = 'package_auto_update'").first();
+    const list = row ? JSON.parse(row.value_json) : [];
+    return new Set(Array.isArray(list) ? list.filter((e) => typeof e === "string") : []);
+  } catch (e) {
+    console.warn(`package.auto_update_unreadable detail=${e?.message ?? e}`);
+    return new Set();
+  }
+}
+
+export async function readAnonymous(DB) {
+  try {
+    const row = await DB.prepare("SELECT value_json FROM settings WHERE key = 'anonymity'").first();
+    return row?.value_json === "true";
+  } catch (e) {
+    console.warn(`package.anonymity_unreadable detail=${e?.message ?? e}`);
+    return false;
+  }
+}
+
+export const withAuto = (rows, auto) => (auto.size ? rows.map((r) => (auto.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r)) : rows);
+
+const noUpdate = (what) => new Fail("package.no_update", `${what}: no update was found for the version in place; nothing changed`);
+
+export async function updatePlan({ json: j }, { DB, MEDIA }) {
+  const kind = j?.kind;
+  const id = j?.id;
+  if (kind !== "theme" && kind !== "plugin") throw new Fail("input.invalid", "kind: theme or plugin", "kind");
+  if (typeof id !== "string" || !packageId(id)) throw new Fail("input.invalid", "id: <author>/<name>, each 1-40 of a-z, 0-9 and -", "id");
+  const read = async (what, sql) => {
+    try {
+      return (await DB.prepare(sql).bind(kind, id, MAX_ROWS).all()).results;
+    } catch (e) {
+      throw new Fail("store.failed", `${what}: ${e?.message ?? e}`);
+    }
+  };
+  const rows = await read("packages", "SELECT version, hash, status, signed FROM packages WHERE kind = ?1 AND id = ?2 LIMIT ?3");
+  if (!rows.length) throw new Fail("store.not_found", `${kind} ${id} is not installed`);
+  const pinned = (await read("package_key", "SELECT key_id FROM package_keys WHERE kind = ?1 AND id = ?2 LIMIT ?3")).length > 0;
+  const entry = (await readCache(MEDIA))[cacheKey(kind, id)];
+  const from = plainObject(entry) && typeof entry.from === "string" ? entry.from : "";
+  const update = offerFor(entry, from);
+  if (!update) throw noUpdate(`${kind} ${id}`);
+  const row = rows.find((r) => r.version === from);
+  if (!row) throw noUpdate(`${kind} ${id}@${from} is no longer installed`);
+  return { rows: rows.map((r) => ({ version: r.version, hash: r.hash, status: r.status })), from, update, signed: row.signed === 1, pinned };
+}
+
+const MAX_HOSTS = 16;
+export const hostList = (v) => Array.isArray(v) && v.length <= MAX_HOSTS && v.every((h) => typeof h === "string" && h.length > 0 && h.length <= 253);
+
+export function expectIn(v) {
+  if (v == null) return null;
+  const offer = plainObject(v) && (v.kind === "theme" || v.kind === "plugin") && packageId(v.id) && isVersion(v.version) && isSha256(v.sha256) && Number.isSafeInteger(v.size) && v.size > 0;
+  const ok = offer && isVersion(v.from) && (v.accept_hosts == null || hostList(v.accept_hosts));
+  if (!ok) throw new Fail("internal", `packages: bad expect ${JSON.stringify(v)}`);
+  return v;
+}
+
+export function documentHostsIn(text) {
+  const doc = JSON.parse(text);
+  const m = plainObject(doc) && plainObject(doc.files) && typeof doc.files["plugin.toml.json"] === "string" ? JSON.parse(doc.files["plugin.toml.json"]) : null;
+  if (!plainObject(m)) throw new Error("the document has no plugin.toml");
+  return declaredHosts(m);
+}
+
+export const addedHosts = (next, old) => [...new Set(next.filter((h) => !old.includes(h)))].sort();
+
+export function checkHosts(document, old, expect) {
+  let next;
+  try {
+    next = documentHostsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(document));
+  } catch (e) {
+    throw offerInvalid("document", `the update's plugin document cannot be read: ${e?.message ?? e}`);
+  }
+  requireAccepted(addedHosts(next, old), expect.accept_hosts, `${expect.id}@${expect.version}`, "installed");
+}
+
+export function requireAccepted(added, accept, what, done) {
+  if (added.length === 0) return;
+  const accepted = accept == null ? null : [...new Set(accept)].sort();
+  if (accepted && accepted.length === added.length && accepted.every((h, i) => h === added[i])) return;
+  const asked = accepted ? `; the hosts accepted (${accepted.join(", ") || "none"}) are not those` : "";
+  throw new Fail("package.hosts_added", `${what} adds outside hosts ${added.join(", ")}${asked}; nothing was ${done}`, undefined, { hosts: added });
+}
+
+const offerInvalid = (reason, detail) => new Fail("package.invalid", `${detail}; nothing was stored`, undefined, { reason });
+
+export async function readOffer(body, expect, readCapped) {
+  let bytes;
+  try {
+    bytes = await readCapped(body, expect.size);
+  } catch (e) {
+    if (e instanceof Fail && e.code === "api.body_too_large") throw offerInvalid("size", `the download is over the ${expect.size} bytes the update offer says`);
+    throw new Fail("package.download_failed", `reading the download: ${e?.name ?? "error"}`, undefined, { reason: "network" });
+  }
+  if (bytes.byteLength !== expect.size) throw offerInvalid("size", `the download is ${bytes.byteLength} bytes, the update offer says ${expect.size}`);
+  const got = await sha256(bytes);
+  if (got !== expect.sha256) throw offerInvalid("hash", `the download's SHA-256 is ${got}, the update offer says ${expect.sha256}`);
+  return bytes;
+}
+
+export function checkIdentity(pkg, expect) {
+  if (pkg.kind !== expect.kind || pkg.id !== expect.id) throw offerInvalid("id", `the update is ${pkg.kind} ${pkg.id}, not ${expect.kind} ${expect.id}`);
+  if (pkg.version !== expect.version) throw offerInvalid("version", `the update is version ${pkg.version}, the offer says ${expect.version}`);
+}
