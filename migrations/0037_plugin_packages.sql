@@ -1,0 +1,12 @@
+-- plumblog schema v37: plugins installed into R2 and made active without a deploy (issue #456
+-- step D; docs/ARCHITECTURE.md, Theme and plugin packages).
+--
+-- `site.plugin_packages`: the active installed plugins as `<author>/<name>@<version>#<hash16>`
+-- joined by `,`, sorted by id, or NULL (none: only the bundled plugins load, as before). Written
+-- only by the activation batch, together with `content_version + 1`, so cached pages follow it
+-- with no cache tag of their own. Pages read it in the site row they already read.
+-- Adds a NULL column (no row is rewritten): no existing row is read or changed.
+-- ALTER TABLE has no IF NOT EXISTS: like every migration, this file runs once (d1_migrations).
+-- Rollback: ALTER TABLE site DROP COLUMN plugin_packages (an older Worker never reads it, so
+-- leaving it in place is also safe).
+ALTER TABLE site ADD COLUMN plugin_packages TEXT;

@@ -28,10 +28,13 @@ const ASSETS_BINDING: &str = "ASSETS";
 struct Pushed {
     theme: Theme,
     tag: String,
-    /// Kept when the theme was built while the reader asset was not in: its fallback files and
-    /// plugins then lack the other languages' text, so its pages in them are never cached
-    /// ([`choose`]) until [`upgrade`] rebuilds it from this once the asset is in.
-    partial: Option<PushedTheme>,
+    /// Built while the reader asset was not in: its fallback files and plugins then lack the
+    /// other languages' text, so its pages in them are never cached ([`choose`]) until
+    /// [`upgrade`] rebuilds it from `source` once the asset is in.
+    partial: bool,
+    /// Its document: what a rebuild starts from, once the asset is in or when installed
+    /// plugins join it ([`with_plugins`]).
+    source: PushedTheme,
 }
 
 /// The isolate's pushed theme, apart from the statics so a test can wire its own.
@@ -147,6 +150,10 @@ pub struct Choice {
     pub ready: bool,
     /// [`cache_tag`] of the theme.
     pub tag: &'static str,
+    /// False while an installed plugin or the pushed theme under it failed to read
+    /// (`theme_package::Loaded::incomplete`): the page lacks part of the set its key names, so
+    /// it is never cached, in any language.
+    pub complete: bool,
 }
 
 impl Choice {
@@ -166,6 +173,7 @@ pub fn choose() -> Choice {
         return Choice {
             ready: ready && !p.partial,
             tag: p.tag,
+            complete: !p.incomplete,
             theme: Ok(ActiveTheme::Package(p)),
         };
     }
@@ -174,11 +182,13 @@ pub fn choose() -> Choice {
             theme: Ok(ActiveTheme::Static(&p.theme)),
             ready: ready_with(p, ready),
             tag: &p.tag,
+            complete: true,
         },
         None => Choice {
             theme: embedded().map(ActiveTheme::Static),
             ready,
             tag: "",
+            complete: true,
         },
     }
 }
@@ -186,7 +196,7 @@ pub fn choose() -> Choice {
 /// Whether pages `p` renders may be cached, given [`reader_locales::locales_ready`]: never in
 /// the asset's languages while `p` was built without it.
 fn ready_with(p: &Pushed, ready: bool) -> bool {
-    ready && p.partial.is_none()
+    ready && !p.partial
 }
 
 /// Part of the page cache key and `ETag`: empty for the embedded default (so keys stay what
@@ -367,30 +377,39 @@ fn load_parsed(name: &str, pushed: PushedTheme) -> Result<Pushed, String> {
     Ok(Pushed {
         theme,
         tag: format!("-t{}", &pushed.hash[..16]),
-        partial: partial.then_some(pushed),
+        partial,
+        source: pushed,
     })
 }
 
-/// Loads a theme document (pushed or installed) whose `assets/` are served at `assets_url`;
-/// templates and locales it lacks come from the default theme. The contract `api` range is
-/// checked here (`Theme::load`), so a theme the core cannot run never loads. True beside it
-/// when it was built without the reader asset while one is needed: its fallback files and
-/// plugins then lack those languages, so its pages in them must not be cached.
+/// Loads a theme document (pushed or installed) whose `assets/` are served at `assets_url`,
+/// with the bundled plugins; templates and locales it lacks come from the default theme. The
+/// contract `api` range is checked here (`Theme::load`), so a theme the core cannot run never
+/// loads. True beside it when it was built without the reader asset while one is needed: its
+/// fallback files and plugins then lack those languages, so its pages in them must not be
+/// cached.
 pub(crate) fn load_theme(
     name: &str,
     pushed: &PushedTheme,
     assets_url: &str,
 ) -> Result<(Theme, bool), String> {
+    load_theme_with(name, pushed, assets_url, Vec::new())
+}
+
+/// [`load_theme`] with `installed` (`crate::plugin_package`) after the bundled plugins.
+pub(crate) fn load_theme_with(
+    name: &str,
+    pushed: &PushedTheme,
+    assets_url: &str,
+    installed: Vec<Plugin>,
+) -> Result<(Theme, bool), String> {
     let extra = reader_locales::loaded();
     let partial = extra.is_none() && !reader_locales::locales_ready();
     let default = default_files(extra);
-    let theme = Theme::load(
-        pushed,
-        Some(&default.as_slice()),
-        plugins(extra),
-        assets_url,
-    )
-    .map_err(|e| e.detail)?;
+    let mut all = plugins(extra);
+    all.extend(installed);
+    let theme =
+        Theme::load(pushed, Some(&default.as_slice()), all, assets_url).map_err(|e| e.detail)?;
     if theme.name() != name {
         return Err(format!(
             "theme name {:?} is not the active theme {name:?}",
@@ -414,9 +433,38 @@ pub(crate) fn load_theme(
 /// `p` rebuilt with every language, once the reader asset is in; `None` while it is not, or
 /// when `p` had them already.
 fn rebuilt(p: &Pushed) -> Option<Result<Pushed, String>> {
-    let source = p.partial.as_ref()?;
+    if !p.partial {
+        return None;
+    }
     reader_locales::loaded()?;
-    Some(load_parsed(p.theme.name(), source.clone()))
+    Some(load_parsed(p.theme.name(), p.source.clone()))
+}
+
+/// The theme pages render with when installed plugins join the bundled ones and no installed
+/// theme renders: the pushed theme rebuilt from its document, else the default; with whether
+/// it was built without the reader asset, and its cache tag (the base's own, so keys stay
+/// what entry.mjs builds).
+pub(crate) fn with_plugins(installed: Vec<Plugin>) -> Result<(Theme, bool, &'static str), String> {
+    if let Some(p) = active() {
+        let name = p.theme.name();
+        let assets = format!("/_theme/{name}/assets");
+        let (theme, partial) = load_theme_with(name, &p.source, &assets, installed)?;
+        return Ok((theme, partial, &p.tag));
+    }
+    let extra = reader_locales::loaded();
+    let partial = extra.is_none() && !reader_locales::locales_ready();
+    let mut all = plugins(extra);
+    all.extend(installed);
+    let files = default_files(extra);
+    let theme =
+        Theme::load(&files.as_slice(), None, all, THEME_ASSETS_URL).map_err(|e| e.detail)?;
+    Ok((theme, partial, ""))
+}
+
+/// The pushed theme is bound but this isolate has not loaded it yet (its fetch failed this
+/// request): a theme built now on the default would be the wrong base.
+pub(crate) fn pushed_pending() -> bool {
+    env().is_some_and(|env| !bound(&env).is_empty()) && PUSHED.get().is_none()
 }
 
 impl Slots {
