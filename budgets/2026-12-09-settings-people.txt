@@ -1,0 +1,2 @@
+# why: Settings > People compact rows: one actions button and its menu replace the per-row select and two buttons (users.css badges, menu, own-row text). css app.css measured 23136 gzip against a 22938 cap.
+css 200

@@ -13,6 +13,7 @@ import { getOnce } from "./early";
 import { t } from "./i18n";
 import { icon } from "./icons";
 import { seg } from "./seg";
+import { dateOf, personMenu, personRow as drawPerson, roleName, ROLES, type Role } from "./users-row";
 import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "./ui";
 
 export interface UsersOptions {
@@ -27,16 +28,8 @@ export interface UsersOptions {
 const DAY = 86_400_000;
 /** The server refuses an invite more than 30 days ahead by its own clock; a minute of slack covers a fast local clock. */
 const CLOCK_SLACK = 60_000;
-type Role = "owner" | "writer";
-const ROLES: readonly Role[] = ["writer", "owner"];
 const EXPIRIES = ["1", "7", "30"] as const;
 type Expiry = (typeof EXPIRIES)[number];
-
-const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(ms);
-
-function roleName(r: string): string {
-  return r === "owner" ? t("admin.users.role_owner") : t("admin.users.role_writer");
-}
 
 function expiryName(e: Expiry): string {
   return e === "1" ? t("admin.users.inv_exp_1") : e === "7" ? t("admin.users.inv_exp_7") : t("admin.users.inv_exp_30");
@@ -142,54 +135,24 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   }
 
   function personRow(u: User): HTMLElement {
-    const nameId = `usr-name-${u.id}`;
-    const disabled = u.disabled_at !== null;
-    // Your own row is read only: demoting, disabling or deleting yourself locks you out (or fails on
-    // your posts), so another owner does it. The server refuses it for the last owner either way.
-    const self = u.id === o.me;
-    const selfId = `usr-self-${u.id}`;
-    const lock = self ? { "data-self": "", disabled: true } : {};
-    const select = h(
-      "select",
-      { class: "select fit key", "aria-label": t("admin.users.role_of", { name: u.display_name }), "data-focus": "select", ...lock, ...(self ? { "aria-describedby": selfId } : {}) },
-      ...ROLES.map((r) => h("option", { value: r, selected: r === u.role }, roleName(r))),
-    );
-    select.value = u.role;
-    select.addEventListener("change", () => {
-      const to = select.value as Role;
-      // The control shows the stored role until the server has agreed.
-      select.value = u.role;
-      if (to === u.role || self) return;
-      void changeRole(u, to).then((r) => r !== undefined && fail(r, "user"));
+    return drawPerson(u, u.id === o.me, (button) => openMenu(u, button));
+  }
+
+  /** Your own row has no button (demoting, disabling or deleting yourself locks you out; another owner does it). */
+  function openMenu(u: User, button: HTMLElement): void {
+    const name = u.display_name;
+    const toggle = (): void => {
+      if (u.disabled_at !== null) {
+        closePop(false);
+        void setDisabled(u, false).then((r) => r !== undefined && fail(r, "user"));
+      } else askThen(button, { title: t("admin.users.disable_title", { name }), hint: t("admin.users.disable_hint"), submit: t("admin.users.disable_submit"), busy: t("admin.users.disable_busy") }, () => setDisabled(u, true));
+    };
+    const menu = personMenu(u, {
+      role: (to) => void changeRole(u, to).then((r) => r !== undefined && fail(r, "user")),
+      toggle,
+      remove: () => askThen(button, { title: t("admin.users.delete_title", { name }), hint: t("admin.users.delete_hint"), submit: t("admin.users.delete_submit"), busy: t("admin.users.delete_busy") }, () => remove(u)),
     });
-    const described = self ? `${nameId} ${selfId}` : nameId;
-    const toggle = h("button", { class: "btn", type: "button", "data-act": "toggle", "aria-describedby": described, ...lock }, disabled ? t("admin.users.enable") : t("admin.users.disable"));
-    toggle.addEventListener("click", () => {
-      if (disabled) void setDisabled(u, false).then((r) => r !== undefined && fail(r, "user"));
-      else askThen(toggle, { title: t("admin.users.disable_title", { name: u.display_name }), hint: t("admin.users.disable_hint"), submit: t("admin.users.disable_submit"), busy: t("admin.users.disable_busy") }, () => setDisabled(u, true));
-    });
-    const del = h("button", { class: "btn danger", type: "button", "data-act": "delete", "aria-describedby": described, ...lock }, t("admin.users.delete"));
-    del.addEventListener("click", () =>
-      askThen(del, { title: t("admin.users.delete_title", { name: u.display_name }), hint: t("admin.users.delete_hint"), submit: t("admin.users.delete_submit"), busy: t("admin.users.delete_busy") }, () => remove(u)),
-    );
-    return h(
-      "div",
-      { class: "usr", "data-id": String(u.id) },
-      h(
-        "div",
-        { class: "pk-main" },
-        h("span", { class: "pk-name", id: nameId }, u.display_name, u.id === o.me ? h("span", { class: "usr-tag" }, t("admin.users.you")) : null),
-        h(
-          "span",
-          { class: "pk-meta" },
-          h("span", { class: "usr-login" }, u.login),
-          h("span", { class: disabled ? "usr-off" : "" }, disabled ? t("admin.users.state_disabled") : t("admin.users.state_active")),
-          h("span", {}, t("admin.users.joined", { date: dateOf(u.created_at) })),
-        ),
-        self ? h("span", { class: "hint usr-self", id: selfId }, t("admin.users.self_hint")) : null,
-      ),
-      h("div", { class: "usr-act" }, select, toggle, del),
-    );
+    openPop(button, menu, t("admin.users.actions_for", { name }), { below: true });
   }
 
   /** Runs one change with the page locked; returns the error, or undefined on success. */
@@ -209,7 +172,7 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
       return r.error;
     }
     replaceUser(r.value);
-    redraw(r.value, "select");
+    redraw(r.value, "[data-act=more]");
     toast(t("admin.users.role_toast", { name: u.display_name, role: roleName(to) }));
     // The server drops an owner's unused invites when they stop being one.
     if (u.role === "owner" && to !== "owner") void loadInvites();
@@ -223,7 +186,7 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
       return r.error;
     }
     replaceUser(r.value);
-    redraw(r.value, "[data-act=toggle]");
+    redraw(r.value, "[data-act=more]");
     const vars = { name: u.display_name };
     toast(off ? t("admin.users.disable_toast", vars) : t("admin.users.enable_toast", vars));
     return undefined;
