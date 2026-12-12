@@ -1615,3 +1615,41 @@ fn deploy_fixes_missing_and_wrong_tag_sort_keys() {
     ok(&again);
     assert!(!again.out.contains("Tag sort keys"), "{}", again.out);
 }
+
+/// Posts from before migration 0017 (`excerpt_auto` NULL) are decided in the migration step of
+/// the next deploy, reported; the deploy after that reads no row and says nothing about it.
+#[test]
+fn deploy_decides_undecided_excerpts() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.exec(
+        "db-1",
+        "INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) \
+         VALUES (1, 'u', 'u', 'U', 'owner', 0, 0); \
+         INSERT INTO posts (kind, translation_group, lang, slug, status, author_id, title, \
+         markdown, html, excerpt, created_at, updated_at) VALUES \
+         ('post', 1, 'en', 'a', 'draft', 1, 't', 'Plain body.', 'h', 'Plain body.', 0, 0), \
+         ('post', 2, 'en', 'b', 'draft', 1, 't', 'Plain body.', 'h', 'Written by hand.', 0, 0);",
+    );
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(
+        r.out
+            .contains("Post excerpts marked as written or automatic: 2"),
+        "{}",
+        r.out
+    );
+    let rows = fake.sql("db-1", "SELECT slug, excerpt_auto FROM posts ORDER BY id");
+    let got: Vec<(&str, i64)> = rows
+        .iter()
+        .map(|r| {
+            (
+                r["slug"].as_str().unwrap(),
+                r["excerpt_auto"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(got, [("a", 1), ("b", 0)]);
+    let again = deploy(&fake, &dir, &bundle);
+    ok(&again);
+    assert!(!again.out.contains("Post excerpts"), "{}", again.out);
+}

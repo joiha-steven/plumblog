@@ -586,6 +586,8 @@ export function mockApi(params: URLSearchParams): Api {
         author_id: 1,
         title: input.title,
         excerpt: input.excerpt ?? "",
+        // As the Worker: no excerpt, or "", is automatic.
+        excerpt_auto: !input.excerpt,
         word_count: words,
         reading_minutes: Math.max(1, Math.round(words / 200)),
         pinned: input.pinned ?? false,
@@ -630,6 +632,8 @@ export function mockApi(params: URLSearchParams): Api {
       }
       for (const k of Object.keys(fields) as (keyof typeof fields)[]) if (fields[k] === undefined) delete fields[k];
       Object.assign(p, fields);
+      // As the Worker: "" makes the excerpt automatic, text makes it written, absent keeps it.
+      if (fields.excerpt !== undefined) p.excerpt_auto = fields.excerpt === "";
       if (fields.markdown !== undefined) {
         p.word_count = wordsOf(p.markdown);
         p.reading_minutes = Math.max(1, Math.round(p.word_count / 200));

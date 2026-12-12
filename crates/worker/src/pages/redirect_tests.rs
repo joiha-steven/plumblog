@@ -45,6 +45,7 @@ fn save(
         html: "<p>x</p>".to_owned(),
         toc_json: "[]".to_owned(),
         excerpt: String::new(),
+        excerpt_auto: Some(true),
         word_count: 1,
         reading_minutes: 1,
         pinned: false,
