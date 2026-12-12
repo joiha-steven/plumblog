@@ -8,10 +8,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
+import { TARGET_DIR } from "../target-dir.mjs";
 import { Window } from "happy-dom";
 
 const root = new URL("../../", import.meta.url);
-const wasmPath = new URL("target/wasm32-unknown-unknown/release/plumblog_strip_wasm.wasm", root).pathname;
+const wasmPath = `${TARGET_DIR}/wasm32-unknown-unknown/release/plumblog_strip_wasm.wasm`;
 if (!existsSync(wasmPath)) {
   const r = spawnSync("cargo", ["build", "-q", "-p", "plumblog-strip-wasm", "--release", "--target", "wasm32-unknown-unknown"], { cwd: root.pathname, encoding: "utf8" });
   assert.equal(r.status, 0, `cargo build plumblog-strip-wasm: ${r.stderr}`);

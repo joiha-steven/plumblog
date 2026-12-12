@@ -25,7 +25,7 @@ case "$(uname -s)-$(uname -m)" in
   Linux-aarch64 | Linux-arm64) cd_plat=aarch64-unknown-linux-musl; cd_sha=0bac0838a1653ce693e4602b8634d15ca179edd2198e438af9c35ab1c551d509 ;;
   *) fail "no pinned cargo-deny for $(uname -s)-$(uname -m); add its sha256 from the cargo-deny release" ;;
 esac
-cd_dir=target/tools/cargo-deny-$CARGO_DENY_VERSION
+cd_dir=$(scripts/target-dir)/tools/cargo-deny-$CARGO_DENY_VERSION
 deny=$cd_dir/cargo-deny
 
 # The tarball is kept and its sha256 checked on every run, then unpacked again: a cached binary

@@ -154,7 +154,7 @@ worker_name=$(cd "$enc" && ls worker-*.js)
 scr="$out/scrub"
 mkdir -p "$scr"
 cargo build -q -p plumblog-strip-wasm --release --target wasm32-unknown-unknown || fail "cargo build plumblog-strip-wasm (above)"
-scrub_src=target/wasm32-unknown-unknown/release/plumblog_strip_wasm.wasm
+scrub_src=$(scripts/target-dir)/wasm32-unknown-unknown/release/plumblog_strip_wasm.wasm
 [ -s "$scrub_src" ] || fail "no $scrub_src"
 scrub_wasm="scrub-$(shasum -a 256 "$scrub_src" | cut -c1-12).wasm"
 cp "$scrub_src" "$scr/$scrub_wasm"

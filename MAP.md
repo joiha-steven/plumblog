@@ -28,6 +28,9 @@ Rules for working here: `AGENTS.md`.
 - `scripts/check --fast` is what the commit hook runs. `scripts/check` is CI's. Output is one
   line when green; the failing lines and log tail when red. `--verbose` streams everything;
   the full log is always `target/check.log`.
+- Worktrees share the main checkout's Cargo `target/` through the untracked `.claude/worktrees/.cargo/config.toml`
+  (`[build] target-dir`); scripts and JS tests resolve it with `scripts/target-dir` / `tools/target-dir.mjs`, never `./target`.
+  Per-worktree scratch (admin build, worker-test output, `check.log`) stays in the worktree's `target/`.
 - `cargo test -p plumblog-<crate>`; `scripts/worker-test --only=<file>`; `scripts/admin-test <file>`.
 
 ## Reading less

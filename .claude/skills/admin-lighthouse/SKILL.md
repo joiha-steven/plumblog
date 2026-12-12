@@ -12,9 +12,9 @@ Never use `scripts/worker-test --serve` for this: it serves the MOCK admin build
 
 ```sh
 scripts/admin-build                              # real client -> target/admin (+ target/admin.preload)
-wb=$(scripts/worker-build); export PLUMBLOG_ADMIN_PRELOAD=$PWD/target/admin.preload
+wb=$(scripts/worker-build); T=$(scripts/target-dir); export PLUMBLOG_ADMIN_PRELOAD=$PWD/target/admin.preload
 (cd crates/worker && "$wb" --release --no-opt --out-dir ../../target/worker-dev \
-  -- --features contract-tests --target-dir $PWD/../../target/contract-tests)
+  -- --features contract-tests --target-dir $T/contract-tests)
 scripts/worker-entry target/worker-dev           # wrangler.dev.toml's main is entry.mjs
 scripts/assemble-assets target/worker-dev/assets target/admin   # real admin, not admin-dev
 tools/node_modules/.bin/wrangler d1 migrations apply DB --local --config tools/wrangler.dev.toml --persist-to target/worker-dev/state

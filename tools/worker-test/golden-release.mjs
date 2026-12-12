@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
+import { TARGET_DIR } from "../target-dir.mjs";
 import { ASSETS_DIR, startWorker, wrangler } from "./harness.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -123,7 +124,7 @@ export async function released(release) {
 /** This tree's `blog` binary and the fake API server, built once (cargo's own lock serialises builds). */
 export function buildHeadCli() {
   execFileSync("cargo", ["build", "-q", "-p", "plumblog-cli", "--bin", "blog", "--example", "fake_cf_serve"], { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
-  return { blog: join(ROOT, "target/debug/blog"), fake: join(ROOT, "target/debug/examples/fake_cf_serve") };
+  return { blog: join(TARGET_DIR, "debug/blog"), fake: join(TARGET_DIR, "debug/examples/fake_cf_serve") };
 }
 
 /** tools/wrangler.dev.toml serving the release's Worker and assets (paths absolute). */
