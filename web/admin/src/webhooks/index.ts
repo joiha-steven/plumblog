@@ -12,7 +12,7 @@ import { getOnce } from "../early";
 import { t } from "../i18n";
 import { icon } from "../icons";
 import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "../ui";
-import { EVENTS, type Fault, classify, cleanUrl, fieldOf, hostOf, lastKind, newestFirst, pickEvents } from "./logic";
+import { EVENTS, type Fault, classify, cleanUrl, fieldOf, hostOf, lastKind, newestFirst, pickEvents, refusedPort } from "./logic";
 
 export interface WebhooksOptions {
   /** Read at each use: a page that goes offline keeps its list but cannot change anything. */
@@ -165,6 +165,7 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
 
   function row(w: WebhookItem): HTMLElement {
     const urlId = `wh-url-${w.id}`;
+    const port = refusedPort(w.url);
     const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: w.enabled, "aria-label": t("admin.webhooks.enabled_label", { url: w.url }) });
     sw.checked = w.enabled;
     sw.addEventListener("change", () => void toggle(w, sw));
@@ -187,6 +188,8 @@ export function mountWebhooks(box: HTMLElement, api: Api, o: WebhooksOptions): v
         ),
         // The last delivery is its own line, in its state's colour.
         h("span", { class: "pk-meta wh-last", "data-state": w.last_delivery?.state ?? "none" }, lastText(w.last_delivery)),
+        // A port the server no longer sends to: why nothing arrives and the fix, in words.
+        port === null ? null : h("span", { class: "pk-meta wh-port", "data-state": "failed" }, t("admin.webhooks.port_refused", { port })),
       ),
       h("div", { class: "wh-act" }, h("label", { class: "sw-hit" }, sw), rot, del),
     );

@@ -154,6 +154,25 @@ test("each row says how its last delivery went, in words; no delivery yet says s
   assert.equal($(s.box, ".wh-last").dataset.state, "failed");
 });
 
+test("a webhook on a port other than 443 says in words that nothing is sent and how to fix it", async () => {
+  const s = await ready({ hooks: [hook(1, "https://a.example.com:8443/x", ["post.published"], true, last("failed", 1, null, "url_blocked")), hook(2, "https://b.example.com:443/y"), hook(3, "https://c.example.com/z")] });
+  const note = (id) => $(s.box, `.item[data-id="${id}"] .wh-port`);
+  assert.equal(note(1).textContent, T("port_refused", { port: "8443" }));
+  assert.equal(note(1).dataset.state, "failed", "also in the failure colour, never only in it");
+  assert.equal(note(2), null, "443 written out is the allowed port");
+  assert.equal(note(3), null);
+  // The switch, New secret and Delete stay: deleting is half of the fix.
+  assert.ok(btn($(s.box, '.item[data-id="1"]'), T("delete")));
+});
+
+test("only an https address with an explicit port other than 443 is refused by port", () => {
+  const p = m.logic.refusedPort;
+  assert.deepEqual(
+    ["https://a.example/x", "https://a.example:443/", "https://a.example:8443/", "https://[2606:4700::1111]:22/", "http://127.0.0.1:8788/hook", "not a url"].map(p),
+    [null, null, "8443", "22", null, null],
+  );
+});
+
 test("a very long or unknown error code and event are shown as they are, in a span that may wrap", async () => {
   const code = `new_code_${"x".repeat(300)}`;
   const { box } = await ready({ hooks: [hook(1, "https://a.example.com/x", ["post.published"], true, last("failed", 5, null, code, "post.future"))] });
