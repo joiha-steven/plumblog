@@ -40,6 +40,11 @@ test("the uploaded modules load and run as one Worker", async () => {
   try {
     const runtime = readFileSync(new URL("../runtime.mjs", import.meta.url), "utf8");
     const parts = fixture.parts.map((p) => ({ ...p, files: p.files.map((f) => ({ ...f })) }));
+    // A part that keeps the global fetch at its top level, before any event runs.
+    parts.push({
+      name: "keeps-fetch", version: "1.0.0", hosts: [], entry: "server/index.mjs",
+      files: [{ path: "server/index.mjs", content: "const f = globalThis.fetch;\nexport default async () => { await f(\"https://example.com/\"); };\n" }],
+    });
     for (const m of moduleList(runtime, parts)) {
       const path = join(dir, m.name);
       mkdirSync(dirname(path), { recursive: true });
@@ -48,14 +53,16 @@ test("the uploaded modules load and run as one Worker", async () => {
       writeFileSync(path, content);
     }
     writeFileSync(join(dir, "cf.mjs"), "export class WorkerEntrypoint { constructor(ctx, env) { this.env = env; } }\n");
-    const { default: Worker } = await import(pathToFileURL(join(dir, INDEX)).href);
     const saved = globalThis.fetch;
     try {
+      const { default: Worker } = await import(pathToFileURL(join(dir, INDEX)).href);
       const w = new Worker({}, { DB: fakeD1() });
       const info = await w.info();
-      assert.deepEqual(info.plugins.map((p) => p.name), ["a-b", "social-responses"]);
-      const ev = { v: 1, id: "1", plugin: "social-responses", at: 0, site: { url: "u", lang: "en" }, kind: "daily" };
-      assert.equal((await w.dispatch(ev, { call: async () => ({ result: "done" }) })).outcome, "ok");
+      assert.deepEqual(info.plugins.map((p) => p.name), ["a-b", "keeps-fetch", "social-responses"]);
+      const ev = (plugin) => ({ v: 1, id: "1", plugin, at: 0, site: { url: "u", lang: "en" }, kind: "daily" });
+      const call = { call: async () => ({ result: "done" }) };
+      assert.equal((await w.dispatch(ev("social-responses"), call)).outcome, "ok");
+      assert.deepEqual(await w.dispatch(ev("keeps-fetch"), call), { outcome: "failed", fetches: 0, calls: 0, code: "plugin.global_fetch" });
     } finally {
       globalThis.fetch = saved;
     }

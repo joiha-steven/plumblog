@@ -71,7 +71,9 @@ The plugin Worker answers four RPC calls over `JOBS` (`plugin-worker/runtime.mjs
 - `dispatch(event, api)` and `uninstall(event, api)` return a `DispatchReport`. `api` is the handle below, with one method, `call(request)`. `uninstall` takes the same envelope as every event (kind `uninstall`), and a `dispatch` of that kind takes the same path.
 - `info()` returns `RuntimeInfo`: each bundled part with the version installed in this D1, and in `stale` each part installed here that this Worker no longer carries (the reconcile sends those `uninstall`).
 - `dump()` returns `{schema, tables}` for the weekly backup.
-- The runtime's own report codes: `plugin.not_bundled`, `plugin.threw`, `plugin.time` (past 15 s), `plugin.over_budget.calls`, `plugin.over_budget.fetches`; a refused fetch throws `plugin.fetch_not_https`, `plugin.fetch_undeclared_host`, `plugin.fetch_bad_url` or `plugin.global_fetch` into the plugin. Install state is the table `_runtime_installed`, outside every prefix.
+- The runtime's own report codes: `plugin.not_bundled`, `plugin.threw`, `plugin.time` (past 15 s), `plugin.over_budget.calls`, `plugin.over_budget.fetches`, and on `uninstall` `plugin.uninstall_drop` (a table would not drop; the part is forgotten anyway, so a later switch-on installs afresh).
+- A refused fetch throws `plugin.fetch_not_https`, `plugin.fetch_undeclared_host`, `plugin.fetch_bad_url` or `plugin.global_fetch` into the plugin. `ctx.fetch` follows at most 5 redirects itself, each hop checked like the first and counted as a fetch.
+- Install state is the table `_runtime_installed`, outside every prefix; it records the version of the code that ran.
 
 Server parts share one isolate. Permissions, hosts and table prefixes guard against mistakes and tell the owner what a plugin does; they do not isolate plugins from each other. The boundary that is enforced is the one between the two Workers: blog data only through the API, checked in the blog Worker.
 

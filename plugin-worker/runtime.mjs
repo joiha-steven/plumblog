@@ -32,14 +32,20 @@ function refusedFetch() {
   return Promise.reject(new RuntimeError("plugin.global_fetch"));
 }
 
+/** At most this many redirects one `ctx.fetch` follows, each checked and counted like a fetch. */
+const MAX_REDIRECTS = 5;
+
+// Replaced when this module loads: the generated index imports it before any plugin module, so
+// a plugin that keeps `globalThis.fetch` at its top level keeps the refusing one.
+const REAL_FETCH = globalThis.fetch.bind(globalThis);
+globalThis.fetch = refusedFetch;
+
 /**
  * The runtime over `parts` (from the generated index: `{name, version, hosts, handle}` each).
- * `scope` is where the global `fetch` lives; its own fetch is kept before it is replaced.
+ * `fetch` is the real one, kept before the global was replaced; tests pass a stand-in.
  */
-export function createRuntime(parts, { scope = globalThis, now = Date.now, timeoutMs = EVENT_TIMEOUT_MS } = {}) {
+export function createRuntime(parts, { fetch: realFetch = REAL_FETCH, now = Date.now, timeoutMs = EVENT_TIMEOUT_MS } = {}) {
   const byName = new Map(parts.map((p) => [p.name, p]));
-  const realFetch = scope.fetch.bind(scope);
-  scope.fetch = refusedFetch;
   return {
     info: (db) => info(db, parts),
     dispatch: (db, event, api) => dispatch(db, byName, event, api, { realFetch, now, timeoutMs }),
@@ -94,26 +100,41 @@ function makeCtx(db, part, api, onlyLog, realFetch) {
       used.calls += 1;
       return api.call(request);
     },
-    fetch(input, init) {
-      let url;
-      try {
-        url = new URL(input instanceof Request ? input.url : String(input));
-      } catch {
-        return Promise.reject(new RuntimeError("plugin.fetch_bad_url"));
+    async fetch(input, init) {
+      let url = checkedUrl(input instanceof Request ? input.url : input, hosts);
+      let answer;
+      for (let hop = 0; ; hop++) {
+        if (used.fetches >= MAX_FETCHES_PER_EVENT) {
+          used.over ??= "fetches";
+          throw new RuntimeError("plugin.over_budget");
+        }
+        used.fetches += 1;
+        // The first hop sends what the plugin asked; a followed redirect is a plain GET.
+        answer = await realFetch(hop === 0 ? input : url.href, { ...(hop === 0 ? init : {}), redirect: "manual" });
+        const next = answer.headers.get("location");
+        const method = String((hop === 0 && (init?.method ?? (input instanceof Request ? input.method : ""))) || "GET").toUpperCase();
+        if (answer.status < 300 || answer.status > 399 || !next || hop >= MAX_REDIRECTS) return answer;
+        if (method !== "GET" && method !== "HEAD") return answer;
+        url = checkedUrl(new URL(next, url).href, hosts);
       }
-      if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) {
-        return Promise.reject(new RuntimeError("plugin.fetch_not_https"));
-      }
-      if (!hosts.has(url.hostname)) return Promise.reject(new RuntimeError("plugin.fetch_undeclared_host"));
-      if (used.fetches >= MAX_FETCHES_PER_EVENT) {
-        used.over ??= "fetches";
-        return Promise.reject(new RuntimeError("plugin.over_budget"));
-      }
-      used.fetches += 1;
-      return realFetch(input, init);
     },
   };
   return { ctx, used };
+}
+
+/** `input` as a URL `ctx.fetch` may reach: https, no port or credentials, a declared host. */
+function checkedUrl(input, hosts) {
+  let url;
+  try {
+    url = new URL(String(input));
+  } catch {
+    throw new RuntimeError("plugin.fetch_bad_url");
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) {
+    throw new RuntimeError("plugin.fetch_not_https");
+  }
+  if (!hosts.has(url.hostname)) throw new RuntimeError("plugin.fetch_undeclared_host");
+  return url;
 }
 
 function entryOf(part) {
@@ -148,16 +169,30 @@ async function run(db, part, event, api, onlyLog, { realFetch, timeoutMs }) {
   }
 }
 
-/** Drops every table and view of `name`, by plain string compare on the prefix (never LIKE). */
+/**
+ * Drops every table and view of `name`, matched by plain string compare on the prefix (never
+ * LIKE). Foreign keys stay on in D1, so a parent goes only after the tables that point at it:
+ * each pass drops what it can, until a pass drops nothing. Returns the names left behind.
+ */
 export async function dropTables(db, name) {
   const prefix = tablePrefix(name);
   const { results } = await db.prepare("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view')").all();
-  const mine = results.filter((r) => r.name.startsWith(prefix));
-  for (const r of mine) {
-    const kind = r.type === "view" ? "VIEW" : "TABLE";
-    await db.prepare(`DROP ${kind} IF EXISTS "${r.name.replaceAll('"', '""')}"`).run();
+  // Views first: a view never blocks a drop, but it names tables that are about to go.
+  let left = results.filter((r) => r.name.startsWith(prefix)).sort((a, b) => (a.type === "view" ? -1 : 0) - (b.type === "view" ? -1 : 0));
+  while (left.length) {
+    const failed = [];
+    for (const r of left) {
+      const kind = r.type === "view" ? "VIEW" : "TABLE";
+      try {
+        await db.prepare(`DROP ${kind} IF EXISTS "${r.name.replaceAll('"', '""')}"`).run();
+      } catch {
+        failed.push(r);
+      }
+    }
+    if (failed.length === left.length) break;
+    left = failed;
   }
-  return mine.map((r) => r.name);
+  return left.map((r) => r.name);
 }
 
 async function dispatch(db, byName, event, api, opts) {
@@ -170,7 +205,7 @@ async function dispatch(db, byName, event, api, opts) {
     await ensureTable(db);
     await db
       .prepare(`INSERT INTO ${INSTALLED_TABLE} (name, version, at) VALUES (?1, ?2, ?3) ON CONFLICT(name) DO UPDATE SET version = ?2, at = ?3`)
-      .bind(part.name, String(event.data?.version ?? part.version), opts.now())
+      .bind(part.name, part.version, opts.now())
       .run();
   }
   return report;
@@ -186,9 +221,16 @@ async function uninstall(db, part, event, api, opts) {
     ? await run(db, part, event, api, true, opts)
     : { outcome: "not_bundled", fetches: 0, calls: 0, code: "plugin.not_bundled" };
   const name = part?.name ?? event.plugin;
-  await dropTables(db, name);
+  let left = [];
+  try {
+    left = await dropTables(db, name);
+  } catch {
+    left = ["?"];
+  }
+  // Forgotten whatever happened above, so a later switch-on sends `install` again.
   await ensureTable(db);
   await db.prepare(`DELETE FROM ${INSTALLED_TABLE} WHERE name = ?1`).bind(name).run();
+  if (left.length && report.outcome !== "failed") return { ...report, outcome: "failed", code: "plugin.uninstall_drop" };
   return report;
 }
 

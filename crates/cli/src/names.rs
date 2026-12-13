@@ -17,6 +17,9 @@ pub struct Names {
 }
 
 /// The blog Worker's service binding to the plugin Worker.
+/// Ends the plugin Worker's and its D1's names; a blog name may never end in it
+/// ([`crate::setup::valid_name`]), so no blog's resources are another blog's.
+pub const JOBS_SUFFIX: &str = "-jobs";
 pub const JOBS_BINDING: &str = "JOBS";
 
 impl Names {
@@ -27,8 +30,8 @@ impl Names {
             worker: name.to_owned(),
             d1: name.to_owned(),
             media: format!("{name}-media"),
-            jobs_worker: format!("{name}-jobs"),
-            jobs_d1: format!("{name}-jobs"),
+            jobs_worker: format!("{name}{JOBS_SUFFIX}"),
+            jobs_d1: format!("{name}{JOBS_SUFFIX}"),
             tag: format!("plumblog:{name}"),
         }
     }

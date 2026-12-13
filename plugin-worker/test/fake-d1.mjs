@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 
 export function fakeD1() {
   const sql = new DatabaseSync(":memory:");
+  // D1 enforces foreign keys; so does the stand-in.
+  sql.exec("PRAGMA foreign_keys = ON");
   const statement = (text, args = []) => ({
     bind: (...a) => statement(text, a),
     async run() {
