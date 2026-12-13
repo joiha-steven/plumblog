@@ -531,6 +531,7 @@ fn dispatch_reports_and_runtime_info_have_their_pinned_shape() {
         &RuntimeInfo {
             api: 1,
             plugins: vec![bundled(Some("0.1.0")), bundled(None)],
+            stale: vec![],
         },
     );
 }
@@ -566,4 +567,21 @@ fn an_unknown_op_is_unsupported_and_a_bad_known_op_is_bad_request() {
             "{op}"
         );
     }
+}
+
+#[test]
+fn runtime_info_names_stale_parts_and_an_older_runtime_reads_as_none() {
+    round_trip(
+        &json!({"api": 1, "plugins": [], "stale": [{"name": "gone", "installed": "0.3.0"}]}),
+        &RuntimeInfo {
+            api: 1,
+            plugins: vec![],
+            stale: vec![StalePlugin {
+                name: "gone".into(),
+                installed: "0.3.0".into(),
+            }],
+        },
+    );
+    let old: RuntimeInfo = serde_json::from_value(json!({"api": 1, "plugins": []})).unwrap();
+    assert!(old.stale.is_empty());
 }
