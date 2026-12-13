@@ -64,7 +64,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
       void load();
     }),
   );
-  const checkBtn = btn("btn", t("admin.update.check_again"), () => void load());
+  const checkBtn = btn("btn", t("admin.update.check_again"), () => void load(false, info?.manual_check));
   const reloadBtn = btn("btn primary", t("admin.update.reload"), () => (o.reload ?? (() => location.reload()))());
 
   const alive = (): boolean => {
@@ -86,10 +86,10 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   }
 
   /** `quiet`: read the run again behind the message on screen (no loading rows, a failure ignored). */
-  async function load(quiet = false): Promise<void> {
+  async function load(quiet = false, check = false): Promise<void> {
     if (!quiet) body.replaceChildren(loadingRows(3));
     // The first read may already be on its way (main.ts starts it beside `me`); later ones ask again.
-    const r = await getOnce<UpdateInfo>(api, INFO_PATH);
+    const r = await getOnce<UpdateInfo>(api, check ? `${INFO_PATH}?refresh=true` : INFO_PATH);
     if (!alive() || (quiet && (!r.ok || driving))) return;
     if (!r.ok) {
       console.error(`admin update: loading failed: ${r.error.code} (${r.error.status})`);

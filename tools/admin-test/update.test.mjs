@@ -50,6 +50,17 @@ test("nothing newer reads as one calm line, also when the release is older or th
   }
 });
 
+test("anonymity mode: nothing is claimed until Check now, which asks with refresh", async () => {
+  const s = await ready({ i: info({ manual_check: true, available: false, latest: null }) });
+  assert.ok(s.box.textContent.includes(T("manual_hint")));
+  assert.equal(s.box.textContent.includes(T("up_to_date")), false);
+  const check = [...s.box.querySelectorAll("button")].find((b) => b.textContent === T("check_now"));
+  assert.ok(check);
+  check.click();
+  await settle();
+  assert.equal(s.calls.at(-1).path, "/api/v1/update?refresh=true");
+});
+
 test("a blog deployed before the updater says to run blog deploy once", async () => {
   const s = await ready({ i: info({ available: true, blocked: "needs_deploy" }) });
   assert.match(s.box.textContent, /Run blog deploy once from your computer/);

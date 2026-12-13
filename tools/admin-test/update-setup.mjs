@@ -133,7 +133,7 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
       calls.push({ method, path, body: body === undefined ? undefined : structuredClone(body), headers });
       if (gate) await gate;
       const key = `${method} ${path}`;
-      if (key === "GET /api/v1/update") return { ok: true, value: { ...cur, remember_token: remembered, admin_updates: allowed } };
+      if (key === "GET /api/v1/update" || key === "GET /api/v1/update?refresh=true") return { ok: true, value: { ...cur, remember_token: remembered, admin_updates: allowed } };
       if (key === "PUT /api/v1/settings/admin_updates") {
         if (refuse) return { ok: false, error: { code: refuse, status: 403 } };
         allowed = body.value;

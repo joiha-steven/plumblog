@@ -31,7 +31,13 @@ const askToken = (c: Screen, p: TokenPanel): HTMLElement[] => (p.remembered() ||
 
 /** With the switch off, a token the server still holds (sites from before the switch) can be forgotten. */
 export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
-  const out = idleBody(c, i, p);
+  c.checkBtn.textContent = i.manual_check ? t("admin.update.check_now") : t("admin.update.check_again");
+  let out = idleBody(c, i, p);
+  if (i.manual_check) {
+    // Every idle state offers the check: nothing else will ever ask.
+    const hint = h("p", { class: "hint" }, t("admin.update.manual_hint"));
+    out = out.some((el) => el.contains(c.checkBtn)) ? [...out, hint] : [...out, hint, h("div", { class: "btn-row" }, c.checkBtn)];
+  }
   return !i.admin_updates && p.remembered() ? [...out, p.el] : out;
 }
 
@@ -55,6 +61,8 @@ function idleBody(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
     const how = h("a", { class: "linkbtn flush-start", href: TOOL_DOCS, target: "_blank", rel: "noopener noreferrer" }, t("admin.update.blocked_how"));
     return [...out, here, latestView(i.latest), h("p", { class: "upd-blocked", role: "status" }, why), h("p", {}, how)];
   }
+  // Anonymity mode and never checked: nothing to claim either way.
+  if (i.manual_check && !i.latest) return [...out, here];
   // Older, the same, or nothing newer at all: all one calm line.
   return [...out, here, h("p", { class: "upd-ok", role: "status" }, t("admin.update.up_to_date"))];
 }

@@ -720,6 +720,7 @@ export interface UpdateStatus {
   batch_files: number | null;
   run: unknown | null;
   admin_updates: boolean;
+  manual_check: boolean;
 }
 export interface UpdateRunning {
   version: string;
@@ -1412,6 +1413,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "batch_files": "integer|null",
     "run": "json|null",
     "admin_updates": "boolean",
+    "manual_check": "boolean",
   },
   "update_running": {
     "version": "string",
