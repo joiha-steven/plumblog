@@ -532,7 +532,8 @@ const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?
 // (plugin_events::before_remove, same rule in SQL); PLUGIN_SET then drops a deleted active row.
 const SWITCHED_OFF = "NOT EXISTS (SELECT 1 FROM plugins WHERE id = substr(?2, instr(?2, '/') + 1) AND enabled = 1)";
 const ONLY_VERSION = "NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND o.id = ?2 AND o.version <> ?3)";
-const REMOVE_PLUGIN = `DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND (status <> 'active' OR (${SWITCHED_OFF} AND ${ONLY_VERSION}))`;
+// `status = ?4`: the status the decision was made on; activated meanwhile, it is in use (a 409).
+const REMOVE_PLUGIN = `DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = ?4 AND (status <> 'active' OR (${SWITCHED_OFF} AND ${ONLY_VERSION}))`;
 /** `{ held }`: `row` is refused while it stays so. 1 query for a plugin. */
 async function removable(DB, kind, row) {
   if (kind !== "plugin") return { held: held(row) };
@@ -700,12 +701,13 @@ async function remove({ params: p }, { DB, MEDIA }) {
   // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
   const bytes = await MEDIA.get(ref.docKey).then((o) => o && o.arrayBuffer()).catch(() => null);
   const del = kind === "plugin"
-    ? (await d1("remove_package", () => DB.batch([DB.prepare(REMOVE_PLUGIN).bind(kind, id, version), DB.prepare(PLUGIN_SET)])))[0]
+    ? (await d1("remove_package", () => DB.batch([DB.prepare(REMOVE_PLUGIN).bind(kind, id, version, row.status), DB.prepare(PLUGIN_SET)])))[0]
     : await d1("remove_package", () => DB.prepare(REMOVE).bind(kind, id, version).run());
   if (del.meta.changes !== 1) {
     const now = await packageRow(DB, kind, id, version);
     if (!now) throw new Fail("store.not_found", `${what} is not installed`);
-    if ((await removable(DB, kind, now)).held) throw inUse(what, now);
+    const activated = kind === "plugin" && now.status === "active" && row.status !== "active";
+    if (activated || (await removable(DB, kind, now)).held) throw inUse(what, now);
     throw new Fail("store.conflict", `${what} changed while it was being removed; try again`);
   }
   HOSTS_CACHE.delete(ref.docKey);
