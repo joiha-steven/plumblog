@@ -232,7 +232,7 @@ test("a table that cannot be dropped fails the report, and the part is still for
   })], { fetch: scope().fetch });
   await r.dispatch(db, ev("a", "install", { version: "1.0.0" }), api());
   const rep = await r.dispatch(db, ev("a", "uninstall"), api());
-  assert.deepEqual(rep, { outcome: "failed", fetches: 0, calls: 0, code: "plugin.uninstall_drop" });
+  assert.deepEqual(rep, { outcome: "failed", fetches: 0, calls: 0, code: "plugin.uninstall_drop:p1_a_x,p1_a_y" });
   assert.equal((await r.info(db)).plugins[0].installed, undefined);
 });
 
@@ -259,4 +259,20 @@ test("redirects are followed only to https on a declared host, each hop counted"
   assert.deepEqual(got, ["end", "plugin.fetch_undeclared_host", "plugin.fetch_not_https"]);
   assert.deepEqual(s.seen, ["https://api.example.com/a", "https://api.example.com/b", "https://api.example.com/c", "https://api.example.com/to-other", "https://api.example.com/to-http"]);
   assert.equal(rep.fetches, 5);
+});
+
+test("a failed uninstall and tables left behind are both reported, the tables by name", async () => {
+  const db = fakeD1();
+  const r = createRuntime([part("a", async (e, ctx) => {
+    if (e.kind === "uninstall") throw Object.assign(new Error("no"), { name: "social.cleanup" });
+    await ctx.db.prepare(`CREATE TABLE ${ctx.prefix}x (id INTEGER PRIMARY KEY, y INTEGER REFERENCES ${ctx.prefix}y(id))`).run();
+    await ctx.db.prepare(`CREATE TABLE ${ctx.prefix}y (id INTEGER PRIMARY KEY, x INTEGER REFERENCES ${ctx.prefix}x(id))`).run();
+    await ctx.db.prepare(`INSERT INTO ${ctx.prefix}x VALUES (1, NULL)`).run();
+    await ctx.db.prepare(`INSERT INTO ${ctx.prefix}y VALUES (1, 1)`).run();
+    await ctx.db.prepare(`UPDATE ${ctx.prefix}x SET y = 1`).run();
+  })], { fetch: scope().fetch });
+  await r.dispatch(db, ev("a", "install", { version: "1.0.0" }), api());
+  const rep = await r.dispatch(db, ev("a", "uninstall"), api());
+  assert.equal(rep.outcome, "failed");
+  assert.equal(rep.code, "plugin.threw plugin.uninstall_drop:p1_a_x,p1_a_y");
 });

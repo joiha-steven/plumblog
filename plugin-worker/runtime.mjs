@@ -101,25 +101,56 @@ function makeCtx(db, part, api, onlyLog, realFetch) {
       return api.call(request);
     },
     async fetch(input, init) {
-      let url = checkedUrl(input instanceof Request ? input.url : input, hosts);
-      let answer;
-      for (let hop = 0; ; hop++) {
+      const count = () => {
         if (used.fetches >= MAX_FETCHES_PER_EVENT) {
           used.over ??= "fetches";
           throw new RuntimeError("plugin.over_budget");
         }
         used.fetches += 1;
-        // The first hop sends what the plugin asked; a followed redirect is a plain GET.
-        answer = await realFetch(hop === 0 ? input : url.href, { ...(hop === 0 ? init : {}), redirect: "manual" });
-        const next = answer.headers.get("location");
-        const method = String((hop === 0 && (init?.method ?? (input instanceof Request ? input.method : ""))) || "GET").toUpperCase();
-        if (answer.status < 300 || answer.status > 399 || !next || hop >= MAX_REDIRECTS) return answer;
-        if (method !== "GET" && method !== "HEAD") return answer;
-        url = checkedUrl(new URL(next, url).href, hosts);
+      };
+      const asked = input instanceof Request ? input : null;
+      const url = checkedUrl(asked ? asked.url : input, hosts);
+      const mode = init?.redirect ?? asked?.redirect ?? "follow";
+      count();
+      // Never the platform's own following: every hop must pass the checks above.
+      const answer = await realFetch(input, { ...init, redirect: "manual" });
+      if (mode === "manual") return answer;
+      if (mode === "error") {
+        if (!isRedirect(answer)) return answer;
+        await answer.body?.cancel();
+        throw new TypeError("fetch: a redirect, and redirect is \"error\"");
       }
+      const method = String(init?.method ?? asked?.method ?? "GET").toUpperCase();
+      // A body cannot be sent twice; such a redirect goes back to the plugin unfollowed.
+      if (method !== "GET" && method !== "HEAD") return answer;
+      return follow(answer, url, method, new Headers(init?.headers ?? asked?.headers), { hosts, count, realFetch });
     },
   };
   return { ctx, used };
+}
+
+function isRedirect(answer) {
+  return answer.status >= 300 && answer.status <= 399 && answer.headers.has("location");
+}
+
+/** Headers standard fetch drops when a redirect leaves the origin they were meant for. */
+const CROSS_ORIGIN_DROPPED = ["authorization", "cookie", "proxy-authorization"];
+
+/**
+ * Follows `answer`'s redirects like standard fetch, each hop checked like the first and
+ * counted. Headers go along within one origin; credentials stay behind when it changes.
+ */
+async function follow(answer, url, method, headers, { hosts, count, realFetch }) {
+  for (let hop = 0; hop < MAX_REDIRECTS && isRedirect(answer); hop++) {
+    const to = checkedUrl(new URL(answer.headers.get("location"), url).href, hosts);
+    if (to.origin !== url.origin) for (const h of CROSS_ORIGIN_DROPPED) headers.delete(h);
+    // An unread body holds its connection, and a Worker gets 6 at once.
+    await answer.body?.cancel();
+    count();
+    url = to;
+    answer = await realFetch(url.href, { method, headers: new Headers(headers), redirect: "manual" });
+  }
+  return answer;
 }
 
 /** `input` as a URL `ctx.fetch` may reach: https, no port or credentials, a declared host. */
@@ -224,14 +255,19 @@ async function uninstall(db, part, event, api, opts) {
   let left = [];
   try {
     left = await dropTables(db, name);
-  } catch {
+  } catch (e) {
+    // The table list itself could not be read: nothing is known to be gone.
+    console.error(`plugin.uninstall_drop ${name}: ${e}`);
     left = ["?"];
   }
   // Forgotten whatever happened above, so a later switch-on sends `install` again.
   await ensureTable(db);
   await db.prepare(`DELETE FROM ${INSTALLED_TABLE} WHERE name = ?1`).bind(name).run();
-  if (left.length && report.outcome !== "failed") return { ...report, outcome: "failed", code: "plugin.uninstall_drop" };
-  return report;
+  if (!left.length) return report;
+  // Both failures are named: the plugin's own, then the tables left behind.
+  const dropped = `plugin.uninstall_drop:${left.join(",")}`;
+  const code = report.outcome === "failed" && report.code ? `${report.code} ${dropped}` : dropped;
+  return { ...report, outcome: "failed", code };
 }
 
 /** Every table of this D1 with its rows, for the weekly backup (the blog Worker has no binding here). */
