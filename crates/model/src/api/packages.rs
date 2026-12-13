@@ -190,3 +190,21 @@ pub(super) const PACKAGE_PLUGIN_REMOVE_ALL_ROUTE: Route = route(
     200,
     "package_list",
 );
+
+/// Redeploys the blog's plugin Worker `<name>-jobs` with the server parts of every plugin
+/// switched on. Body: `token`, a Cloudflare token, used for this call only and never stored;
+/// optional for an admin session only (it falls back to the remembered one). Answer: `{parts: [{name, version}], skipped: [{name, reason}], created}`; `created`
+/// is true when the Worker did not exist before. Errors: `update.token_missing`,
+/// `update.token_invalid`, `update.token_rejected`, `update.account_mismatch`,
+/// `update.run_busy`, `update.cloudflare_error`, `update.partial` (it stopped after changing
+/// something; running it again finishes; `done` lists the step ids that ran). Not session only: the `blog` CLI calls it with
+/// an owner API token. No MCP tool: the token must never go through MCP.
+pub(super) const PLUGIN_JOBS_DEPLOY_ROUTE: Route = route(
+    RouteId::PluginJobsDeploy,
+    Method::Post,
+    "/api/v1/plugins/jobs/deploy",
+    PLUGINS,
+    &[opt("token", Type::Str)],
+    200,
+    "plugin_jobs_deploy",
+);

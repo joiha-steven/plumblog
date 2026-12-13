@@ -106,3 +106,31 @@ pub(super) const REVERTED: Shape = Shape {
     extends: None,
     props: REVERTED_PROPS,
 };
+
+/// `POST /api/v1/plugins/jobs/deploy`: the plugin parts now in the Worker, the plugins left
+/// out and why, and whether the Worker was created by this call.
+const JOBS_DEPLOY_PROPS: &[Prop] = &[
+    list("parts", Ty::Shape("plugin_jobs_part")),
+    list("skipped", Ty::Shape("plugin_jobs_skipped")),
+    p("created", Ty::Bool),
+];
+const JOBS_PART_PROPS: &[Prop] = &[p("name", Ty::Str), p("version", Ty::Str)];
+const JOBS_SKIPPED_PROPS: &[Prop] = &[p("name", Ty::Str), p("reason", Ty::Str)];
+
+pub(super) const JOBS_DEPLOY: Shape = Shape {
+    name: "plugin_jobs_deploy",
+    extends: None,
+    props: JOBS_DEPLOY_PROPS,
+};
+
+pub(super) const JOBS_PART: Shape = Shape {
+    name: "plugin_jobs_part",
+    extends: None,
+    props: JOBS_PART_PROPS,
+};
+
+pub(super) const JOBS_SKIPPED: Shape = Shape {
+    name: "plugin_jobs_skipped",
+    extends: None,
+    props: JOBS_SKIPPED_PROPS,
+};

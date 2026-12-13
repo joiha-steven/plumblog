@@ -144,6 +144,9 @@ export async function startFake() {
       versions: [],
       newVersionId: null,
       failUpload: false,
+      // The plugin Worker deploy's reads and its D1 create (`update-jobs-cf.mjs`), when true; the
+      // upload of `<script>-jobs` has no route, so a deploy stops after `d1_created`.
+      jobs: false,
       // Deployment bodies, in order, and Time Travel bookmarks handed out. Before any, the
       // version `baseVersionId` (uploaded first) is live at 100%.
       deployments: [],
@@ -194,6 +197,7 @@ export async function startFake() {
     }
     if (assetsRoutes(state.cf, req, url, body, json)) return;
     if (deployRoutes(state.cf, req, url, body, json)) return;
+    if (jobsRoutes(state.cf, req, url, json)) return;
     m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/secrets(?:\/([^/]+))?$/);
     if (m) {
       const cf = state.cf;
@@ -360,4 +364,20 @@ function deployRoutes(cf, req, url, body, json) {
     return json(200, { success: true, result: { bookmark: cf.bookmark } }), true;
   }
   return false;
+}
+
+/** The blog's settings and the D1 list and create of a plugin Worker deploy (`cf.jobs`). */
+function jobsRoutes(cf, req, url, json) {
+  if (!cf.jobs) return false;
+  const p = url.pathname;
+  let m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/settings$/);
+  if (m && req.method === "GET") {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    return json(200, { success: true, result: { compatibility_date: "2026-11-01", bindings: cf.bindings, tags: [] } }), true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/d1\/database$/);
+  if (!m || (req.method !== "GET" && req.method !== "POST")) return false;
+  if (refused(cf, req, m[1], cf.script, json)) return true;
+  if (req.method === "GET") return json(200, { success: true, result: [] }), true;
+  return json(200, { success: true, result: { uuid: "0d1d1d1d-0000-4000-8000-0000000000a0" } }), true;
 }

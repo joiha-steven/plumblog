@@ -43,17 +43,12 @@ pub const MODULES: &[(&str, &[&str])] = &[
     ("packages", &["DB", "MEDIA"]),
     // The weekly backup's status (backup-api.mjs): its state and the plugin's switch.
     ("backup", &["DB"]),
-    // The plugin Worker's deploy (jobs-api.mjs): the updater's lease and remembered token, this
-    // Worker's account and script, and the plugin Worker it calls before the upload.
+    // The plugin Worker's deploy (jobs-api.mjs): the updater's lease, this Worker's account and
+    // script, and the plugin Worker it calls before the upload. Never the remembered token: Rust
+    // alone decides whether it may stand in (an admin session) and hands it over.
     (
         "jobs",
-        &[
-            "MEDIA",
-            "UPDATE_TOKEN",
-            "CF_ACCOUNT_ID",
-            "CF_SCRIPT_NAME",
-            "JOBS",
-        ],
+        &["MEDIA", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME", "JOBS"],
     ),
 ];
 
@@ -292,6 +287,17 @@ mod tests {
             reply.body.as_deref(),
             Some(r#"{"error":"store.conflict","field":"slug","latest":"0.2.0","names":["a","b"]}"#)
         );
+    }
+
+    /// The deploy module never gets the remembered Cloudflare token: an API token must not be
+    /// able to use it (`plugin_deploy::Remembered`).
+    #[test]
+    fn the_jobs_module_never_gets_the_remembered_token() {
+        let (_, names) = MODULES
+            .iter()
+            .find(|(m, _)| *m == "jobs")
+            .expect("jobs is listed");
+        assert!(!names.contains(&"UPDATE_TOKEN"), "{names:?}");
     }
 
     /// entry.mjs imports exactly the listed modules, each from `<name>-api.mjs`.

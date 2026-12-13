@@ -266,11 +266,34 @@ test("screen: a failed rollup is told it runs every 10 minutes in its night wind
 const DAILY_JOBS = ["media.uploads", "package_updates.daily", "package_updates.auto", "settings.this_year", "stats.salt_cleanup", "system_log.retention", "sessions.retention", "webhook_deliveries.retention", "anonymity.sweep"];
 const rustFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? rustFiles(`${dir}/${d.name}`) : d.name.endsWith(".rs") ? [`${dir}/${d.name}`] : []));
 
+// The jobs are `JOB_NAMES` in crates/worker/src/jobs.rs (identifiers), each resolved to its
+// `const NAME: &str = "..."` in any crate. A const with JOB in its name outside that list is no job.
+const jobNames = (jobsRs, sources) => {
+  const list = jobsRs.match(/const JOB_NAMES: &\[&str\] = &\[([^\]]*)\]/);
+  assert.ok(list, "JOB_NAMES in crates/worker/src/jobs.rs");
+  const values = new Map(sources.flatMap((src) => [...src.matchAll(/const ([A-Z_]+): &str\s*=\s*"([^"]+)"/g)].map((m) => [m[1], m[2]])));
+  return list[1].split(",").map((i) => i.trim().split("::").at(-1)).filter(Boolean).map((id) => {
+    assert.ok(values.has(id), `${id} in JOB_NAMES has no const value`);
+    return values.get(id);
+  });
+};
+const classified = (job) => [screen.EVERY_RUN_JOBS.has(job), screen.WINDOW_JOBS.has(job), DAILY_JOBS.includes(job)].filter(Boolean).length === 1;
+
 test("every job the Worker logs is classified as every-run or daily for the retry message", () => {
-  const found = rustFiles("crates").flatMap((f) => [...readFileSync(f, "utf8").matchAll(/const [A-Z_]*JOB[A-Z_]*: &str\s*=\s*"([^"]+)"/g)].map((m) => m[1]));
+  const files = rustFiles("crates");
+  const found = jobNames(readFileSync("crates/worker/src/jobs.rs", "utf8"), files.map((f) => readFileSync(f, "utf8")));
   assert.ok(found.length >= 13, `found ${found.length} job names`);
-  for (const job of found) assert.equal([screen.EVERY_RUN_JOBS.has(job), screen.WINDOW_JOBS.has(job), DAILY_JOBS.includes(job)].filter(Boolean).length, 1, `${job} must be in exactly one list`);
+  for (const job of found) assert.ok(classified(job), `${job} must be in exactly one list`);
   for (const job of [...screen.EVERY_RUN_JOBS, ...screen.WINDOW_JOBS, ...DAILY_JOBS]) assert.ok(found.includes(job), `${job} is no job the Worker defines`);
+});
+
+test("job scan: a const with JOB in its name is no job unless JOB_NAMES lists it; a listed new job must be classified", () => {
+  const jobsRs = 'const JOB_NAMES: &[&str] = &[\n    MAIL_JOB,\n    crate::x::NEW_JOB,\n];';
+  const other = 'pub const MAIL_JOB: &str = "mail.comments";\npub const NEW_JOB: &str = "x.new";\nconst JOBS_BINDING: &str = "JOBS";\nconst JOB_PATH: &str = "tools/jobs";';
+  const found = jobNames(jobsRs, [other]);
+  assert.deepEqual(found, ["mail.comments", "x.new"], "the binding and path consts are ignored");
+  assert.ok(classified("mail.comments"));
+  assert.ok(!classified("x.new"), "a new job fails until it is sorted into a list");
 });
 
 test("screen: Load more keeps the rows and asks with the cursor", async () => {

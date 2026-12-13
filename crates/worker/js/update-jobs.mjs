@@ -160,19 +160,23 @@ export async function deployJobs(c) {
 /** The refusals that need no Cloudflare call, then the deploy if the lease is still held. */
 async function checked(c, refuse, done) {
   const s = site(c.env);
-  if (!s) return refuse("cloudflare_error", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
-  if (!c.token) return refuse("token_missing", "no pasted or remembered token");
+  // A Deploy-button blog has no account bindings until its first `blog deploy`, as the updater says.
+  if (!s) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
+  if (!c.token) return refuse("token_missing", "no token passed");
   if (!tokenShaped(c.token)) return refuse("token_invalid", "not a token's shape");
   if (!Array.isArray(c.known)) return refuse("cloudflare_error", "no list of plugins still present");
   await stillLeased(c, "the deploy");
   return underLease(c, s, refuse, done);
 }
 
-/** `update.partial`: what was done (`done`, in order) and what failed after it; logged, token-free. */
+/**
+ * `update.partial`: what was done (`done`, in order) and what failed after it; logged, token-free.
+ * `extra.done` (step ids only) goes to the client, so it can say what changed.
+ */
 function partial(c, done, e) {
   const detail = scrub(`done=${done.join(",")} failed=${e?.code ?? "internal"}: ${e?.message ?? e}`, c.token);
   console.error(`${c.log} plugin.jobs_partial ${detail}`);
-  return { error: "update.partial", detail };
+  return { error: "update.partial", detail, extra: { done: [...done] } };
 }
 
 /** The deploy itself, under the lease; each write that ran goes to `done`. Throws CfError. */

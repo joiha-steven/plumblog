@@ -85,6 +85,28 @@ mod tests {
         tool_name,
     };
 
+    /// The plugin Worker deploy takes a Cloudflare token: only an owner session or an owner
+    /// token may call it, never a writer, a read token or a media-clean token.
+    #[test]
+    fn plugin_jobs_deploy_is_owner_only() {
+        use crate::{Role, TokenScope};
+        let r = ROUTES
+            .iter()
+            .find(|r| r.id == RouteId::PluginJobsDeploy)
+            .expect("route");
+        let Access::Require(perm) = r.access else {
+            panic!("needs a permission");
+        };
+        assert!(r.also.is_empty() && !r.session_only);
+        assert!(Role::Owner.can(perm));
+        assert!(!Role::Writer.can(perm));
+        for s in TokenScope::ALL {
+            assert_eq!(s.can(perm), *s == TokenScope::Owner, "{s:?}");
+        }
+        // A demoted owner's owner token acts as writer.
+        assert!(!TokenScope::Owner.effective(Role::Writer).can(perm));
+    }
+
     #[test]
     fn table_is_consistent() {
         for (i, r) in ROUTES.iter().enumerate() {
@@ -260,6 +282,7 @@ mod tests {
                                 | RouteId::PackageThemeRemove
                                 | RouteId::PackagePluginRemove
                                 | RouteId::PackagePluginRemoveAll
+                                | RouteId::PluginJobsDeploy
                         ),
                     "{:?} is not a tool",
                     r.id
@@ -285,7 +308,7 @@ mod tests {
             names.push(name);
         }
         let session_only = ROUTES.iter().filter(|r| r.session_only).count();
-        assert_eq!(names.len(), ROUTES.len() - 19 - session_only);
+        assert_eq!(names.len(), ROUTES.len() - 20 - session_only);
         let mut dedup = names.clone();
         dedup.sort_unstable();
         dedup.dedup();

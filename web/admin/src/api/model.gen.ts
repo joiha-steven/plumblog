@@ -821,6 +821,19 @@ export interface PackageUseReverted {
   back_version: string;
   reason: string;
 }
+export interface PluginJobsDeploy {
+  parts: PluginJobsPart[];
+  skipped: PluginJobsSkipped[];
+  created: boolean;
+}
+export interface PluginJobsPart {
+  name: string;
+  version: string;
+}
+export interface PluginJobsSkipped {
+  name: string;
+  reason: string;
+}
 
 /** Request shapes of the post routes. Optional means the client may omit it. */
 export interface PostCreateInput {
@@ -1533,6 +1546,19 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "version": "string",
     "back_id": "string",
     "back_version": "string",
+    "reason": "string",
+  },
+  "plugin_jobs_deploy": {
+    "parts": "shape:plugin_jobs_part[]",
+    "skipped": "shape:plugin_jobs_skipped[]",
+    "created": "boolean",
+  },
+  "plugin_jobs_part": {
+    "name": "string",
+    "version": "string",
+  },
+  "plugin_jobs_skipped": {
+    "name": "string",
     "reason": "string",
   },
 };

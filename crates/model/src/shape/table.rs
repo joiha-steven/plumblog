@@ -328,4 +328,7 @@ pub const SHAPES: &[Shape] = &[
     packages::REVERTED,
     packages::USED,
     packages::USE_REVERTED,
+    packages::JOBS_DEPLOY,
+    packages::JOBS_PART,
+    packages::JOBS_SKIPPED,
 ];
