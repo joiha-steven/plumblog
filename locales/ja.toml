@@ -1420,8 +1420,8 @@ host_no_dot = 'ホスト "{host}" には api.example.com のようにドット�
 host_bad_label = 'ホスト "{host}" に空の部分、または - で始まる・終わる部分があります。'
 host_looks_like_ip = 'ホスト "{host}" はIPアドレスのように見えます。ドメイン名を使ってください。'
 host_twice = 'ホスト "{host}" が2回書かれています。'
-hosts_too_many = "capabilities.hosts に {count} 件のホストがあります。上限は {max} 件です。"
-needs_bindings = "Worker バインディング（{bindings}）が必要です。これはサーバー側のコードを意味するため、同梱の形で提供してください。"
+hosts_too_many = "外部ホストが {count} 件あります。上限は {max} 件です。"
+needs_bindings = "Worker バインディング（{bindings}）が必要ですが、パッケージでは追加できません。同梱の形で提供してください。"
 host_undeclared = "{path}：ホスト {host} が出てきますが、plugin.toml の [capabilities] hosts にありません。"
 inline_scripts_undeclared = "{path}: インラインスクリプトが {count} 個あります。パッケージ全体では {total} 個で、[capabilities] inline_scripts の宣言は {declared} 個です。"
 inline_scripts_invalid = "[capabilities] inline_scripts は 1 のような整数にしてください。"
@@ -1440,13 +1440,23 @@ plugin_name_invalid = "プラグイン名は小文字の英字・数字・- で�
 plugin_name_mismatch = 'plugin.toml：名前 "{name}" はフォルダ名と一致させてください。'
 requires_invalid = 'plugin.toml：requires "{name}" は Worker バインディング名ではありません（A-Z、0-9、_ で、英字から始まる名前）。'
 requires_twice = 'plugin.toml：requires "{name}" が2回書かれています。'
-file_foreign = "{path}：プラグインの一部ではありません（plugin.toml、README.md、partials/、assets/、locales/ のみ）。"
+file_foreign = "{path}：プラグインの一部ではありません（plugin.toml、README.md、partials/、assets/、locales/、[server] テーブルがある場合の server/ のみ）。"
 partial_no_slot = "{path}：plugin.toml にその名前のスロットがありません。"
 tag_forbidden = "{path}：{tag} は使えません。partial は自分のスロットを埋めるだけです。"
 filter_unsafe = "{path}：{filter} フィルターは使えません。partial の出力は常にエスケープされます。"
 path_outside = 'plugin.toml："{path}" はフォルダ内のパスにしてください。'
 asset_not_in_assets = 'plugin.toml："{path}" は assets/ の中に置いてください。'
 detail = "{detail}"
+server_entry = "plugin.toml [server]：entry \"{entry}\" は server/ 内の小文字の .mjs パスにしてください。"
+server_api_range = "plugin.toml [server]：api の min {min} と max {max} は 1 以上で、min は max 以下にしてください。"
+server_api_unsupported = "plugin.toml [server]：サーバー API {min}〜{max} 向けですが、このブログは {low}〜{high} に対応しています。"
+server_event_needs_permission = "plugin.toml [server]：イベント \"{event}\" には権限 \"{permission}\" が必要です。"
+server_unknown_key = "plugin.toml [server]：不明なキー \"{key}\" です。"
+server_unknown_event = "plugin.toml [server]：不明なイベント \"{event}\" です。"
+server_unknown_permission = "plugin.toml [server]：不明な権限 \"{permission}\" です。"
+server_event_always_sent = "plugin.toml [server]：\"{event}\" は常に送られます。events から削除してください。"
+server_event_twice = "plugin.toml [server]：イベント \"{event}\" が2回書かれています。"
+server_permission_twice = "plugin.toml [server]：権限 \"{permission}\" が2回書かれています。"
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1958,11 +1968,27 @@ fix = "plugin.toml の [capabilities] hosts に追加するか（hosts = [\"{hos
 
 [cli.finding.package_requires]
 what = "このプラグインはパッケージとしてインストールできません：Worker バインディングが必要です。"
-fix = "`requires` はサーバーコードを意味し、パッケージには含められません。ブログに同梱する形なら引き続き使えます。"
+fix = "`requires` は Worker バインディングを要求しますが、パッケージでは追加できません。ブログに同梱する形なら引き続き使えます。"
 
 [cli.finding.package_inline_script]
 what = "{file} はインラインスクリプトを {count} 個出力します。パッケージ全体では {total} 個で、宣言は {declared} 個です。"
 fix = "閲覧ページはパッケージが出力するインラインスクリプトをすべて許可するため、数を宣言してください。マニフェストに `[capabilities] inline_scripts = {total}` と書きます。コードを `assets/` のファイルに移せば宣言は不要です。"
+
+[cli.finding.plugin_server_file]
+what = "{file} は server/ に置けません。置けるのは小文字の名前の .mjs モジュールだけです。"
+fix = "名前を変える（例: server/feed.mjs）か、server/ の外へ移してください。"
+
+[cli.finding.plugin_server_import]
+what = '{file} が読み込んでいる "{path}" は、プラグイン Worker にはありません。'
+fix = 'server/ にある .mjs ファイルを相対パスで読み込むか、`node:` または `cloudflare:` のモジュールを読み込んでください。'
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} の import() のパスが固定の文字列ではないため、確認できません。"
+fix = 'パスは import("./part.mjs") のように、引用符で囲んだ1つの文字列で書いてください。'
+
+[cli.finding.plugin_server]
+what = "サーバー部分に問題があります: {detail}"
+fix = "plugin.toml の `[server]` テーブルを直してください。実行できない部分はスキップされますが、ブラウザー部分は読み込まれます。"
 
 [cli.finding.package]
 id_missing = "`id`がありません。"

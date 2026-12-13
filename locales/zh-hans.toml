@@ -1420,8 +1420,8 @@ host_no_dot = "主机“{host}”至少需要一个点，例如 api.example.com�
 host_bad_label = "主机“{host}”中有空的部分，或有以 - 开头或结尾的部分。"
 host_looks_like_ip = "主机“{host}”看起来像 IP 地址；请使用域名。"
 host_twice = "主机“{host}”重复列出了两次。"
-hosts_too_many = "capabilities.hosts 列出了 {count} 个主机，最多允许 {max} 个。"
-needs_bindings = "它需要 Worker 绑定（{bindings}），也就是需要服务器端代码；请改为内置提供。"
+hosts_too_many = "列出了 {count} 个外部主机，最多允许 {max} 个。"
+needs_bindings = "它需要 Worker 绑定（{bindings}），而包无法添加；请改为内置提供。"
 host_undeclared = "{path}：用到了主机 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
 inline_scripts_undeclared = "{path}：有 {count} 个内联脚本；整个包共有 {total} 个，[capabilities] inline_scripts 中声明了 {declared} 个。"
 inline_scripts_invalid = "[capabilities] inline_scripts 必须是整数，例如 1。"
@@ -1440,13 +1440,23 @@ plugin_name_invalid = "插件名称只能由小写字母、数字和 - 组成，
 plugin_name_mismatch = "plugin.toml：名称“{name}”必须与文件夹名称一致。"
 requires_invalid = "plugin.toml：requires 中的“{name}”不是 Worker 绑定名称（A-Z、0-9、_，以字母开头）。"
 requires_twice = "plugin.toml：requires 中的“{name}”重复列出了两次。"
-file_foreign = "{path}：不属于插件（只允许 plugin.toml、README.md、partials/、assets/、locales/）。"
+file_foreign = "{path}：不属于插件（只允许 plugin.toml、README.md、partials/、assets/、locales/，以及有 [server] 表时的 server/）。"
 partial_no_slot = "{path}：plugin.toml 中没有同名的插槽。"
 tag_forbidden = "{path}：不允许使用 {tag}；partial 只能填充它自己的插槽。"
 filter_unsafe = "{path}：不允许使用 {filter} 过滤器；partial 的输出始终会被转义。"
 path_outside = "plugin.toml：“{path}”必须是文件夹内的路径。"
 asset_not_in_assets = "plugin.toml：“{path}”必须位于 assets/ 内。"
 detail = "{detail}"
+server_entry = "plugin.toml [server]：entry \"{entry}\" 必须是 server/ 下的小写 .mjs 路径。"
+server_api_range = "plugin.toml [server]：api 的 min {min} 和 max {max} 必须从 1 起，且 min 不大于 max。"
+server_api_unsupported = "plugin.toml [server]：它使用服务器 API {min} 到 {max}，本博客支持 {low} 到 {high}。"
+server_event_needs_permission = "plugin.toml [server]：事件 \"{event}\" 需要权限 \"{permission}\"。"
+server_unknown_key = "plugin.toml [server]：未知的键 \"{key}\"。"
+server_unknown_event = "plugin.toml [server]：未知的事件 \"{event}\"。"
+server_unknown_permission = "plugin.toml [server]：未知的权限 \"{permission}\"。"
+server_event_always_sent = "plugin.toml [server]：\"{event}\" 总会发送，请从 events 中删除。"
+server_event_twice = "plugin.toml [server]：事件 \"{event}\" 列了两次。"
+server_permission_twice = "plugin.toml [server]：权限 \"{permission}\" 列了两次。"
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1958,11 +1968,27 @@ fix = "请把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 
 [cli.finding.package_requires]
 what = "此插件不能作为包安装：它需要 Worker 绑定。"
-fix = "`requires` 意味着服务器代码，而包不会携带服务器代码。该插件仍可随博客一起内置发布。"
+fix = "`requires` 要求 Worker 绑定，而包无法添加。该插件仍可随博客一起内置发布。"
 
 [cli.finding.package_inline_script]
 what = "{file} 输出了 {count} 个内联脚本；整个包共输出 {total} 个，声明了 {declared} 个。"
 fix = "阅读页面会允许包输出的每个内联脚本，所以请声明数量：在清单中写 `[capabilities] inline_scripts = {total}`。或者把代码移到 `assets/` 中的文件，这样不需要声明。"
+
+[cli.finding.plugin_server_file]
+what = "{file} 不能放在 server/ 里：那里只能放小写名称的 .mjs 模块。"
+fix = "请改名（如 server/feed.mjs），或移出 server/。"
+
+[cli.finding.plugin_server_import]
+what = '{file} 导入了 "{path}"，插件 Worker 中不会有它。'
+fix = '请用相对路径导入 server/ 中的 .mjs 文件，或导入 `node:`、`cloudflare:` 模块。'
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} 中 import() 的路径不是固定字符串，无法检查。"
+fix = '请把路径写成一个带引号的字符串，如 import("./part.mjs")。'
+
+[cli.finding.plugin_server]
+what = "服务器部分有问题：{detail}"
+fix = "请修正 plugin.toml 中的 `[server]` 表。博客会跳过无法运行的部分，浏览器部分仍会加载。"
 
 [cli.finding.package]
 id_missing = "缺少 `id`。"

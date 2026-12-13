@@ -60,6 +60,18 @@ kinds! {
     FilterUnsafe => "plugin.filter_unsafe";
     PathOutside => "plugin.path_outside";
     AssetNotInAssets => "plugin.asset_not_in_assets";
+    // The `[server]` table (`plumblog_model::plugin_server::ServerProblem`); too many hosts and
+    // bad hosts use the `host*` kinds above.
+    ServerEntry => "server.entry";
+    ServerApiRange => "server.api_range";
+    ServerApiUnsupported => "server.api_unsupported";
+    ServerEventNeedsPermission => "server.event_needs_permission";
+    ServerUnknownKey => "server.unknown_key";
+    ServerUnknownEvent => "server.unknown_event";
+    ServerUnknownPermission => "server.unknown_permission";
+    ServerEventAlwaysSent => "server.event_always_sent";
+    ServerEventTwice => "server.event_twice";
+    ServerPermissionTwice => "server.permission_twice";
 }
 
 /// One problem: its kind, the values its sentence names, and the plugin folder it was found in.
