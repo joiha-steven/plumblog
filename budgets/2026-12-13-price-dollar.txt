@@ -1,0 +1,2 @@
+# why: the writing guide says `300$` is a price, not math; measured 47744 by CI on f65e3457
+guides-js 7

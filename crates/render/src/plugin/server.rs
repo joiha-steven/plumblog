@@ -88,7 +88,18 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_table_stops_the_server_part_only() {
+    fn an_unknown_permission_keeps_the_part() {
+        let p = load(
+            r#","server":{"entry":"server/index.mjs","api":{"min":1,"max":1},"permissions":["mail.send"]}"#,
+        );
+        let problems = p.server().expect("a server part").problems();
+        assert!(problems.contains(&ServerProblem::UnknownPermission("mail.send".into())));
+        assert!(p.server_fault().is_none());
+    }
+
+    /// Unreadable tables and bad hosts: `server_fault` is the only thing that says why.
+    #[test]
+    fn a_fault_stops_the_server_part_only() {
         for (bad, readable) in [
             (r#","server":{"api":{"min":1,"max":1}}"#, false),
             (
@@ -97,21 +108,39 @@ mod tests {
             ),
             (r#","server":"yes""#, false),
             (
-                r#","server":{"entry":"../x.mjs","api":{"min":1,"max":1}}"#,
-                true,
-            ),
-            (
-                r#","server":{"entry":"server/index.mjs","api":{"min":9,"max":9}}"#,
-                true,
-            ),
-            (
                 r#","server":{"entry":"server/index.mjs","api":{"min":1,"max":1},"hosts":["https://x.com"]}"#,
                 true,
             ),
         ] {
             let p = load(bad);
             assert!(p.server().is_none(), "{bad}");
+            assert!(p.server_fault().is_some(), "{bad}");
             assert_eq!(p.declared_server().is_some(), readable, "{bad}");
+            assert_eq!(p.name(), "demo");
+        }
+    }
+
+    /// A readable table with a fatal problem: its own `problems()` says why.
+    #[test]
+    fn a_fatal_problem_stops_the_server_part_only() {
+        for (bad, problem) in [
+            (
+                r#","server":{"entry":"../x.mjs","api":{"min":1,"max":1}}"#,
+                ServerProblem::Entry,
+            ),
+            (
+                r#","server":{"entry":"server/index.mjs","api":{"min":9,"max":9}}"#,
+                ServerProblem::ApiUnsupported,
+            ),
+            (
+                r#","server":{"entry":"server/index.mjs","api":{"min":1,"max":1},"events":["comment.approved"]}"#,
+                ServerProblem::EventNeedsPermission(EventKind::CommentApproved),
+            ),
+        ] {
+            let p = load(bad);
+            assert!(p.server().is_none(), "{bad}");
+            let declared = p.declared_server().expect("readable");
+            assert!(declared.problems().contains(&problem), "{bad}");
             assert_eq!(p.name(), "demo");
         }
     }

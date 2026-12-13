@@ -66,7 +66,13 @@ The entry's default export is `async handle(event, ctx)`. `ctx` holds:
 - `call(request)`: one API request to the blog, answered by one response (below).
 - `fetch(url, init)`: HTTPS only, to a declared `[server] hosts` entry, counted. The runtime replaces the global `fetch` with one that refuses, so code that skips `ctx.fetch` fails loudly.
 - `db`: the plugin Worker's D1. A plugin's tables start with its prefix, `ctx.prefix` (`p<length>_<name with - as _>_`, `table_prefix`; no prefix starts another's); it creates them on `install`. After `uninstall` the runtime drops the tables whose `sqlite_master` name starts with that prefix, compared as a plain string, never with `LIKE`.
-- What a throw or a rejected promise means: the event failed (logged), nothing else changes.
+- What a throw or a rejected promise means: the event failed (logged), nothing else changes. An `Error` whose `code` is `[a-z0-9._-]`, at most 64 characters, reports that code; any other throw reports `plugin.threw`.
+
+The plugin Worker answers four RPC calls over `JOBS` (`plugin-worker/runtime.mjs`; a generated `index.mjs` wraps it in a `WorkerEntrypoint`):
+- `dispatch(event, api)` and `uninstall(event, api)` return a `DispatchReport`. `api` is the handle below, with one method, `call(request)`. `uninstall` takes the same envelope as every event (kind `uninstall`), and a `dispatch` of that kind takes the same path.
+- `info()` returns `RuntimeInfo`: each bundled part with the version installed in this D1, and in `stale` each part installed here that this Worker no longer carries (the reconcile sends those `uninstall`).
+- `dump()` returns `{schema, tables}` for the weekly backup.
+- The runtime's own report codes: `plugin.not_bundled`, `plugin.threw`, `plugin.time` (past 15 s), `plugin.over_budget.calls`, `plugin.over_budget.fetches`; a refused fetch throws `plugin.fetch_not_https`, `plugin.fetch_undeclared_host`, `plugin.fetch_bad_url` or `plugin.global_fetch` into the plugin. Install state is the table `_runtime_installed`, outside every prefix.
 
 Server parts share one isolate. Permissions, hosts and table prefixes guard against mistakes and tell the owner what a plugin does; they do not isolate plugins from each other. The boundary that is enforced is the one between the two Workers: blog data only through the API, checked in the blog Worker.
 
@@ -98,9 +104,11 @@ A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `pl
 - Per plugin per event: 20 outside fetches, 20 API calls, 10 log lines, 15 s wall time (`MAX_*` and `EVENT_TIMEOUT_MS` in `plumblog_model::plugin_server`). Past one: the call is refused with `plugin.over_budget`, or the blog stops waiting.
 - These numbers may change with the plan profile (`plan.rs`) after the real-account measurements; a plugin must handle `plugin.over_budget`.
 - The runtime answers each event with `{outcome, fetches, calls, code?}`: `ok`, `failed`, `over_budget`, or `not_bundled`.
-- System log lines carry the plugin's name: `plugin.event_failed` (event, reason: the code the plugin or runtime gave), `plugin.over_budget` (event, which allowance), `plugin.unavailable` (event, reason `timeout` or `down`), `plugin.log`, `plugin.install_failed` (once per failing streak), and `plugin.changed` for install and uninstall of a part.
+- System log lines carry the plugin's name, with these fields (never one called `code`, which the System log masks):
+  `plugin.event_failed` {`event`, `reason`: the report's code}, `plugin.over_budget` {`event`, `allowance`}, `plugin.unavailable` {`event`, `reason`: `timeout` or `down`}, `plugin.log` {`level`, `entry`: the plugin's own code, `detail`},
+  `plugin.install_failed` {`version`, `reason`, `failures`} (once per failing streak), and `plugin.changed` for install and uninstall of a part.
   A successful event writes one Worker console line, not a System log line. A blog with no plugin Worker bound as `JOBS` sends nothing and logs nothing.
-- Anonymity mode: `plugin.log` keeps its level and code and drops `detail` (plugin text could hold anything), and the plugin Worker's own Cloudflare logs are switched off with the blog's.
+- Anonymity mode: `plugin.log` keeps `level` and `entry` and drops `detail` (plugin text could hold anything), and the plugin Worker's own Cloudflare logs are switched off with the blog's.
 
 ## Failure
 
