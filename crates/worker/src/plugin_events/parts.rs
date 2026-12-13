@@ -5,7 +5,9 @@
 use std::sync::OnceLock;
 
 use plumblog_model::Result;
-use plumblog_model::plugin_server::{RuntimeInfo, SERVER_API, SERVER_API_MIN, ServerManifest};
+use plumblog_model::plugin_server::{
+    PluginPlan, RuntimeInfo, SERVER_API, SERVER_API_MIN, ServerApi, ServerManifest,
+};
 use plumblog_render::Plugin;
 use plumblog_store::{SettingsStore, SiteStore};
 use worker::Env;
@@ -118,11 +120,19 @@ pub fn carried(info: &RuntimeInfo, name: &str) -> Option<Part> {
                 .find(|s| s.name == name)
                 .map(|s| s.installed.clone())
         })?;
-    let manifest = serde_json::from_value(serde_json::json!({
-        "entry": "server/index.mjs",
-        "api": { "min": SERVER_API_MIN, "max": info.api.min(SERVER_API) },
-    }))
-    .ok()?;
+    // Built in place: deserializing a json! value pulls in ~5.6 KB of serde for this one use.
+    let manifest = ServerManifest {
+        entry: "server/index.mjs".to_owned(),
+        api: ServerApi {
+            min: SERVER_API_MIN,
+            max: info.api.min(SERVER_API),
+        },
+        plan: PluginPlan::default(),
+        events: Vec::new(),
+        permissions: Vec::new(),
+        hosts: Vec::new(),
+        unknown: std::collections::BTreeMap::new(),
+    };
     Some(Part {
         name: name.to_owned(),
         version,

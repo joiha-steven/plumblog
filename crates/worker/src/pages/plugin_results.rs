@@ -15,10 +15,11 @@ impl<S: ReaderSource> Pages<'_, S> {
             return;
         }
         let names = self.theme.server_plugins();
-        let mut out: PluginResults = names
-            .iter()
-            .map(|n| ((*n).to_owned(), PluginResult::default()))
-            .collect();
+        // Inserted one by one: `collect` into a BTreeMap sorts first, ~3 KB of wasm.
+        let mut out = PluginResults::new();
+        for n in &names {
+            out.insert((*n).to_owned(), PluginResult::default());
+        }
         if !names.is_empty() {
             let mut keys = vec![String::from(ResultKey::Site)];
             keys.extend(post.map(|id| String::from(ResultKey::Post(id))));
