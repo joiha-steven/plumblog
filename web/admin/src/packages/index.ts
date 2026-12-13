@@ -242,9 +242,9 @@ function packageRow(r: Row, i: number, c: RowContext): HTMLElement {
       : kind === "theme"
         ? act(t("admin.packages.stop"), (b) => c.stop(r, b))
         : null;
-  // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px. A plugin's
-  // is the bordered row key: a flush quiet one reaches the screen's edge on a phone.
-  const rm = removeButton(r, { ...c.remove, button: (label, run) => act(label, run, kind === "plugin" ? "btn danger" : "btn quiet flush") });
+  // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px. It is
+  // the bordered row key for themes and plugins alike: a flush quiet one reaches the screen's edge on a phone.
+  const rm = removeButton(r, { ...c.remove, button: (label, run) => act(label, run, "btn danger") });
   // Update to X sits there too: the row keeps one primary action at 375 px.
   const upd = updateButton<Row>(r, `pkg-${i}`, updates);
   const about = r.server ? serverBlock(r.server, r.hosts ?? []) : null;
