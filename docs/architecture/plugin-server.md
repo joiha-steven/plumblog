@@ -42,7 +42,7 @@ One envelope per plugin per event, sent as JSON:
 | `kind` | When | `data` |
 |---|---|---|
 | `install` | The part is switched on or updated, or the plugin Worker's D1 has no record of it; sent before any other event | `{version}` |
-| `uninstall` | The part is switched off or removed, before the redeploy that drops its code | none |
+| `uninstall` | The plugin's package is removed, before the redeploy that drops its code; switching a part off sends nothing | none |
 | `hourly` | Once per UTC hour, from the blog's cron | none |
 | `daily` | Once per UTC day, from the blog's cron | none |
 | `post.published` | A post becomes published (by hand or on schedule) | `{post}` |
@@ -64,13 +64,14 @@ The entry's default export is `async handle(event, ctx)`. `ctx` holds:
 
 - `call(request)`: one API request to the blog, answered by one response (below).
 - `fetch(url, init)`: HTTPS only, to a declared `[server] hosts` entry, counted. The runtime replaces the global `fetch` with one that refuses, so code that skips `ctx.fetch` fails loudly.
-- `db`: the plugin Worker's D1. A plugin's tables start with its prefix, `ctx.prefix` (`p<length>_<name with - as _>_`, `table_prefix`; no prefix starts another's); it creates them on `install`. After `uninstall` the runtime drops the tables whose `sqlite_master` name starts with that prefix, compared as a plain string, never with `LIKE`.
+- `db`: the plugin Worker's D1. A plugin's tables start with its prefix, `ctx.prefix` (`p<length>_<name with - as _>_`, `table_prefix`; no prefix starts another's); it creates them on `install`.
+  Switching a part off keeps its tables and its install state; only after `uninstall` (its package removed) does the runtime drop the tables whose `sqlite_master` name starts with that prefix, compared as a plain string, never with `LIKE`.
 - What a throw or a rejected promise means: the event failed (logged), nothing else changes. An `Error` whose `code` is `[a-z0-9._-]`, at most 64 characters, reports that code; any other throw reports `plugin.threw`.
 
 The plugin Worker answers four RPC calls over `JOBS` (`plugin-worker/runtime.mjs`; a generated `index.mjs` wraps it in a `WorkerEntrypoint`):
 - `dispatch(event, api)` and `uninstall(event, api)` return a `DispatchReport`. `api` is the handle below, with one method, `call(request)`. `uninstall` takes the same envelope as every event (kind `uninstall`), and a `dispatch` of that kind takes the same path.
-- `info()` returns `RuntimeInfo`: each bundled part with the version installed in this D1, and in `stale` each part installed here that this Worker no longer carries (the reconcile sends those `uninstall`).
-- `dump()` returns `{schema, tables}` for the weekly backup.
+- `info()` returns `RuntimeInfo`: each bundled part with the version installed in this D1, and in `stale` each part installed here that this Worker no longer carries: switched off (kept) or removed (the reconcile sends `uninstall` only to those whose package is gone).
+- `dump()` returns `{schema, tables}` for the weekly backup: every table in the D1, so a switched-off part's tables are backed up too.
 - The runtime's own report codes: `plugin.not_bundled`, `plugin.threw`, `plugin.time` (past 15 s), `plugin.over_budget.calls`, `plugin.over_budget.fetches`; a refused fetch throws `plugin.fetch_not_https`, `plugin.fetch_undeclared_host`, `plugin.fetch_bad_url` or `plugin.global_fetch` into the plugin. Install state is the table `_runtime_installed`, outside every prefix.
 
 Server parts share one isolate. Permissions, hosts and table prefixes guard against mistakes and tell the owner what a plugin does; they do not isolate plugins from each other. The boundary that is enforced is the one between the two Workers: blog data only through the API, checked in the blog Worker.
@@ -89,14 +90,15 @@ Each event is sent with a handle (an RPC stub) bound to that one plugin; the plu
 | `log` `{level, code, detail?}` | nothing | `done`; one System log line `plugin.log`, at most 10 an event |
 
 A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `plugin.not_found`, `plugin.bad_request`, `plugin.too_large`, `plugin.over_budget`, `plugin.unavailable`, `plugin.unsupported` (an `op` this blog does not know).
-  Unknown request fields are ignored. During `uninstall` only `log` is answered. Once `uninstall` returns, worked or failed (and logged), the runtime forgets the part's install state, so switching it on again sends `install` and its tables are made anew. Drafts, scheduled posts, pending comments, users, settings, media and logs are not reachable in v1.
+  Unknown request fields are ignored. During `uninstall` only `log` is answered. Once `uninstall` returns, worked or failed (and logged), the runtime forgets the part's install state, so installing the package again sends `install` and its tables are made anew.
+  A part switched off and on again gets no `install` unless its version changed, and finds its tables as it left them. Drafts, scheduled posts, pending comments, users, settings, media and logs are not reachable in v1.
 
 ## Results and page data
 
 - Results live in the blog's D1, one row per plugin and key. A key is `site` or `post:<id>`.
 - Page data gets `plugins.<name>.site` on every page and `plugins.<name>.post` on that post's page, for each plugin whose server part is switched on. A theme writes `{% if plugins["social-responses"].post %}`; the plugin's own partials see the same as `plugin.results`. Absent plugin, absent key: the part is not drawn.
 - A changed value invalidates pages as the edit it resembles does: `post:<id>` as an edit of that post, `site` as a settings change. An unchanged value writes nothing, so a plugin may put the same result every hour. Write `site` rarely: it re-renders every page.
-- Results stay when the plugin Worker is down; they go with `uninstall` (and are hidden at once when the part is switched off).
+- Results stay when the plugin Worker is down and while the part is switched off (hidden at once, shown again when it is switched back on); they go with `uninstall`, when the package is removed.
 
 ## Budgets and the System log
 
@@ -122,7 +124,7 @@ Removing or changing a field bumps `SERVER_API`; `SERVER_API_MIN` stays on the o
 
 - `blog backup`, the weekly backup and `blog restore` cover the `<name>-jobs` D1 beside the blog's. The weekly copy asks the plugin Worker for its tables over RPC (`dump`), since the blog Worker has no binding to that D1.
 - The blog D1's list of switched-on parts is the truth; the plugin Worker follows it. After `blog restore`, `blog rollback` and a restore from the weekly copy, the plugin Worker is reconciled to that list in the same command:
-  `<name>-jobs` is redeployed with exactly those parts, each part installed there but not switched on gets `uninstall`, and each part switched on but not installed gets `install` (the next run, as for a new part). Without this, a part switched on but not bundled answers `not_bundled` forever, and one switched off keeps its tables.
+  `<name>-jobs` is redeployed with exactly those parts, each part installed there whose package is gone gets `uninstall` (one only switched off keeps its tables), and each part switched on but not installed gets `install` (the next run, as for a new part). Without this, a part switched on but not bundled answers `not_bundled` forever, and a removed one keeps its tables.
 - Results in the blog D1 are rewritten by later events. `blog rollback` rolls back both Workers together, then reconciles.
 - Deleting a blog (and `throwaway-site`) deletes `<name>-jobs` and its D1 too.
 - The plugin Worker has no address, so `uninstall` only ever comes from the blog Worker: the admin's own action calls `JOBS` directly, and `blog deploy` and the reconcile above call the blog Worker's signed-in admin API (`POST /api/v1/plugins/<name>/uninstall`), which calls `JOBS`.
