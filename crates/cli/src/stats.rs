@@ -8,8 +8,8 @@
 
 use crate::admin;
 use crate::cloudflare::endpoint::TOKENS_PAGE;
-use crate::cloudflare::token::parse_dotenv;
-use crate::cloudflare::{ApiErrorKind, ApiToken, Call, Client, Endpoint, TokenError};
+use crate::cloudflare::token::read_var;
+use crate::cloudflare::{ApiErrorKind, ApiToken, Call, Client, Endpoint};
 use crate::d1::Database;
 use crate::deploy::{self, Lock};
 use crate::setup::{self, Context, Failure, Run, printable};
@@ -29,24 +29,6 @@ fn fail(text: &crate::text::Text, code: Code, k: Key, args: &[(&str, String)]) -
     Failure::new(code, text, k, args)
 }
 
-/// The last non-empty `STATS_READ_TOKEN` line of `.env` in `dir`, if the file exists.
-fn from_dotenv(dir: &Path, cx: &Context) -> Result<Option<String>, Failure> {
-    let path = dir.join(".env");
-    match std::fs::read_to_string(&path) {
-        Ok(text) => Ok(parse_dotenv(&text)
-            .map_err(|line| Failure::token(&TokenError::DotEnvLine(line), cx.text))?
-            .into_iter()
-            .rev()
-            .find(|(k, v)| k == TOKEN_VAR && !v.trim().is_empty())
-            .map(|(_, v)| v)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Failure::token(
-            &TokenError::DotEnvUnreadable(path.display().to_string(), e.to_string()),
-            cx.text,
-        )),
-    }
-}
-
 /// The token from the environment, else `.env` in `dir` (empty counts as unset).
 ///
 /// # Errors
@@ -60,11 +42,7 @@ pub fn read_token(
         ("var", TOKEN_VAR.to_string()),
         ("page", TOKENS_PAGE.to_string()),
     ];
-    let value = if let Some(v) = env(TOKEN_VAR).filter(|v| !v.trim().is_empty()) {
-        Some(v)
-    } else {
-        from_dotenv(dir, cx)?
-    };
+    let value = read_var(dir, env, TOKEN_VAR).map_err(|e| Failure::token(&e, cx.text))?;
     let value = value.ok_or_else(|| {
         fail(
             cx.text,

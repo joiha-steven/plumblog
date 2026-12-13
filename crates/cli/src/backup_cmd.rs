@@ -1,7 +1,7 @@
 //! `blog backup check`: its arguments, help texts and the call into the library.
 
 use plumblog_cli::backup::check;
-use plumblog_cli::cloudflare::{Client, Credentials};
+use plumblog_cli::cloudflare::token::connect;
 use plumblog_cli::deploy::RealClock;
 use plumblog_cli::text::{Code, Text};
 use plumblog_cli::{migrations, setup};
@@ -29,9 +29,8 @@ pub fn run(
     run: Option<&str>,
     key_file: Option<std::path::PathBuf>,
 ) -> Result<String, (Code, String)> {
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -42,7 +41,7 @@ pub fn run(
     let mut out = std::io::stdout().lock();
     check::run(
         &mut client,
-        creds.account_id.as_deref(),
+        cf.account_id.as_deref(),
         run.unwrap_or(""),
         check::Key {
             file: key_file,

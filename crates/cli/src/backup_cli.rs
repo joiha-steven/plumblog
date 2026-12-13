@@ -3,7 +3,7 @@
 
 use crate::{leak, now_ms};
 use plumblog_cli::backup::key;
-use plumblog_cli::cloudflare::{Client, Credentials};
+use plumblog_cli::cloudflare::token::connect;
 use plumblog_cli::text::{Code, Text};
 use plumblog_cli::{migrations, setup};
 use plumblog_i18n::{Key, key as k};
@@ -66,11 +66,9 @@ pub(crate) fn command(text: &Text, action: Action) -> Result<String, (Code, Stri
         // Nothing on Cloudflare: no token needed to make a key.
         KeyAction::New { out: file } => key::new_key(&file, &cx, &mut out),
         KeyAction::Push => {
-            let creds = Credentials::load_warn(Path::new("."), text)
-                .map_err(|e| (e.code(), e.message(text)))?;
-            let mut client =
-                Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
-            key::push(&mut client, creds.account_id.as_deref(), &cx, &mut out)
+            let cf = connect(Path::new("."), text)?;
+            let mut client = cf.client;
+            key::push(&mut client, cf.account_id.as_deref(), &cx, &mut out)
         }
     };
     done.map_err(|f| (f.code, f.message))?;

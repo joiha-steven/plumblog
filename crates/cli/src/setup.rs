@@ -613,7 +613,7 @@ pub fn run(
     same_or_mismatch(
         st.account_id.as_ref(),
         Some(&account),
-        "CLOUDFLARE_ACCOUNT_ID",
+        token::ACCOUNT_VAR,
         cx,
     )?;
     same_or_mismatch(st.worker.as_ref(), opts.name.as_ref(), "--name", cx)?;
