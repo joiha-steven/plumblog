@@ -525,14 +525,20 @@ async function updateFinish({ json: j }, { DB, MEDIA }) {
 // this a no-op, and of two concurrent removes only one deletes.
 // Not the stopped plugin version either (0040): it is what Use again brings back.
 const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed' AND stopped = 0";
-// A switched-off plugin's last version (stopped, no other version of its id): deleting it is
-// removing the plugin (decision 2026-12-13-plugin-off-keeps-data); the wasm sent `uninstall` first.
-const REMOVE_LAST = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed' AND stopped = 1 AND NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND o.id = ?2 AND o.version <> ?3)";
-/** `row` is a stopped plugin version and the only version of its id. 1 query when stopped. */
-async function lastStopped(DB, kind, row) {
-  if (kind !== "plugin" || row.status !== "installed" || row.stopped !== 1) return false;
-  const other = await d1("package_siblings", () => DB.prepare("SELECT 1 FROM packages WHERE kind = ?1 AND id = ?2 AND version <> ?3 LIMIT 1").bind(kind, row.id, row.version).first());
-  return !other;
+// Plugins (decision 2026-12-13-plugin-off-keeps-data): any version but the active one goes at any
+// time (the previous and the stopped one are not running). The active version goes only when it
+// is the last one and the plugin is switched off (`plugins.enabled`, keyed by the name after the
+// slash). Deleting the last version is removal: the wasm sent `uninstall` first
+// (plugin_events::before_remove, same rule in SQL); PLUGIN_SET then drops a deleted active row.
+const SWITCHED_OFF = "NOT EXISTS (SELECT 1 FROM plugins WHERE id = substr(?2, instr(?2, '/') + 1) AND enabled = 1)";
+const ONLY_VERSION = "NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND o.id = ?2 AND o.version <> ?3)";
+const REMOVE_PLUGIN = `DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND (status <> 'active' OR (${SWITCHED_OFF} AND ${ONLY_VERSION}))`;
+/** `{ held }`: `row` is refused while it stays so. 1 query for a plugin. */
+async function removable(DB, kind, row) {
+  if (kind !== "plugin") return { held: held(row) };
+  const q = `SELECT ${ONLY_VERSION} lone, ${SWITCHED_OFF} off`;
+  const r = await d1("package_siblings", () => DB.prepare(q).bind(kind, row.id, row.version).first());
+  return { held: row.status === "active" && !(r.lone === 1 && r.off === 1) };
 }
 // A file stored this long ago and named by no document is an orphan: an install in progress
 // uploads its files before its document exists.
@@ -687,17 +693,19 @@ async function remove({ params: p }, { DB, MEDIA }) {
   const what = `${kind} ${id}@${version}`;
   const row = await packageRow(DB, kind, id, version);
   if (!row) throw new Fail("store.not_found", `${what} is not installed`);
-  const last = await lastStopped(DB, kind, row);
-  if (held(row) && !last) throw inUse(what, row);
+  const { held: refused } = await removable(DB, kind, row);
+  if (refused) throw inUse(what, row);
   const ref = packageRef(kind, row.id, row.version, row.hash);
   if (!ref) throw storage("package", `bad row ${id}@${version}`);
   // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
   const bytes = await MEDIA.get(ref.docKey).then((o) => o && o.arrayBuffer()).catch(() => null);
-  const del = await d1("remove_package", () => DB.prepare(last ? REMOVE_LAST : REMOVE).bind(kind, id, version).run());
+  const del = kind === "plugin"
+    ? (await d1("remove_package", () => DB.batch([DB.prepare(REMOVE_PLUGIN).bind(kind, id, version), DB.prepare(PLUGIN_SET)])))[0]
+    : await d1("remove_package", () => DB.prepare(REMOVE).bind(kind, id, version).run());
   if (del.meta.changes !== 1) {
     const now = await packageRow(DB, kind, id, version);
     if (!now) throw new Fail("store.not_found", `${what} is not installed`);
-    if (held(now)) throw inUse(what, now);
+    if ((await removable(DB, kind, now)).held) throw inUse(what, now);
     throw new Fail("store.conflict", `${what} changed while it was being removed; try again`);
   }
   HOSTS_CACHE.delete(ref.docKey);

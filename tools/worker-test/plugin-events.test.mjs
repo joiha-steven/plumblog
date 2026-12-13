@@ -23,6 +23,7 @@ const HOUR = 3_600_000;
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const OWNER = `plb_${randomBytes(32).toString("base64url")}`;
+const WRITER = `plb_${randomBytes(32).toString("base64url")}`;
 const KEY = minisignKey();
 
 /** `PushedPlugin::hash_input`, as packages-plugin.test.mjs has it. */
@@ -46,9 +47,11 @@ function serverPlugin(name, { events = ["hourly", "daily", "post.published", "po
 
 const seedSql = [
   `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
-    (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
+    (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}),
+    (2, 'wes', 'wes', 'Wes', 'writer', NULL, NULL, ${T}, ${T});`,
   `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
-    (1, 'boss', ${sq(sha(OWNER))}, 'owner', ${T}, NULL, NULL);`,
+    (1, 'boss', ${sq(sha(OWNER))}, 'owner', ${T}, NULL, NULL),
+    (2, 'pen', ${sq(sha(WRITER))}, 'writer', ${T}, NULL, NULL);`,
 ].join("\n");
 
 let w;
@@ -62,8 +65,8 @@ after(async () => {
   await w?.stop();
 });
 
-async function call(method, path, body) {
-  const headers = { authorization: `Bearer ${OWNER}` };
+async function call(method, path, body, token = OWNER) {
+  const headers = { authorization: `Bearer ${token}` };
   if (body !== undefined) headers["content-type"] = Buffer.isBuffer(body) ? "application/octet-stream" : "application/json";
   const res = await fetch(`${w.url}${path}`, { method, headers, body: Buffer.isBuffer(body) ? body : body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
@@ -423,7 +426,7 @@ test("uninstall: owner only, sends uninstall, then forgets results and install s
 });
 
 // version-moves: PackagePluginRemove
-test("deleting a plugin's last version sends uninstall first, then forgets; no answer deletes nothing", async () => {
+test("a plugin's old version goes any time; its last goes once switched off, after uninstall; no answer deletes nothing", async () => {
   await configure();
   await allOff();
   await switchOn(serverPlugin("gone", { events: ["hourly"], permissions: [] }));
@@ -431,22 +434,22 @@ test("deleting a plugin's last version sends uninstall first, then forgets; no a
   await events(99, 1_500);
   w.exec("INSERT INTO plugin_results (plugin, key, value_json, updated_at) VALUES ('gone', 'site', '{}', 0);");
   const gonePath = "/api/v1/packages/plugins/test/gone/1.0.0";
-  const active = await call("DELETE", gonePath);
-  assert.equal(active.status, 409, "the active version is refused");
-  assert.match(active.text, /package\.in_use/);
-  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: "test/gone", off: true })).status, 200);
-  await hourRun();
-  const rows = () => w.query("SELECT (SELECT count(*) FROM plugin_dispatch WHERE plugin = 'gone') + (SELECT count(*) FROM plugin_results WHERE plugin = 'gone') n")[0].n;
-  assert.equal(rows(), 2, "taken off: its row and results stay");
-  // A second stored version: deleting the stopped one is not removing the plugin.
+  // An older version left from before: the previous one, not in use.
   const cols = w.query("SELECT name FROM pragma_table_info('packages')").map((c) => c.name);
-  const pick = cols.map((c) => (c === "version" ? "'0.9.0'" : c === "stopped" ? "0" : c === "status" ? "'installed'" : c)).join(", ");
+  const pick = cols.map((c) => (c === "version" ? "'0.9.0'" : c === "stopped" ? "0" : c === "status" ? "'previous'" : c)).join(", ");
   w.exec(`INSERT INTO packages (${cols.join(", ")}) SELECT ${pick} FROM packages WHERE id = 'test/gone';`);
-  const sibling = await call("DELETE", gonePath);
-  assert.equal(sibling.status, 409, "a stopped version with a sibling is refused");
-  assert.match(sibling.text, /package\.in_use/);
-  w.exec("DELETE FROM packages WHERE id = 'test/gone' AND version = '0.9.0';");
-  assert.deepEqual((await events(1, 1_000)).events, [], "no uninstall for a refused delete");
+  const active = await call("DELETE", gonePath);
+  assert.equal(active.status, 409, "the active version of a switched-on plugin is refused");
+  assert.match(active.text, /package\.in_use/);
+  assert.equal((await call("PUT", "/api/v1/plugins/gone", { enabled: false })).status, 204);
+  const last = await call("DELETE", gonePath);
+  assert.equal(last.status, 409, "switched off, but not the last version yet");
+  assert.match(last.text, /package\.in_use/);
+  const older = await call("DELETE", "/api/v1/packages/plugins/test/gone/0.9.0");
+  assert.equal(older.status, 200, older.text);
+  const rows = () => w.query("SELECT (SELECT count(*) FROM plugin_dispatch WHERE plugin = 'gone') + (SELECT count(*) FROM plugin_results WHERE plugin = 'gone') n")[0].n;
+  assert.equal(rows(), 2, "an older version going keeps the plugin's data");
+  assert.deepEqual((await events(1, 1_000)).events, [], "no uninstall for an older version or a refused delete");
   await configure({ mode: "throw" });
   const silent = await call("DELETE", gonePath);
   assert.equal(silent.status, 409, "no answer");
@@ -459,4 +462,40 @@ test("deleting a plugin's last version sends uninstall first, then forgets; no a
   assert.deepEqual((await events(1)).events.map((e) => [e.kind, e.plugin]), [["uninstall", "gone"]]);
   assert.equal(rows(), 0, "forgotten with its package");
   assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 0);
+  assert.doesNotMatch(w.query("SELECT coalesce(plugin_packages, '') p FROM site")[0].p, /test\/gone/, "gone from the active set");
+});
+
+// version-moves: PackagePluginRemoveAll
+test("removing a plugin in one call: owner only, refused while on; older versions, then uninstall, then the last; a retry finishes", async () => {
+  await configure();
+  await allOff();
+  await switchOn(serverPlugin("whole", { events: ["hourly"], permissions: [] }));
+  await hourRun();
+  await events(99, 1_500);
+  w.exec("INSERT INTO plugin_results (plugin, key, value_json, updated_at) VALUES ('whole', 'site', '{}', 0);");
+  const cols = w.query("SELECT name FROM pragma_table_info('packages')").map((c) => c.name);
+  const older = (v, status) => cols.map((c) => (c === "version" ? `'${v}'` : c === "stopped" ? "0" : c === "status" ? `'${status}'` : c)).join(", ");
+  w.exec(`INSERT INTO packages (${cols.join(", ")}) SELECT ${older("0.9.0", "previous")} FROM packages WHERE id = 'test/whole';`);
+  const path = "/api/v1/packages/plugins/test/whole";
+  const count = () => w.query("SELECT count(*) n FROM packages WHERE id = 'test/whole'")[0].n;
+  assert.equal((await call("DELETE", path, undefined, WRITER)).status, 403, "a writer's token");
+  const on = await call("DELETE", path);
+  assert.equal(on.status, 409, "switched on");
+  assert.match(on.text, /package\.in_use/);
+  assert.equal(count(), 2, "nothing deleted while on");
+  assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false })).status, 204);
+  await configure({ mode: "throw" });
+  const silent = await call("DELETE", path);
+  assert.equal(silent.status, 409, "no answer to uninstall");
+  assert.equal(count(), 1, "the older version went, the last one stays");
+  await seen();
+  await configure();
+  const done = await call("DELETE", path);
+  assert.equal(done.status, 200, done.text);
+  assert.deepEqual((await events(1)).events.map((e) => [e.kind, e.plugin]), [["uninstall", "whole"]]);
+  assert.equal(count(), 0);
+  const rows = w.query("SELECT (SELECT count(*) FROM plugin_dispatch WHERE plugin = 'whole') + (SELECT count(*) FROM plugin_results WHERE plugin = 'whole') n")[0].n;
+  assert.equal(rows, 0, "results and install state forgotten");
+  assert.doesNotMatch(w.query("SELECT coalesce(plugin_packages, '') p FROM site")[0].p, /test\/whole/);
+  assert.equal((await call("DELETE", path)).status, 404, "gone: nothing left to remove");
 });

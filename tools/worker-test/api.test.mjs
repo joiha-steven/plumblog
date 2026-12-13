@@ -115,6 +115,7 @@ const ROUTES = [
   "PUT /api/v1/packages/plugins/active",
   "DELETE /api/v1/packages/themes/{author}/{name}/{version}",
   "DELETE /api/v1/packages/plugins/{author}/{name}/{version}",
+  "DELETE /api/v1/packages/plugins/{author}/{name}",
   "GET /api/v1/update",
   "PUT /api/v1/update/token",
   "POST /api/v1/update/run",

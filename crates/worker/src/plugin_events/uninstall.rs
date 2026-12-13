@@ -53,11 +53,18 @@ pub async fn before_remove(ctx: &Ctx, p: &Principal, input: &Input) -> Result<()
         input.str("author").unwrap_or_default(),
         input.str("name").unwrap_or_default()
     );
-    let version = input.str("version").unwrap_or_default();
-    let Some(hash) = store::last_version(&ctx.store, &id, version).await? else {
+    before_version(ctx, p, &id, input.str("version").unwrap_or_default()).await
+}
+
+/// [`before_remove`] for plugin package `id@version`.
+///
+/// # Errors
+/// As [`before_remove`].
+pub async fn before_version(ctx: &Ctx, p: &Principal, id: &str, version: &str) -> Result<()> {
+    let Some(hash) = store::last_version(&ctx.store, id, version).await? else {
         return Ok(());
     };
-    let Some(r) = PackageRef::new(PackageKind::Plugin, &id, version, &hash) else {
+    let Some(r) = PackageRef::new(PackageKind::Plugin, id, version, &hash) else {
         return Ok(());
     };
     // `None` too for a plugin without a server part: nothing to send.

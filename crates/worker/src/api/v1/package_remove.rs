@@ -1,0 +1,69 @@
+//! `DELETE /api/v1/packages/plugins/{author}/{name}`: removing a switched-off plugin in one call
+//! (decision 2026-12-13-plugin-off-keeps-data). The older versions go first, each as the
+//! per-version route deletes it; then the last one, after `uninstall` and forgetting its data
+//! (`plugin_events::before_version`). Each step is the per-version delete, so a retry after a
+//! partial run picks up what is left.
+
+use plumblog_model::{Error, ErrorCode, Permission, Result};
+use worker::js_sys::Object;
+
+use super::Input;
+use super::packages::{module, set};
+use crate::api::{Ctx, Principal, Reply};
+use crate::lazy_js;
+
+/// # Errors
+/// `package.in_use` while the plugin is switched on, `store.not_found` with nothing stored,
+/// `conflict` when the plugin Worker did not answer `uninstall` (the older versions are gone
+/// then, the last one is kept), or the module's refusal.
+pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
+    p.require(Permission::ManagePlugins)?;
+    let (author, name) = (
+        input.str("author").unwrap_or_default(),
+        input.str("name").unwrap_or_default(),
+    );
+    let id = format!("{author}/{name}");
+    let (versions, on) = crate::plugin_events::plugin_versions(&ctx.store, &id).await?;
+    if versions.is_empty() {
+        return Err(Error::new(
+            ErrorCode::NotFound,
+            format!("plugin {id} is not installed"),
+        ));
+    }
+    if on {
+        return Err(Error::new(
+            ErrorCode::PackageInUse,
+            format!("plugin {id} is switched on; switch it off first"),
+        ));
+    }
+    let Some((last, older)) = versions.split_last() else {
+        return Err(Error::new(
+            ErrorCode::NotFound,
+            format!("plugin {id} is not installed"),
+        ));
+    };
+    for v in older {
+        one(ctx, p, author, name, v).await?;
+    }
+    crate::plugin_events::before_version(ctx, p, &id, last).await?;
+    one(ctx, p, author, name, last).await
+}
+
+/// The per-version delete of the packages module, its logs written, its refusal as the error.
+async fn one(ctx: &Ctx, p: &Principal, author: &str, name: &str, version: &str) -> Result<Reply> {
+    let params = Object::new();
+    for (k, v) in [
+        ("kind", "plugin"),
+        ("author", author),
+        ("name", name),
+        ("version", version),
+    ] {
+        set(&params, k, &v.into());
+    }
+    let handed = Object::new();
+    set(&handed, "route", &"remove".into());
+    set(&handed, "params", &params);
+    set(&handed, "json", &Object::new());
+    let out = module(ctx, &handed, None).await?;
+    lazy_js::answer(ctx, p, &out, 200, &[]).await
+}

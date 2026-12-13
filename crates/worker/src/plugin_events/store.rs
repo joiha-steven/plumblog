@@ -117,15 +117,36 @@ pub async fn drop_pending(store: &D1Store, sent: &[i64], stale_ms: i64) -> Resul
     store.exec(s).await.map(drop)
 }
 
-/// The hash of plugin package `id@version` when deleting it removes the plugin: it is switched
-/// off (stopped) and no other version of `id` is stored, as the packages module's `REMOVE_LAST`
-/// checks. 1 query.
+/// Plugin package `id`'s stored versions, the one to delete last at the end (the active one,
+/// else the stopped one, else the newest install), and whether the plugin is switched on
+/// (`plugins.enabled`, keyed by the name after the slash). 1 query.
+pub async fn plugin_versions(store: &D1Store, id: &str) -> Result<(Vec<String>, bool)> {
+    let s = store.stmt(
+        "plugin_versions",
+        "SELECT version, coalesce((SELECT enabled FROM plugins \
+         WHERE id = substr(?1, instr(?1, '/') + 1)), 0) FROM packages \
+         WHERE kind = 'plugin' AND id = ?1 \
+         ORDER BY status = 'active', stopped, installed_at, version",
+        &[text(id)],
+    )?;
+    let (mut out, mut on) = (Vec::new(), false);
+    for mut r in store.rows(s).await? {
+        out.push(r.text()?);
+        on = r.int()? == 1;
+    }
+    Ok((out, on))
+}
+
+/// The hash of plugin package `id@version` when deleting it removes the plugin: no other version
+/// of `id` is stored, and it is not the active version of a switched-on plugin (the packages
+/// module's `REMOVE_PLUGIN` rule). 1 query.
 pub async fn last_version(store: &D1Store, id: &str, version: &str) -> Result<Option<String>> {
     let s = store.stmt(
         "plugin_last_version",
         "SELECT hash FROM packages WHERE kind = 'plugin' AND id = ?1 AND version = ?2 \
-         AND status = 'installed' AND stopped = 1 AND NOT EXISTS (SELECT 1 FROM packages o \
-         WHERE o.kind = 'plugin' AND o.id = ?1 AND o.version <> ?2)",
+         AND NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = 'plugin' AND o.id = ?1 \
+         AND o.version <> ?2) AND (status <> 'active' OR NOT EXISTS (SELECT 1 FROM plugins \
+         WHERE id = substr(?1, instr(?1, '/') + 1) AND enabled = 1))",
         &[text(id), text(version)],
     )?;
     match store.rows(s).await?.into_iter().next() {
