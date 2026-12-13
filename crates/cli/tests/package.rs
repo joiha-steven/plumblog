@@ -488,6 +488,16 @@ fn file_fixtures() -> Vec<Fixture> {
     ]
 }
 
+/// A sound `[server]` table with its entry, and `source` written to `path`.
+fn server_part(d: &Path, path: &str, source: &str) {
+    edit(d, "plugin.toml", |s| {
+        s + "\n[server]\nentry = \"server/jobs.mjs\"\napi = { min = 1, max = 1 }\n"
+    });
+    std::fs::create_dir_all(d.join("server")).unwrap();
+    std::fs::write(d.join("server/jobs.mjs"), "export default {};\n").unwrap();
+    std::fs::write(d.join(path), source).unwrap();
+}
+
 fn plugin_and_package_fixtures() -> Vec<Fixture> {
     vec![
         (Kind::PluginLoad, Target::Plugin, |d| {
@@ -532,6 +542,15 @@ fn plugin_and_package_fixtures() -> Vec<Fixture> {
             edit(d, "plugin.toml", |s| {
                 s + "\n[server]\nentry = \"server/jobs.mjs\"\napi = { min = 1, max = 1 }\n"
             });
+        }),
+        (Kind::PluginServerFile, Target::Plugin, |d| {
+            server_part(d, "server/helper.js", "");
+        }),
+        (Kind::PluginServerImport, Target::Plugin, |d| {
+            server_part(d, "server/jobs.mjs", "import \"../x.mjs\";\n");
+        }),
+        (Kind::PluginServerImportComputed, Target::Plugin, |d| {
+            server_part(d, "server/jobs.mjs", "export default (n) => import(n);\n");
         }),
         (Kind::PackageUpdateUrl, Target::Theme, |d| {
             edit(d, "theme.toml", |s| {

@@ -1974,6 +1974,18 @@ fix = "`requires` 要求 Worker 繫結，而套件無法新增。該外掛仍可
 what = "{file} 輸出了 {count} 個內嵌腳本；整個套件共輸出 {total} 個，宣告了 {declared} 個。"
 fix = "閱讀頁面會允許套件輸出的每個內嵌腳本，所以請宣告數量：在清單中寫 `[capabilities] inline_scripts = {total}`。或者把程式碼移到 `assets/` 中的檔案，這樣不需要宣告。"
 
+[cli.finding.plugin_server_file]
+what = "{file} 不能放在 server/ 裡：那裡只能放小寫名稱的 .mjs 模組。"
+fix = "請改名（如 server/feed.mjs），或移出 server/。"
+
+[cli.finding.plugin_server_import]
+what = '{file} 匯入了 server/ 之外的 "{path}"。'
+fix = "只有 server/ 會上傳到外掛 Worker：請把該模組移進 server/ 再從那裡匯入。"
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} 中 import() 的路徑不是固定字串，無法檢查。"
+fix = '請把路徑寫成一個加引號的字串，如 import("./part.mjs")。'
+
 [cli.finding.plugin_server]
 what = "伺服器部分有問題：{detail}"
 fix = "請修正 plugin.toml 中的 `[server]` 表。部落格會略過無法執行的部分，瀏覽器部分仍會載入。"

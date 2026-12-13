@@ -30,7 +30,8 @@ hosts = ["bsky.social"]              # outside hosts the server code fetches, at
 
 - Read leniently, so a plugin written for a newer core still loads on an older one: unknown keys, events and permissions are ignored and reported (`ServerManifest::problems`), never a read error. Hosts follow `plumblog_render::check_hosts`.
 - `blog plugin check` refuses every problem. The Worker runs a part whose problems are all non-fatal (`ServerProblem::fatal`: bad `entry`, `api`, too many hosts, an event without the permission it needs) and logs them once.
-- A `[server]` table that cannot be read at all (no `entry` or `api`, an unknown `plan`) or has a fatal problem stops the server part only; the browser part always loads.
+- A `[server]` table that cannot be read at all (no `entry` or `api`, an unknown `plan`), has a fatal problem or a host that breaks the rules, or whose `entry` names no file of the plugin stops the server part only; the browser part always loads.
+- `server/` holds only `.mjs` modules named like `entry` (lowercase path), and only it is uploaded: `blog plugin check` and `pack` refuse any other file there, an import that leads outside it, and an `import()` whose path is not a plain string.
 - `[server] hosts` are what the server part fetches; `[capabilities] hosts` stay what the browser part loads. The admin shows both before install.
 - A part whose `api` shares no number with what this core speaks (`SERVER_API_MIN..=SERVER_API`) is not bundled, and its row says why.
 

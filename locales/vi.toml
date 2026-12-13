@@ -1955,6 +1955,18 @@ fix = "`requires` đòi các liên kết Worker, mà gói không thể thêm. Pl
 what = "{file} in {count} đoạn script nội tuyến; cả gói in {total} đoạn và khai báo {declared}."
 fix = "Trang đọc cho phép mọi script nội tuyến mà gói in ra, nên hãy khai báo số lượng: `[capabilities] inline_scripts = {total}` trong tệp khai báo. Hoặc chuyển mã sang một tệp trong `assets/`, không cần khai báo."
 
+[cli.finding.plugin_server_file]
+what = "{file} không được nằm trong server/: thư mục này chỉ chứa module .mjs có tên viết thường."
+fix = "Đổi tên (ví dụ server/feed.mjs), hoặc đưa file ra khỏi server/."
+
+[cli.finding.plugin_server_import]
+what = '{file} import "{path}", nằm ngoài server/.'
+fix = "Chỉ server/ được tải lên Worker của plugin: chuyển module đó vào server/ rồi import từ đó."
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} gọi import() với đường dẫn không phải một chuỗi cố định nên không kiểm được."
+fix = 'Viết đường dẫn thành một chuỗi trong ngoặc kép, ví dụ import("./part.mjs").'
+
 [cli.finding.plugin_server]
 what = "Phần chạy nền chưa đúng: {detail}"
 fix = "Sửa bảng `[server]` trong plugin.toml. Blog bỏ qua phần không chạy được; phần trên trình duyệt vẫn tải."

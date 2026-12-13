@@ -58,10 +58,13 @@ pub enum Kind {
     PackageInlineScript,
     ThemeCommentsField,
     PluginServer,
+    PluginServerFile,
+    PluginServerImport,
+    PluginServerImportComputed,
 }
 
 impl Kind {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 47] = [
         Self::ThemeLoad,
         Self::ThemeTemplate,
         Self::ThemeTemplateDefault,
@@ -106,6 +109,9 @@ impl Kind {
         Self::PackageInlineScript,
         Self::ThemeCommentsField,
         Self::PluginServer,
+        Self::PluginServerFile,
+        Self::PluginServerImport,
+        Self::PluginServerImportComputed,
     ];
 
     /// How serious the kind usually is; `TextHard` is an error in a plugin partial.
@@ -174,6 +180,9 @@ impl Kind {
             Self::PackageInlineScript => "package.inline_script",
             Self::ThemeCommentsField => "theme.comments_field",
             Self::PluginServer => "plugin.server",
+            Self::PluginServerFile => "plugin.server_file",
+            Self::PluginServerImport => "plugin.server_import",
+            Self::PluginServerImportComputed => "plugin.server_import_computed",
         }
     }
 
@@ -362,10 +371,10 @@ impl Kind {
                 key!("cli.finding.plugin_broken.what"),
                 key!("cli.finding.plugin_broken.fix"),
             ),
-            Self::PluginServer => (
-                key!("cli.finding.plugin_server.what"),
-                key!("cli.finding.plugin_server.fix"),
-            ),
+            Self::PluginServer
+            | Self::PluginServerFile
+            | Self::PluginServerImport
+            | Self::PluginServerImportComputed => self.server_keys(),
             Self::PluginCssSize => (
                 key!("cli.finding.plugin_css_size.what"),
                 key!("cli.finding.plugin_css_size.fix"),
@@ -406,6 +415,28 @@ impl Kind {
             _ => (
                 key!("cli.finding.theme_template.what"),
                 key!("cli.finding.theme_template.fix"),
+            ),
+        }
+    }
+
+    /// The kinds of a plugin's server part.
+    fn server_keys(self) -> (Key, Key) {
+        match self {
+            Self::PluginServerFile => (
+                key!("cli.finding.plugin_server_file.what"),
+                key!("cli.finding.plugin_server_file.fix"),
+            ),
+            Self::PluginServerImport => (
+                key!("cli.finding.plugin_server_import.what"),
+                key!("cli.finding.plugin_server_import.fix"),
+            ),
+            Self::PluginServerImportComputed => (
+                key!("cli.finding.plugin_server_import_computed.what"),
+                key!("cli.finding.plugin_server_import_computed.fix"),
+            ),
+            _ => (
+                key!("cli.finding.plugin_server.what"),
+                key!("cli.finding.plugin_server.fix"),
             ),
         }
     }
@@ -576,6 +607,9 @@ mod tests {
             Kind::PackageInlineScript => 41,
             Kind::ThemeCommentsField => 42,
             Kind::PluginServer => 43,
+            Kind::PluginServerFile => 44,
+            Kind::PluginServerImport => 45,
+            Kind::PluginServerImportComputed => 46,
         }
     }
 
@@ -584,6 +618,6 @@ mod tests {
         for (i, k) in Kind::ALL.into_iter().enumerate() {
             assert_eq!(position(k), i, "{k:?} is out of place in Kind::ALL");
         }
-        assert_eq!(Kind::ALL.len(), 44);
+        assert_eq!(Kind::ALL.len(), 47);
     }
 }

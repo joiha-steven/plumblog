@@ -1974,6 +1974,18 @@ fix = "`requires` 要求 Worker 绑定，而包无法添加。该插件仍可随
 what = "{file} 输出了 {count} 个内联脚本；整个包共输出 {total} 个，声明了 {declared} 个。"
 fix = "阅读页面会允许包输出的每个内联脚本，所以请声明数量：在清单中写 `[capabilities] inline_scripts = {total}`。或者把代码移到 `assets/` 中的文件，这样不需要声明。"
 
+[cli.finding.plugin_server_file]
+what = "{file} 不能放在 server/ 里：那里只能放小写名称的 .mjs 模块。"
+fix = "请改名（如 server/feed.mjs），或移出 server/。"
+
+[cli.finding.plugin_server_import]
+what = '{file} 导入了 server/ 之外的 "{path}"。'
+fix = "只有 server/ 会上传到插件 Worker：请把该模块移进 server/ 再从那里导入。"
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} 中 import() 的路径不是固定字符串，无法检查。"
+fix = '请把路径写成一个带引号的字符串，如 import("./part.mjs")。'
+
 [cli.finding.plugin_server]
 what = "服务器部分有问题：{detail}"
 fix = "请修正 plugin.toml 中的 `[server]` 表。博客会跳过无法运行的部分，浏览器部分仍会加载。"

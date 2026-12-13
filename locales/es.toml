@@ -1974,6 +1974,18 @@ fix = "`requires` pide bindings del Worker, que un paquete no puede añadir. El 
 what = "{file} imprime {count} script(s) en línea; el paquete imprime {total} en total y declara {declared}."
 fix = "La página de lectura permite todos los scripts en línea que imprime un paquete, así que declara cuántos hay: `[capabilities] inline_scripts = {total}` en el manifiesto. O mueve el código a un archivo en `assets/`, que no necesita declaración."
 
+[cli.finding.plugin_server_file]
+what = "{file} no puede estar en server/: ahí solo van módulos .mjs con nombres en minúsculas."
+fix = "Cámbiale el nombre (como server/feed.mjs) o sácalo de server/."
+
+[cli.finding.plugin_server_import]
+what = '{file} importa "{path}", que está fuera de server/.'
+fix = "Solo server/ se sube al Worker de plugins: mueve ese módulo a server/ e impórtalo desde ahí."
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} llama a import() con una ruta que no es una cadena simple, así que no se puede comprobar."
+fix = 'Escribe la ruta como una sola cadena entre comillas, como import("./part.mjs").'
+
 [cli.finding.plugin_server]
 what = "La parte de servidor no es correcta: {detail}"
 fix = "Corrige la tabla `[server]` de plugin.toml. El blog omite una parte que no puede ejecutar; la parte del navegador se carga igual."

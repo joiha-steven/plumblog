@@ -1974,6 +1974,18 @@ fix = "`requires` は Worker バインディングを要求しますが、パッ
 what = "{file} はインラインスクリプトを {count} 個出力します。パッケージ全体では {total} 個で、宣言は {declared} 個です。"
 fix = "閲覧ページはパッケージが出力するインラインスクリプトをすべて許可するため、数を宣言してください。マニフェストに `[capabilities] inline_scripts = {total}` と書きます。コードを `assets/` のファイルに移せば宣言は不要です。"
 
+[cli.finding.plugin_server_file]
+what = "{file} は server/ に置けません。置けるのは小文字の名前の .mjs モジュールだけです。"
+fix = "名前を変える（例: server/feed.mjs）か、server/ の外へ移してください。"
+
+[cli.finding.plugin_server_import]
+what = '{file} は server/ の外にある "{path}" を読み込んでいます。'
+fix = "プラグイン Worker にアップロードされるのは server/ だけです。そのモジュールを server/ に移してから読み込んでください。"
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} の import() のパスが固定の文字列ではないため、確認できません。"
+fix = 'パスは import("./part.mjs") のように、引用符で囲んだ1つの文字列で書いてください。'
+
 [cli.finding.plugin_server]
 what = "サーバー部分に問題があります: {detail}"
 fix = "plugin.toml の `[server]` テーブルを直してください。実行できない部分はスキップされますが、ブラウザー部分は読み込まれます。"

@@ -1975,6 +1975,18 @@ fix = "`requires` asks for Worker bindings, which a package cannot add. The plug
 what = "{file} prints {count} inline script(s); the package prints {total} in all and declares {declared}."
 fix = "The reader page allows every inline script a package prints, so declare how many there are: `[capabilities] inline_scripts = {total}` in the manifest. Or move the code to a file in `assets/`, which needs no declaration."
 
+[cli.finding.plugin_server_file]
+what = "{file} cannot be in server/: it holds only .mjs modules with lowercase names."
+fix = "Rename it (like server/feed.mjs), or move it out of server/."
+
+[cli.finding.plugin_server_import]
+what = '{file} imports "{path}", which is outside server/.'
+fix = "Only server/ is uploaded to the plugin Worker: move that module into server/ and import it from there."
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} calls import() with a path that is not a plain string, so it cannot be checked."
+fix = 'Write the path as one quoted string, like import("./part.mjs").'
+
 [cli.finding.plugin_server]
 what = "The server part is not right: {detail}"
 fix = "Fix the `[server]` table in plugin.toml. The blog skips a part it cannot run; the browser part still loads."

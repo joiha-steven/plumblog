@@ -1974,6 +1974,18 @@ fix = "`requires`는 Worker 바인딩을 요구하는데 패키지로는 추가�
 what = "{file}이(가) 인라인 스크립트를 {count}개 출력합니다. 패키지는 모두 {total}개를 출력하고 {declared}개를 선언했습니다."
 fix = "읽기 페이지는 패키지가 출력하는 모든 인라인 스크립트를 허용하므로 개수를 선언하세요. 매니페스트에 `[capabilities] inline_scripts = {total}`를 적습니다. 코드를 `assets/`의 파일로 옮기면 선언이 필요 없습니다."
 
+[cli.finding.plugin_server_file]
+what = "{file}은(는) server/에 둘 수 없어요. 소문자 이름의 .mjs 모듈만 둘 수 있어요."
+fix = "이름을 바꾸거나(예: server/feed.mjs) server/ 밖으로 옮기세요."
+
+[cli.finding.plugin_server_import]
+what = '{file}이(가) server/ 밖에 있는 "{path}"을(를) 가져와요.'
+fix = "플러그인 Worker에는 server/만 올라가요. 그 모듈을 server/로 옮긴 뒤 거기서 가져오세요."
+
+[cli.finding.plugin_server_import_computed]
+what = "{file}의 import() 경로가 고정 문자열이 아니라서 확인할 수 없어요."
+fix = '경로는 import("./part.mjs")처럼 따옴표로 묶은 문자열 하나로 쓰세요.'
+
 [cli.finding.plugin_server]
 what = "서버 부분에 문제가 있어요: {detail}"
 fix = "plugin.toml의 `[server]` 표를 고치세요. 블로그는 실행할 수 없는 부분은 건너뛰고 브라우저 부분은 계속 불러와요."
