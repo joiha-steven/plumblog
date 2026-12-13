@@ -18,6 +18,13 @@
 {#- Code, tables and formulas wider than the column scroll in their box; only posts with one load this. #}
 <script src="{{ asset("scroll.js") }}" defer></script>
 {%- endif %}
+{%- if "<mark " in post.html or "<u " in post.html %}
+{%- if theme.options.style == "book" %}
+<link rel="stylesheet" href="{{ asset("pens/book.css") }}">
+{%- elif theme.options.style == "magazine" %}
+<link rel="stylesheet" href="{{ asset("pens/magazine.css") }}">
+{%- endif %}
+{%- endif %}
 {%- if 'class="callout"' in post.html %}
 {#- Callout labels come from the locale, so the stylesheet reads them as custom properties; css_string quotes them for CSS (HTML escaping would show "&amp;" in a label). #}
 <style>:root{--l-callout-note:{{ t("callout.note") | css_string }};--l-callout-tip:{{ t("callout.tip") | css_string }};--l-callout-important:{{ t("callout.important") | css_string }};--l-callout-warning:{{ t("callout.warning") | css_string }};--l-callout-caution:{{ t("callout.caution") | css_string }}}</style>
