@@ -412,7 +412,9 @@ test("uninstall: owner only, sends uninstall, then forgets results and install s
   assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 409, "no JOBS binding");
   await jobs("unbind?on=0");
   await configure({ mode: "throw" });
-  assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 409, "no answer: nothing forgotten");
+  const silent = await call("POST", "/api/v1/plugins/board/uninstall");
+  assert.equal(silent.status, 503, "no answer: nothing forgotten");
+  assert.equal(silent.json.error, "plugin.uninstall_unanswered");
   assert.equal(w.query("SELECT count(*) n FROM plugin_results WHERE plugin = 'board'")[0].n, 2);
   await seen(); // the refused attempt above reached the fake too
   await configure();
@@ -454,8 +456,8 @@ test("a plugin's old version goes any time; its last goes once switched off, aft
   assert.deepEqual((await events(1, 1_000)).events, [], "no uninstall for an older version or a refused delete");
   await configure({ mode: "throw" });
   const silent = await call("DELETE", gonePath);
-  assert.equal(silent.status, 409, "no answer");
-  assert.doesNotMatch(silent.text, /in_use/);
+  assert.equal(silent.status, 503, "no answer");
+  assert.equal(silent.json.error, "plugin.uninstall_unanswered");
   assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 1, "nothing deleted");
   await seen();
   await configure();
@@ -488,7 +490,8 @@ test("removing a plugin in one call: owner only, refused while on; older version
   assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false })).status, 204);
   await configure({ mode: "throw" });
   const silent = await call("DELETE", path);
-  assert.equal(silent.status, 409, "no answer to uninstall");
+  assert.equal(silent.status, 503, "no answer to uninstall");
+  assert.equal(silent.json.error, "plugin.uninstall_unanswered", "not in_use: the same call again retries");
   assert.equal(count(), 1, "the older version went, the last one stays");
   await seen();
   await configure();

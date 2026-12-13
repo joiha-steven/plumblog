@@ -44,6 +44,7 @@ daily_quota = "Este sitio admite como máximo {limit} de subidas al día y hoy q
 marker_failed = "No se pudo cambiar el estado del plugin en todas partes. Inténtalo de nuevo en un momento."
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "El plugin está desactivado en los ajustes, pero puede seguir funcionando un tiempo: aún no se pudo quitar su interruptor fuera de la base de datos. Vuelve a desactivarlo más tarde o ejecuta blog deploy."
+uninstall_unanswered = "La parte en segundo plano del plugin no respondió, así que no se eliminó. Vuelve a intentarlo en un momento."
 
 [mail.comments]
 # The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
@@ -3450,6 +3451,7 @@ media_daily_quota = "Se alcanzó el límite diario de subidas"
 api_daily_write_limit = "Un token o una cuenta alcanzó su límite diario de escritura"
 plugin_marker_failed = "El cambio de un plugin no se aplicó por completo; inténtalo de nuevo"
 plugin_cleanup_pending = "Un plugin está desactivado en los ajustes, pero aún falta quitar su marcador"
+plugin_uninstall_unanswered = "La parte en segundo plano de un plugin no respondió al eliminarlo"
 package_invalid = "Se rechazó la subida de un tema o plugin: un archivo no coincidía con su suma de verificación, o el tema no se cargó"
 package_incomplete = "Se rechazó la subida de un tema: aún faltaban algunos de sus archivos por subir"
 package_key_changed = "Se rechazó la subida de un tema: una versión anterior venía firmada con otra clave, o esta no estaba firmada"

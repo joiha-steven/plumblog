@@ -16,7 +16,7 @@ use crate::api::{Ctx, Principal, Reply};
 use crate::webhooks::SUBREQUESTS;
 
 /// Sends `uninstall` to the part named in the path. 204 once it is forgotten; 404 for a plugin
-/// with no server part; 409 without a `JOBS` binding or when the plugin Worker did not answer
+/// with no server part; 409 without a `JOBS` binding; 503 `plugin.uninstall_unanswered` when the plugin Worker did not answer
 /// (nothing forgotten then, so a retry sends it again).
 pub async fn uninstall(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManagePlugins)?;
@@ -104,8 +104,8 @@ async fn send_and_forget(
     let (answer, _) = sender.answer(part, EventBody::Uninstall, ctx.now).await;
     if answer == Answer::None {
         return Err(Error::new(
-            ErrorCode::Conflict,
-            "the plugin Worker did not answer; try again",
+            ErrorCode::PluginUninstallUnanswered,
+            "the plugin Worker did not answer uninstall; try again",
         ));
     }
     store::forget(&ctx.store, &part.name).await?;

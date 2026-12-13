@@ -118,6 +118,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         // R2 refused the plugin's marker write: a storage fault, worth a retry.
         | ErrorCode::PluginMarkerFailed
         | ErrorCode::PluginCleanupPending
+        // The plugin Worker did not answer `uninstall`: a retry may work.
+        | ErrorCode::PluginUninstallUnanswered
         | ErrorCode::DailyLimit => 503,
     }
 }

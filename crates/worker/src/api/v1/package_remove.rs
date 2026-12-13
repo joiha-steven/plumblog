@@ -14,7 +14,7 @@ use crate::lazy_js;
 
 /// # Errors
 /// `package.in_use` while the plugin is switched on, `store.not_found` with nothing stored,
-/// `conflict` when the plugin Worker did not answer `uninstall` (the older versions are gone
+/// `plugin.uninstall_unanswered` (503) when the plugin Worker did not answer `uninstall` (the older versions are gone
 /// then, the last one is kept), or the module's refusal.
 pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManagePlugins)?;
