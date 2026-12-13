@@ -3,7 +3,8 @@ wasm-gzip 14863
 # why: as above; measured by CI (growth block) on a merge with main de2cec4af6
 wasm-raw 34160
 # why: the packages module's per-plugin removal rule (switched off, only version); measured by CI on a merge with main de2cec4af6
-packages 266
+# why: packages-api.mjs, the per-version delete keeps the active version (the one-call removal's internal whole flag); CI run 49150212848 on a merge with current main
+packages 331
 # why: the guide line for the uninstall clean-up route; measured by CI on a merge with main de2cec4af6
 guides-js 120
 # why: the two plugin removal error codes in the admin's generated model; measured by CI on a merge with main de2cec4af6
