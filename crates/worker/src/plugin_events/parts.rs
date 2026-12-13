@@ -55,10 +55,28 @@ async fn packages(env: &Env, value: Option<&str>) -> Vec<Found> {
         .collect()
 }
 
+/// Every loaded server part (switched on or not), the site row and the R2 reads it took.
+async fn loaded(env: &Env, store: &D1Store) -> Result<(Vec<Found>, i64, u32)> {
+    let head = store.site_head().await?;
+    let reads = head.plugin_packages.as_deref().map_or(0, |v| {
+        u32::try_from(v.split(',').count()).unwrap_or(u32::MAX)
+    });
+    let mut all: Vec<Found> = bundled().to_vec();
+    all.extend(packages(env, head.plugin_packages.as_deref()).await);
+    Ok((all, head.content_version, reads))
+}
+
+fn part((name, version, manifest): Found) -> Part {
+    Part {
+        name,
+        version,
+        manifest,
+    }
+}
+
 /// The switched-on server parts, the content version they were read at, and the calls the
 /// read made: 2 queries (the site row, the plugin switches) plus one R2 read per installed plugin.
 pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, i64, u32)> {
-    let head = store.site_head().await?;
     let on: Vec<String> = store
         .list_plugins()
         .await?
@@ -66,19 +84,17 @@ pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, i64, 
         .filter(|p| p.enabled)
         .map(|p| p.id)
         .collect();
-    let reads = head.plugin_packages.as_deref().map_or(0, |v| {
-        u32::try_from(v.split(',').count()).unwrap_or(u32::MAX)
-    });
-    let mut all: Vec<Found> = bundled().to_vec();
-    all.extend(packages(env, head.plugin_packages.as_deref()).await);
+    let (all, version, reads) = loaded(env, store).await?;
     let parts = all
         .into_iter()
         .filter(|(name, _, _)| on.contains(name))
-        .map(|(name, version, manifest)| Part {
-            name,
-            version,
-            manifest,
-        })
+        .map(part)
         .collect();
-    Ok((parts, head.content_version, 2 + reads))
+    Ok((parts, version, 2 + reads))
+}
+
+/// The server part of plugin `name`, switched on or not (uninstall comes after switching off).
+pub async fn named(env: &Env, store: &D1Store, name: &str) -> Result<Option<Part>> {
+    let (all, _, _) = loaded(env, store).await?;
+    Ok(all.into_iter().find(|(n, _, _)| n == name).map(part))
 }

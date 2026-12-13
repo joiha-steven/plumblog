@@ -298,6 +298,7 @@ pub enum RouteId {
     ThemeOptionsDelete,
     PluginList,
     PluginPut,
+    PluginUninstall,
     PluginDeclarations,
     PluginOptions,
     PluginOptionPut,

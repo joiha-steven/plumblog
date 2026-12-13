@@ -606,6 +606,7 @@ async fn dispatch_admin(
         RouteId::ThemeOptionsDelete => settings::options_delete(ctx, p, theme, input).await,
         RouteId::PluginList => settings::plugins(ctx, input).await,
         RouteId::PluginPut => settings::plugin_put(ctx, p, input).await,
+        RouteId::PluginUninstall => crate::plugin_events::uninstall(ctx, p, input).await,
         RouteId::PluginDeclarations => settings::declarations(ctx, p, plugin, input).await,
         RouteId::PluginOptions => settings::options(ctx, p, plugin, input).await,
         RouteId::PluginOptionPut => settings::option_put(ctx, p, plugin, input).await,

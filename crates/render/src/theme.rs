@@ -1,5 +1,6 @@
 //! Loading a theme and rendering pages with it.
 
+use crate::data::PluginResults;
 use crate::data::{
     Alternate, Body, CommentItem, CommentItemData, Comments, CommentsData, EntryData, IndexItem,
     LangLabel, LanguageLink, LinkData, PageData, PageInfo, Post, PostData, PrimaryTagData,
@@ -26,10 +27,11 @@ use std::sync::{Arc, Mutex};
 mod data;
 mod env;
 mod pages;
+mod results;
 use data::{
-    Context, IndexData, NotFoundData, PostPage, SearchData, ThemeData, YearsData, archive_data,
-    author_data, home_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
-    series_data, subscription_data, tag_data,
+    IndexData, NotFoundData, PostPage, SearchData, YearsData, archive_data, author_data, home_data,
+    html_formatter, kwargs_strings, listed, page_lang, plain, ser, series_data, subscription_data,
+    tag_data,
 };
 pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;
@@ -155,6 +157,8 @@ struct PluginInfo {
     requires: Vec<String>,
     /// `[capabilities] hosts`: where its scripts may load from at run time (`SCRIPT_HOSTS_MARK`).
     hosts: Vec<String>,
+    /// Whether it has a usable server part (`[server]`), whose results pages read.
+    server: bool,
 }
 
 /// One site's option values applied to the theme.
@@ -557,6 +561,23 @@ impl Theme {
             .map_or(&[], |p| p.requires.as_slice())
     }
 
+    /// The switched-on plugins with a usable server part: whose results a page reads. Empty on
+    /// most sites, and then pages read nothing.
+    #[must_use]
+    pub fn server_plugins(&self) -> Vec<&str> {
+        self.look
+            .plugins
+            .iter()
+            .filter(|a| {
+                self.shared
+                    .plugins
+                    .iter()
+                    .any(|p| p.server && p.name == a.name)
+            })
+            .map(|a| a.name.as_str())
+            .collect()
+    }
+
     /// Names of the bundled plugins that loaded, for listing and enabling.
     #[must_use]
     pub fn plugin_names(&self) -> Vec<&str> {
@@ -718,62 +739,7 @@ impl Theme {
         body: &Body<'_>,
         home_alternates: &[Alternate],
     ) -> Result<Report, ThemeError> {
-        let lang = page.lang.as_str();
-        let (kind, description, data) = self.body_data(site, body, lang);
-        let (base, by_lang) = self.preload_lists();
-        let mut preload: Vec<&str> = base.iter().map(String::as_str).collect();
-        if let Some(extra) = by_lang.get(lang) {
-            preload.extend(extra.iter().map(String::as_str));
-        }
-        // The not-translated page shows the original's text under another language's chrome:
-        // its letters need their subsets up front too, or they swap in late.
-        // A list in one language shows another's originals where a group has no translation
-        // (the English home listing Vietnamese posts): their titles and excerpts need those
-        // subsets as much.
-        let other_langs: Vec<&str> = match body {
-            Body::Post { post, .. } => vec![post.lang.as_str()],
-            _ => listed(body).iter().map(|p| p.lang.as_str()).collect(),
-        };
-        for other in other_langs.into_iter().filter(|l| *l != lang) {
-            for href in by_lang.get(other).into_iter().flatten() {
-                if !preload.contains(&href.as_str()) {
-                    preload.push(href);
-                }
-            }
-        }
-        let list_title = self.list_title(lang, body);
-        let seo = seo::build(
-            site,
-            page,
-            body,
-            list_title.as_deref(),
-            &description,
-            home_alternates,
-        );
-        let languages = self.language_links(site, lang, body, home_alternates);
-        let language_name = self.language_name(lang, lang);
-        let ctx = Context {
-            site,
-            page: PageData {
-                kind: kind.as_str(),
-                lang,
-                language_name,
-                languages,
-                dir: if is_rtl(lang) { "rtl" } else { "ltr" },
-                description: &description,
-                canonical: &page.canonical,
-                seo,
-            },
-            theme: ThemeData {
-                css: &self.look.css,
-                js: &self.look.js,
-                preload,
-                colors: &self.look.colors,
-                options: &self.look.options,
-                image_sizes: self.image_sizes(),
-            },
-        };
-        self.run(kind, ser(&ctx), data)
+        self.render_with_results(site, page, body, home_alternates, &PluginResults::new())
     }
 }
 

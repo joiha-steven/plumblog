@@ -9,6 +9,8 @@ mod parts;
 pub mod plan;
 mod rpc;
 mod save;
+mod uninstall;
+pub use uninstall::uninstall;
 mod send;
 pub(crate) mod store;
 

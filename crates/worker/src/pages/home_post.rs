@@ -369,6 +369,7 @@ impl<S: ReaderSource> Pages<'_, S> {
                 published_at: r.published_at,
             })
             .collect();
+        self.ensure_results(Some(n.post.id.0)).await;
         // The header menu is read here, by the pages that print it only.
         self.ensure_menu().await;
         self.render_in(

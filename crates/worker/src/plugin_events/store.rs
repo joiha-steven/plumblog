@@ -71,6 +71,24 @@ pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], version: i64) 
     store.batch("plugin_slots_save", stmts).await.map(drop)
 }
 
+/// Forgets `plugin` after an uninstall: its results and its install state, in one batch, so
+/// switching it on again sends `install`. 2 queries.
+pub async fn forget(store: &D1Store, plugin: &str) -> Result<()> {
+    let stmts = vec![
+        store.stmt(
+            "plugin_results_clear",
+            "DELETE FROM plugin_results WHERE plugin = ?",
+            &[text(plugin)],
+        )?,
+        store.stmt(
+            "plugin_slot_forget",
+            "DELETE FROM plugin_dispatch WHERE plugin = ?",
+            &[text(plugin)],
+        )?,
+    ];
+    store.batch("plugin_forget", stmts).await.map(drop)
+}
+
 /// What `results.put` did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Put {

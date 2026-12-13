@@ -115,8 +115,10 @@ pub(super) fn partial_env(
         for (slot, src) in &p.partials {
             partials.add_template_owned(p.template_name(slot), src.clone())?;
         }
+        let server = p.server().is_some();
         let catalogs = Arc::new(p.catalogs);
         infos.push(PluginInfo {
+            server,
             slots: p.partials.iter().map(|(s, _)| s.clone()).collect(),
             name: p.name.clone(),
             version: p.version,
@@ -228,7 +230,7 @@ pub(super) fn add_functions(
 
 /// `plugin` as its partial reads it: `name`, `slots`, `preview_hidden`, and `options` with
 /// each `format` option replaced by its safe string from `raw` (autoescape leaves it as is).
-pub(super) fn with_raw_options(plugin: &Value) -> Value {
+pub(super) fn with_raw_options(plugin: &Value, results: Value) -> Value {
     let attr = |k: &str| plugin.get_attr(k).unwrap_or_default();
     let raw = attr("raw");
     let options = attr("options");
@@ -250,6 +252,7 @@ pub(super) fn with_raw_options(plugin: &Value) -> Value {
         slots => attr("slots"),
         preview_hidden => attr("preview_hidden"),
         options => Value::from_object(merged),
+        results => results,
     }
 }
 
@@ -287,7 +290,13 @@ pub(super) fn fill_slot(state: &State, partials: &Environment<'static>, slot: &s
             continue;
         }
         let template = format!("@plugin/{name}/{slot}.html");
-        let plugin = with_raw_options(&plugin);
+        let results = state
+            .lookup("plugins")
+            .and_then(|p| p.get_attr(&name).ok())
+            .filter(|v| !v.is_undefined())
+            // A part with nothing stored still gets the map, so `plugin.results.site` is falsy.
+            .unwrap_or_else(|| super::data::ser(crate::PluginResult::default()));
+        let plugin = with_raw_options(&plugin, results);
         let rendered = partials.get_template(&template).and_then(|t| {
             t.render(minijinja::context! {
                 site => state.lookup("site"),

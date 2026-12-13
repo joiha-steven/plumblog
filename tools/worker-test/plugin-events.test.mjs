@@ -36,10 +36,11 @@ function hashOf(files) {
 }
 
 /** A plugin with a server part wanting `events` and holding `permissions`. */
-function serverPlugin(name, { events = ["hourly", "daily", "post.published", "post.updated", "comment.approved"], permissions = ["comments.read"] } = {}) {
+function serverPlugin(name, { events = ["hourly", "daily", "post.published", "post.updated", "comment.approved"], permissions = ["comments.read"], footer } = {}) {
   const server = { entry: "server/index.mjs", api: { min: 1, max: 1 }, events, permissions };
-  const m = { name, id: `test/${name}`, version: "1.0.0", api: { min: 1, max: 1 }, slots: [], server };
+  const m = { name, id: `test/${name}`, version: "1.0.0", api: { min: 1, max: 1 }, slots: footer ? ["footer"] : [], server };
   const files = { "plugin.toml.json": JSON.stringify(m), "server/index.mjs": "export default {};\n" };
+  if (footer) files["partials/footer.html"] = footer;
   return { kind: "plugin", id: m.id, api: 2, name, version: m.version, hash: hashOf(files), files };
 }
 
@@ -261,4 +262,62 @@ test("a failing install backs off 1 h, then 6 h, with one plugin.install_failed 
   assert.deepEqual((await events(2)).events.filter((e) => e.plugin === "echo").map((e) => e.kind), ["install"]);
   assert.equal(slot("echo").install_failures, 0);
   assert.match(w.query("SELECT detail FROM system_log WHERE kind = 'plugin.changed' ORDER BY id DESC LIMIT 1")[0].detail, /installed/);
+});
+
+/** Installs and switches on package plugin `doc`. */
+async function switchOn(doc) {
+  assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
+  assert.equal((await call("PUT", `/api/v1/plugins/${doc.name}`, { enabled: true })).status, 204);
+}
+
+const BOARD = '{% if plugin.results.site %}<p class="board">{{ plugin.results.site.n }}{% if plugin.results.post %}|{{ plugin.results.post.m }}{% endif %}</p>{% endif %}';
+const html = (path) => fetch(`${w.url}${path}`).then(async (r) => ({ status: r.status, text: await r.text() }));
+const board = (text) => text.match(/<p class="board">([^<]*(?:<[^/][^<]*)*)<\/p>/)?.[1] ?? null;
+
+test("results reach pages: site on every page, post on its own page, escaped; still there with the plugin Worker gone", async () => {
+  await configure();
+  await switchOn(serverPlugin("board", { events: ["hourly"], permissions: [], footer: BOARD }));
+  const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "on-the-board", title: "Board", markdown: "B.", status: "published" });
+  assert.equal(made.status, 201, made.text);
+  const id = made.json.id;
+  await hourRun(); // board's install
+  await configure({ calls: [{ op: "results.put", key: "site", value: { n: "<b>7</b>" } }, { op: "results.put", key: `post:${id}`, value: { m: "two" } }] });
+  await hourRun();
+  await events(1);
+  const home = await html("/");
+  assert.equal(home.status, 200);
+  assert.equal(board(home.text), "&lt;b&gt;7&lt;/b&gt;", "site results, escaped; no post results off its page");
+  assert.equal(board((await html("/on-the-board")).text), "&lt;b&gt;7&lt;/b&gt;|two");
+  await jobs("unbind?on=1");
+  assert.equal(board((await html("/on-the-board")).text), "&lt;b&gt;7&lt;/b&gt;|two", "results stay while the plugin Worker is gone");
+  await jobs("unbind?on=0");
+  // Switched off: hidden at once, rows kept until uninstall.
+  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false })).status, 204);
+  assert.equal(board((await html("/")).text), null);
+  assert.equal(w.query("SELECT count(*) n FROM plugin_results WHERE plugin = 'board'")[0].n, 2);
+});
+
+// version-moves: PluginUninstall
+test("uninstall: owner only, sends uninstall, then forgets results and install state", async () => {
+  await configure();
+  const version = () => w.query("SELECT content_version v FROM site")[0].v;
+  assert.equal((await call("POST", "/api/v1/plugins/nope/uninstall")).status, 404);
+  await jobs("unbind?on=1");
+  assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 409, "no JOBS binding");
+  await jobs("unbind?on=0");
+  await configure({ mode: "throw" });
+  assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 409, "no answer: nothing forgotten");
+  assert.equal(w.query("SELECT count(*) n FROM plugin_results WHERE plugin = 'board'")[0].n, 2);
+  await seen(); // the refused attempt above reached the fake too
+  await configure();
+  const before = version();
+  const anon = await fetch(`${w.url}/api/v1/plugins/board/uninstall`, { method: "POST" });
+  assert.ok([401, 403].includes(anon.status), `${anon.status}: no token, no uninstall`);
+  assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 204);
+  assert.deepEqual((await events(1)).events.map((e) => [e.kind, e.plugin]), [["uninstall", "board"]]);
+  assert.equal(w.query("SELECT count(*) n FROM plugin_results WHERE plugin = 'board'")[0].n, 0);
+  assert.equal(w.query("SELECT count(*) n FROM plugin_dispatch WHERE plugin = 'board'")[0].n, 0);
+  assert.ok(version() > before, "dropping results moves the content version");
+  assert.match(logs("plugin.changed").at(-1), /uninstalled/);
 });

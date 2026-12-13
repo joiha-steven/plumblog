@@ -90,6 +90,7 @@ A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `pl
 - Results live in the blog's D1, one row per plugin and key. A key is `site` or `post:<id>`.
 - Page data gets `plugins.<name>.site` on every page and `plugins.<name>.post` on that post's page, for each plugin whose server part is switched on. A theme writes `{% if plugins["social-responses"].post %}`; the plugin's own partials see the same as `plugin.results`. Absent plugin, absent key: the part is not drawn.
 - A changed value invalidates pages as the edit it resembles does: `post:<id>` as an edit of that post, `site` as a settings change. An unchanged value writes nothing, so a plugin may put the same result every hour. Write `site` rarely: it re-renders every page.
+- A page reads them in one query on the primary key, only when a server part is switched on (a site without one pays nothing); a failed read draws the page without them and keeps it out of the cache.
 - Results stay when the plugin Worker is down; they go with `uninstall` (and are hidden at once when the part is switched off).
 
 ## Budgets and the System log

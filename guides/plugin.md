@@ -15,7 +15,7 @@ blog guide options
 ## Enable, configure, disable
 
 Bundled plugins are the folders in `plugins/` of the deployed build; `GET /api/v1/plugins` lists
-them. If the one wanted is missing, tell the owner it is not in this build.
+them. If one is missing, tell the owner it is not in this build.
 
 | Do | Request |
 |---|---|
@@ -24,11 +24,11 @@ them. If the one wanted is missing, tell the owner it is not in this build.
 | Read options (owner only: may hold secrets) | `GET /api/v1/plugins/{name}/options` |
 | Set one option | `PUT /api/v1/plugins/{name}/options/{key}` `{"value": ...}` |
 | Reset all options to defaults | `DELETE /api/v1/plugins/{name}/options` |
+| Uninstall a server part (owner; after switching it off): its results and install state go | `POST /api/v1/plugins/{name}/uninstall` |
 
 Option keys and value shapes: `GET /api/v1/plugins/{name}/declarations` (from its
 `plugin.toml`); `blog guide options` gives the rules each value must pass. A value that fails
-them is not refused by the API: the page uses the default and logs `option.invalid`. Check
-values yourself before writing. An option with `was` still reads the value stored under its old key.
+them is not refused by the API: the page uses the default and logs `option.invalid`. Check values yourself before writing. An option with `was` still reads the value stored under its old key.
 
 After a change, load a page that has the plugin's slot and confirm it shows. A plugin whose
 partial fails is left out of the page and logged as `plugin.broken`; the blog keeps working.

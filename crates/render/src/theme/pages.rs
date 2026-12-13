@@ -264,6 +264,7 @@ impl Theme {
         kind: PageKind,
         ctx: Value,
         data: Value,
+        results: &crate::PluginResults,
     ) -> Result<Report, ThemeError> {
         let missing = Arc::new(RenderMissing::default());
         let problems = Arc::new(RenderProblems::default());
@@ -272,6 +273,7 @@ impl Theme {
                 __i18n_missing => Value::from_dyn_object(Arc::clone(&missing)),
                 __render_problems => Value::from_dyn_object(Arc::clone(&problems)),
                 __plugins => ser(&self.look.plugins),
+                plugins => ser(results),
             },
             ..ctx,
             ..data

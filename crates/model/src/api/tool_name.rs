@@ -6,14 +6,16 @@ use super::RouteId;
 /// MCP). Exhaustive on purpose: a route added to the table without this decision does not
 /// compile. Names are the id in snake case.
 #[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per route, exhaustive on purpose"
+)]
 pub const fn tool_name(id: RouteId) -> Option<&'static str> {
     match id {
         // Reference: `tools/list` already is the schema. MediaUpload: the body is raw image
         // bytes, which a JSON-RPC message cannot carry.
-        // MediaOriginal: the answer is raw image bytes, not JSON. MediaVariant: raw image
-        // bytes in the body, like MediaUpload. SiteIconPut: a raw PNG body.
-        // The upload in parts: a part's body is raw bytes, and a JSON-RPC message cannot carry
-        // them, so the routes around it are no use to MCP either.
+        // MediaOriginal: raw image bytes back. MediaVariant, SiteIconPut: raw bytes in. The
+        // upload in parts: raw part bodies, so the routes around it are no use to MCP either.
         // User admin and the updater are session only, and MCP is token only: no tool could
         // ever be allowed.
         RouteId::PackageList
@@ -110,6 +112,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         RouteId::ThemeOptionsDelete => Some("theme_options_delete"),
         RouteId::PluginList => Some("plugin_list"),
         RouteId::PluginPut => Some("plugin_put"),
+        RouteId::PluginUninstall => Some("plugin_uninstall"),
         RouteId::PluginDeclarations => Some("plugin_declarations"),
         RouteId::PluginOptions => Some("plugin_options"),
         RouteId::PluginOptionPut => Some("plugin_option_put"),

@@ -22,8 +22,8 @@ use plumblog_model::api::Multilang;
 use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_store::{
-    FolderRedirectStore, ORIGIN_KEY, PostKind, ReaderFilter, ReaderPost, ReaderStore, Redirect,
-    RedirectHit, RedirectStore, SettingsStore, TaxonomyStore,
+    FolderRedirectStore, ORIGIN_KEY, PluginResultStore, PostKind, ReaderFilter, ReaderPost,
+    ReaderStore, Redirect, RedirectHit, RedirectStore, SettingsStore, TaxonomyStore,
 };
 
 #[cfg(test)]
@@ -227,9 +227,24 @@ fn clamp(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-impl<S: SettingsStore + ReaderStore + TaxonomyStore + RedirectStore + FolderRedirectStore>
-    ReaderSource for Db<'_, S>
+impl<
+    S: SettingsStore
+        + ReaderStore
+        + TaxonomyStore
+        + RedirectStore
+        + FolderRedirectStore
+        + PluginResultStore,
+> ReaderSource for Db<'_, S>
 {
+    // 1 query, only on a site with a switched-on server part.
+    async fn plugin_results(
+        &self,
+        plugins: &[&str],
+        keys: &[&str],
+    ) -> Result<Vec<plumblog_store::PluginResultRow>> {
+        self.0.plugin_results(plugins, keys).await
+    }
+
     // 1 query.
     async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>> {
         #[cfg(test)]

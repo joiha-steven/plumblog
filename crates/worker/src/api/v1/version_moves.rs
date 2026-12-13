@@ -33,6 +33,7 @@ const MOVES: &[RouteId] = &[
     RouteId::ThemeOptionPut,
     RouteId::ThemeOptionsDelete,
     RouteId::PluginPut,
+    RouteId::PluginUninstall,
     RouteId::PluginOptionPut,
     RouteId::PluginOptionsDelete,
     RouteId::PackageThemeActivate,
