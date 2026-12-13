@@ -10,7 +10,10 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 - The plugin Worker has no route and no `workers.dev` address, no cron, and one binding: `DB`, its own D1. It never sees the blog's D1 or R2.
 - The blog Worker binds it as the service `JOBS`. Without that binding (a blog not yet upgraded) the blog works as before and no server part runs.
 - One plugin, two optional parts: a browser part (today's plugin) and a server part (the `[server]` table). A plugin may have either or both; one Plugins screen, one Install.
-- The plugin Worker bundles the runtime (`plugin-worker/`) and the server entry of every server part that is switched on. A change to that set takes a deploy of the plugin Worker; until then the plugin's row says it is not working yet, as a missing `requires` binding does.
+- The plugin Worker carries the runtime (`plugin-worker/`) and the `server/` files of every server part that is switched on, uploaded as plain ES modules plus a generated index that imports each entry: no bundler, so the admin and the CLI assemble the same upload.
+- One Install for the owner: installing, updating, switching on or off, or removing a plugin with a server part redeploys `<name>-jobs` in the same action, through the admin's one-click updater path (the owner's own Cloudflare token, `crates/worker/js/update-*.mjs`, `release.md`), with progress and a plain error if it fails.
+  A failed deploy undoes the change, so the screen never shows a part as on that is not deployed.
+- The row says "not working yet" only while that deploy runs, or when the updater is not set up; then it names the one command to run, `blog deploy`. Loading plugin code without a redeploy (measurement 3) is a later improvement, not a precondition.
 - Reader pages never call the plugin Worker. Server parts write results ahead of time into the blog's D1; pages read them like any other row.
 
 ## Manifest: `[server]`

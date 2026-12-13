@@ -58,13 +58,14 @@ Each part is its own PR off main, landing with `land-pr`. A, B and C run in para
 
 ### A: the plugin Worker, its build and deploy
 
-Owns: `plugin-worker/` (new: `runtime.mjs`, its tests, the bundling script), `crates/cli/src/names.rs` (new), `crates/cli/src/setup.rs`, `setup/`, `deploy.rs`, `deploy/`, `deploy_button.rs`, the admin updater's Worker upload (`crates/worker/js/update-cloudflare.mjs`, `update-steps-deploy.mjs`), `release/deploy-branch/`, `scripts/build-deploy-branch`, `docs/install.md`, MAP.md's row for `plugin-worker/`.
+Owns: `plugin-worker/` (new: `runtime.mjs`, its tests, the bundling script), `crates/cli/src/names.rs` (new), `crates/cli/src/setup.rs`, `setup/`, `deploy.rs`, `deploy/`, `deploy_button.rs`, the admin updater's Worker upload (`crates/worker/js/update-cloudflare.mjs`, `update-steps-deploy.mjs`, `update-jobs.mjs` (new)), `release/deploy-branch/`, `scripts/build-deploy-branch`, `docs/install.md`, MAP.md's row for `plugin-worker/`.
 
 - Runtime: default export a `WorkerEntrypoint` with `dispatch(event, api)` and `info()`, per `plugin-server.md` (ctx `call`/`fetch`/`db`/`prefix`, counted allowances, global `fetch` refused, `DispatchReport`, uninstall drops `p_<name>_*` tables).
 - Bundle: the runtime plus the `[server]` entry of every server part switched on (bundled plugins and active packages), out-of-range `api` left out with a reason.
 - `blog setup` creates D1 `<name>-jobs` and Worker `<name>-jobs` (no route, no workers.dev, binding `DB`), tags both Workers, and adds the `JOBS` service binding to the blog Worker. Deploy order: plugin Worker first.
+- One Install: installing, updating, switching on or off, or removing a plugin with a server part redeploys `<name>-jobs` in the same admin action through the one-click updater's path (the owner's remembered or pasted token), with progress and a plain error; on failure the change is undone. A exposes this as one call the admin route uses (`deploy_jobs`, in `crates/worker/js/update-jobs.mjs`, new) and the CLI twin in `blog deploy`; both assemble the same module list (shared fixtures). Without the updater set up, the action still saves and the row names `blog deploy`.
 - `blog update` and `blog deploy` on a one-Worker blog create what is missing, then deploy both. The Deploy button deploys both. The admin's one-click update keeps the second Worker in step, and on a one-Worker blog either creates it (when the pasted token allows) or keeps the blog working without `JOBS` and says to run `blog deploy`.
-- Accept: a names test (every resource from `<name>`, 50 characters still valid); runtime tests in Node for dispatch, `not_bundled`, each allowance, refused global fetch and undeclared host; a deploy on a fresh local wrangler pair; `blog deploy` on a one-Worker blog leaves two.
+- Accept: a names test (every resource from `<name>`, 50 characters still valid); `deploy_jobs` tests with a fake Cloudflare API (progress, a refused token, a failed upload undoes the change, no token gives the `blog deploy` line); runtime tests in Node for dispatch, `not_bundled`, each allowance, refused global fetch and undeclared host; a deploy on a fresh local wrangler pair; `blog deploy` on a one-Worker blog leaves two.
 - Must not touch: `crates/worker/src/`, `crates/worker/js/entry.mjs`, `crates/render/`, `web/admin/`, `migrations/`.
 
 ### B: the blog Worker side
@@ -79,9 +80,9 @@ Owns: `crates/worker/src/plugin_events/` (new: dispatch, the RPC handle and its 
 
 ### C: manifest checks and the admin
 
-Owns: `crates/render/src/plugin.rs` and `plugin/` (read `[server]` into `ServerManifest`; today `deny_unknown_fields` refuses it), `crates/render/src/problem.rs` codes for it, `crates/cli/src/theme/plugin.rs` and `check.rs` (`blog plugin check`), the package install checks (`crates/worker/src/plugin_package*`, `package_problems`: a server part installs as a package; `plan = "paid"` refused on Free), `crates/worker/src/api/v1/settings/plugins.rs` (each plugin's `server` facts), `web/admin/src/options/plugins.ts`, `web/admin/src/packages/`, `locales/*.toml` keys for all of this, `guides/plugin.md`.
+Owns: `crates/render/src/plugin.rs` and `plugin/` (read `[server]` into `ServerManifest`; today `deny_unknown_fields` refuses it), `crates/render/src/problem.rs` codes for it, `crates/cli/src/theme/plugin.rs` and `check.rs` (`blog plugin check`), the package install checks (`crates/worker/src/plugin_package*`, `package_problems`: a server part installs as a package; `plan = "paid"` refused on Free), `crates/worker/src/api/v1/settings/plugins.rs` (each plugin's `server` facts, and the switch's call to `deploy_jobs`), the same call in the plugin install, use, update and remove routes (`crates/worker/src/api/v1/{packages,package_use,package_update}.rs`), `web/admin/src/options/plugins.ts`, `web/admin/src/packages/`, `locales/*.toml` keys for all of this, `guides/plugin.md`.
 
-- The Plugins screen shows, before install and on the row: "runs in the background", what it does on a schedule (its events), the outside hosts (server and browser), its permissions, and a locked install with the reason for a Paid-only part on Free. The row says when the deployed plugin Worker does not carry it yet (from B's `info()` read; until B lands, the field is absent and nothing is shown).
+- The Plugins screen shows, before install and on the row: "runs in the background", what it does on a schedule (its events), the outside hosts (server and browser), its permissions, and a locked install with the reason for a Paid-only part on Free. Install, Update, the switch and Remove call A's `deploy_jobs` in the same action and show its progress and errors (C owns the screen and the route's call, A the deploy). The row says "not working yet" only while that deploy runs or when the updater is not set up (then: run `blog deploy`); B's `info()` read tells which parts the deployed Worker carries (until B lands, the field is absent and nothing is shown).
 - Accept: `blog plugin check` findings for each `ServerProblem` and bad host, with tests; a manifest with `[server]` loads in the Worker; admin tests for the label, permissions, hosts and the Paid lock; `ui-review` shots (375/768/1440, light/dark, en/vi).
 - Must not touch: `plugin-worker/`, `crates/worker/src/plugin_events/`, `jobs.rs`, `entry.mjs`, `crates/cli/src/deploy*`, `setup*`.
 
@@ -98,6 +99,6 @@ Accept: a fresh `blog setup` makes both Workers and both D1s; a one-Worker blog 
 Open measurements for E:
 1. Do service-binding (RPC) calls from the blog Worker to the plugin Worker count toward the Free plan's daily request limit (100,000)?
 2. Does each RPC call get its own CPU limit and subrequest count, and does a CPU overrun there fail only that call, not the blog's cron run?
-3. Can a Worker load plugin code without a redeploy on Free (so an install from the admin needs no deploy)?
+3. Can a Worker load plugin code without a redeploy on Free? A later improvement, not a precondition: v1 redeploys `<name>-jobs` on every change. Also time that redeploy on Free (how long the owner waits).
 4. Free limits on D1 databases and Workers per account: confirm "a blog uses 2 of each" against today's numbers.
 5. Do RPC calls count against the calling Worker's subrequest limit (the cron run's budget)?
