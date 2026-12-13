@@ -44,6 +44,7 @@ daily_quota = "Este sitio admite como máximo {limit} de subidas al día y hoy q
 marker_failed = "No se pudo cambiar el estado del plugin en todas partes. Inténtalo de nuevo en un momento."
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "El plugin está desactivado en los ajustes, pero puede seguir funcionando un tiempo: aún no se pudo quitar su interruptor fuera de la base de datos. Vuelve a desactivarlo más tarde o ejecuta blog deploy."
+uninstall_unanswered = "La parte en segundo plano del plugin no respondió, así que no se eliminó. Vuelve a intentarlo en un momento."
 needs_paid = "Este complemento necesita el plan Workers Paid y este blog usa el plan Free."
 
 [mail.comments]
@@ -2394,6 +2395,7 @@ remove_version = "Quitar esta versión"
 remove_all_q = "¿Quitar {id}?"
 removed_all = "Se quitó {id}."
 in_use_on = "Está activado, así que no se puede quitar. Desactívalo primero."
+removed_deploy_failed = "Se eliminó {id}, pero no se pudo quitar su parte en segundo plano. Inténtalo de nuevo."
 update_to = "Actualizar a {version}"
 update_q = "¿Actualizar {id} a {version}?"
 update_size = "Tamaño de la descarga: {size}"

@@ -318,3 +318,75 @@ test("a data warning is asked when any version had a background part, and never 
   await settle();
   assert.equal(document.querySelector(".confirm strong").textContent, "Remove acme/mailer 1.0.0?");
 });
+
+const DEPLOY = "/api/v1/plugins/jobs/deploy";
+
+/** The plugins screen, `mailer` off; DELETE removes it and each jobs deploy takes the next of `deploys`. */
+async function removed({ deploys = [], del = { ok: true, value: {} }, enabledAfter = false, rows = [version("1.0.0", "active")] } = {}) {
+  start();
+  document.body.replaceChildren();
+  const calls = [];
+  let deleted = false;
+  const api = {
+    call: async (method, path, body) => {
+      calls.push([method, path, body]);
+      if (method === "DELETE") return ((deleted = true), del);
+      if (method === "POST" && path === DEPLOY) return deploys.shift() ?? { ok: true, value: { parts: [], skipped: [], created: false } };
+      if (path === "/api/v1/update") return { ok: true, value: { remember_token: false } };
+      if (path.startsWith("/api/v1/packages")) return { ok: true, value: { packages: deleted && del.ok ? [] : structuredClone(rows) } };
+      return { ok: true, value: { plugins: [plugin(rows[0].server ? part() : null, deleted && enabledAfter)] } };
+    },
+  };
+  const box = document.body.appendChild(document.createElement("div"));
+  m.mountPlugins(box, api, () => false, true);
+  await until(() => box.querySelector("[data-pkg]"));
+  box.querySelector("button[data-whole]").click();
+  await settle();
+  [...document.querySelectorAll(".confirm button")].find((b) => b.textContent === en["admin.packages.remove_yes"]).click();
+  await settle();
+  const posts = () => calls.filter((c) => c[0] === "POST");
+  const reads = () => calls.filter((c) => c[0] === "GET" && /^\/api\/v1\/plugins(\?|$)/.test(c[1])).length;
+  const press = async (label) => {
+    [...box.querySelectorAll("button")].find((b) => b.textContent === label).click();
+    await settle();
+  };
+  return { box, calls, posts, reads, press };
+}
+
+test("removing a plugin with a background part then runs the jobs deploy, and reads the screen again", async () => {
+  const { posts, reads } = await removed();
+  assert.deepEqual(posts(), [["POST", DEPLOY, {}]]);
+  await until(() => reads() === 2);
+  assert.equal(reads(), 2);
+});
+
+test("a plugin without a background part is removed with no deploy", async () => {
+  const { posts } = await removed({ rows: [version("1.0.0", "active", { server: null })] });
+  assert.deepEqual(posts(), []);
+});
+
+test("the jobs deploy asks for the Cloudflare token and runs again with it", async () => {
+  const { box, posts, press } = await removed({ deploys: [{ ok: false, error: { code: "update.token_missing", status: 409 } }] });
+  const field = await until(() => box.querySelector(".pk-token #upd-token"));
+  field.value = "cf-test-token";
+  await press(en["admin.options.server_continue"]);
+  assert.deepEqual(posts().map((c) => c[2]), [{}, { token: "cf-test-token" }]);
+});
+
+test("a jobs deploy that stopped partway, or failed, says so with Try again", async () => {
+  for (const [code, words] of [["update.partial", en["admin.options.server_partial"]], ["update.cloudflare_error", "acme/mailer is removed, but its background part could not be cleared. Try again."], ["update.run_busy", "acme/mailer is removed, but its background part could not be cleared. Try again."]]) {
+    const { box, posts, press } = await removed({ deploys: [{ ok: false, error: { code, status: 502 } }] });
+    assert.equal(box.querySelector(".pk-token [role=alert]").textContent, words, code);
+    await press(en["admin.state.retry"]);
+    assert.equal(posts().length, 2);
+  }
+});
+
+test("a 409 because the plugin was switched on elsewhere says to switch it off, and the switch above shows it", async () => {
+  const { box, posts } = await removed({ del: { ok: false, error: { code: "package.in_use", status: 409 } }, enabledAfter: true });
+  await until(() => box.querySelector("[data-pkg] [role=alert]"));
+  assert.equal(box.querySelector("[data-pkg] [role=alert]").textContent, en["admin.packages.in_use_on"]);
+  assert.equal(box.querySelector("input.sw").checked, true);
+  assert.equal(box.querySelector("button[data-whole]").hidden, true);
+  assert.deepEqual(posts(), []);
+});

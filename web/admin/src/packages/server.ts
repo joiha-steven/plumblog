@@ -72,9 +72,9 @@ export function deployFailure(code: string): string {
 const stoppedPartway = (code: string): boolean => code === "update.partial";
 
 /** Says so in the row's `.pk-token` slot, with a button that makes the same change again. */
-function retryLine(slot: HTMLElement, code: string, again: () => void): void {
+export function retryLine(slot: HTMLElement, text: string, again: () => void): void {
   const retry = h("button", { class: "btn", type: "button", onclick: () => (slot.replaceChildren(), again()) }, t("admin.state.retry"));
-  slot.replaceChildren(h("p", { class: "auth-alert", role: "alert" }, deployFailure(code)), h("div", { class: "btn-row end" }, retry));
+  slot.replaceChildren(h("p", { class: "auth-alert", role: "alert" }, text), h("div", { class: "btn-row end" }, retry));
 }
 
 /** Whether the refusal is one a pasted token answers (token-ask.ts). */
@@ -86,7 +86,7 @@ const wantsToken = (code: string): boolean => /^update\.(token_missing|token_inv
  * token pasted now. Null when it is neither.
  */
 export function answerInRow(slot: HTMLElement, api: Api, code: string, offline: () => boolean, again: (token?: string) => void, sent?: string): Promise<void> | null {
-  if (stoppedPartway(code)) return Promise.resolve(retryLine(slot, code, () => again(sent)));
+  if (stoppedPartway(code)) return Promise.resolve(retryLine(slot, deployFailure(code), () => again(sent)));
   if (!wantsToken(code)) return null;
   return Promise.all([import("./token-ask"), loadArea("update")]).then(([m]) => m.askToken(slot, api, code, offline, again));
 }

@@ -44,6 +44,7 @@ daily_quota = "This site takes at most {limit} of uploads a day, and {left} is l
 marker_failed = "The plugin could not be switched everywhere. Try again in a moment."
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "The plugin is off in settings, but it may keep working for a while: its switch outside the database could not be removed yet. Switch it off again later, or run blog deploy."
+uninstall_unanswered = "The plugin's background part did not answer, so it was not removed. Try again in a moment."
 needs_paid = "This plugin needs the Workers Paid plan, and this blog is on the Free plan."
 
 [mail.comments]
@@ -2397,6 +2398,7 @@ remove_version = "Remove this version"
 remove_all_q = "Remove {id}?"
 removed_all = "Removed {id}."
 in_use_on = "It's switched on, so it can't be removed. Switch it off first."
+removed_deploy_failed = "{id} is removed, but its background part could not be cleared. Try again."
 update_to = "Update to {version}"
 update_q = "Update {id} to {version}?"
 update_size = "Download size: {size}"

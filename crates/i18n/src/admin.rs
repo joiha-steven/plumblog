@@ -203,6 +203,7 @@ mod build {
         ("error.plugin.marker_failed", "options"),
         ("error.plugin.cleanup_pending", "options"),
         ("error.plugin.needs_paid", "options"),
+        ("error.plugin.uninstall_unanswered", "packages"),
         ("error.post.multilang_off", "editor"),
     ];
 

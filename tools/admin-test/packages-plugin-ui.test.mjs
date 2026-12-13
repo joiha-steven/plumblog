@@ -420,28 +420,54 @@ test("Remove: the question opens on Cancel; Cancel sends nothing and returns to 
   assert.equal(document.activeElement, opener, "focus goes back to the row's Remove");
 });
 
-test("Remove: switched on meanwhile, gone or no permission are said in the question; offline sends nothing", async () => {
-  for (const [code, status, re] of [
-    ["package.in_use", 409, /switched on.*Switch it off first/],
-    ["store.not_found", 404, /isn't installed anymore\. Reload the page/],
-    ["auth.forbidden", 403, new RegExp(en["admin.state.no_permission_hint"].slice(0, 12))],
-  ]) {
-    const { box, calls } = await mount(ROWS, { [PLUGIN]: () => no(code, status) });
-    const n = box.querySelectorAll(".pk").length;
-    await openAndSay(box, "acme/seo@0.4.0", "Remove");
-    confirmBtn(box, "Remove").click();
-    await settle();
-    assert.equal(calls.filter((c) => c[0] === "DELETE").length, 1);
-    assert.match(box.querySelector(".confirm [role=alert]").textContent, re);
-    assert.equal(box.querySelectorAll(".pk").length, n, "the list is left as it was");
-    assert.equal(confirmBtn(box, "Remove").disabled, false, "the question can be tried again or cancelled");
-  }
+test("Remove: no permission is said in the question; offline sends nothing", async () => {
+  const denied = await mount(ROWS, { [PLUGIN]: () => no("auth.forbidden", 403) });
+  await openAndSay(denied.box, "acme/seo@0.4.0", "Remove");
+  confirmBtn(denied.box, "Remove").click();
+  await settle();
+  assert.equal(denied.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.no_permission_hint"]);
+  assert.equal(confirmBtn(denied.box, "Remove").disabled, false, "the question can be tried again or cancelled");
   const off = await mount(ROWS, {}, { offline: true });
   await openAndSay(off.box, "acme/seo@0.4.0", "Remove");
   confirmBtn(off.box, "Remove").click();
   await settle();
   assert.equal(off.calls.filter((c) => c[0] === "DELETE").length, 0);
   assert.equal(off.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.network_title"]);
+});
+
+/** Confirms the whole-plugin Remove of acme/x, whose server answers `answer` and then lists `left`. */
+async function refused(answer, left) {
+  let done = false;
+  const mounted = await mount(VERSIONS, {
+    "DELETE /api/v1/packages/plugins/acme/x": () => ((done = true), answer),
+    "GET /api/v1/packages": () => ({ ok: true, value: { packages: done ? left : VERSIONS } }),
+  });
+  await openAndSay(mounted.box, "acme/x@2.0.0", "Remove");
+  confirmBtn(mounted.box, "Remove").click();
+  await settle();
+  return mounted;
+}
+
+test("a Remove the background part did not answer (503) re-reads the list and says to try again, in the row", async () => {
+  const { box, calls } = await refused(no("plugin.uninstall_unanswered", 503), [VERSIONS[1]]);
+  assert.deepEqual(calls.map((c) => c[0]), ["GET", "DELETE", "GET"]);
+  assert.equal(box.querySelectorAll(".pk").length, 1, "the older versions are gone");
+  assert.equal(box.querySelector(".confirm"), null);
+  assert.equal(rowOf(box, "acme/x@2.0.0").querySelector("[role=alert]").textContent, en["error.plugin.uninstall_unanswered"]);
+  assert.equal(document.activeElement, rowOf(box, "acme/x@2.0.0").querySelector("button[data-whole]"));
+});
+
+test("a 409 means switched on, whatever the screen believed", async () => {
+  const { box, calls } = await refused(no("package.in_use", 409), VERSIONS);
+  assert.deepEqual(calls.map((c) => c[0]), ["GET", "DELETE", "GET"]);
+  assert.equal(rowOf(box, "acme/x@2.0.0").querySelector("[role=alert]").textContent, en["admin.packages.in_use_on"]);
+});
+
+test("a Remove of a plugin already gone (404) re-reads the list, with no error", async () => {
+  const { box, calls } = await refused(no("store.not_found", 404), []);
+  assert.deepEqual(calls.map((c) => c[0]), ["GET", "DELETE", "GET"]);
+  assert.equal(box.querySelectorAll(".pk").length, 0);
+  assert.equal(box.querySelector("[role=alert]"), null);
 });
 
 test("the plugin list carries the same warning, worded for plugins", async () => {

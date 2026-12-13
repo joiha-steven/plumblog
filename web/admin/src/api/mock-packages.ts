@@ -12,7 +12,9 @@
  * `plugins-empty` (no uploaded plugins).
  * DELETE `/packages/{themes|plugins}/<author>/<name>/<version>` removes an installed version, as the server does: 404 when unknown, 409
  * `package.in_use` for one in use, previous or stopped, and answers the list. DELETE `/packages/plugins/<author>/<name>`
- * removes every version of a plugin; `?remove=on` answers 409 `package.in_use`, as for one that is switched on.
+ * removes every version of a plugin; `?remove=` refuses it: `on` (409 `package.in_use`, as for one that is switched on),
+ * `unfinished` (503 `plugin.uninstall_unanswered` with only the newest left), `gone` (404, removed elsewhere).
+ * POST `/plugins/jobs/deploy` follows `?server=`: `token` asks for one, `partial` stops partway once, `fail` fails.
  * With `active`, ink/paper 1.2.0 has an update to 1.3.0 (a changelog with line breaks and markup that must stay text), and
  * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
  * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
@@ -29,7 +31,7 @@
  * `?role=writer`: 403 on every route.
  */
 
-import { type JsonBody, type Method, type Result, fail } from "./client";
+import { type ApiError, type JsonBody, type Method, type Result, fail } from "./client";
 import { mockFacts } from "./mock-server";
 import type { PluginServerFacts } from "./model.gen";
 
@@ -104,16 +106,22 @@ function without(rows: Row[], path: string, on: boolean): Row[] | Result<never> 
   return at.status !== "installed" || at.stopped ? fail("package.in_use", 409) : rows.filter((r) => r !== at);
 }
 
-export function packagesMock(params: URLSearchParams) {
+/** `POST /plugins/jobs/deploy` as `?server=` says (mock-server.ts). */
+function jobsDeploy(flag: string | null): (body: JsonBody | undefined) => Result<unknown> {
+  let stopped = false;
+  return (body) => {
+    if (flag === "token" && !body?.["token"]) return fail("update.token_missing", 409);
+    if (flag === "fail") return fail("update.cloudflare_error", 502);
+    // Cast until the model has the code, as in mock-settings.ts.
+    if (flag === "partial" && !stopped) return ((stopped = true), fail("update.partial" as ApiError["code"], 502));
+    return { ok: true, value: { parts: [], skipped: [], created: false } };
+  };
+}
+
+/** The uploaded plugins the mock starts with. */
+function seedPlugins(params: URLSearchParams): Row[] {
   const flag = params.get("packages");
-  let rows: Row[] =
-    flag === "empty"
-      ? []
-      : flag === "active"
-        ? [{ ...row("ink/paper", "1.2.0", "active", 1), update: UPDATE }, row("ink/paper", "1.1.0", "previous", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)]
-        : [row("ink/paper", "1.2.0", "previous", 1, flag !== "unsigned"), row("ink/paper", "1.1.0", "installed", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)];
-  const plugins: Row[] =
-    flag === "plugins-empty"
+  return flag === "plugins-empty"
       ? []
       : [
           { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), server: mockFacts(params.get("server")), ...(flag === "active" ? { update: { ...PLUGIN_UPDATE, held: params.get("update") === "held" || null } } : {}) },
@@ -122,17 +130,30 @@ export function packagesMock(params: URLSearchParams) {
           { ...plugin("acme/seo", "0.4.0", "installed", 30), server: mockFacts(params.get("server")) },
           plugin("other/lightbox", "1.0.0", "installed", 40),
         ];
-  rows = [...rows, ...plugins];
+}
+
+export function packagesMock(params: URLSearchParams) {
+  const flag = params.get("packages");
+  let rows: Row[] =
+    flag === "empty"
+      ? []
+      : flag === "active"
+        ? [{ ...row("ink/paper", "1.2.0", "active", 1), update: UPDATE }, row("ink/paper", "1.1.0", "previous", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)]
+        : [row("ink/paper", "1.2.0", "previous", 1, flag !== "unsigned"), row("ink/paper", "1.1.0", "installed", 9), row("studio/harbor-long-theme-name", "0.3.0-beta.2", "installed", 30, false)];
+  rows = [...rows, ...seedPlugins(params)];
+  const deploy = jobsDeploy(params.get("server"));
   const done = <T>(value: unknown): Result<T> => ({ ok: true, value: structuredClone(value) as T });
   const list = <T>(): Result<T> => done<T>({ packages: rows });
 
   return async <T>(method: Method, path: string, body?: JsonBody | Blob): Promise<Result<T> | undefined> => {
     const auto = method === "PUT" && path === "/api/v1/settings/package_auto_update";
-    if (!path.startsWith("/api/v1/packages") && !auto) return undefined;
+    const jobs = method === "POST" && path === "/api/v1/plugins/jobs/deploy";
+    if (!path.startsWith("/api/v1/packages") && !auto && !jobs) return undefined;
     await new Promise((r) => setTimeout(r, method === "POST" && flag === "slow" ? 20_000 : 300));
     if (params.get("role") === "writer") return fail("auth.forbidden", 403);
     if (auto && params.get("auto") === "error") return fail("internal", 500);
     if (auto) return done<T>((rows = withAutoOn(rows, body), undefined));
+    if (jobs) return deploy(body as JsonBody | undefined) as Result<T>;
     if (method === "GET" && path === "/api/v1/packages") return flag === "error" ? fail("internal", 500) : list<T>();
     if (method === "POST" && path === "/api/v1/packages/zip" && body instanceof Blob) return upload<T>(body);
     if (method === "PUT" && path === "/api/v1/packages/themes/active") return activate<T>(body as JsonBody | undefined);
@@ -143,8 +164,16 @@ export function packagesMock(params: URLSearchParams) {
   };
 
   function remove<T>(path: string): Result<T> {
-    const left = without(rows, path, params.get("remove") === "on");
+    const refuse = params.get("remove");
+    const left = without(rows, path, refuse === "on");
     if (!Array.isArray(left)) return left;
+    if (refuse === "gone") return ((rows = left), fail("store.not_found", 404));
+    if (refuse === "unfinished") {
+      const of = rows.filter((r) => !left.includes(r));
+      rows = rows.filter((r) => r === of[0] || !of.includes(r));
+      // Cast until the model has the code (it comes with the uninstall route).
+      return fail("plugin.uninstall_unanswered" as ApiError["code"], 503);
+    }
     rows = left;
     return list<T>();
   }

@@ -44,6 +44,7 @@ daily_quota = "このサイトで1日にアップロードできるのは最大{
 marker_failed = "プラグインのオン・オフをすべての場所に反映できませんでした。しばらくしてからもう一度お試しください。"
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "設定ではプラグインがオフですが、しばらく動き続ける可能性があります。データベース外のスイッチをまだ削除できていません。後でもう一度オフにするか、blog deployを実行してください。"
+uninstall_unanswered = "プラグインのバックグラウンド部分が応答しなかったため、削除されませんでした。少し待ってからもう一度お試しください。"
 needs_paid = "このプラグインには Workers Paid プランが必要です。このブログは Free プランです。"
 
 [mail.comments]
@@ -2394,6 +2395,7 @@ remove_version = "このバージョンを削除"
 remove_all_q = "{id} を削除しますか？"
 removed_all = "{id} を削除しました。"
 in_use_on = "オンになっているため削除できません。先にオフにしてください。"
+removed_deploy_failed = "{id} は削除しましたが、バックグラウンドの部分を片付けられませんでした。もう一度お試しください。"
 update_to = "{version}に更新"
 update_q = "{id}を{version}に更新しますか？"
 update_size = "ダウンロードサイズ：{size}"

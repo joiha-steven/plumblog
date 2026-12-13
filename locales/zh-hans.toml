@@ -44,6 +44,7 @@ daily_quota = "本站每天最多上传 {limit}，今天还剩 {left}。限额�
 marker_failed = "无法在所有位置切换这个插件，请稍后再试。"
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "这个插件在设置中已关闭，但可能还会运行一段时间：它在数据库之外的开关暂时无法移除。请稍后再关闭一次，或运行 blog deploy。"
+uninstall_unanswered = "插件的后台部分没有响应，所以未能移除。请稍后再试。"
 needs_paid = "此插件需要 Workers Paid 套餐，而本博客使用的是 Free 套餐。"
 
 [mail.comments]
@@ -2394,6 +2395,7 @@ remove_version = "删除此版本"
 remove_all_q = "删除 {id}？"
 removed_all = "已删除 {id}。"
 in_use_on = "插件处于开启状态，无法删除。请先关闭。"
+removed_deploy_failed = "{id} 已删除，但未能清除它的后台部分。请重试。"
 update_to = "更新到 {version}"
 update_q = "要把 {id} 更新到 {version} 吗？"
 update_size = "下载大小：{size}"

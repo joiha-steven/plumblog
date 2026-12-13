@@ -42,6 +42,7 @@ daily_quota = "Mỗi ngày blog này nhận tối đa {limit} dữ liệu tải 
 [error.plugin]
 marker_failed = "Chưa đổi được trạng thái tiện ích ở mọi nơi. Đợi một lát rồi thử lại."
 cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng có thể vẫn chạy thêm một lúc vì chưa gỡ được công tắc nằm ngoài cơ sở dữ liệu. Hãy tắt lại sau, hoặc chạy blog deploy."
+uninstall_unanswered = "Phần chạy nền của tiện ích không trả lời nên chưa gỡ được. Hãy thử lại sau ít phút."
 needs_paid = "Tiện ích này cần gói Workers Paid, còn blog đang dùng gói Free."
 
 [mail.comments]
@@ -2360,6 +2361,7 @@ remove_version = "Xoá phiên bản này"
 remove_all_q = "Xoá {id}?"
 removed_all = "Đã xoá {id}."
 in_use_on = "Plugin đang bật nên không xoá được. Hãy tắt trước."
+removed_deploy_failed = "Đã gỡ {id}, nhưng chưa dọn được phần chạy nền của nó. Hãy thử lại."
 update_to = "Cập nhật lên {version}"
 update_q = "Cập nhật {id} lên {version}?"
 update_size = "Dung lượng tải về: {size}"

@@ -27,6 +27,8 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
   let refocus: string | undefined;
   // Set once the uploaded plugins are drawn: their Remove follows the switches above.
   let follows = (): void => undefined;
+  // The switch list, drawn again from what the server says now.
+  let reshow = (): void => undefined;
   const load = (): void => {
     // The uploaded plugins: their own chunk, drawn under the list, only for a role that can manage them (others get a 403 there).
     const uploaded = h("div");
@@ -37,7 +39,15 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
         void Promise.all([import("../packages/index"), loadArea("packages")]).then(
           ([m]) => {
             const switched = (name: string): boolean => plugins.some((p) => p.name === name && p.enabled);
-            follows = m.mountPackages(uploaded, api, { kind: "plugin", offline, switched, focus: refocus, changed: (f) => ((refocus = f), load()) });
+            const recheck = async (name: string): Promise<boolean> => {
+              const now = await api.call<PluginList>("GET", listPath("plugins"));
+              const row = now.ok ? now.value.plugins.find((p) => p.name === name) : undefined;
+              const mine = plugins.find((p) => p.name === name);
+              if (row && mine) Object.assign(mine, row);
+              reshow();
+              return switched(name);
+            };
+            follows = m.mountPackages(uploaded, api, { kind: "plugin", offline, switched, recheck, focus: refocus, changed: (f) => ((refocus = f), load()) });
             refocus = undefined;
           },
           (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded plugins", e, load, offline)),
@@ -53,6 +63,7 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
         return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }), pluginsHint(), uploaded);
       }
       const list = pluginList(api, r.value.plugins, offline, canManage, () => follows());
+      reshow = list.reshow;
       // Without plugin.manage there is nothing to set: the list alone, no tabs.
       if (!canManage) return below(list);
       mountUploaded(r.value.plugins);
@@ -179,7 +190,7 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
   return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end: h("label", { class: "sw-hit" }, sw) });
 }
 
-function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean, moved: () => void): HTMLElement {
+function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean, moved: () => void): HTMLElement & { reshow: () => void } {
   const switches: Switch[] = plugins.map((p) => ({
     // Named by the plugin alone: its name line also carries the version, which read as "Stats0.1.0".
     sw: h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-label": p.title ?? p.name }),
@@ -205,7 +216,11 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
 
   const list = h("section", { class: "sec cols", "aria-label": t("admin.settings.plugins") }, h("div", { class: "pk-list", role: "list" }, ...rows), canManage ? pluginsHint() : h("p", { class: "hint" }, t("admin.options.plugins_owner_only")));
   follow();
-  return list;
+  const reshow = (): void => {
+    for (const s of switches) s.sw.checked = s.p.enabled;
+    follow();
+  };
+  return Object.assign(list, { reshow });
 }
 
 /** The Options tab: a picker over the plugins and the chosen one's options form. */

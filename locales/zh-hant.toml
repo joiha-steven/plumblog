@@ -44,6 +44,7 @@ daily_quota = "這個網站每天最多可上傳 {limit}，今天還剩 {left}�
 marker_failed = "無法在所有位置切換這個外掛程式，請稍後再試。"
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "這個外掛程式已在設定中關閉，但可能還會持續運作一段時間：它在資料庫以外的開關尚未移除。請稍後再關閉一次，或執行 blog deploy。"
+uninstall_unanswered = "外掛程式的背景部分沒有回應，因此未能移除。請稍後再試一次。"
 needs_paid = "此外掛需要 Workers Paid 方案，而本部落格使用的是 Free 方案。"
 
 [mail.comments]
@@ -2394,6 +2395,7 @@ remove_version = "移除此版本"
 remove_all_q = "移除 {id}？"
 removed_all = "已移除 {id}。"
 in_use_on = "外掛程式目前已開啟，無法移除。請先關閉。"
+removed_deploy_failed = "{id} 已移除，但未能清除它的背景部分。請再試一次。"
 update_to = "更新到 {version}"
 update_q = "要把 {id} 更新到 {version} 嗎？"
 update_size = "下載大小：{size}"
