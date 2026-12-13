@@ -205,3 +205,56 @@ fn a_list_at_the_read_cap_refuses() {
 fn a_partial_deploy_keeps_its_code() {
     assert_eq!(code_of("update.partial"), ErrorCode::UpdatePartial);
 }
+
+/// An installed plugin that does not load is left out by name with `plugin.load_failed`, so
+/// the owner sees it; switched off, it is not listed.
+#[test]
+fn an_unloadable_plugin_is_skipped_with_a_reason() {
+    let unloaded = |name: &str| crate::plugin_package::Unloaded {
+        name: name.into(),
+        package: format!("steven/{name}@1.0.0#0101010101010101"),
+        detail: "no plugin.toml".into(),
+    };
+    let mut parts = Parts::default();
+    parts.add(&load("good", SOUND), files());
+    parts.unloadable(&[unloaded("broken"), unloaded("off")]);
+    let parts = parts.only(|n| n != "off");
+    assert_eq!(parts.ready.len(), 1);
+    let skipped = Skipped {
+        name: "broken".into(),
+        reason: "plugin.load_failed".into(),
+    };
+    assert_eq!(parts.skipped, [skipped]);
+}
+
+fn ready<F: Future>(f: F) -> F::Output {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match f.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(v) => v,
+        std::task::Poll::Pending => panic!("pending"),
+    }
+}
+
+/// A deploy call that never answered gives the lease back; an answer (ok or `error`) does not,
+/// since the module's `deployJobs` drops it itself.
+#[test]
+fn only_a_call_that_never_answered_gives_the_lease_back() {
+    let err = || JobsError {
+        code: ErrorCode::UpdateCloudflareError,
+        detail: "jobs module: isolate gone".into(),
+    };
+    let given = std::cell::Cell::new(0);
+    let hand_back = || async { given.set(given.get() + 1) };
+    let out: Result<(), _> = ready(released(Err(Failed::Call(err())), hand_back()));
+    assert_eq!(out, Err(err()));
+    assert_eq!(
+        given.get(),
+        1,
+        "the lease goes back when the call itself failed"
+    );
+    let out: Result<(), _> = ready(released(Err(Failed::Answer(err())), hand_back()));
+    assert_eq!(out, Err(err()));
+    assert_eq!(ready(released(Ok(7), hand_back())), Ok(7));
+    assert_eq!(given.get(), 1, "an answer never gives the lease back twice");
+}

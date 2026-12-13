@@ -22,18 +22,22 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 `deploy_jobs` (`crates/worker/src/api/v1/plugin_deploy.rs`, the lazy JS module `jobs`: `jobs-api.mjs`, `update-jobs.mjs`, Cloudflare calls in `update-jobs-cf.mjs`) uploads every switched-on server part, bundled or installed. In order:
 
 1. The token: pasted now, else the remembered `UPDATE_TOKEN`, as the one-click updater keeps it; never logged, scrubbed from every detail. None: `update.token_missing`.
-2. The parts: the switched-on plugins' `[server]` parts with their `server/` files. A part whose `api` this core does not speak, or that `plugin-worker/modules.mjs` refuses, is left out with a reason (`skipped`) and keeps its tables. An installed plugin whose document did not read refuses the whole deploy: an upload without it would drop its part.
-3. The updater's lease; held, or an update running or holding its rollback: `update.run_busy`. Then the token is checked against this script.
-4. The blog's `compatibility_date` (`GET /scripts/<blog>/settings`), the D1 `<name>-jobs` found by exact name or made.
-5. With `JOBS`: `info()`, then `uninstall` (15 s each, its handle answers `log` only) for each part carried or installed there whose package is gone: not bundled and no installed package of that name (any version).
+2. The updater's lease, taken before anything is read; held: `update.run_busy`. Every install deploys under it, so a plugin installed meanwhile cannot have tables yet; a list read before the lease could call it gone.
+3. Under the lease, the parts: the switched-on plugins' `[server]` parts with their `server/` files. A part whose `api` this core does not speak, or that `plugin-worker/modules.mjs` refuses, is left out with a reason (`skipped`) and keeps its tables. An installed plugin whose document did not read refuses the whole deploy: an upload without it would drop its part.
+   One that read but does not load is logged (`plugin.package_unloadable`) and left out as `plugin.load_failed`; still installed, it keeps its tables. If these reads fail, the lease is given back.
+4. Still holding the lease (it is checked again before every write below; lost before a write: `update.run_busy`, after one: `update.partial`). An update running or holding its rollback: `update.run_busy`. Then the token is checked against this script.
+5. The blog's `compatibility_date` (`GET /scripts/<blog>/settings`), the D1 `<name>-jobs` found by exact name or made.
+6. With `JOBS`: `info()`, then `uninstall` (15 s each, its handle answers `log` only) for each part carried or installed there whose package is gone: not bundled and no installed package of that name (any version).
    Switching a part off keeps its data; only removing its package drops it. A part with no install state left there (the package delete already sent `uninstall`) gets none.
    The list of plugins still present comes from D1; if it does not read, or may be cut short at its cap, nothing is deployed. A failure is logged and the deploy goes on.
-6. `PUT /scripts/<name>-jobs`: `plugin-worker/modules.mjs`'s module list, binding `DB`, the tag.
-7. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`). The binding list it sends is read again right before it; if that read fails, nothing is written.
+   `info()` and the `uninstall`s together get 60 s (`UNINSTALL_BUDGET_MS`); they start only with that budget plus one call's 15 s left on the lease, and the lease is re-checked before each `uninstall` (lost: no further one is sent, `update.partial` if anything was written, else `update.run_busy`).
+   Parts not reached are logged (`plugin.uninstall_deferred`), keep their install state and get `uninstall` on the next deploy.
+7. `PUT /scripts/<name>-jobs`: `plugin-worker/modules.mjs`'s module list, binding `DB`, the tag.
+8. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`). The binding list it sends is read again right before it; if that read fails, nothing is written.
 
 Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.cloudflare_error`), plus `update.partial` for a failure after the first write (the new D1, an `uninstall`): its detail, also in the System log, lists what was done in order (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`).
 A failure midway on a blog without `JOBS` may leave the new D1 and Worker behind: harmless, as nothing calls them, and the next deploy finds and reuses both.
-Step 7's `PATCH` has not run on a real Cloudflare account yet; a drill on a throwaway site proves it before the admin route ships.
+Step 8's `PATCH` has not run on a real Cloudflare account yet; a drill on a throwaway site proves it before the admin route ships.
 
 ## Manifest: `[server]`
 
