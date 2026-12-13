@@ -210,8 +210,9 @@ describe("embedded theme", () => {
       assert.equal(res.headers.get("x-content-type-options"), "nosniff", what);
       assert.equal(res.headers.get("x-frame-options"), "DENY", what);
       assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", what);
-      // A page's policy adds a script-src of its own after these (see the next test); the rest has none.
-      assert.match(res.headers.get("content-security-policy"), /^frame-ancestors 'none'; object-src 'none'; base-uri 'self'(; script-src [^;]+)?$/, what);
+      // A page's policy adds a script-src and a frame-src of its own after these (see the next
+      // test); the rest has none.
+      assert.match(res.headers.get("content-security-policy"), /^frame-ancestors 'none'; object-src 'none'; base-uri 'self'(; script-src [^;]+; frame-src [^;]+)?$/, what);
       assert.equal(res.headers.get("x-plumblog-script-src"), null, `${what}: the carrier header is never sent`);
       // wrangler dev is http: HSTS is for https only.
       assert.equal(res.headers.get("strict-transport-security"), null, what);

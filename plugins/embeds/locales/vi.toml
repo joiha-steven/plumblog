@@ -1,0 +1,38 @@
+[meta]
+name = "Nhúng nội dung"
+description = "Một đường link YouTube, Vimeo, X, Instagram, TikTok, Facebook hay Spotify đứng riêng một dòng sẽ hiện trình phát của chính nơi đó."
+
+[groups]
+providers = "Nguồn"
+providers_help = "Tắt một nguồn thì link của nó chỉ là link thường; trang sẽ không kết nối tới nguồn đó."
+
+[options]
+load = "Khi nào tải trình phát"
+load_help = "Trình phát đến từ trang của nguồn, nơi đó có thể thấy địa chỉ của người đọc và đặt cookie. Trước khi tải, người đọc thấy một đường link."
+load_near = "Khi người đọc cuộn tới gần"
+load_click = "Khi người đọc bấm"
+load_now = "Ngay lập tức"
+youtube = "YouTube"
+youtube_help = "Hiện trình phát, tải từ www.youtube-nocookie.com. Tắt: link vẫn là link thường."
+vimeo = "Vimeo"
+vimeo_help = "Hiện trình phát, tải từ player.vimeo.com. Tắt: link vẫn là link thường."
+x = "X"
+x_help = "Hiện trình phát, tải từ platform.twitter.com. Tắt: link vẫn là link thường."
+instagram = "Instagram"
+instagram_help = "Hiện trình phát, tải từ www.instagram.com. Tắt: link vẫn là link thường."
+tiktok = "TikTok"
+tiktok_help = "Hiện trình phát, tải từ www.tiktok.com. Tắt: link vẫn là link thường."
+facebook = "Facebook"
+facebook_help = "Hiện trình phát, tải từ www.facebook.com. Tắt: link vẫn là link thường."
+spotify = "Spotify"
+spotify_help = "Hiện trình phát, tải từ open.spotify.com. Tắt: link vẫn là link thường."
+
+[embeds]
+title_youtube = "Video YouTube"
+title_vimeo = "Video Vimeo"
+title_x = "Bài đăng trên X"
+title_instagram = "Bài đăng Instagram"
+title_tiktok = "Video TikTok"
+title_facebook = "Bài đăng Facebook"
+title_spotify = "Trình phát Spotify"
+load = "Bấm để tải trình phát"

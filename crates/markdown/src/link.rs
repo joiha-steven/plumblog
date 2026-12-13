@@ -1,4 +1,4 @@
-//! URL safety, bare-URL autolinks and embed detection.
+//! URL safety and bare-URL autolinks.
 
 /// Returns the URL if it is safe in `href`/`src`, else `None`. Allowed: relative URLs,
 /// fragments and the schemes below. Browsers ignore tabs and newlines inside a scheme
@@ -97,54 +97,12 @@ pub fn autolink_href(url: &str) -> String {
     }
 }
 
-/// A video link on its own line becomes a click-to-load facade.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Embed {
-    pub provider: &'static str,
-    pub id: String,
-    /// Canonical page URL: what the facade links to before (and without) JS.
-    pub url: String,
-}
-
-pub fn embed(url: &str) -> Option<Embed> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))?;
-    let rest = rest.strip_prefix("www.").unwrap_or(rest);
-    let rest = rest.strip_prefix("m.").unwrap_or(rest);
-    let youtube_id = if let Some(r) = rest.strip_prefix("youtube.com/watch?") {
-        r.split('&').find_map(|kv| kv.strip_prefix("v="))
-    } else if let Some(r) = rest.strip_prefix("youtu.be/") {
-        Some(r)
-    } else {
-        rest.strip_prefix("youtube.com/shorts/")
-            .or_else(|| rest.strip_prefix("youtube.com/embed/"))
-    };
-    if let Some(id) = youtube_id {
-        let id = id.split(['?', '&', '#', '/']).next().unwrap_or("");
-        let valid = id.len() == 11
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-        return valid.then(|| Embed {
-            provider: "youtube",
-            id: id.to_owned(),
-            url: format!("https://www.youtube.com/watch?v={id}"),
-        });
-    }
-    let id = rest.strip_prefix("vimeo.com/")?;
-    let id = id.split(['?', '#', '/']).next().unwrap_or("");
-    let valid = (1..=12).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit());
-    valid.then(|| Embed {
-        provider: "vimeo",
-        id: id.to_owned(),
-        url: format!("https://vimeo.com/{id}"),
-    })
-}
+// Recognition lives in `embed.rs`; the renderer reaches it through here.
+pub use crate::embed::{Embed, embed};
 
 #[cfg(test)]
 mod tests {
-    use super::{autolinks, embed, safe_url};
+    use super::{autolinks, safe_url};
 
     #[test]
     fn unsafe_schemes_are_refused() {
@@ -181,18 +139,5 @@ mod tests {
             [("(", false), ("www.a.com/b_(c)", true), (").", false)]
         );
         assert_eq!(autolinks("nowww.a.com"), [("nowww.a.com", false)]);
-    }
-
-    #[test]
-    fn video_links_become_embeds() {
-        let e = embed("https://youtu.be/dQw4w9WgXcQ?t=1").unwrap();
-        assert_eq!((e.provider, e.id.as_str()), ("youtube", "dQw4w9WgXcQ"));
-        assert!(embed("https://www.youtube.com/watch?list=x&v=dQw4w9WgXcQ").is_some());
-        assert_eq!(
-            embed("https://vimeo.com/76979871").unwrap().provider,
-            "vimeo"
-        );
-        assert!(embed("https://youtube.com/watch?v=short").is_none());
-        assert!(embed("https://example.com/watch?v=dQw4w9WgXcQ").is_none());
     }
 }

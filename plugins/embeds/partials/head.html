@@ -1,0 +1,12 @@
+{#- Space for each enabled provider's player, set before the first layout, so the player
+    arriving later moves nothing. A provider that is off gets no rule and stays a plain link. -#}
+{%- set o = plugin.options -%}
+<style>
+{%- if o.youtube %}.embed[data-provider=youtube]{aspect-ratio:16/9}{% endif -%}
+{%- if o.vimeo %}.embed[data-provider=vimeo]{aspect-ratio:16/9}{% endif -%}
+{%- if o.x %}.embed[data-provider=x]{max-width:550px;height:480px}{% endif -%}
+{%- if o.instagram %}.embed[data-provider=instagram]{max-width:540px;height:620px}{% endif -%}
+{%- if o.tiktok %}.embed[data-provider=tiktok]{max-width:325px;aspect-ratio:9/16}{% endif -%}
+{%- if o.facebook %}.embed[data-provider=facebook]{max-width:500px;height:620px}.embed[data-provider=facebook]:has(a[href*="/videos/"],a[href*="/watch/"]){max-width:none;height:auto;aspect-ratio:16/9}.embed[data-provider=facebook]:has(a[href*="/reel/"]){max-width:325px;height:auto;aspect-ratio:9/16}{% endif -%}
+{%- if o.spotify %}.embed[data-provider=spotify]{height:352px}.embed[data-provider=spotify]:has(a[href*="/track/"],a[href*="/episode/"]){height:152px}{% endif -%}
+</style>

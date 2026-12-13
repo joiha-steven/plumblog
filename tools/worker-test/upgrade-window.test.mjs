@@ -13,7 +13,7 @@ import { readdirSync, rmSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
 import { diff, packagesAppeared, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
-import { BACKFILLED, RELEASES, UPGRADE_ADDS, buildHeadCli, fakeCloudflare, released, setUpSite, startRelease } from "./golden-release.mjs";
+import { BACKFILLED, EMBEDS_ON, RELEASES, UPGRADE_ADDS, assertOnlyEmbedsAdded, buildHeadCli, fakeCloudflare, released, setUpSite, startRelease } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub, uploadMedia } from "./golden-site.mjs";
 import { d1Query, makeStateDir, wrangler } from "./harness.mjs";
 
@@ -25,13 +25,14 @@ const SCHEMA_TROUBLE = /no such (column|table)|SQLITE_(ERROR|CONSTRAINT)|D1_ERRO
 const head = buildHeadCli();
 const rows = (dir, sql) => d1Query(dir, sql).length;
 // What `migrate` alone may change in the release's tables (filled from a run; each says why).
+// `plugins` and `site` join them for a release without 0051 (EMBEDS_ON).
 const WINDOW_TABLES = {
   d1_migrations: "this tree's migrations are recorded",
 };
 
 for (const release of RELEASES) {
   describe(`v${release.version}'s Worker on this tree's migrations`, () => {
-    let stub, rel, stateDir, fake, site, first, old, built, beforeSnap, windowSnap, siteId, applied, api, post, media, tag, tablesBefore, tablesAfter, idsBefore;
+    let stub, rel, stateDir, fake, site, first, old, built, beforeSnap, windowSnap, siteId, applied, api, post, media, tag, tablesBefore, tablesAfter, idsBefore, pluginsBefore, siteBefore;
 
     before(async () => {
       stub = await turnstileStub();
@@ -47,6 +48,8 @@ for (const release of RELEASES) {
       await first.stop({ keepState: true });
       first = null;
       tablesBefore = tableDigests(stateDir.dir);
+      pluginsBefore = d1Query(stateDir.dir, "SELECT * FROM plugins");
+      siteBefore = d1Query(stateDir.dir, "SELECT * FROM site")[0];
       idsBefore = Object.fromEntries(Object.entries(BACKFILLED).map(([t, b]) => [t, d1Query(stateDir.dir, b.from).map((r) => r.k)]));
       // This tree's migrations on the release's D1, as the update's `migrate` step runs them.
       wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", stateDir.dir]);
@@ -86,7 +89,13 @@ for (const release of RELEASES) {
       console.log(`# tables changed by migrate: ${changed.join("; ") || "none"}`);
       // Right after a release the tree has no migrations the release lacks: nothing changes.
       const newer = readdirSync(new URL("../../migrations", import.meta.url)).filter((f) => f.endsWith(".sql")).length > readdirSync(rel.bundle.migrations).filter((f) => f.endsWith(".sql")).length;
-      assert.deepEqual(changed.map((l) => l.split(":")[0]).sort(), newer ? Object.keys(WINDOW_TABLES).sort() : []);
+      const embedsNew = !readdirSync(rel.bundle.migrations).includes(EMBEDS_ON);
+      const expected = [...Object.keys(WINDOW_TABLES), ...(embedsNew ? ["plugins", "site"] : [])];
+      assert.deepEqual(changed.map((l) => l.split(":")[0]).sort(), newer ? expected.sort() : []);
+      if (!embedsNew) return;
+      assertOnlyEmbedsAdded(pluginsBefore, d1Query(stateDir.dir, "SELECT * FROM plugins"));
+      const siteAfter = d1Query(stateDir.dir, "SELECT * FROM site")[0];
+      for (const [k, v] of Object.entries(siteBefore)) if (!["content_version", "version_mark"].includes(k)) assert.deepEqual(siteAfter[k], v, `site.${k}`);
     });
 
     test("readers get the release's site item for item, never a 5xx", () => {

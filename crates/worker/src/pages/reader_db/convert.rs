@@ -98,6 +98,9 @@ pub(super) fn from_summary(
     }
 }
 
+/// How the renderer opens an embed (`plumblog_markdown`, `div.embed`).
+const EMBED_MARK: &str = "<div class=\"embed\"";
+
 /// A post with its body. The asset flags are read off the HTML, which the renderer marks
 /// (`div.code`, `<math>`, `div.embed`); only the post page uses them.
 pub(super) fn from_full(r: ReaderPost) -> StoredPost {
@@ -108,7 +111,7 @@ pub(super) fn from_full(r: ReaderPost) -> StoredPost {
     let body = Rendered {
         has_code: p.html.contains("<div class=\"code\""),
         has_math: p.html.contains("<math"),
-        has_embed: p.html.contains("<div class=\"embed\""),
+        has_embed: p.html.contains(EMBED_MARK),
         reading_minutes: u32::try_from(p.reading_minutes).unwrap_or(0),
         excerpt: p.excerpt,
         toc: toc_from_json(&p.toc_json, &p.slug),
@@ -266,4 +269,19 @@ pub(super) fn sitemap_posts(rows: Vec<ReaderSitemapRow>) -> Vec<SitemapPost> {
             is_page: r.is_page,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    // `from_full` reads `has_embed` off stored HTML, so what the renderer writes must match it:
+    // otherwise embeds silently turn back into plain links.
+    #[test]
+    fn a_rendered_embed_is_what_has_embed_looks_for() {
+        let html = plumblog_markdown::render(
+            "https://youtu.be/dQw4w9WgXcQ",
+            plumblog_markdown::Options::default(),
+        )
+        .html;
+        assert!(html.contains(super::EMBED_MARK), "{html}");
+    }
 }

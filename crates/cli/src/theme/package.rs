@@ -134,7 +134,7 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         "capabilities",
         Use::Optional,
         Use::Optional,
-        "`[capabilities] inline_scripts = N`: how many inline `<script>` elements its templates print; more than declared is refused. A plugin also lists `hosts = [\"api.example.com\"]`, the outside hosts it loads from or sends to; a host named in its files but not listed is refused.",
+        "`[capabilities] inline_scripts = N`: how many inline `<script>` elements its templates print; more than declared is refused. A plugin also lists `hosts = [\"api.example.com\"]`, the outside hosts it loads from or sends to; a host named in its files but not listed is refused. Iframes its scripts create: `frames = [{ host = \"player.example.com\", when = \"toggle_key\" }]` (`when` optional) opens `frame-src` for them; `frames_any = true` is for owner-code fields; `embed_pages = true` limits script, partials and frames to posts with an embed.",
     ),
     (
         "groups",
@@ -320,8 +320,24 @@ fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
             })
             .unwrap_or_default()
     };
-    let hosts = strings(m.get("capabilities").and_then(|c| c.get("hosts")));
-    if let Err(problem) = check_hosts(&hosts) {
+    let caps = m.get("capabilities");
+    let hosts = strings(caps.and_then(|c| c.get("hosts")));
+    // `frames` hosts are declared too (plumblog_render's `plugin/frames.rs`); the loader checks
+    // their own list and toggles.
+    let frames: Vec<String> = caps
+        .and_then(|c| c.get("frames"))
+        .and_then(toml::Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| {
+                    f.get("host")
+                        .and_then(toml::Value::as_str)
+                        .map(str::to_owned)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Err(problem) = check_hosts(&hosts).and_then(|()| check_hosts(&frames)) {
         out.push(
             Finding::new(
                 Level::Error,
@@ -333,7 +349,8 @@ fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
             .problem(problem),
         );
     }
-    for (path, host) in undeclared_hosts(files, &hosts) {
+    let declared: Vec<String> = hosts.iter().chain(&frames).cloned().collect();
+    for (path, host) in undeclared_hosts(files, &declared) {
         out.push(
             Finding::new(Level::Error, Kind::PackageHost, &path, None)
                 .arg("file", path.clone())
