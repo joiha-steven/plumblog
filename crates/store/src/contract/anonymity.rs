@@ -72,6 +72,33 @@ async fn kinds<S: Store>(db: &S) -> Got<Vec<EventKind>> {
         .collect())
 }
 
+/// A `plugin.log` keeps its level and code but not the plugin's `detail` while the switch is
+/// on, and keeps all of it while off.
+pub async fn anonymity_drops_plugin_log_detail<S: Store>(db: &S) -> Check {
+    let line = |at| -> Got<_> {
+        Ok(event(at, EventKind::PluginLog, None)?
+            .field("level", "warn")
+            .field("entry", "feed_down")
+            .field("detail", "plugin text"))
+    };
+    ok("append", db.append(line(T0 as u64)?).await)?;
+    set(db, true).await?;
+    ok("append", db.append(line(T0 as u64 + 1)?).await)?;
+    let q = LogQuery {
+        limit: 10,
+        ..LogQuery::default()
+    };
+    let rows = ok("query_log", db.query_log(q).await)?;
+    let has = |at: u64, k: &str| {
+        rows.iter()
+            .find(|e| e.event.at_ms() == at)
+            .is_some_and(|e| e.event.fields().iter().any(|(f, _)| f == k))
+    };
+    that("off keeps detail", has(T0 as u64, "detail"))?;
+    that("on drops detail", !has(T0 as u64 + 1, "detail"))?;
+    that("on keeps the code", has(T0 as u64 + 1, "entry"))
+}
+
 /// Off (no row, then `false`): every write keeps what it always kept, and the sweep is a no-op.
 pub async fn anonymity_off_keeps_everything<S: Store>(db: &S) -> Check {
     let o = owner(db, "owner").await?;

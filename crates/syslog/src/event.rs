@@ -396,7 +396,6 @@ mod tests {
         assert!(Severity::ALL.is_sorted(), "lowest first");
     }
 
-    /// Pins every stored code: renaming one orphans existing D1 rows.
     #[test]
     fn anonymity_drops_only_plugin_log_detail() {
         let id = RequestId::parse("8f2a1c3b9d-SIN").unwrap();
@@ -414,6 +413,7 @@ mod tests {
         assert_eq!(other.anonymous_detail(), None);
     }
 
+    /// Pins every stored code: renaming one orphans existing D1 rows.
     #[test]
     fn event_kind_codes_are_pinned() {
         let table: Vec<_> = EventKind::ALL.iter().map(|k| (*k, k.as_str())).collect();
