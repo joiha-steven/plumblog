@@ -2,8 +2,8 @@
 
 Turn plugins on and off and set their options through the API.
 
-Plugins are declarative: HTML partials for theme slots, browser CSS/JS and locale files, never
-server code. They come from `plugins/` (built into the Worker) or from a package zip the owner
+Plugins are HTML partials for theme slots, browser CSS/JS and locale files; a plugin may also have
+a server part that works in the background (`blog guide plugin-writing`). They come from `plugins/` (built into the Worker) or from a package zip the owner
 installs (`blog guide plugin-install`); a disabled plugin costs nothing. Needs an owner token
 (`plugin.manage`); `blog guide write` has the request conventions, `blog guide api` every field.
 
@@ -43,8 +43,8 @@ owner or writer included, with their access: write only code the owner gave or a
 what it does. If the site breaks, the admin still works; without it, switch the plugin off with
 `PUT /api/v1/plugins/custom-html` `{"enabled": false}` and an owner token, then reload a page.
 
-For anything that needs server code (newsletters, syncing, notifications), build a separate
-service that uses the API instead of a plugin, with an outgoing webhook (`POST /api/v1/webhooks`,
+For server work that a plugin's server part cannot do, build a separate service that uses the
+API, with an outgoing webhook (`POST /api/v1/webhooks`,
 owner only, at most 15 per site; the owner can also add them in Settings → Webhooks) to hear about
 published, updated and deleted posts.
 

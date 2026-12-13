@@ -1191,7 +1191,7 @@ reply_malformed = "Cloudflare envió una respuesta que blog no puede leer al int
 base_refused = "{var} solo puede apuntar a un servidor de pruebas local (http://127.0.0.1:<port> o http://[::1]:<port>); se rechaza “{value}”. Quítala para usar la API de Cloudflare."
 internal = "Error interno de blog: {detail}. Notifícalo adjuntando este mensaje."
 no_turnstile_unconfirmed = "--no-turnstile desactiva la protección contra avalanchas de inicios de sesión: sin Turnstile, una avalancha de inicios de sesión incorrectos puede bloquear el acceso a todos en ventanas de 15 minutos, y los comentarios siguen desactivados. Si eso es lo que quieres, añade --yes-i-understand."
-name_invalid = "No se puede usar el nombre “{name}”: usa de 1 a {max} letras minúsculas, dígitos y guiones, sin empezar ni terminar con un guion."
+name_invalid = "No se puede usar el nombre “{name}”: usa de 1 a {max} letras minúsculas, dígitos y guiones, sin empezar ni terminar con un guion, y sin terminar en “-jobs”."
 domain_invalid = "“{domain}” no es un nombre de dominio. Indica solo el host, como blog.example.com (sin https://, sin ruta, sin puerto)."
 region_invalid = "Región desconocida “{region}”. Usa una de estas: {names}. No se creó nada."
 region_saved_invalid = "{path} indica region = “{region}”, que no es una región. Corrige la línea “region” con una de estas: {names}, o elimínala. No se creó nada a partir de ella."
@@ -1420,8 +1420,8 @@ host_no_dot = 'El host "{host}" necesita al menos un punto, como api.example.com
 host_bad_label = 'El host "{host}" tiene una parte vacía, o una parte que empieza o termina con -.'
 host_looks_like_ip = 'El host "{host}" parece una dirección IP; usa un nombre de dominio.'
 host_twice = 'El host "{host}" aparece dos veces.'
-hosts_too_many = "capabilities.hosts lista {count} hosts; el máximo es {max}."
-needs_bindings = "Necesita bindings de Worker ({bindings}), es decir, código de servidor; inclúyelo ya integrado."
+hosts_too_many = "Hay {count} hosts externos en la lista; el máximo es {max}."
+needs_bindings = "Necesita bindings de Worker ({bindings}), que un paquete no puede añadir; inclúyelo ya integrado."
 host_undeclared = "{path}: nombra el host {host}, que no está en [capabilities] hosts de plugin.toml."
 inline_scripts_undeclared = "{path}: tiene {count} script(s) en línea; el paquete tiene {total} en total y declara {declared} en [capabilities] inline_scripts."
 inline_scripts_invalid = "[capabilities] inline_scripts debe ser un número entero, como 1."
@@ -1440,13 +1440,23 @@ plugin_name_invalid = "Los nombres de plugin son letras minúsculas, dígitos y 
 plugin_name_mismatch = 'plugin.toml: el nombre "{name}" debe coincidir con el de la carpeta.'
 requires_invalid = 'plugin.toml: requires "{name}" no es un nombre de binding de Worker (A-Z, 0-9, _, empezando con una letra).'
 requires_twice = 'plugin.toml: requires "{name}" aparece dos veces.'
-file_foreign = "{path}: no forma parte de un plugin (solo plugin.toml, README.md, partials/, assets/, locales/)."
+file_foreign = "{path}: no forma parte de un plugin (solo plugin.toml, README.md, partials/, assets/, locales/ y server/ con una tabla [server])."
 partial_no_slot = "{path}: plugin.toml no tiene ningún slot con ese nombre."
 tag_forbidden = "{path}: {tag} no está permitido; un partial solo rellena su slot."
 filter_unsafe = "{path}: el filtro {filter} no está permitido; la salida de un partial siempre se escapa."
 path_outside = 'plugin.toml: "{path}" debe ser una ruta dentro de la carpeta.'
 asset_not_in_assets = 'plugin.toml: "{path}" debe estar en assets/.'
 detail = "{detail}"
+server_entry = "plugin.toml [server]: entry \"{entry}\" debe ser una ruta .mjs en minúsculas dentro de server/."
+server_api_range = "plugin.toml [server]: api min {min} y max {max} deben ser desde 1, sin que min supere a max."
+server_api_unsupported = "plugin.toml [server]: usa la API de servidor {min} a {max}; este blog admite de {low} a {high}."
+server_event_needs_permission = "plugin.toml [server]: el evento \"{event}\" necesita el permiso \"{permission}\"."
+server_unknown_key = "plugin.toml [server]: clave desconocida \"{key}\"."
+server_unknown_event = "plugin.toml [server]: evento desconocido \"{event}\"."
+server_unknown_permission = "plugin.toml [server]: permiso desconocido \"{permission}\"."
+server_event_always_sent = "plugin.toml [server]: \"{event}\" se envía siempre; quítalo de events."
+server_event_twice = "plugin.toml [server]: el evento \"{event}\" está dos veces."
+server_permission_twice = "plugin.toml [server]: el permiso \"{permission}\" está dos veces."
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1958,11 +1968,27 @@ fix = "Añádelo a [capabilities] hosts en plugin.toml (hosts = [\"{host}\"]) o 
 
 [cli.finding.package_requires]
 what = "Este plugin no se puede instalar como paquete: necesita bindings del Worker."
-fix = "`requires` implica código de servidor, que un paquete nunca incluye. El plugin aún puede ir incluido con el blog."
+fix = "`requires` pide bindings del Worker, que un paquete no puede añadir. El plugin aún puede ir incluido con el blog."
 
 [cli.finding.package_inline_script]
 what = "{file} imprime {count} script(s) en línea; el paquete imprime {total} en total y declara {declared}."
 fix = "La página de lectura permite todos los scripts en línea que imprime un paquete, así que declara cuántos hay: `[capabilities] inline_scripts = {total}` en el manifiesto. O mueve el código a un archivo en `assets/`, que no necesita declaración."
+
+[cli.finding.plugin_server_file]
+what = "{file} no puede estar en server/: ahí solo van módulos .mjs con nombres en minúsculas."
+fix = "Cámbiale el nombre (como server/feed.mjs) o sácalo de server/."
+
+[cli.finding.plugin_server_import]
+what = '{file} importa "{path}", que el Worker de plugins no tendrá.'
+fix = 'Importa un archivo .mjs que esté en server/ con su ruta relativa, o un módulo `node:` o `cloudflare:`.'
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} llama a import() con una ruta que no es una cadena simple, así que no se puede comprobar."
+fix = 'Escribe la ruta como una sola cadena entre comillas, como import("./part.mjs").'
+
+[cli.finding.plugin_server]
+what = "La parte de servidor no es correcta: {detail}"
+fix = "Corrige la tabla `[server]` de plugin.toml. El blog omite una parte que no puede ejecutar; la parte del navegador se carga igual."
 
 [cli.finding.package]
 id_missing = "Falta `id`."

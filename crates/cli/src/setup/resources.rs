@@ -132,7 +132,7 @@ pub(super) fn bucket(
     opts: &Options,
     db_exists: bool,
 ) -> Result<bool, Failure> {
-    let bucket = format!("{name}-media");
+    let bucket = crate::names::Names::of(name).media;
     let db = run.state.d1.clone().filter(|_| db_exists);
     let mut used = None;
     let ((), created) = run.find_or_create(

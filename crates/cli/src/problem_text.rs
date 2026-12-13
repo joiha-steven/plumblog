@@ -42,6 +42,18 @@ pub fn key_of(kind: ProblemKind) -> Key {
         ProblemKind::FilterUnsafe => key!("cli.problem.filter_unsafe"),
         ProblemKind::PathOutside => key!("cli.problem.path_outside"),
         ProblemKind::AssetNotInAssets => key!("cli.problem.asset_not_in_assets"),
+        ProblemKind::ServerEntry => key!("cli.problem.server_entry"),
+        ProblemKind::ServerApiRange => key!("cli.problem.server_api_range"),
+        ProblemKind::ServerApiUnsupported => key!("cli.problem.server_api_unsupported"),
+        ProblemKind::ServerEventNeedsPermission => {
+            key!("cli.problem.server_event_needs_permission")
+        }
+        ProblemKind::ServerUnknownKey => key!("cli.problem.server_unknown_key"),
+        ProblemKind::ServerUnknownEvent => key!("cli.problem.server_unknown_event"),
+        ProblemKind::ServerUnknownPermission => key!("cli.problem.server_unknown_permission"),
+        ProblemKind::ServerEventAlwaysSent => key!("cli.problem.server_event_always_sent"),
+        ProblemKind::ServerEventTwice => key!("cli.problem.server_event_twice"),
+        ProblemKind::ServerPermissionTwice => key!("cli.problem.server_permission_twice"),
     }
 }
 
