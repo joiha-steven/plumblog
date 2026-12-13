@@ -76,7 +76,9 @@ beforeEach(() => {
     const key = `${init.method} ${u.pathname.replace(`/client/v4/accounts/${ACCOUNT}`, "")}`;
     const body = init.body instanceof FormData ? await formParts(init.body) : init.body ? JSON.parse(init.body) : null;
     requests.push({ key, search: u.search, auth: init.headers.authorization, body });
-    const [status, result] = answers[key] ?? defaults(key);
+    // An answer list is used once per call, in order, then the default.
+    const a = answers[key];
+    const [status, result] = (Array.isArray(a?.[0]) ? a.shift() : a) ?? defaults(key);
     return new Response(JSON.stringify({ success: status < 300, result, errors: status < 300 ? [] : [{ code: 7000, message: `no ${TOKEN}` }] }), { status });
   };
 });
@@ -124,6 +126,7 @@ test("a blog without JOBS gets the D1, the Worker without an address, then the b
     "POST /d1/database",
     "PUT /workers/scripts/blog-jobs",
     "POST /workers/scripts/blog-jobs/subdomain",
+    "GET /workers/scripts/blog/settings",
     "PATCH /workers/scripts/blog/settings",
   ]);
   assert.ok(requests.every((r) => r.auth === `Bearer ${TOKEN}`));
@@ -133,7 +136,7 @@ test("a blog without JOBS gets the D1, the Worker without an address, then the b
   const want = moduleList("<runtime.mjs>", [part("a")]);
   assert.deepEqual(modules.map((m) => [m.name, m.text, m.type]), want.map((m) => [m.name, m.content, "application/javascript+module"]));
   assert.deepEqual(requests[5].body, { enabled: false });
-  const patch = JSON.parse(requests[6].body[0].text);
+  const patch = JSON.parse(requests[7].body[0].text);
   assert.deepEqual(patch.keep_bindings, ["secret_text", "secret_key"]);
   assert.deepEqual(patch.tags, ["mine", "plumblog:blog"]);
   assert.ok(!patch.bindings.some((b) => b.type === "secret_text"), "secrets are kept by type, never re-sent");
@@ -202,6 +205,19 @@ test("a failed upload on a JOBS-less blog never binds JOBS", async () => {
   const out = await handle(input([part("a")]), env());
   assert.equal(out.error, "update.cloudflare_error");
   assert.ok(!out.detail.includes(TOKEN), out.detail);
+  assert.ok(!keys().some((k) => k.startsWith("PATCH")), keys().join("\n"));
+  noToken();
+});
+
+test("the binding write uses the list read right before it, and a failed read writes nothing", async () => {
+  const fresh = { compatibility_date: "2026-11-01", bindings: [{ type: "r2_bucket", name: "MEDIA", bucket_name: "blog-media" }], tags: [] };
+  answers["GET /workers/scripts/blog/settings"] = [defaults("GET /workers/scripts/blog/settings"), [200, fresh]];
+  assert.equal((await handle(input([part("a")]), env())).body?.created, true);
+  assert.deepEqual(JSON.parse(requests.at(-1).body[0].text).bindings, [...fresh.bindings, { type: "service", name: "JOBS", service: "blog-jobs" }]);
+  requests.length = 0;
+  answers["GET /workers/scripts/blog/settings"] = [defaults("GET /workers/scripts/blog/settings"), [500, null], [500, null], [500, null]];
+  const out = await handle(input([part("a")]), env());
+  assert.equal(out.error, "update.cloudflare_error");
   assert.ok(!keys().some((k) => k.startsWith("PATCH")), keys().join("\n"));
   noToken();
 });

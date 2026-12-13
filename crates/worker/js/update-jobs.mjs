@@ -128,7 +128,9 @@ async function underLease(c, s, refuse) {
   await cf.upload(names.worker, metadata, moduleList(c.runtime, ok));
   if (!bound) {
     await cf.noAddress(names.worker);
-    await cf.patchBlog(blogPatch(settings, names));
+    // The binding list is read again right before the write: one read earlier could be stale,
+    // and a failed read throws, so the blog's bindings are never written from a guess.
+    await cf.patchBlog(blogPatch(await cf.blogSettings(), names));
   }
   const parts = ok.map((p) => ({ name: p.name, version: p.version }));
   console.log(`${c.log} jobs: deployed ${names.worker} parts=${parts.map((p) => p.name).join(",")} created=${!bound}`);

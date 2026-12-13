@@ -27,7 +27,7 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 4. The blog's `compatibility_date` (`GET /scripts/<blog>/settings`), the D1 `<name>-jobs` found by exact name or made.
 5. With `JOBS`: `info()`, then `uninstall` (15 s each, its handle answers `log` only) for each part carried or installed there that is no longer switched on. A failure is logged and the deploy goes on.
 6. `PUT /scripts/<name>-jobs`: `plugin-worker/modules.mjs`'s module list, binding `DB`, the tag.
-7. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`).
+7. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`). The binding list it sends is read again right before it; if that read fails, nothing is written.
 
 Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.cloudflare_error`).
 A failure midway on a blog without `JOBS` may leave the new D1 and Worker behind: harmless, as nothing calls them, and the next deploy finds and reuses both.
