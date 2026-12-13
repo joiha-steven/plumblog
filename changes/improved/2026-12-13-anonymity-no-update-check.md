@@ -1,0 +1,1 @@
+- Anonymity mode now stops the daily check for a new plumblog version. Settings > Update has a Check now button for when you want to ask.

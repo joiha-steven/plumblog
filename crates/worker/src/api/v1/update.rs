@@ -4,10 +4,10 @@
 //! 2026-12-07-update-js; [`crate::lazy_js`]): this builds its input from scratch (never the
 //! request's headers), then renders the release notes with the blog's own Markdown renderer.
 
-use plumblog_model::api::ADMIN_UPDATES_SETTING;
+use plumblog_model::api::{ADMIN_UPDATES_SETTING, ANONYMITY_SETTING};
 use plumblog_model::plan::Plan;
 use plumblog_model::{Error, ErrorCode, Result};
-use plumblog_store::SettingsStore;
+use plumblog_store::{SettingsStore, anonymity};
 use worker::js_sys::{JSON, Object, Reflect};
 use worker::wasm_bindgen::{JsCast, JsValue};
 
@@ -80,7 +80,9 @@ pub const UPDATE_CHECK_SUBJECT: &str = "update.daily_check";
 /// Last in the run and best effort: nothing here may fail the cron. A failure goes to the Worker
 /// log and, when the run's hand count has `left` a call (`webhooks::SUBREQUESTS`), to the system
 /// log as one `job.run` row; the JS module's own calls are not in that count, so a run that spent
-/// the cap loses this check, and its row, for the day. Returns the calls the row used (0 or 1).
+/// the cap loses this check, and its row, for the day. In anonymity mode there is no automatic
+/// check: nothing is asked of anyone (docs/privacy.md). Returns the calls used here: the
+/// setting's read and the row (0 to 2).
 pub async fn daily_check(
     env: &worker::Env,
     store: &crate::d1::D1Store,
@@ -89,6 +91,20 @@ pub async fn daily_check(
     left: u32,
 ) -> u32 {
     let request_id = scope.request_id().as_str();
+    if left == 0 {
+        worker::console_error!("[{request_id}] update.daily_check: no call left, skipped");
+        return 0;
+    }
+    // An unread setting skips the check: sending while the mode may be on is the worse mistake.
+    match store.get_setting(ANONYMITY_SETTING).await {
+        Ok(v) if anonymity::is_on(v.as_deref()) => return 1,
+        Ok(_) => {}
+        Err(e) => {
+            worker::console_error!("[{request_id}] update.daily_check: anonymity setting: {e}");
+            return 1;
+        }
+    }
+    let left = left - 1;
     let var = |n: &str| {
         env.var(n)
             .ok()
@@ -128,13 +144,13 @@ pub async fn daily_check(
     match failure {
         Some(code) if left > 0 => {
             crate::jobs::record_failure(store, scope, UPDATE_CHECK_SUBJECT, code, &[]).await;
-            1
+            2
         }
         Some(_) => {
             worker::console_error!("[{request_id}] update.daily_check: no call left for its entry");
-            0
+            1
         }
-        None => 0,
+        None => 1,
     }
 }
 
@@ -167,6 +183,9 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
             "updates from the admin are switched off",
         ));
     }
+    // Anonymity mode: the module asks nothing by itself, only on the owner's "Check now".
+    let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;
+    let anonymous = anonymity::is_on(anonymous.as_deref());
     let var = |n: &str| {
         ctx.env
             .var(n)
@@ -208,6 +227,9 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     set(&handed, "plan", &plan.into());
     set(&handed, "running", &running);
     set(&handed, "release_key", &key.into());
+    if anonymous {
+        set(&handed, "anonymous", &true.into());
+    }
     set_test(&handed, test);
     let out = lazy_js::call(&ctx.env, "update", &handed, None)
         .await
@@ -234,6 +256,7 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
         let body = lazy_js::field(&out, "body");
         if body.is_object() {
             set(body.unchecked_ref(), "admin_updates", &allowed.into());
+            set(body.unchecked_ref(), "manual_check", &anonymous.into());
         }
     }
     lazy_js::answer(ctx, p, &out, 200, &secrets).await

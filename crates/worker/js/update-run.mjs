@@ -116,7 +116,7 @@ async function start(c) {
   needToken(c);
   await api(c.bases.cloudflare, s, c.token).check();
   // Counts this start (via=update); the answer is not used: the version to install is the one the owner saw.
-  await askCounter(c, VIA.run);
+  if (!c.anonymous) await askCounter(c, VIA.run);
   let files;
   try {
     files = await releaseFiles(c.bases, version);

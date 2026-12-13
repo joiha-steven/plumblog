@@ -112,7 +112,7 @@ const runAt = (i, over = {}) => ({
  * error code every token change and start answers with (409). `refuseProbes`: that many probes refused by the old
  * version; `probeLost`: no probe answers; `probeBroken`: the new version answers every probe 500.
  */
-function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false } = {}) {
+function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
@@ -133,7 +133,8 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
       calls.push({ method, path, body: body === undefined ? undefined : structuredClone(body), headers });
       if (gate) await gate;
       const key = `${method} ${path}`;
-      if (key === "GET /api/v1/update") return { ok: true, value: { ...cur, remember_token: remembered, admin_updates: allowed } };
+      if (failCheck && key === "GET /api/v1/update?refresh=true") return { ok: false, error: { code: "internal", status: 500 } };
+      if (key === "GET /api/v1/update" || key === "GET /api/v1/update?refresh=true") return { ok: true, value: { ...cur, remember_token: remembered, admin_updates: allowed } };
       if (key === "PUT /api/v1/settings/admin_updates") {
         if (refuse) return { ok: false, error: { code: refuse, status: 403 } };
         allowed = body.value;
