@@ -717,7 +717,9 @@ version = "0.1.2"
 dependencies = [
  "jiff",
  "jiff-tzdb",
+ "serde",
  "serde_json",
+ "toml",
  "unicode-normalization",
  "unicode-properties",
 ]
