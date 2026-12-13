@@ -571,6 +571,9 @@ listing_written = "修正した閲覧用の一覧：{count}行"
 excerpt_auto_written = "手書きか自動かを記録した投稿の抜粋：{count}件"
 worker_created = "Worker {name}：作成しました（`blog deploy`までは503を返すプレースホルダーです）"
 worker_reused = "Worker {name}：すでにあります"
+jobs_worker_created = "バックグラウンド Worker {name}：作成しました（プラグインのサーバー側を動かします。専用のアドレスはありません）。"
+jobs_worker_kept = "バックグラウンド Worker {name}：すでにあるので、そのままにしました（プラグインはサイトが最新に保ちます）。"
+jobs_worker_no_address = "バックグラウンド Worker {name}：workers.dev のアドレスはオフです。"
 marker_pending = "このWorkerには、{binding}のマーカーがまだありません（古いblogのセットアップで作成されました）。次のblog deployで追加されます。"
 turnstile_removed = "Turnstileをオフにしました。サイトの設定とWorkerのシークレット{secret}は削除済みです。ウィジェット{name}は残っています。Cloudflareのダッシュボード（Turnstile）で削除するか、後でTurnstileを再びオンにするために残しておいてください。"
 workers_dev = "workers.devのアドレス：{status}"
@@ -635,6 +638,7 @@ seen_ids = "認識できなかったサブスクリプション（料金プラ�
 store_failed = "警告：Cloudflareのプランを保存できませんでした（{error}）。サイトは現在のプラン{plan}のままです。"
 
 [cli.deploy]
+tag_failed = "Worker {name} に {tag} のタグを付けられませんでした。タグがなくてもブログは動きます。次のデプロイでもう一度試します。Cloudflare の応答：{error}"
 about = "このフォルダーのブログをデプロイします。データベースをバックアップし、新しいマイグレーションを適用して、Workerと静的ファイルをアップロードし、新しいバージョンに切り替えて、サイトを確認します。確認に失敗した場合は、自動でロールバックします"
 export_help = "データベースをbackups/にもエクスポートします（保留中のマイグレーションがあるときは、常に実行されます）"
 bundle_help = "このブログがダウンロードしたものの代わりに、このリリースバンドルのフォルダー（worker/、assets/、migrations/）をデプロイします"

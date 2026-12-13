@@ -79,7 +79,7 @@ ACC=acc9 run ACCOUNTS=2 DELETE=204
 [ "$rc" = 0 ] || fail "working deletes: exit $rc, want 0: $out"
 grep -q "teardown: account acc9$" <<< "$out" || fail "explicit account: not used: $out"
 grep -q "DELETE .*/objects/dir%2Fb%20c.avif" "$tmp/log" || fail "working deletes: key not encoded"
-[ "$(grep -c "^gone:" <<< "$out")" = 4 ] || fail "working deletes: want 4 gone lines: $out"
+[ "$(grep -c "^gone:" <<< "$out")" = 6 ] || fail "working deletes: want 6 gone lines (blog and plugin Worker, both D1, R2, Turnstile): $out"
 
 # 4. PLUMBLOG_CF_API naming a non-loopback host: refused before any request carries the token.
 for bad in https://evil.example/client/v4 http://127.0.0.1.evil.example:80 http://localhostx:1 \

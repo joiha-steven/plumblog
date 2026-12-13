@@ -102,6 +102,8 @@ pub struct Script {
     pub logpush: Option<bool>,
     /// Tail Workers that receive this script's logs, as `{service, ...}` objects.
     pub tail_consumers: Vec<Value>,
+    /// Script tags, from the upload's metadata or `PATCH .../script-settings`.
+    pub tags: Vec<String>,
 }
 
 /// A Worker version as uploaded: its metadata part and module part names.
@@ -354,7 +356,8 @@ impl Fake {
         self.state().failures.push((nth, failure));
     }
 
-    /// The next request matching `pattern` (`METHOD /path` substring) fails once.
+    /// The next request matching `pattern` (`METHOD /path` substring, or the whole of it when
+    /// `pattern` ends in `$`) fails once.
     pub fn fail_on(&self, pattern: &str, failure: Failure) {
         self.state().fail_on.push((pattern.to_string(), failure));
     }
@@ -688,10 +691,7 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
         failure = Some(st.fail_body.remove(i).1);
     }
     if failure.is_none()
-        && let Some(i) = st
-            .fail_on
-            .iter()
-            .position(|(p, _)| line.contains(p.as_str()))
+        && let Some(i) = st.fail_on.iter().position(|(p, _)| fail_matches(&line, p))
     {
         failure = Some(st.fail_on.remove(i).1);
     }
@@ -1389,14 +1389,14 @@ fn route_workers(
                 return err(400, 10021, "expected multipart/form-data");
             };
             let b = &req.body;
-            let shaped = b.contains(&format!(
+            let framed = b.contains(&format!(
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\""
-            )) && b.contains("\"main_module\":\"worker.js\"")
-                && b.contains("name=\"worker.js\"; filename=\"worker.js\"")
-                && b.contains("Content-Type: application/javascript+module")
-                && b.contains("status: 503")
+            )) && b.contains("Content-Type: application/javascript+module")
                 && b.ends_with(&format!("--{boundary}--\r\n"));
-            if !shaped {
+            let placeholder_shape = b.contains("\"main_module\":\"worker.js\"")
+                && b.contains("name=\"worker.js\"; filename=\"worker.js\"")
+                && b.contains("status: 503");
+            if !framed || !(placeholder_shape || jobs_shape(req)) {
                 return err(400, 10021, "bad multipart upload");
             }
             placeholder(st, name, req);
@@ -1518,7 +1518,8 @@ fn script_meta(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value) {
                 .map(|v| v.metadata["bindings"].clone())
                 .filter(Value::is_array)
                 .unwrap_or_else(|| json!([]));
-            ok(&json!({"bindings": bindings, "logpush": false}))
+            let tags = st.scripts[*name].tags.clone();
+            ok(&json!({"bindings": bindings, "logpush": false, "tags": tags}))
         }
         _ => err(404, 7003, "Could not route to this path"),
     }
@@ -1562,19 +1563,84 @@ fn secret_version(st: &mut State, name: &str) {
     script.deployments.insert(0, id);
 }
 
+/// `pattern` as [`Fake::fail_on`] reads it.
+fn fail_matches(line: &str, pattern: &str) -> bool {
+    pattern
+        .strip_suffix('$')
+        .map_or_else(|| line.contains(pattern), |whole| line == whole)
+}
+
+/// The plugin Worker's runtime-only upload: `index.mjs` as main module next to `runtime.mjs`,
+/// both ES modules, and only its own D1 bound.
+fn jobs_shape(req: &Recorded) -> bool {
+    let Some(parts) = multipart(req) else {
+        return false;
+    };
+    let module = |n: &str| {
+        parts.iter().any(|(h, _)| {
+            h.contains(&format!("name=\"{n}\"; filename=\"{n}\""))
+                && h.contains("Content-Type: application/javascript+module")
+        })
+    };
+    let meta: Value = parts
+        .iter()
+        .find(|(h, _)| h.contains("name=\"metadata\""))
+        .and_then(|(_, m)| serde_json::from_str(m).ok())
+        .unwrap_or_default();
+    let bindings = meta["bindings"].as_array().cloned().unwrap_or_default();
+    meta["main_module"] == "index.mjs"
+        && module("index.mjs")
+        && module("runtime.mjs")
+        && bindings.len() == 1
+        && bindings[0]["type"] == "d1"
+        && bindings[0]["name"] == "DB"
+}
+
 /// A script upload makes a version and deploys it, as Cloudflare does.
 fn placeholder(st: &mut State, name: &str, req: &Recorded) {
-    let metadata = multipart(req)
-        .and_then(|p| p.into_iter().find(|(h, _)| h.contains("name=\"metadata\"")))
-        .and_then(|(_, m)| serde_json::from_str(&m).ok())
+    let parts = multipart(req).unwrap_or_default();
+    let metadata: Value = parts
+        .iter()
+        .find(|(h, _)| h.contains("name=\"metadata\""))
+        .and_then(|(_, m)| serde_json::from_str(m).ok())
         .unwrap_or_default();
-    let id = upload_id(st);
+    let modules: Vec<String> = parts
+        .iter()
+        .filter_map(|(h, _)| {
+            Some(
+                h.split("filename=\"")
+                    .nth(1)?
+                    .split('"')
+                    .next()?
+                    .to_string(),
+            )
+        })
+        .collect();
+    let tags: Vec<String> = metadata["tags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.as_str().map(str::to_string))
+        .collect();
+    // The plugin Worker's uploads have their own id series, so the blog's stay `...8000-<n>`.
+    let id = if modules.iter().any(|m| m == "runtime.mjs") {
+        let n = st
+            .versions
+            .iter()
+            .filter(|v| v.id.contains("-7000-"))
+            .count()
+            + 1;
+        format!("00000000-0000-4000-7000-{n:012}")
+    } else {
+        upload_id(st)
+    };
     st.versions.push(Version {
         id: id.clone(),
         metadata,
-        modules: vec!["worker.js".into()],
+        modules,
     });
     let script = st.scripts.entry(name.to_string()).or_default();
+    script.tags = tags;
     script.uploads += 1;
     script.versions.push(id.clone());
     script.deployments.insert(0, id);
@@ -1617,6 +1683,15 @@ fn new_version(st: &mut State, req: &Recorded, name: &str) -> (u16, Value) {
         let n = b["name"].as_str().unwrap_or("");
         if b["type"] == "inherit" && !st.scripts[name].secrets.contains_key(n) {
             return err(400, 10021, &format!("binding {n} could not be inherited"));
+        }
+        // As Cloudflare refuses a service binding to a Worker that does not exist.
+        let service = b["service"].as_str().unwrap_or("");
+        if b["type"] == "service" && !st.scripts.contains_key(service) {
+            return err(
+                400,
+                10143,
+                &format!("Could not resolve service binding '{n}'"),
+            );
         }
     }
     let jwt = meta["assets"]["jwt"].as_str().unwrap_or("");
@@ -1687,6 +1762,16 @@ fn script_switches(st: &mut State, req: &Recorded, name: &str, op: &str) -> (u16
             let logs_ok = body
                 .pointer("/observability/logs")
                 .is_none_or(|l| l["enabled"].is_boolean() && l["invocation_logs"].is_boolean());
+            let tags = body.get("tags").map(|t| {
+                t.as_array().and_then(|a| {
+                    a.iter()
+                        .map(|x| x.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()
+                })
+            });
+            if tags == Some(None) {
+                return err(400, 10021, "tags must be a list of strings");
+            }
             if logpush == Some(None) || obs == Some(None) || !logs_ok {
                 return err(
                     400,
@@ -1700,6 +1785,9 @@ fn script_switches(st: &mut State, req: &Recorded, name: &str, op: &str) -> (u16
             }
             if let Some(o) = obs.flatten() {
                 script.observability = Some(o);
+            }
+            if let Some(t) = tags.flatten() {
+                script.tags = t;
             }
             ok(
                 &json!({"logpush": script.logpush, "observability": {"enabled": script.observability},

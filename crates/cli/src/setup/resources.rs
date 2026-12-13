@@ -70,6 +70,47 @@ pub(super) fn database(
     Ok((db, created))
 }
 
+/// D1 database `<name>-jobs`, the plugin Worker's own; returns its id and whether this run
+/// created it. Saved like the blog's. A new one goes where the blog's database went: by the
+/// region this run chose for it when `blog_db` is `None` (made by this run), else where it
+/// is, without changing the region this folder records (that names where setup made the
+/// blog's database and bucket).
+pub(crate) fn jobs_database(
+    run: &mut Run,
+    names: &crate::names::Names,
+    opts: &Options,
+    blog_db: Option<&D1State>,
+) -> Result<(String, bool), Failure> {
+    let name = names.jobs_d1.clone();
+    let (db, created) = run.find_or_create(
+        |c| {
+            let all: Vec<NamedD1> = c.call_all_as(&Call::new(Endpoint::D1List), 100, None)?;
+            Ok(all.into_iter().find(|d| d.name == name).map(|d| d.uuid))
+        },
+        |run| match blog_db {
+            None => run.region_for_new(opts, None),
+            Some(blog) => Ok(match run.saved_region()? {
+                Some(r) if r != super::Region::Auto => r,
+                saved => region::of_database(run, &blog.id)
+                    .or(saved)
+                    .unwrap_or(super::Region::Auto),
+            }),
+        },
+        |c, region| {
+            let body = region::create_body(&name, "primary_location_hint", region);
+            let made: NamedD1 = c.call_as(&Call::new(Endpoint::D1Create).json(body))?;
+            Ok(made.uuid)
+        },
+    )?;
+    run.update(|s| {
+        s.jobs_d1 = Some(D1State {
+            name: name.clone(),
+            id: db.clone(),
+        });
+    })?;
+    Ok((db, created))
+}
+
 /// Refuses a database `blog` did not make, and an origin change nobody asked for. Reads only.
 pub(super) fn check_existing(
     run: &Run,
@@ -386,6 +427,7 @@ pub(super) fn upload_placeholder(
         "main_module": "worker.js",
         "compatibility_date": crate::deploy::COMPATIBILITY_DATE,
         "bindings": [{"type": "plain_text", "name": MARKER_BINDING, "text": marker}],
+        "tags": [crate::names::Names::of(name).tag],
     });
     let mut body = String::new();
     for (part, file, ctype, content) in [
@@ -419,7 +461,7 @@ pub(super) fn upload_placeholder(
         .map(drop)
 }
 
-pub(super) fn workers_dev_enabled(client: &Client, name: &str) -> Result<bool, ApiError> {
+pub(crate) fn workers_dev_enabled(client: &Client, name: &str) -> Result<bool, ApiError> {
     let v = client
         .call(&Call::new(Endpoint::ScriptSubdomainGet).param("script_name", name.to_string()))?;
     Ok(v.get("enabled").and_then(Value::as_bool).unwrap_or(false))
