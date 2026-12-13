@@ -41,7 +41,11 @@ The one placement table (decision `2026-12-13-plugin-worker`, which also holds t
 - Plugin CSS is inlined after the theme's and plugin JS loads deferred, only when enabled; a partial may carry a tiny inline script instead (under 1 KB gzip, gated by a test), as the `stats` beacon does, to save a request. Several enabled plugins may push the page over the CSS budget (served anyway; the admin will warn); `scripts/check` fails for any bundled plugin that alone takes the default
   theme over it.
 - Plugins come only from `plugins/`, embedded at build (`stats` is Analytics;
-  `weekly-backup` the site's own weekly copy of its database; `custom-css` and `custom-html` hold the owner's own code; `reading-progress`, `back-to-top` and `external-links` ship as samples of the contract; a root `README.md` is allowed and never embedded); their enabled state is the `plugins` table, disabled by default. Uploading plugins comes later.
+  `weekly-backup` the site's own weekly copy of its database; `custom-css` and `custom-html` hold
+  the owner's own code; `embeds` shows players for core's embed markup, on by default (0051);
+  `reading-progress`, `back-to-top` and `external-links` ship as samples of the contract; a root
+  `README.md` is allowed and never embedded); their enabled state is the `plugins` table, disabled
+  by default. Uploading plugins comes later.
 - The weekly backup's status: `GET /api/v1/backup` (`plugin.manage`, session or token; MCP `backup_status`) runs the lazy JS module `backup` (`backup-api.mjs`, binding `DB`),
   which reads the internal `weekly_backup` state and the plugin switch in one query and answers only `enabled`, `in_progress` (phase, parts, checked, start), `last_ok` (time, run, bytes, parts, encrypted), `last_error` (time, a known code) and `stale` (on, and no good copy in 9 days, counted from when it was turned on: `stale` in backup-state.mjs).
 - Encrypted backups (opt in, decision `2026-12-11-encrypted-backups`): `blog backup key new` writes the owner's X25519 private key to a file they keep and the public key to `site.local.toml`; `blog backup` then writes `.sql.enc` (`crates/cli/src/seal.rs`). `blog backup key push` puts the public key in the hidden setting `backup_recipient` (`store::BACKUP_RECIPIENT_KEY`; no API reads or writes it).
@@ -87,6 +91,10 @@ Decision `2026-12-07-theme-plugin-packages` (issue #456). Goal: install from a z
     `blog theme check` and a new install or theme push refuse a package with more (`package.inline_script`,
     `plumblog_render::inline_scripts`); a theme or plugin already installed still loads, whatever it says, because the reader
     script policy allows every inline script by hash. An update is a new install: one that lacks the declaration is refused and the old version keeps running. A value that is not a whole number is refused the same way.
+    `[capabilities] frames = [{ host, when }]` and `frames_any` set `frame-src`
+    (decision `2026-12-13-embeds-plugin`); frame hosts are declared hosts, never script ones.
+    `embed_pages = true` puts the plugin's scripts, partials and frame hosts only on a post whose
+    body holds embed markup, not its CSS.
     Plugins also: `[capabilities] hosts = [...]`, the outside hosts the plugin loads from or sends to (lowercase DNS names, each once, at most 16; `plumblog_render::check_hosts`). `plumblog_render::undeclared_hosts` scans partials, assets and locales for absolute and protocol-relative URLs, and `package_problems` is what install calls: a plugin with `requires` (Worker
     bindings, which a package cannot add), an undeclared host, or the name of a bundled plugin is refused as a package; `check` reports the same as `package.host` (error) and `package.requires` (warning).
   Each problem is a typed `plumblog_render::Problem` (a stable code plus its values; decision `2026-12-09-package-problems-typed`): `blog` says it from `[cli.problem]` in the owner's language, and the Worker's

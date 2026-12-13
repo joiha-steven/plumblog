@@ -1454,11 +1454,11 @@ BEGIN
   INSERT OR IGNORE INTO plugin_pending (post_id, at)
     VALUES (NEW.id, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
 END;
--- sequence "d1_migrations" 49
+-- sequence "d1_migrations" 50
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 49
+-- rows "d1_migrations" 50
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0

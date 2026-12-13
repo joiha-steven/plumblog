@@ -72,11 +72,7 @@ async fn step(
             return Ok(used + 3);
         }
     };
-    let installed: BTreeMap<String, String> = info
-        .plugins
-        .into_iter()
-        .filter_map(|p| p.installed.map(|v| (p.name, v)))
-        .collect();
+    let installed = plan::installed(info.plugins);
     let urls = crate::pages::post_urls(store).await;
     used += 1;
     let Some(site) = send::site(&urls) else {
@@ -96,10 +92,11 @@ async fn step(
     let (taken, spent) = pending::send(&sender, &parts, &installed, now).await?;
     used += spent;
     let planned = plan::cron(&parts, &installed, &slots, now, taken);
-    let mut rows: BTreeMap<String, Slot> = parts
-        .iter()
-        .map(|p| (p.name.clone(), slot(&p.name)))
-        .collect();
+    // Inserted one by one: `collect` into a map sorts first, a copy of the sort for this type.
+    let mut rows: BTreeMap<String, Slot> = BTreeMap::new();
+    for p in &parts {
+        rows.insert(p.name.clone(), slot(&p.name));
+    }
     for &i in &planned.advanced {
         if let Some(r) = rows.get_mut(&parts[i].name) {
             *r = advance(*r);

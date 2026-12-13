@@ -4377,6 +4377,17 @@
     },
     {
       "expect": {
+        "count": 1,
+        "sha256": "bc0b98528bc892a9d655958478246d9567fe65472d5e8460a3b2515b39288beb"
+      },
+      "input": {
+        "migration": "0051_embeds_on.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0051_embeds_on.sql"
+    },
+    {
+      "expect": {
         "count": 3,
         "sha256": "d6c621c3f7a90c5f566fdb3d48ff66bd20e13813f9e4ac4d0cbf28c2a58fc963"
       },

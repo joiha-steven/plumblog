@@ -12,6 +12,20 @@ use plumblog_model::plugin_server::{
 const HOUR_MS: i64 = 3_600_000;
 const DAY_MS: i64 = 24 * HOUR_MS;
 
+/// The installed version of each part `info` names, by name. Inserted one by one: `collect`
+/// into a map sorts first, one more copy of the sort in the Worker.
+pub fn installed(
+    plugins: Vec<plumblog_model::plugin_server::BundledPlugin>,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for p in plugins {
+        if let Some(v) = p.installed {
+            out.insert(p.name, v);
+        }
+    }
+    out
+}
+
 /// One switched-on server part.
 #[derive(Clone, Debug)]
 pub struct Part {
@@ -81,7 +95,17 @@ pub fn cron(
     let (hour, day) = hour_and_day(now);
     let slot = |p: &Part| slots.get(&p.name).copied().unwrap_or_default();
     let mut order: Vec<usize> = (0..parts.len()).collect();
-    order.sort_by_key(|&i| (slot(&parts[i]).hourly_at, parts[i].name.clone()));
+    // A handful of parts: an insertion sort, not one more copy of the slice sort in the Worker.
+    for n in 1..order.len() {
+        let mut j = n;
+        while j > 0 && {
+            let (a, b) = (&parts[order[j - 1]], &parts[order[j]]);
+            (slot(a).hourly_at, &a.name) > (slot(b).hourly_at, &b.name)
+        } {
+            order.swap(j - 1, j);
+            j -= 1;
+        }
+    }
     let mut plan = CronPlan::default();
     let mut retries = 0;
     for i in order {

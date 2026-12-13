@@ -247,7 +247,7 @@ pub fn package_problems(plugin: &Plugin, files: &dyn ThemeFiles, bundled: &[&str
             &[("bindings", &list)],
         ));
     }
-    for (path, host) in undeclared_hosts(files, plugin.hosts()) {
+    for (path, host) in undeclared_hosts(files, &plugin.outside_hosts()) {
         out.push(Problem::new(
             ProblemKind::HostUndeclared,
             &[("path", &path), ("host", &host)],

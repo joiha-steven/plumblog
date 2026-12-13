@@ -8,6 +8,7 @@ mod log;
 mod parts;
 mod pending;
 pub mod plan;
+mod request;
 mod rpc;
 mod save;
 mod send;

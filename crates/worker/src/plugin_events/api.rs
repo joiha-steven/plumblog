@@ -95,7 +95,7 @@ pub async fn answer(
     raw: serde_json::Value,
     now: i64,
 ) -> ApiResponse {
-    let req = match ApiRequest::parse(raw) {
+    let req = match super::request::parse(raw) {
         Ok(r) => r,
         Err(code) => return refuse(code),
     };
