@@ -26,7 +26,7 @@ pub const FAIL_POINT: &str = "plugin:deploy_jobs";
 /// The skip reason of an installed plugin whose document read but did not load.
 const UNLOADABLE: &str = "plugin.load_failed";
 /// The plugin Worker's service binding on the blog Worker.
-const JOBS_BINDING: &str = "JOBS";
+const PLUGIN_WORKER_BINDING: &str = "JOBS";
 /// The updater's remembered token (`TOKEN_SECRET` in update-cloudflare.mjs).
 const TOKEN_SECRET: &str = "UPDATE_TOKEN";
 /// The only codes a deploy fails with: the updater's, so the admin says the same words.
@@ -184,7 +184,8 @@ fn stored_token(env: &Env) -> Option<String> {
 
 fn has_jobs(env: &Env) -> bool {
     let env: &JsValue = env.as_ref();
-    Reflect::get(env, &JOBS_BINDING.into()).is_ok_and(|v| !v.is_undefined() && !v.is_null())
+    Reflect::get(env, &PLUGIN_WORKER_BINDING.into())
+        .is_ok_and(|v| !v.is_undefined() && !v.is_null())
 }
 
 /// Whether a deploy can run as it is: a remembered token, and a `JOBS` binding.

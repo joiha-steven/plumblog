@@ -164,7 +164,10 @@ fn constants_match_the_js() {
     assert!(cf.contains(&format!("TOKEN_SECRET = \"{TOKEN_SECRET}\"")));
     assert!(RUNTIME_SOURCE.contains("export function entrypoint"));
     let modules = crate::lazy_js::MODULES.iter().find(|(m, _)| *m == "jobs");
-    assert!(modules.is_some_and(|(_, b)| b.contains(&JOBS_BINDING) && b.contains(&TOKEN_SECRET)));
+    assert!(
+        modules
+            .is_some_and(|(_, b)| b.contains(&PLUGIN_WORKER_BINDING) && b.contains(&TOKEN_SECRET))
+    );
 }
 
 /// `known` names an installed package by its plugin name, as `info()` names a part.
