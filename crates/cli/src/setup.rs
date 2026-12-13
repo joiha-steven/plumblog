@@ -174,7 +174,8 @@ pub(crate) fn printable(s: &str) -> String {
 }
 
 /// 1-50 of `a-z 0-9 -`, not starting or ending with `-`: valid as a Worker, D1, R2 and
-/// workers.dev label.
+/// workers.dev label. Never ending in `-jobs`: blog `foo-jobs` would take blog `foo`'s plugin
+/// Worker and its D1 in the same account.
 #[must_use]
 pub fn valid_name(name: &str) -> bool {
     (1..=MAX_NAME).contains(&name.len())
@@ -183,6 +184,7 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !name.starts_with('-')
         && !name.ends_with('-')
+        && !name.ends_with(crate::names::JOBS_SUFFIX)
 }
 
 /// A host name as the `origin` setting needs it: lowercase ASCII labels, at least two, no
@@ -732,10 +734,20 @@ mod tests {
 
     #[test]
     fn names_and_domains() {
-        for ok in ["blog", "my-blog-2", "a"] {
+        for ok in ["blog", "my-blog-2", "a", "jobs", "jobs-blog", "foojobs"] {
             assert!(valid_name(ok), "{ok}");
         }
-        for bad in ["", "-x", "x-", "My", "a_b", "a.b", &"x".repeat(51)] {
+        for bad in [
+            "",
+            "-x",
+            "x-",
+            "My",
+            "a_b",
+            "a.b",
+            &"x".repeat(51),
+            "foo-jobs",
+            "jobs-jobs",
+        ] {
             assert!(!valid_name(bad), "{bad}");
         }
         assert_eq!(

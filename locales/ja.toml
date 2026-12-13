@@ -1194,7 +1194,7 @@ reply_malformed = "{what}際に、Cloudflareからblogが読み取れない応�
 base_refused = "{var}が指せるのはローカルのテストサーバー（http://127.0.0.1:<port>、http://[::1]:<port>）だけです。「{value}」は受け付けません。Cloudflare APIを使うには、設定を解除してください。"
 internal = "blogの内部エラー：{detail}。このメッセージを添えて報告してください。"
 no_turnstile_unconfirmed = "--no-turnstileを付けると、ログインの連続試行への対策がオフになります。Turnstileがないと、誤ったログインが大量に送られたときに、15分単位で全員のログインが止まることがあり、コメントもオフのままです。それで構わない場合は、--yes-i-understandを追加してください。"
-name_invalid = "名前「{name}」は使えません。小文字の英字、数字、ハイフンを1〜{max}文字で指定してください。先頭と末尾にハイフンは使えません。"
+name_invalid = "名前「{name}」は使えません。小文字の英字、数字、ハイフンを1〜{max}文字で指定してください。先頭と末尾にハイフンは使えません。「-jobs」で終わる名前も使えません（ブログのプラグイン用Workerの名前です）。"
 domain_invalid = "「{domain}」はドメイン名ではありません。blog.example.comのように、ホスト名だけを指定してください（https://、パス、ポートは不要です）。"
 region_invalid = "不明なリージョン「{region}」です。次のいずれかを指定してください：{names}。何も作成していません。"
 region_saved_invalid = "{path}のregion =「{region}」はリージョンではありません。「region」の行を次のいずれかに直すか、削除してください：{names}。この設定からは何も作成していません。"

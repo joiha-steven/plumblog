@@ -32,14 +32,20 @@ function refusedFetch() {
   return Promise.reject(new RuntimeError("plugin.global_fetch"));
 }
 
+/** At most this many redirects one `ctx.fetch` follows, each checked and counted like a fetch. */
+const MAX_REDIRECTS = 5;
+
+// Replaced when this module loads: the generated index imports it before any plugin module, so
+// a plugin that keeps `globalThis.fetch` at its top level keeps the refusing one.
+const REAL_FETCH = globalThis.fetch.bind(globalThis);
+globalThis.fetch = refusedFetch;
+
 /**
  * The runtime over `parts` (from the generated index: `{name, version, hosts, handle}` each).
- * `scope` is where the global `fetch` lives; its own fetch is kept before it is replaced.
+ * `fetch` is the real one, kept before the global was replaced; tests pass a stand-in.
  */
-export function createRuntime(parts, { scope = globalThis, now = Date.now, timeoutMs = EVENT_TIMEOUT_MS } = {}) {
+export function createRuntime(parts, { fetch: realFetch = REAL_FETCH, now = Date.now, timeoutMs = EVENT_TIMEOUT_MS } = {}) {
   const byName = new Map(parts.map((p) => [p.name, p]));
-  const realFetch = scope.fetch.bind(scope);
-  scope.fetch = refusedFetch;
   return {
     info: (db) => info(db, parts),
     dispatch: (db, event, api) => dispatch(db, byName, event, api, { realFetch, now, timeoutMs }),
@@ -94,26 +100,72 @@ function makeCtx(db, part, api, onlyLog, realFetch) {
       used.calls += 1;
       return api.call(request);
     },
-    fetch(input, init) {
-      let url;
-      try {
-        url = new URL(input instanceof Request ? input.url : String(input));
-      } catch {
-        return Promise.reject(new RuntimeError("plugin.fetch_bad_url"));
+    async fetch(input, init) {
+      const count = () => {
+        if (used.fetches >= MAX_FETCHES_PER_EVENT) {
+          used.over ??= "fetches";
+          throw new RuntimeError("plugin.over_budget");
+        }
+        used.fetches += 1;
+      };
+      const asked = input instanceof Request ? input : null;
+      const url = checkedUrl(asked ? asked.url : input, hosts);
+      const mode = init?.redirect ?? asked?.redirect ?? "follow";
+      count();
+      // Never the platform's own following: every hop must pass the checks above.
+      const answer = await realFetch(input, { ...init, redirect: "manual" });
+      if (mode === "manual") return answer;
+      if (mode === "error") {
+        if (!isRedirect(answer)) return answer;
+        await answer.body?.cancel();
+        throw new TypeError("fetch: a redirect, and redirect is \"error\"");
       }
-      if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) {
-        return Promise.reject(new RuntimeError("plugin.fetch_not_https"));
-      }
-      if (!hosts.has(url.hostname)) return Promise.reject(new RuntimeError("plugin.fetch_undeclared_host"));
-      if (used.fetches >= MAX_FETCHES_PER_EVENT) {
-        used.over ??= "fetches";
-        return Promise.reject(new RuntimeError("plugin.over_budget"));
-      }
-      used.fetches += 1;
-      return realFetch(input, init);
+      const method = String(init?.method ?? asked?.method ?? "GET").toUpperCase();
+      // A body cannot be sent twice; such a redirect goes back to the plugin unfollowed.
+      if (method !== "GET" && method !== "HEAD") return answer;
+      return follow(answer, url, method, new Headers(init?.headers ?? asked?.headers), { hosts, count, realFetch });
     },
   };
   return { ctx, used };
+}
+
+function isRedirect(answer) {
+  return answer.status >= 300 && answer.status <= 399 && answer.headers.has("location");
+}
+
+/** Headers standard fetch drops when a redirect leaves the origin they were meant for. */
+const CROSS_ORIGIN_DROPPED = ["authorization", "cookie", "proxy-authorization"];
+
+/**
+ * Follows `answer`'s redirects like standard fetch, each hop checked like the first and
+ * counted. Headers go along within one origin; credentials stay behind when it changes.
+ */
+async function follow(answer, url, method, headers, { hosts, count, realFetch }) {
+  for (let hop = 0; hop < MAX_REDIRECTS && isRedirect(answer); hop++) {
+    const to = checkedUrl(new URL(answer.headers.get("location"), url).href, hosts);
+    if (to.origin !== url.origin) for (const h of CROSS_ORIGIN_DROPPED) headers.delete(h);
+    // An unread body holds its connection, and a Worker gets 6 at once.
+    await answer.body?.cancel();
+    count();
+    url = to;
+    answer = await realFetch(url.href, { method, headers: new Headers(headers), redirect: "manual" });
+  }
+  return answer;
+}
+
+/** `input` as a URL `ctx.fetch` may reach: https, no port or credentials, a declared host. */
+function checkedUrl(input, hosts) {
+  let url;
+  try {
+    url = new URL(String(input));
+  } catch {
+    throw new RuntimeError("plugin.fetch_bad_url");
+  }
+  if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) {
+    throw new RuntimeError("plugin.fetch_not_https");
+  }
+  if (!hosts.has(url.hostname)) throw new RuntimeError("plugin.fetch_undeclared_host");
+  return url;
 }
 
 function entryOf(part) {
@@ -148,16 +200,30 @@ async function run(db, part, event, api, onlyLog, { realFetch, timeoutMs }) {
   }
 }
 
-/** Drops every table and view of `name`, by plain string compare on the prefix (never LIKE). */
+/**
+ * Drops every table and view of `name`, matched by plain string compare on the prefix (never
+ * LIKE). Foreign keys stay on in D1, so a parent goes only after the tables that point at it:
+ * each pass drops what it can, until a pass drops nothing. Returns the names left behind.
+ */
 export async function dropTables(db, name) {
   const prefix = tablePrefix(name);
   const { results } = await db.prepare("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view')").all();
-  const mine = results.filter((r) => r.name.startsWith(prefix));
-  for (const r of mine) {
-    const kind = r.type === "view" ? "VIEW" : "TABLE";
-    await db.prepare(`DROP ${kind} IF EXISTS "${r.name.replaceAll('"', '""')}"`).run();
+  // Views first: a view never blocks a drop, but it names tables that are about to go.
+  let left = results.filter((r) => r.name.startsWith(prefix)).sort((a, b) => (a.type === "view" ? -1 : 0) - (b.type === "view" ? -1 : 0));
+  while (left.length) {
+    const failed = [];
+    for (const r of left) {
+      const kind = r.type === "view" ? "VIEW" : "TABLE";
+      try {
+        await db.prepare(`DROP ${kind} IF EXISTS "${r.name.replaceAll('"', '""')}"`).run();
+      } catch {
+        failed.push(r);
+      }
+    }
+    if (failed.length === left.length) break;
+    left = failed;
   }
-  return mine.map((r) => r.name);
+  return left.map((r) => r.name);
 }
 
 async function dispatch(db, byName, event, api, opts) {
@@ -170,7 +236,7 @@ async function dispatch(db, byName, event, api, opts) {
     await ensureTable(db);
     await db
       .prepare(`INSERT INTO ${INSTALLED_TABLE} (name, version, at) VALUES (?1, ?2, ?3) ON CONFLICT(name) DO UPDATE SET version = ?2, at = ?3`)
-      .bind(part.name, String(event.data?.version ?? part.version), opts.now())
+      .bind(part.name, part.version, opts.now())
       .run();
   }
   return report;
@@ -186,10 +252,22 @@ async function uninstall(db, part, event, api, opts) {
     ? await run(db, part, event, api, true, opts)
     : { outcome: "not_bundled", fetches: 0, calls: 0, code: "plugin.not_bundled" };
   const name = part?.name ?? event.plugin;
-  await dropTables(db, name);
+  let left = [];
+  try {
+    left = await dropTables(db, name);
+  } catch (e) {
+    // The table list itself could not be read: nothing is known to be gone.
+    console.error(`plugin.uninstall_drop ${name}: ${e}`);
+    left = ["?"];
+  }
+  // Forgotten whatever happened above, so a later switch-on sends `install` again.
   await ensureTable(db);
   await db.prepare(`DELETE FROM ${INSTALLED_TABLE} WHERE name = ?1`).bind(name).run();
-  return report;
+  if (!left.length) return report;
+  // Both failures are named: the plugin's own, then the tables left behind.
+  const dropped = `plugin.uninstall_drop:${left.join(",")}`;
+  const code = report.outcome === "failed" && report.code ? `${report.code} ${dropped}` : dropped;
+  return { ...report, outcome: "failed", code };
 }
 
 /** Every table of this D1 with its rows, for the weekly backup (the blog Worker has no binding here). */
@@ -214,6 +292,11 @@ export function entrypoint(Base, parts, options) {
   let runtime;
   const rt = () => (runtime ??= createRuntime(parts, options));
   return class PluginWorker extends Base {
+    // Cloudflare refuses an upload with no event handler (10068, drill 2026-12-13), and RPC
+    // methods do not count. It has no route or address, so nothing should ever reach this.
+    fetch() {
+      return new Response(null, { status: 404 });
+    }
     info() {
       return rt().info(this.env.DB);
     }
