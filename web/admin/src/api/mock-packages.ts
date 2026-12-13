@@ -4,8 +4,8 @@
  * `key` is signed by another key (`package.key_changed`), `taken` is a version installed with other content (`store.conflict`),
  * `unsigned` installs unsigned; anything else installs signed as `test/<name>` 1.0.0, or the next patch version when that is taken.
  * A name with `plugin` installs a plugin (declaring api.example.com) instead of a theme.
- * Plugins by default: acme/lightbox 1.1.0 in use with 1.0.0 previous, an unsigned one with a long id and eight long hosts, a signed
- * one with no hosts field, and other/lightbox (using it is refused: same name as an active plugin from another author).
+ * Plugins by default: acme/mailer 1.1.0 in use with 1.0.0 previous, an unsigned one with a long id and eight long hosts, a signed
+ * one with no hosts field, and other/mailer (using it is refused: same name as an active plugin from another author).
  * By default the bundled theme is in use (as the mock's theme list says) and ink/paper 1.2.0 is the previous theme, ready to roll back to.
  * Flags `?packages=`: `active` (ink/paper 1.2.0 in use, 1.1.0 previous; the theme list above still names Spring), `empty` (none yet),
  * `error` (the list fails), `unsigned` (the previous version is unsigned), `slow` (an upload takes 20 s),
@@ -16,14 +16,14 @@
  * `unfinished` (503 `plugin.uninstall_unanswered` with only the newest left), `gone` (404, removed elsewhere).
  * POST `/plugins/jobs/deploy` follows `?server=`: `token` asks for one, `partial` stops partway once, `fail` fails.
  * With `active`, ink/paper 1.2.0 has an update to 1.3.0 (a changelog with line breaks and markup that must stay text), and
- * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
+ * the plugin acme/mailer 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
  * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
  * `hash` / `size` (`package.invalid` with that reason), `download` (`package.download_failed`), `hosts` (a plugin only:
  * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them), `held` (the same, adding a permission
  * too, on an offer the automatic update left), `reverted` (a theme only: installed, then
  * switched back as after a failed smoke render, with `reverted`).
  * PUT `/packages/plugins/active` asks as the server does: a version declaring hosts the id's active (else stopped, else previous)
- * version did not is `package.hosts_added` until `accept_hosts` is exactly them. `?use=hosts`: acme/lightbox 1.0.0 (previous)
+ * version did not is `package.hosts_added` until `accept_hosts` is exactly them. `?use=hosts`: acme/mailer 1.0.0 (previous)
  * declares those two long hosts, so Roll back asks.
  * PUT `/packages/themes/active` with `?use=reverted` leaves the theme in use as it is and answers `reverted {id, version, back_id,
  * back_version, reason}` (back_* empty when the bundled theme is in use), as after a version that failed its smoke render;
@@ -69,7 +69,7 @@ const UPDATE = {
 };
 const PLUGIN_UPDATE = { version: "1.2.0", size: 48_000, changelog: "New: swipe between photos on phones." };
 // Sorted, as the server sends them.
-const ADDED_HOSTS = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
+const ADDED_HOSTS = ["fonts.acme-mailer-delivery-service.example.com", "telemetry.acme.example"];
 const plugin = (id: string, version: string, status: Row["status"], ago: number, signed = true, hosts?: string[]): Row => row(id, version, status, ago, signed, "plugin", hosts);
 
 /** As the server: `body.value` is the list of `kind:id` entries; every row of those packages carries `auto_update` from then on. */
@@ -124,11 +124,11 @@ function seedPlugins(params: URLSearchParams): Row[] {
   return flag === "plugins-empty"
       ? []
       : [
-          { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), server: mockFacts(params.get("server")), ...(flag === "active" ? { update: { ...PLUGIN_UPDATE, held: params.get("update") === "held" || null } } : {}) },
-          plugin("acme/lightbox", "1.0.0", "previous", 12, true, params.get("use") === "hosts" ? ["cdn.acme.example", ...ADDED_HOSTS] : []),
+          { ...plugin("acme/mailer", "1.1.0", "active", 2, true, ["cdn.acme.example"]), server: mockFacts(params.get("server")), ...(flag === "active" ? { update: { ...PLUGIN_UPDATE, held: params.get("update") === "held" || null } } : {}) },
+          plugin("acme/mailer", "1.0.0", "previous", 12, true, params.get("use") === "hosts" ? ["cdn.acme.example", ...ADDED_HOSTS] : []),
           plugin("studio/analytics-and-very-long-plugin-identifier-for-wrapping", "2.0.0-beta.1", "installed", 20, false, LONG),
-          { ...plugin("acme/seo", "0.4.0", "installed", 30), server: mockFacts(params.get("server")) },
-          plugin("other/lightbox", "1.0.0", "installed", 40),
+          { ...plugin("acme/digest", "0.4.0", "installed", 30), server: mockFacts(params.get("server")) },
+          plugin("other/mailer", "1.0.0", "installed", 40),
         ];
 }
 

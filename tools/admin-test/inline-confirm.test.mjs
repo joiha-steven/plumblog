@@ -174,3 +174,18 @@ test("a body that is not a question is still a popover", () => {
   assert.equal(shut(p.row.querySelector(".row-act")), false);
   closePop();
 });
+
+test("a question asked before the part that places it has arrived waits for it, never a popover", async () => {
+  // A second copy of ui.ts: its lazy part has not been loaded yet, as in the first moment after a load.
+  const early = await import(`data:text/javascript;base64,${Buffer.from(`${out.outputFiles[0].text}\n// early`).toString("base64")}`);
+  const p = page();
+  const q = question();
+  early.openPop(p.del, q.body, "Delete this?");
+  assert.equal(document.querySelector(".pop") === null, true, "no popover over its neighbours");
+  await early.loadExtra();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(q.body.classList.contains("inline"));
+  assert.equal(q.body.parentElement === p.row, true, "inside the row");
+  assert.equal(shut(p.row.querySelector(".row-act")), true);
+  early.closePop();
+});

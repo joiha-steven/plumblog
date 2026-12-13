@@ -188,7 +188,7 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
         "themes/spring": mode === "empty" ? {} : structuredClone(themeFixtures.stored),
         ...Object.fromEntries(Object.entries(pluginFixtures.stored).map(([n, v]) => [`plugins/${n}`, mode === "empty" ? {} : structuredClone(v)])),
       },
-      plugins: mode === "empty" ? [] : structuredClone(pluginFixtures.plugins).map((x, i) => ({ ...x, server: part && i === 0 ? mockServer(part) : null, ...(flag === "removed" ? { available: false } : {}) })),
+      plugins: mode === "empty" ? [] : [...structuredClone(pluginFixtures.plugins).map((x) => ({ ...x, server: null })), ...(part ? [{ ...structuredClone(pluginFixtures.uploaded), server: mockServer(part) }] : [])].map((x) => ({ ...x, ...(flag === "removed" ? { available: false } : {}) })),
     };
     optionStates.set(params, state);
   }
@@ -227,7 +227,8 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
       return done(flag === "bare" ? { ...d, groups: [], options: [] } : d);
     }
     const all = pluginFixtures.declarations as Record<string, Record<string, unknown>>;
-    return done(all[name ?? ""]?.[l]);
+    // An uploaded plugin with nothing to set (the mailer) declares no options.
+    return done(all[name ?? ""]?.[l] ?? { name, version: "1.1.0", lang: l, groups: [], options: [] });
   }
   const values = (optionValues[owner] ??= {});
   if (what === "options" && method === "GET" && key === undefined) return done({ options: values });

@@ -897,22 +897,17 @@ test("Plugins: one hint under the list names the folder and the deploy command; 
   assert.ok([...e.box.querySelectorAll("p.hint")].some((p) => /blog deploy/.test(p.textContent)));
 });
 
-test("Plugins: a plugin removed from the build says so; it can be switched off if stored on, never on", async () => {
+test("Plugins: a plugin removed from the build has no switch, only the note that its settings are kept", async () => {
   const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false, missing: [] };
   const gone2 = { ...gone, name: "older", enabled: false };
   const s = await mount("plugins", { plugins: [PLUGINS[0], gone, gone2], pluginDecls: PDECLS });
   const rows = [...s.box.querySelectorAll("section.sec .pk")];
-  assert.match(rows[1].textContent, /old.*Removed from this build/);
-  assert.equal(rows[1].querySelector("input").getAttribute("aria-describedby"), "pks-old");
-  const sw = (i) => rows[i].querySelector("input.sw");
-  assert.equal(sw(1).disabled, false, "still on: can be turned off");
-  assert.equal(sw(2).disabled, true, "off: cannot come back");
+  assert.match(rows[1].textContent, /old.*Removed from this build\. Its settings, and whether it was on, are kept/);
+  assert.equal(rows[1].querySelector("input"), null, "stored on, still nothing to switch");
+  assert.equal(rows[2].querySelector("input"), null);
+  assert.equal(rows[0].querySelectorAll("input.sw").length, 1, "a plugin in the build keeps its switch");
   assert.equal(s.$(".seg.wrap"), null, "removed plugins are not in the options picker");
-  sw(1).checked = false;
-  sw(1).dispatchEvent(new win.Event("change", { bubbles: true }));
-  await settle();
-  assert.deepEqual(s.writes().map((c) => [c.method, c.path, c.body]), [["PUT", "/api/v1/plugins/old", { enabled: false }]]);
-  assert.equal(sw(1).disabled, true, "now off, so locked");
+  assert.deepEqual(s.writes(), []);
 });
 
 test("Plugins: a refused switch (403) says why in plain words; a writer sees a no-permission message, not a broken screen", async () => {

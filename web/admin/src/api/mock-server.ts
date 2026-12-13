@@ -1,5 +1,5 @@
 /**
- * `?server=` gives the mock's first plugins a background part: `on`, `first` (the blog runs none yet), `paid` (a Free
+ * `?server=` gives the mock's uploaded mailing plugins a background part: `on`, `first` (the blog runs none yet), `paid` (a Free
  * blog, locked), `broken` (made for another version), `fail` (switching it fails and nothing changes), `token` (switching
  * asks for the Cloudflare token), `partial` (switching stops partway, with Try again).
  */

@@ -187,7 +187,8 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
   sw.addEventListener("change", () => void change(sw.checked));
   const about = p.server ? serverBlock(p.server, p.server.browser_hosts) : null;
   const extra = note || about ? h("div", {}, about, note?.el, err, about ? prompt : null) : err;
-  return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end: h("label", { class: "sw-hit" }, sw) });
+  // A plugin gone from the build has nothing to switch: its note is all there is.
+  return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end: p.available ? h("label", { class: "sw-hit" }, sw) : null });
 }
 
 function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean, moved: () => void): HTMLElement & { reshow: () => void } {
@@ -206,8 +207,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
       removeEventListener("offline", follow);
       return;
     }
-    // A plugin removed from the build can be switched off if it is stored on, never back on (the API answers 404).
-    for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || ((!s.p.available || Boolean(s.p.server?.locked)) && !s.p.enabled);
+    for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || (Boolean(s.p.server?.locked) && !s.p.enabled);
     moved();
   };
   const rows = switches.map((me) => pluginRow(api, me, offline, canManage, follow));

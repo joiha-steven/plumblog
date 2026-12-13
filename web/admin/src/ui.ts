@@ -206,8 +206,16 @@ export interface PopOptions {
 }
 
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
-  // An inline question is placed by the lazy part (in memory a moment after the first paint); before that it is asked as a popover.
-  if (extra && (o.inline ?? content.classList.contains("confirm"))) {
+  // An inline question is placed by the lazy part (in memory a moment after the first paint). One asked before it has
+  // arrived waits for it, since a popover covers the row it is about; if it cannot load, it is asked as a popover.
+  const asks = o.inline ?? content.classList.contains("confirm");
+  if (asks && !extra) {
+    void loadExtra().then(() => {
+      if (anchor.isConnected) openPop(anchor, content, label, { ...o, inline: extra !== undefined });
+    });
+    return content;
+  }
+  if (extra && asks) {
     closePop(false);
     pop = { ...o, el: content, anchor, replaced: extra.inline(anchor, content, label) };
     document.addEventListener("keydown", onKey, true);
