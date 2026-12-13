@@ -43,11 +43,15 @@ pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
     // The reference documents `observability.enabled` and `observability.logs.enabled` as separate
     // switches with no stated link, so logs (both of its required fields) and traces are sent off too.
     // The plugin Worker too: a part's `console` output would be kept for it otherwise. Setup
-    // and deploy make it before this runs.
+    // and deploy make it; one missing is skipped.
     let jobs = format!("{}{}", site.worker, crate::names::PLUGIN_WORKER_SUFFIX);
-    for (script, done) in [
-        (site.worker.clone(), key!("cli.deploy.anonymity_logs_off")),
-        (jobs, key!("cli.deploy.anonymity_jobs_logs_off")),
+    for (script, done, may_be_absent) in [
+        (
+            site.worker.clone(),
+            key!("cli.deploy.anonymity_logs_off"),
+            false,
+        ),
+        (jobs, key!("cli.deploy.anonymity_jobs_logs_off"), true),
     ] {
         let logs = Call::new(Endpoint::ScriptSettingsEdit)
             .param("script_name", script)
@@ -64,6 +68,10 @@ pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
                 run.line(done, &[]);
                 tail_warning(run, &v);
             }
+            // No plugin Worker (a site set up before it existed): nothing to keep logs for.
+            Err(e)
+                if may_be_absent
+                    && (e.status == Some(404) || e.has_code(crate::setup::SCRIPT_NOT_FOUND)) => {}
             Err(e) => failed |= step_failed(run, &e),
         }
     }

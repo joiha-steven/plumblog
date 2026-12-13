@@ -283,3 +283,37 @@ fn on_turns_the_plugin_workers_logs_off_too_and_off_leaves_them() {
     assert_eq!((s.logpush, s.observability), (Some(false), Some(false)));
     assert!(r.out.contains(JOBS_LOGS_OFF), "{}", r.out);
 }
+
+#[test]
+fn no_plugin_worker_is_skipped_and_its_refused_patch_fails_the_command() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    mode_on(&fake);
+    fake.fail_on(
+        &format!("PATCH {WORKERS}-jobs/script-settings"),
+        Failure::Status(404),
+    );
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(r.out.contains(LOGS_OFF), "{}", r.out);
+    assert!(!r.out.contains(JOBS_LOGS_OFF), "{}", r.out);
+    assert!(
+        !r.out.lines().any(|l| l.starts_with("Anonymity mode: ")
+            && l != LOGS_OFF
+            && !l.contains("workers.dev")),
+        "{}",
+        r.out
+    );
+    fake.fail_on(
+        &format!("PATCH {WORKERS}-jobs/script-settings"),
+        Failure::Status(400),
+    );
+    let r = deploy(&fake, &dir, &bundle);
+    assert_eq!(code(&r), Code::AnonymityIncomplete, "{}", r.out);
+    assert!(
+        r.out.contains(LOGS_OFF),
+        "the blog Worker's step still ran: {}",
+        r.out
+    );
+    assert!(!r.out.contains(JOBS_LOGS_OFF), "{}", r.out);
+    assert_eq!(load(&dir).deploys.last().unwrap().outcome, "deployed");
+}
