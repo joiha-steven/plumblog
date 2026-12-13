@@ -14,14 +14,14 @@ import { deployJobs, giveBack, leaseFor } from "./update-jobs.mjs";
 const INPUT = ["op", "lease", "request_id", "fields", "parts", "known", "runtime", "site", "test"];
 const BINDINGS = ["MEDIA", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME", "JOBS"];
 
-/** The deploy's context: the pasted token, else the remembered one ("" when neither). */
+/** The deploy context. Its token is the one Rust hands over, never the secret read here. */
 export function context(input, env) {
   const pasted = typeof input.fields?.token === "string" ? input.fields.token.trim() : "";
   return {
     now: Date.now(),
     log: `[${input.request_id}]`,
     requestId: String(input.request_id),
-    token: pasted || String(env.UPDATE_TOKEN ?? "").trim(),
+    token: pasted,
     env,
     bases: bases(input.test),
     parts: Array.isArray(input.parts) ? input.parts : [],

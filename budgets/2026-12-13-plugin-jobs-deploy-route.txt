@@ -1,0 +1,4 @@
+# why: the route makes deploy_jobs reachable (until now no caller, so the build dropped it): lease, reads, parts, partial report; measured 1846312 by CI on a merge with main 9adce6ad
+wasm-gzip 15996
+# why: as above; measured 4759188 by CI on a merge with main 9adce6ad
+wasm-raw 35379

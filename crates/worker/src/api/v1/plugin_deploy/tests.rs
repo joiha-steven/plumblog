@@ -93,9 +93,11 @@ fn errors_carry_the_updaters_codes_only() {
     let e: Error = JobsError {
         code: ErrorCode::UpdateRunBusy,
         detail: "x".into(),
+        done: Vec::new(),
     }
     .into();
     assert_eq!(e.code, ErrorCode::UpdateRunBusy);
+    assert_eq!(e.extra, None, "only a partial carries `done`");
 }
 
 #[test]
@@ -251,6 +253,72 @@ fn a_partial_deploy_keeps_its_code() {
     assert_eq!(code_of("update.partial"), ErrorCode::UpdatePartial);
 }
 
+/// A partial answers `{"error":"update.partial","done":[...]}`: the steps that ran, ids only;
+/// a URL, a token or anything not shaped as a step id is left out.
+#[test]
+fn a_partial_answer_names_what_was_done() {
+    let tok = "cfut_secret_token_value_123456".to_owned();
+    let raw = serde_json::json!([
+        "d1_created",
+        "uninstalled:old-one",
+        "worker_uploaded",
+        "https://api.cloudflare.com/x",
+        format!("leak:{tok}"),
+        "",
+        7,
+    ]);
+    let done = done_from(&raw, std::slice::from_ref(&tok));
+    assert_eq!(
+        done,
+        ["d1_created", "uninstalled:old-one", "worker_uploaded"]
+    );
+    assert!(done_from(&Value::Null, &[]).is_empty(), "no list: none");
+    let e: Error = JobsError {
+        code: ErrorCode::UpdatePartial,
+        detail: "done=d1_created failed=cloudflare_error: PUT".into(),
+        done,
+    }
+    .into();
+    let reply = crate::api::error_reply(&e);
+    let want = r#"{"error":"update.partial","done":["d1_created","uninstalled:old-one","worker_uploaded"]}"#;
+    assert_eq!(reply.body.as_deref(), Some(want));
+}
+
+/// Only an admin session may fall back to the remembered Cloudflare token; an API token (the
+/// `blog` CLI, or a leaked one) must paste its own.
+#[test]
+fn only_a_session_may_use_the_remembered_token() {
+    use plumblog_model::{Role, TokenScope, UserId};
+    let user = plumblog_store::User {
+        id: UserId(1),
+        login: "olga".into(),
+        slug: "olga".into(),
+        display_name: "Olga".into(),
+        bio: String::new(),
+        role: Role::Owner,
+        password_hash: None,
+        disabled_at: None,
+        created_at: 1,
+        updated_at: 2,
+    };
+    let session = Principal::Session {
+        user: user.clone(),
+        token_hash: "h".into(),
+        demo: false,
+    };
+    let token = Principal::Token {
+        user,
+        token_id: 1,
+        name: "cli".into(),
+        scope: TokenScope::Owner,
+    };
+    assert_eq!(Remembered::for_principal(&session), Remembered::Allowed);
+    assert_eq!(Remembered::for_principal(&token), Remembered::Refused);
+    for p in [Principal::Auto, Principal::Anonymous { stale_hash: None }] {
+        assert_eq!(Remembered::for_principal(&p), Remembered::Refused);
+    }
+}
+
 /// An installed plugin that does not load is left out by name with `plugin.load_failed`, so
 /// the owner sees it; switched off, it is not listed.
 #[test]
@@ -288,6 +356,7 @@ fn only_a_call_that_never_answered_gives_the_lease_back() {
     let err = || JobsError {
         code: ErrorCode::UpdateCloudflareError,
         detail: "jobs module: isolate gone".into(),
+        done: Vec::new(),
     };
     let given = std::cell::Cell::new(0);
     let hand_back = || async { given.set(given.get() + 1) };

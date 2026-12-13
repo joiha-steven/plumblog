@@ -119,7 +119,7 @@ function defaults(key) {
 }
 
 const env = (extra = {}) => ({ MEDIA: fakeBucket(), CF_ACCOUNT_ID: ACCOUNT, CF_SCRIPT_NAME: "blog", UPDATE_TOKEN: TOKEN, ...extra });
-const input = (parts, fields = {}, known = []) => ({ request_id: "r1", fields, parts, known, runtime: "<runtime.mjs>", site: { url: "https://b.test", lang: "en" }, test: { base: BASE } });
+const input = (parts, fields = { token: TOKEN }, known = []) => ({ request_id: "r1", fields, parts, known, runtime: "<runtime.mjs>", site: { url: "https://b.test", lang: "en" }, test: { base: BASE } });
 const keys = () => requests.map((r) => r.key);
 /** The two calls Rust makes: the lease first (its reads of D1 run under it), then the deploy. */
 async function deploy(inp, e) {
@@ -176,7 +176,7 @@ test("a blog with JOBS only re-uploads; only parts whose package is gone get uni
   const stale = [{ name: "gone", installed: "0.9.0" }, { name: "kept", installed: "1.0.0" }];
   const jobs = fakeJobs({ api: 1, plugins, stale });
   const broken = part("broken", { entry: "server/missing.mjs" });
-  const out = await deploy(input([part("a"), broken], {}, ["off", "kept"]), env({ JOBS: jobs }));
+  const out = await deploy(input([part("a"), broken], undefined, ["off", "kept"]), env({ JOBS: jobs }));
   assert.equal(out.body.created, false);
   assert.deepEqual(out.body.skipped, [{ name: "broken", reason: "plugin.bundle_entry:broken" }]);
   assert.deepEqual(keys(), ["GET /workers/scripts/blog/secrets", "GET /workers/scripts/blog/settings", "GET /d1/database", "PUT /workers/scripts/blog-jobs"]);
@@ -214,7 +214,9 @@ test("a held lease or a running update refuses with run_busy and calls nothing",
 });
 
 test("token refusals: missing, malformed, rejected; none of them in the detail or a log", async () => {
-  assert.equal((await deploy(input([]), env({ UPDATE_TOKEN: "" }))).error, "update.token_missing");
+  assert.equal((await deploy(input([], {}), env({ UPDATE_TOKEN: "" }))).error, "update.token_missing");
+  // The remembered secret is Rust's to hand over (an admin session only): the module never reads it.
+  assert.equal((await deploy(input([], {}), env())).error, "update.token_missing");
   assert.equal((await deploy(input([], { token: "short" }), env())).error, "update.token_invalid");
   answers["GET /workers/scripts/blog/secrets"] = [401, null];
   const out = await deploy(input([part("a")]), env());
@@ -258,6 +260,8 @@ function doneList(out) {
   assert.ok(!out.detail.includes(TOKEN), out.detail);
   const list = /^done=(\S*) /.exec(out.detail)?.[1];
   assert.ok(lines.some((l) => l.includes(`plugin.jobs_partial done=${list} `)), lines.join("\n"));
+  // The client gets the same steps, as data: `extra.done`.
+  assert.deepEqual(out.extra?.done, list.split(","), JSON.stringify(out));
   return list.split(",");
 }
 
@@ -327,13 +331,13 @@ test("the deploy runs only under the lease taken before its reads: a lost or mis
   const taken = await handle({ op: "lease", request_id: "A" }, e);
   assert.equal(typeof taken.body?.lease, "string", JSON.stringify(taken));
   // While A reads which plugins are present, B (installing "p") cannot deploy, so "p" gets no install state.
-  assert.equal((await deploy(input([part("p")], {}, ["p"]), e)).error, "update.run_busy");
+  assert.equal((await deploy(input([part("p")], undefined, ["p"]), e)).error, "update.run_busy");
   // A's lease lost between its reads and its deploy: what it read may be stale, so it stops.
   steal(e);
-  const late = await handle({ ...input([], {}, []), op: "deploy", lease: taken.body.lease }, e);
+  const late = await handle({ ...input([], undefined, []), op: "deploy", lease: taken.body.lease }, e);
   assert.equal(late.error, "update.run_busy", JSON.stringify(late));
   assert.equal(JSON.parse(e.MEDIA.objs.get(LEASE_KEY).text).holder, "other", "another's lease is left alone");
-  const none = await handle({ ...input([], {}, []), op: "deploy" }, env({ JOBS: e.JOBS }));
+  const none = await handle({ ...input([], undefined, []), op: "deploy" }, env({ JOBS: e.JOBS }));
   assert.equal(none.error, "update.cloudflare_error", "a deploy without a lease is refused");
   assert.deepEqual([requests, e.JOBS.calls], [[], []]);
   const dropped = env();

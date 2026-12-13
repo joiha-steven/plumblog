@@ -168,11 +168,14 @@ async function checked(c, refuse, done) {
   return underLease(c, s, refuse, done);
 }
 
-/** `update.partial`: what was done (`done`, in order) and what failed after it; logged, token-free. */
+/**
+ * `update.partial`: what was done (`done`, in order) and what failed after it; logged, token-free.
+ * `extra.done` (step ids only) goes to the client, so it can say what changed.
+ */
 function partial(c, done, e) {
   const detail = scrub(`done=${done.join(",")} failed=${e?.code ?? "internal"}: ${e?.message ?? e}`, c.token);
   console.error(`${c.log} plugin.jobs_partial ${detail}`);
-  return { error: "update.partial", detail };
+  return { error: "update.partial", detail, extra: { done: [...done] } };
 }
 
 /** The deploy itself, under the lease; each write that ran goes to `done`. Throws CfError. */
