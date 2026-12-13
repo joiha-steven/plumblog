@@ -527,6 +527,12 @@ fn plugin_and_package_fixtures() -> Vec<Fixture> {
                 s.replacen("slots = ", "requires = [\"STATS\"]\nslots = ", 1)
             });
         }),
+        (Kind::PluginServer, Target::Plugin, |d| {
+            // No server/jobs.mjs beside the table.
+            edit(d, "plugin.toml", |s| {
+                s + "\n[server]\nentry = \"server/jobs.mjs\"\napi = { min = 1, max = 1 }\n"
+            });
+        }),
         (Kind::PackageUpdateUrl, Target::Theme, |d| {
             edit(d, "theme.toml", |s| {
                 s.replacen("api = ", "update_url = \"http://x\"\napi = ", 1)

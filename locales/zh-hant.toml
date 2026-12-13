@@ -1420,8 +1420,8 @@ host_no_dot = "主機「{host}」至少需要一個點，例如 api.example.com�
 host_bad_label = "主機「{host}」中有空白的部分，或有以 - 開頭或結尾的部分。"
 host_looks_like_ip = "主機「{host}」看起來像 IP 位址；請使用網域名稱。"
 host_twice = "主機「{host}」重複列了兩次。"
-hosts_too_many = "capabilities.hosts 列了 {count} 個主機，最多允許 {max} 個。"
-needs_bindings = "它需要 Worker 繫結（{bindings}），也就是需要伺服器端程式碼；請改為內建提供。"
+hosts_too_many = "列了 {count} 個外部主機，最多允許 {max} 個。"
+needs_bindings = "它需要 Worker 繫結（{bindings}），而套件無法新增；請改為內建提供。"
 host_undeclared = "{path}：用到了主機 {host}，但它不在 plugin.toml 的 [capabilities] hosts 中。"
 inline_scripts_undeclared = "{path}：有 {count} 個內嵌腳本；整個套件共有 {total} 個，[capabilities] inline_scripts 中宣告了 {declared} 個。"
 inline_scripts_invalid = "[capabilities] inline_scripts 必須是整數，例如 1。"
@@ -1440,13 +1440,23 @@ plugin_name_invalid = "外掛名稱只能由小寫字母、數字和 - 組成，
 plugin_name_mismatch = "plugin.toml：名稱「{name}」必須與資料夾名稱一致。"
 requires_invalid = "plugin.toml：requires 中的「{name}」不是 Worker 繫結名稱（A-Z、0-9、_，以字母開頭）。"
 requires_twice = "plugin.toml：requires 中的「{name}」重複列了兩次。"
-file_foreign = "{path}：不屬於外掛（只允許 plugin.toml、README.md、partials/、assets/、locales/）。"
+file_foreign = "{path}：不屬於外掛（只允許 plugin.toml、README.md、partials/、assets/、locales/，以及有 [server] 表時的 server/）。"
 partial_no_slot = "{path}：plugin.toml 中沒有同名的插槽。"
 tag_forbidden = "{path}：不允許使用 {tag}；partial 只能填入它自己的插槽。"
 filter_unsafe = "{path}：不允許使用 {filter} 過濾器；partial 的輸出一律會被跳脫。"
 path_outside = "plugin.toml：「{path}」必須是資料夾內的路徑。"
 asset_not_in_assets = "plugin.toml：「{path}」必須位於 assets/ 內。"
 detail = "{detail}"
+server_entry = "plugin.toml [server]：entry \"{entry}\" 必須是 server/ 下的小寫 .mjs 路徑。"
+server_api_range = "plugin.toml [server]：api 的 min {min} 和 max {max} 必須從 1 起，且 min 不大於 max。"
+server_api_unsupported = "plugin.toml [server]：它使用伺服器 API {min} 到 {max}，本部落格支援 {low} 到 {high}。"
+server_event_needs_permission = "plugin.toml [server]：事件 \"{event}\" 需要權限 \"{permission}\"。"
+server_unknown_key = "plugin.toml [server]：未知的鍵 \"{key}\"。"
+server_unknown_event = "plugin.toml [server]：未知的事件 \"{event}\"。"
+server_unknown_permission = "plugin.toml [server]：未知的權限 \"{permission}\"。"
+server_event_always_sent = "plugin.toml [server]：\"{event}\" 一定會發送，請從 events 中移除。"
+server_event_twice = "plugin.toml [server]：事件 \"{event}\" 列了兩次。"
+server_permission_twice = "plugin.toml [server]：權限 \"{permission}\" 列了兩次。"
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1958,11 +1968,15 @@ fix = "請把它加入 plugin.toml 的 [capabilities] hosts（hosts = [\"{host}\
 
 [cli.finding.package_requires]
 what = "此外掛不能作為套件安裝：它需要 Worker 綁定。"
-fix = "`requires` 代表伺服器程式碼，而套件不會攜帶伺服器程式碼。該外掛仍可隨部落格一起內建發布。"
+fix = "`requires` 要求 Worker 繫結，而套件無法新增。該外掛仍可隨部落格一起內建發布。"
 
 [cli.finding.package_inline_script]
 what = "{file} 輸出了 {count} 個內嵌腳本；整個套件共輸出 {total} 個，宣告了 {declared} 個。"
 fix = "閱讀頁面會允許套件輸出的每個內嵌腳本，所以請宣告數量：在清單中寫 `[capabilities] inline_scripts = {total}`。或者把程式碼移到 `assets/` 中的檔案，這樣不需要宣告。"
+
+[cli.finding.plugin_server]
+what = "伺服器部分有問題：{detail}"
+fix = "請修正 plugin.toml 中的 `[server]` 表。部落格會略過無法執行的部分，瀏覽器部分仍會載入。"
 
 [cli.finding.package]
 id_missing = "缺少 `id`。"

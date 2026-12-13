@@ -1421,8 +1421,8 @@ host_no_dot = 'The host "{host}" needs at least one dot, like api.example.com.'
 host_bad_label = 'The host "{host}" has an empty part, or a part that starts or ends with -.'
 host_looks_like_ip = 'The host "{host}" looks like an IP address; use a domain name.'
 host_twice = 'The host "{host}" is listed twice.'
-hosts_too_many = "capabilities.hosts lists {count} hosts; at most {max} are allowed."
-needs_bindings = "It needs Worker bindings ({bindings}), which means server code; ship it bundled."
+hosts_too_many = "{count} outside hosts are listed; at most {max} are allowed."
+needs_bindings = "It needs Worker bindings ({bindings}), which a package cannot add; ship it bundled."
 host_undeclared = "{path}: names the host {host}, which is not in [capabilities] hosts of plugin.toml."
 inline_scripts_undeclared = "{path}: has {count} inline script(s); the package has {total} in all and declares {declared} in [capabilities] inline_scripts."
 inline_scripts_invalid = "[capabilities] inline_scripts must be a whole number, like 1."
@@ -1441,13 +1441,23 @@ plugin_name_invalid = "Plugin names are lowercase letters, digits and -, startin
 plugin_name_mismatch = 'plugin.toml: the name "{name}" must match the folder name.'
 requires_invalid = 'plugin.toml: requires "{name}" is not a Worker binding name (A-Z, 0-9, _, starting with a letter).'
 requires_twice = 'plugin.toml: requires "{name}" is listed twice.'
-file_foreign = "{path}: not part of a plugin (plugin.toml, README.md, partials/, assets/, locales/)."
+file_foreign = "{path}: not part of a plugin (plugin.toml, README.md, partials/, assets/, locales/, and server/ with a [server] table)."
 partial_no_slot = "{path}: no slot of that name in plugin.toml."
 tag_forbidden = "{path}: {tag} is not allowed; a partial only fills its slot."
 filter_unsafe = "{path}: the {filter} filter is not allowed; partial output is always escaped."
 path_outside = 'plugin.toml: "{path}" must be a path inside the folder.'
 asset_not_in_assets = 'plugin.toml: "{path}" must be in assets/.'
 detail = "{detail}"
+server_entry = "plugin.toml [server]: entry \"{entry}\" must be a lowercase .mjs path under server/."
+server_api_range = "plugin.toml [server]: api min {min} and max {max} must be from 1, with min not above max."
+server_api_unsupported = "plugin.toml [server]: it runs on server API {min} to {max}; this blog speaks {low} to {high}."
+server_event_needs_permission = "plugin.toml [server]: the event \"{event}\" needs the permission \"{permission}\"."
+server_unknown_key = "plugin.toml [server]: unknown key \"{key}\"."
+server_unknown_event = "plugin.toml [server]: unknown event \"{event}\"."
+server_unknown_permission = "plugin.toml [server]: unknown permission \"{permission}\"."
+server_event_always_sent = "plugin.toml [server]: \"{event}\" is always sent; remove it from events."
+server_event_twice = "plugin.toml [server]: the event \"{event}\" is listed twice."
+server_permission_twice = "plugin.toml [server]: the permission \"{permission}\" is listed twice."
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1959,11 +1969,15 @@ fix = "Add it to [capabilities] hosts in plugin.toml (hosts = [\"{host}\"]), or 
 
 [cli.finding.package_requires]
 what = "This plugin cannot be installed as a package: it needs Worker bindings."
-fix = "`requires` means server code, which a package never carries. The plugin can still ship bundled with the blog."
+fix = "`requires` asks for Worker bindings, which a package cannot add. The plugin can still ship bundled with the blog."
 
 [cli.finding.package_inline_script]
 what = "{file} prints {count} inline script(s); the package prints {total} in all and declares {declared}."
 fix = "The reader page allows every inline script a package prints, so declare how many there are: `[capabilities] inline_scripts = {total}` in the manifest. Or move the code to a file in `assets/`, which needs no declaration."
+
+[cli.finding.plugin_server]
+what = "The server part is not right: {detail}"
+fix = "Fix the `[server]` table in plugin.toml. The blog skips a part it cannot run; the browser part still loads."
 
 [cli.finding.package]
 id_missing = "`id` is missing."

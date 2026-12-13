@@ -1420,8 +1420,8 @@ host_no_dot = '호스트 "{host}"에는 api.example.com처럼 점이 하나 이�
 host_bad_label = '호스트 "{host}"에 빈 부분이 있거나 -로 시작하거나 끝나는 부분이 있어요.'
 host_looks_like_ip = '호스트 "{host}"은(는) IP 주소처럼 보여요. 도메인 이름을 쓰세요.'
 host_twice = '호스트 "{host}"이(가) 두 번 적혀 있어요.'
-hosts_too_many = "capabilities.hosts에 호스트가 {count}개 있어요. 최대 {max}개까지 가능해요."
-needs_bindings = "Worker 바인딩({bindings})이 필요해요. 서버 코드가 필요하다는 뜻이므로 번들로 제공하세요."
+hosts_too_many = "외부 호스트가 {count}개 있어요. 최대 {max}개까지 가능해요."
+needs_bindings = "Worker 바인딩({bindings})이 필요한데 패키지로는 추가할 수 없어요. 번들로 제공하세요."
 host_undeclared = "{path}: 호스트 {host}이(가) 나오지만 plugin.toml의 [capabilities] hosts에 없어요."
 inline_scripts_undeclared = "{path}: 인라인 스크립트가 {count}개 있습니다. 패키지에는 모두 {total}개가 있고 [capabilities] inline_scripts에는 {declared}개가 선언되어 있습니다."
 inline_scripts_invalid = "[capabilities] inline_scripts는 1 같은 정수여야 합니다."
@@ -1440,13 +1440,23 @@ plugin_name_invalid = "플러그인 이름은 영문 소문자, 숫자, -로 이
 plugin_name_mismatch = 'plugin.toml: 이름 "{name}"은(는) 폴더 이름과 같아야 해요.'
 requires_invalid = 'plugin.toml: requires "{name}"은(는) Worker 바인딩 이름이 아니에요(A-Z, 0-9, _ 로 이루어지고 영문자로 시작).'
 requires_twice = 'plugin.toml: requires "{name}"이(가) 두 번 적혀 있어요.'
-file_foreign = "{path}: 플러그인에 속하지 않는 파일이에요(plugin.toml, README.md, partials/, assets/, locales/만 허용)."
+file_foreign = "{path}: 플러그인에 속하지 않는 파일이에요(plugin.toml, README.md, partials/, assets/, locales/, [server] 표가 있을 때의 server/만 허용)."
 partial_no_slot = "{path}: plugin.toml에 그 이름의 슬롯이 없어요."
 tag_forbidden = "{path}: {tag}은(는) 쓸 수 없어요. partial은 자기 슬롯만 채워요."
 filter_unsafe = "{path}: {filter} 필터는 쓸 수 없어요. partial 출력은 항상 이스케이프돼요."
 path_outside = 'plugin.toml: "{path}"은(는) 폴더 안의 경로여야 해요.'
 asset_not_in_assets = 'plugin.toml: "{path}"은(는) assets/ 안에 있어야 해요.'
 detail = "{detail}"
+server_entry = "plugin.toml [server]: entry \"{entry}\"는 server/ 아래의 소문자 .mjs 경로여야 해요."
+server_api_range = "plugin.toml [server]: api min {min}과 max {max}는 1 이상이어야 하고 min은 max보다 클 수 없어요."
+server_api_unsupported = "plugin.toml [server]: 서버 API {min}~{max}에서 동작하지만 이 블로그는 {low}~{high}를 지원해요."
+server_event_needs_permission = "plugin.toml [server]: \"{event}\" 이벤트에는 \"{permission}\" 권한이 필요해요."
+server_unknown_key = "plugin.toml [server]: 알 수 없는 키 \"{key}\"예요."
+server_unknown_event = "plugin.toml [server]: 알 수 없는 이벤트 \"{event}\"예요."
+server_unknown_permission = "plugin.toml [server]: 알 수 없는 권한 \"{permission}\"이에요."
+server_event_always_sent = "plugin.toml [server]: \"{event}\"는 항상 전달돼요. events에서 빼세요."
+server_event_twice = "plugin.toml [server]: \"{event}\" 이벤트가 두 번 적혀 있어요."
+server_permission_twice = "plugin.toml [server]: \"{permission}\" 권한이 두 번 적혀 있어요."
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1958,11 +1968,15 @@ fix = "plugin.toml의 [capabilities] hosts에 추가하거나(hosts = [\"{host}\
 
 [cli.finding.package_requires]
 what = "이 플러그인은 패키지로 설치할 수 없습니다: Worker 바인딩이 필요합니다."
-fix = "`requires`는 서버 코드를 뜻하며 패키지에는 담을 수 없습니다. 블로그에 내장하는 방식으로는 계속 쓸 수 있습니다."
+fix = "`requires`는 Worker 바인딩을 요구하는데 패키지로는 추가할 수 없어요. 블로그에 내장하는 방식으로는 계속 쓸 수 있어요."
 
 [cli.finding.package_inline_script]
 what = "{file}이(가) 인라인 스크립트를 {count}개 출력합니다. 패키지는 모두 {total}개를 출력하고 {declared}개를 선언했습니다."
 fix = "읽기 페이지는 패키지가 출력하는 모든 인라인 스크립트를 허용하므로 개수를 선언하세요. 매니페스트에 `[capabilities] inline_scripts = {total}`를 적습니다. 코드를 `assets/`의 파일로 옮기면 선언이 필요 없습니다."
+
+[cli.finding.plugin_server]
+what = "서버 부분에 문제가 있어요: {detail}"
+fix = "plugin.toml의 `[server]` 표를 고치세요. 블로그는 실행할 수 없는 부분은 건너뛰고 브라우저 부분은 계속 불러와요."
 
 [cli.finding.package]
 id_missing = "`id`가 없어요."
