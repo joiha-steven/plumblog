@@ -92,6 +92,8 @@ Decision `2026-12-07-theme-plugin-packages` (issue #456). Goal: install from a z
     script policy allows every inline script by hash. An update is a new install: one that lacks the declaration is refused and the old version keeps running. A value that is not a whole number is refused the same way.
     `[capabilities] frames = [{ host, when }]` and `frames_any` set what a page's `frame-src` allows
     (decision `2026-12-13-embeds-plugin`); frame hosts count as declared hosts, never as script ones.
+    `embed_pages = true` puts the plugin's scripts, partials and frame hosts only on a post whose
+    body holds embed markup; its CSS is inlined as any plugin's.
     Plugins also: `[capabilities] hosts = [...]`, the outside hosts the plugin loads from or sends to (lowercase DNS names, each once, at most 16; `plumblog_render::check_hosts`). `plumblog_render::undeclared_hosts` scans partials, assets and locales for absolute and protocol-relative URLs, and `package_problems` is what install calls: a plugin with `requires` (Worker
     bindings, so server code), an undeclared host, or the name of a bundled plugin is refused as a package; `check` reports the same as `package.host` (error) and `package.requires` (warning). Each problem is a typed `plumblog_render::Problem` (a stable code plus its values; decision `2026-12-09-package-problems-typed`): `blog` says it from `[cli.problem]` in the owner's language, and the Worker's
     log and error `detail` carry the code and values. It is a declaration verified by reading the files, not a runtime sandbox: reader pages get no per-plugin CSP and a plugin can still build a URL at run time, so install only plugins whose signer you trust.

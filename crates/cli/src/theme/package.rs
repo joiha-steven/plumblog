@@ -134,7 +134,7 @@ pub const FIELDS: &[(&str, Use, Use, &str)] = &[
         "capabilities",
         Use::Optional,
         Use::Optional,
-        "`[capabilities] inline_scripts = N`: how many inline `<script>` elements its templates print; more than declared is refused. A plugin also lists `hosts = [\"api.example.com\"]`, the outside hosts it loads from or sends to; a host named in its files but not listed is refused.",
+        "`[capabilities] inline_scripts = N`: how many inline `<script>` elements its templates print; more than declared is refused. A plugin also lists `hosts = [\"api.example.com\"]`, the outside hosts it loads from or sends to; a host named in its files but not listed is refused. Iframes its scripts create: `frames = [{ host = \"player.example.com\", when = \"toggle_key\" }]` (`when` optional) opens `frame-src` for them; `frames_any = true` is for owner-code fields; `embed_pages = true` limits script, partials and frames to posts with an embed.",
     ),
     (
         "groups",
