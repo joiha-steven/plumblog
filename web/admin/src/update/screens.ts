@@ -29,9 +29,25 @@ export interface Screen {
 /** The panel again where an action needs a token this page does not hold. */
 const askToken = (c: Screen, p: TokenPanel): HTMLElement[] => (p.remembered() || c.heldToken !== "" || c.driving ? [] : [p.el]);
 
+/** A failed "Check now" says so in its own words; `again` asks again. */
+export function checkFailedView(again: () => void): HTMLElement[] {
+  const button = h("button", { class: "btn", type: "button", onclick: again }, t("admin.update.start_again"));
+  const why = h("div", { role: "alert" }, h("h3", { class: "grp" }, t("admin.update.check_failed_title")), h("p", { class: "hint" }, t("admin.update.check_failed")));
+  return [why, h("div", { class: "btn-row" }, button)];
+}
+
 /** With the switch off, a token the server still holds (sites from before the switch) can be forgotten. */
 export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
-  const out = idleBody(c, i, p);
+  c.checkBtn.textContent = i.manual_check ? t("admin.update.check_now") : t("admin.update.check_again");
+  let out = idleBody(c, i, p);
+  if (i.manual_check) {
+    // Every idle state offers the check: nothing else will ever ask.
+    const hint = h("p", { class: "hint" }, t("admin.update.manual_hint"));
+    // The hint says what the button sends, so it always sits right above it.
+    const row = out.findIndex((el) => el.contains(c.checkBtn));
+    if (row < 0) out.push(hint, h("div", { class: "btn-row" }, c.checkBtn));
+    else out.splice(row, 0, hint);
+  }
   return !i.admin_updates && p.remembered() ? [...out, p.el] : out;
 }
 
@@ -55,6 +71,8 @@ function idleBody(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
     const how = h("a", { class: "linkbtn flush-start", href: TOOL_DOCS, target: "_blank", rel: "noopener noreferrer" }, t("admin.update.blocked_how"));
     return [...out, here, latestView(i.latest), h("p", { class: "upd-blocked", role: "status" }, why), h("p", {}, how)];
   }
+  // Anonymity mode and never checked: nothing to claim either way.
+  if (i.manual_check && !i.latest) return [...out, here];
   // Older, the same, or nothing newer at all: all one calm line.
   return [...out, here, h("p", { class: "upd-ok", role: "status" }, t("admin.update.up_to_date"))];
 }

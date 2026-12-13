@@ -2096,7 +2096,7 @@ timezone_anon_hint = "익명 모드가 켜져 있는 동안 사이트는 UTC로 
 section_privacy = "개인정보"
 anonymity = "익명 모드"
 anonymity_hint = "내 흔적을 최대한 남기지 않아요."
-help_anonymity = "로그인 기록을 남기지 않고, 시스템 로그는 최근 7일만 보관해요. 패스키는 기기 이름과 마지막 사용 시간 없이 저장해요. 폐기한 토큰과 사용한 초대는 삭제해요. 사이트는 UTC로 동작하고, 공개되는 날짜에는 날짜만 보여요. 업로드한 이미지는 위치 같은 숨은 데이터가 지워지고 파일 이름이 무작위로 바뀌어요. 이 모드가 켜져 있는 동안에는 이미지와 일반 텍스트 파일(TXT, CSV)만 추가할 수 있어요. PDF, Office 파일, 동영상, 압축 파일, SVG에는 이름이나 위치가 들어 있을 수 있고 지울 수 없어요."
+help_anonymity = "로그인 기록을 남기지 않고, 시스템 로그는 최근 7일만 보관해요. 패스키는 기기 이름과 마지막 사용 시간 없이 저장해요. 폐기한 토큰과 사용한 초대는 삭제해요. 사이트는 UTC로 동작하고, 공개되는 날짜에는 날짜만 보여요. 업로드한 이미지는 위치 같은 숨은 데이터가 지워지고 파일 이름이 무작위로 바뀌어요. 이 모드가 켜져 있는 동안에는 이미지와 일반 텍스트 파일(TXT, CSV)만 추가할 수 있어요. PDF, Office 파일, 동영상, 압축 파일, SVG에는 이름이나 위치가 들어 있을 수 있고 지울 수 없어요. 새 plumblog 버전을 매일 확인하는 것도 멈춥니다."
 anonymity_clean = { other = "이전에 올린 이미지 {count}개에 아직 숨은 데이터가 남아 있어요. `blog media clean`을 실행해 정리하세요." }
 anonymity_title = "익명 모드를 켤까요?"
 anonymity_text = "다음 항목이 영구적으로 삭제돼요: 로그인 기록, 7일이 지난 로그, 폐기한 토큰, 사용한 초대, 패스키 이름과 마지막 사용 시간, 사이트의 시간대. 큰 로그는 하루 안에 모두 지워져요. 이미 올린 이미지에는 숨은 데이터가 그대로 남아요. 정리하려면 이미지를 삭제하고 다시 올리세요."
@@ -3383,6 +3383,11 @@ package_file_missing = "테마 또는 플러그인 파일 없음"
 theme_engine_output_missing = "테마 글꼴 없음: 최신 blog로 테마를 다시 푸시하세요"
 theme_update_reverted = "테마 업데이트 취소됨: 사이트를 표시할 수 없었어요"
 theme_use_reverted = "테마 전환 취소됨: 사이트를 표시할 수 없었어요"
+plugin_event_failed = "플러그인 이벤트 실패"
+plugin_over_budget = "플러그인 허용량 초과"
+plugin_unavailable = "백그라운드 플러그인을 사용할 수 없음"
+plugin_log = "플러그인 메시지"
+plugin_install_failed = "플러그인 설정 실패"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3564,6 +3569,10 @@ blocked_deploy = "원클릭 업데이트가 생기기 전에 배포한 블로그
 blocked_how = "blog 도구로 업데이트하는 방법"
 blocked_github = "지금은 새 버전을 확인하지 못했어요. 잠시 후에 다시 시도해 주세요."
 check_again = "다시 확인"
+check_now = "지금 확인"
+check_failed_title = "업데이트를 확인하지 못했습니다"
+check_failed = "업데이트 서버가 응답하지 않았습니다. 블로그에는 문제가 없습니다. 잠시 후 다시 시도해 주세요."
+manual_hint = "익명 모드가 켜져 있어 블로그가 새 버전을 스스로 확인하지 않습니다. 지금 확인을 누르면 plumblog 업데이트 서버와 GitHub에 요청하며, 상대방은 블로그의 도메인 이름을 볼 수 있습니다."
 checking = "확인하는 중…"
 token_label = "Cloudflare API 토큰"
 token_hint = "Cloudflare 계정에서 만든 토큰을 붙여 넣으세요."
