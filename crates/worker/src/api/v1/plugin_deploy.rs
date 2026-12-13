@@ -35,6 +35,8 @@ const CODES: &[ErrorCode] = &[
     ErrorCode::UpdateAccountMismatch,
     ErrorCode::UpdateRunBusy,
     ErrorCode::UpdateCloudflareError,
+    // A failure after a Cloudflare write: something changed, so never "nothing changed".
+    ErrorCode::UpdatePartial,
 ];
 
 /// A server part uploaded.
@@ -188,16 +190,11 @@ fn scrub(text: &str, secrets: &[String]) -> String {
         .fold(text.to_owned(), |t, s| t.replace(s.as_str(), "[token]"))
 }
 
-/// A failure after a Cloudflare write: something changed, so never "nothing changed".
-const PARTIAL: &str = "update.partial";
-
-/// The module's error code as one of [`CODES`] or [`PARTIAL`]: anything else (a bug, a refusal
-/// the deploy does not name, such as `update.rollback_first`) is a Cloudflare error with its
-/// detail. `update.partial` maps by name: until the model knows it, it reads as a Cloudflare
-/// error (the detail still lists what was done).
+/// The module's error code as one of [`CODES`]: anything else (a bug, a refusal the deploy does
+/// not name, such as `update.rollback_first`) is a Cloudflare error with its detail.
 fn code_of(raw: &str) -> ErrorCode {
     ErrorCode::parse(raw)
-        .filter(|c| CODES.contains(c) || c.as_str() == PARTIAL)
+        .filter(|c| CODES.contains(c))
         .unwrap_or(ErrorCode::UpdateCloudflareError)
 }
 

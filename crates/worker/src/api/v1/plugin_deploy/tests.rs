@@ -202,7 +202,6 @@ fn a_list_at_the_read_cap_refuses() {
 /// A failure after a Cloudflare write keeps its own code, so the admin never says "nothing
 /// changed" for it.
 #[test]
-#[ignore = "needs update.partial from the model PR"]
 fn a_partial_deploy_keeps_its_code() {
-    assert_eq!(code_of(PARTIAL).as_str(), PARTIAL);
+    assert_eq!(code_of("update.partial"), ErrorCode::UpdatePartial);
 }
