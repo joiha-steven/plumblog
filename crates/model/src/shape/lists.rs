@@ -75,6 +75,11 @@ pub const LOG_KINDS: &[&str] = &[
     "theme.engine_output_missing",
     "theme.update_reverted",
     "theme.use_reverted",
+    "plugin.event_failed",
+    "plugin.over_budget",
+    "plugin.unavailable",
+    "plugin.log",
+    "plugin.install_failed",
 ];
 /// `plumblog_syslog::Severity`, lowest first (also the `level` filter of `GET /api/v1/log`).
 pub const LOG_LEVELS: &[&str] = &["info", "warning", "error"];

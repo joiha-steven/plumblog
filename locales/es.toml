@@ -3357,6 +3357,11 @@ package_file_missing = "Falta un archivo de tema o plugin"
 theme_engine_output_missing = "Faltan las fuentes del tema: súbelo de nuevo con un blog actual"
 theme_update_reverted = "Actualización de tema deshecha: no pudo mostrar el sitio"
 theme_use_reverted = "Cambio de tema deshecho: no pudo mostrar el sitio"
+plugin_event_failed = "Falló un evento del plugin"
+plugin_over_budget = "El plugin superó su límite"
+plugin_unavailable = "Plugin en segundo plano no disponible"
+plugin_log = "Mensaje del plugin"
+plugin_install_failed = "Falló la instalación del plugin"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

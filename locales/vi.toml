@@ -3320,6 +3320,11 @@ package_file_missing = "Thiếu tệp của giao diện hoặc tiện ích"
 theme_engine_output_missing = "Thiếu phông của giao diện: hãy tải lại giao diện lên bằng blog bản mới"
 theme_update_reverted = "Đã hoàn tác bản cập nhật giao diện: nó không hiển thị được trang"
 theme_use_reverted = "Đã hoàn tác việc chuyển giao diện: nó không hiển thị được trang"
+plugin_event_failed = "Sự kiện plugin bị lỗi"
+plugin_over_budget = "Plugin vượt hạn mức"
+plugin_unavailable = "Plugin chạy nền không phản hồi"
+plugin_log = "Tin nhắn từ plugin"
+plugin_install_failed = "Plugin cài đặt không thành công"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
