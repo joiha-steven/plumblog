@@ -2,5 +2,7 @@
 typography-sheet-text 2294
 # why: the inlined core text sheet grows with the ring mark and per-pen variation; largest inline set measured 61892 by CI on a merge with main e30fa3d6b
 theme-css 1377
-# why: the frame word count skips ring marks (@@{red}) like highlight ones; measured 4027 locally on main e30fa3d6b, CI to confirm on a merge
-frame 10
+# why: the frame word count skips ring marks (@@{red}) and its toolbar shows the two ring tools like the editor's; measured 4032 locally on a merge with main e30fa3d6b, CI to confirm
+frame 15
+# why: guides/write.md teaches the ring mark; measured 47718 by CI on a merge with main e30fa3d6b
+guides-js 19

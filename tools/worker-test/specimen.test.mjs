@@ -39,7 +39,7 @@ test("every language has every element, and its pictures load", async () => {
     assert.match(html, new RegExp(`<html lang="${lang}"`), path);
     for (const [what, re] of [
       ["h1 to h4", /<h1[ >][\s\S]*<h2[ >][\s\S]*<h3[ >][\s\S]*<h4[ >]/],
-      ["highlight and underline", /<mark[ >][\s\S]*<u>/],
+      ["highlight and underline", /<mark[ >][\s\S]*<u[ >]/],
       ["strike", /<del>/],
       ["quote", /<blockquote>/],
       ["task list", /type="checkbox"/],
