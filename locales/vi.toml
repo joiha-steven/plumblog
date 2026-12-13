@@ -625,6 +625,7 @@ seen_ids = "Có các gói đăng ký nhưng chưa nhận ra (mã rate plan): {id
 store_failed = "Cảnh báo: không lưu được gói Cloudflare ({error}). Blog giữ gói hiện tại: {plan}."
 
 [cli.deploy]
+tag_failed = "Không gắn được thẻ {tag} cho Worker {name}; blog vẫn chạy bình thường khi thiếu thẻ, lần deploy sau sẽ thử lại. Cloudflare báo: {error}"
 about = "Đưa blog của thư mục này lên mạng: sao lưu cơ sở dữ liệu, chạy các bản cập nhật cơ sở dữ liệu mới, tải Worker và các file tĩnh lên, chuyển sang phiên bản mới, kiểm tra trang, và tự quay lại nếu kiểm tra không đạt"
 export_help = "Xuất thêm cơ sở dữ liệu ra backups/ (luôn làm khi có bản cập nhật cơ sở dữ liệu chưa chạy)"
 bundle_help = "Đưa lên thư mục gói phát hành này (worker/, assets/, migrations/) thay cho gói blog tự tải về"

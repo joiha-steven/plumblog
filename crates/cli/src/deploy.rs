@@ -455,7 +455,11 @@ pub(crate) fn release(
         .plugins_on
         .iter()
         .any(|p| p == plumblog_model::STATS_PLUGIN);
-    let (version, previous) = ship(run, site, b, rec, stats, flow.seen.plan)?;
+    let optional = upload::Optional {
+        stats,
+        jobs: flow.make_jobs,
+    };
+    let (version, previous) = ship(run, site, b, rec, optional, flow.seen.plan)?;
     switch(run, site, rec, &version)?;
     // The theme on record is the one this version must serve: a push's, the one a deploy
     // carries, or none (the default).
@@ -486,6 +490,9 @@ pub(crate) struct Flow<'a> {
     pub(crate) plugins_on: Vec<String>,
     /// The Cloudflare plan this run uses (rate limit bindings) and what it saw of the account.
     pub(crate) seen: crate::plan::Seen,
+    /// `blog deploy` makes the plugin Worker and its D1 when missing; `blog theme push` only
+    /// binds one that exists.
+    pub(crate) make_jobs: bool,
 }
 
 /// What a new version is made from, read once the folder is locked.
@@ -659,6 +666,7 @@ pub fn run(
             export: opts.export,
             plugins_on,
             seen,
+            make_jobs: true,
         };
         // Every version uploads all its static files: the pushed theme must come along,
         // found before the database or anything on Cloudflare changes.

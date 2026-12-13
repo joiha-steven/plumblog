@@ -638,6 +638,7 @@ seen_ids = "偵測到但無法辨識的訂閱（方案編號）：{ids}"
 store_failed = "警告：無法儲存 Cloudflare 方案（{error}）。網站維持目前的方案：{plan}。"
 
 [cli.deploy]
+tag_failed = "無法為 Worker {name} 加上標籤 {tag}；沒有標籤部落格也能正常運作，下次部署會再試一次。Cloudflare 回應：{error}"
 about = "部署這個資料夾的部落格：備份資料庫、套用新的遷移、上傳 Worker 與靜態檔案、切換到新版本、檢查網站，檢查失敗時自動回復"
 export_help = "同時將資料庫匯出到 backups/（有待處理的遷移時一律會執行）"
 bundle_help = "部署這個發行版套件資料夾（worker/、assets/、migrations/），而不是這個部落格下載的那份"

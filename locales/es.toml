@@ -638,6 +638,7 @@ seen_ids = "Suscripciones detectadas pero no reconocidas (ids de plan de tarifa)
 store_failed = "Aviso: no se pudo guardar el plan de Cloudflare ({error}). El sitio conserva su plan actual: {plan}."
 
 [cli.deploy]
+tag_failed = "No se pudo etiquetar el Worker {name} con {tag}; el blog funciona sin la etiqueta y el próximo deploy lo vuelve a intentar. Cloudflare respondió: {error}"
 about = "Despliega el blog de esta carpeta: hace una copia de seguridad de la base de datos, aplica las migraciones nuevas, sube el Worker y los archivos estáticos, cambia a la versión nueva, comprueba el sitio y vuelve atrás por sí solo si la comprobación falla"
 export_help = "Exporta también la base de datos a backups/ (siempre se hace cuando hay migraciones pendientes)"
 bundle_help = "Despliega esta carpeta de paquete de versión (worker/, assets/, migrations/) en lugar de la que descarga este blog"

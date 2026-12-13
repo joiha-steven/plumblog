@@ -639,6 +639,7 @@ seen_ids = "Subscriptions seen but not recognised (rate plan ids): {ids}"
 store_failed = "Warning: could not save the Cloudflare plan ({error}). The site keeps its current plan: {plan}."
 
 [cli.deploy]
+tag_failed = "Could not tag Worker {name} with {tag}; the blog works without it, and the next deploy tries again. Cloudflare said: {error}"
 about = "Deploy this folder's blog: back up the database, apply new migrations, upload the Worker and static files, switch to the new version, check the site, and roll back by itself if the check fails"
 export_help = "Also export the database to backups/ (always done when migrations are pending)"
 bundle_help = "Deploy this release bundle folder (worker/, assets/, migrations/) instead of the one this blog downloads"

@@ -638,6 +638,7 @@ seen_ids = "检测到但无法识别的订阅（费率方案 ID）：{ids}"
 store_failed = "警告：无法保存 Cloudflare 套餐（{error}）。站点保持当前套餐：{plan}。"
 
 [cli.deploy]
+tag_failed = "无法给 Worker {name} 加上标签 {tag}；没有标签博客也能正常运行，下次部署会再试。Cloudflare 返回：{error}"
 about = "部署这个文件夹中的博客：备份数据库、执行新的迁移、上传 Worker 和静态文件、切换到新版本、检查站点，检查不通过时自动回滚"
 export_help = "同时把数据库导出到 backups/（有待执行的迁移时总会导出）"
 bundle_help = "部署这个发布包文件夹（worker/、assets/、migrations/），而不是 blog 下载的那个"

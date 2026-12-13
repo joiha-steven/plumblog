@@ -638,6 +638,7 @@ seen_ids = "확인했지만 인식하지 못한 구독(요금제 ID): {ids}"
 store_failed = "경고: Cloudflare 요금제를 저장하지 못했어요({error}). 사이트는 현재 요금제({plan})를 유지해요."
 
 [cli.deploy]
+tag_failed = "Worker {name}에 {tag} 태그를 달지 못했어요. 태그가 없어도 블로그는 잘 동작하고, 다음 배포 때 다시 시도해요. Cloudflare 응답: {error}"
 about = "이 폴더의 블로그를 배포해요: 데이터베이스 백업, 새 마이그레이션 적용, Worker와 정적 파일 업로드, 새 버전으로 전환, 사이트 확인까지 하고, 확인에 실패하면 스스로 롤백해요"
 export_help = "데이터베이스를 backups/에도 내보내요(보류 중인 마이그레이션이 있으면 항상 해요)"
 bundle_help = "이 블로그가 내려받은 번들 대신 이 릴리스 번들 폴더(worker/, assets/, migrations/)를 배포해요"

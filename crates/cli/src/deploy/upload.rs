@@ -111,6 +111,16 @@ pub fn ratelimit_namespace(marker: &str, binding: &str) -> String {
     (h % max + 1).to_string()
 }
 
+/// Bindings a version carries only sometimes.
+#[derive(Clone, Copy)]
+pub(super) struct Optional {
+    /// The stats plugin is on: bind Analytics Engine.
+    pub(super) stats: bool,
+    /// Into `ship`: the plugin Worker may be made (`blog deploy`, not `blog theme push`); into
+    /// `upload_version`: it exists, so bind it as `JOBS`.
+    pub(super) jobs: bool,
+}
+
 /// A new version, not deployed: multipart with `metadata` and every module (part name and
 /// file name = module name, types as wrangler's `moduleTypeMimeType`). Secrets are kept by
 /// `keep_bindings`, never re-sent.
@@ -121,7 +131,7 @@ pub(super) fn upload_version(
     b: &Bundle,
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
-    stats: bool,
+    optional: Optional,
     plan: plumblog_model::plan::Plan,
 ) -> Result<(String, Option<String>), Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
@@ -147,9 +157,6 @@ pub(super) fn upload_version(
             {"type": "assets", "name": "ASSETS"},
             {"type": "version_metadata", "name": VERSION_BINDING},
             {"type": "plain_text", "name": setup::MARKER_BINDING, "text": marker},
-            // The plugin Worker, made before this upload (`jobs::before_version`).
-            {"type": "service", "name": crate::names::JOBS_BINDING,
-             "service": crate::names::Names::of(&site.worker).jobs_worker},
         ],
         "keep_bindings": KEEP_BINDINGS,
         "assets": assets,
@@ -166,7 +173,14 @@ pub(super) fn upload_version(
         // https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/
         // The dataset is made on the first write; one per site (from the marker, never from
         // D1, which a restore copies), so a drill never writes into the demo's.
-        if stats {
+        // The plugin Worker, found or made before this upload (`jobs::before_version`).
+        if optional.jobs {
+            list.push(
+                json!({"type": "service", "name": crate::names::JOBS_BINDING,
+                "service": crate::names::Names::of(&site.worker).jobs_worker}),
+            );
+        }
+        if optional.stats {
             list.push(json!({
                 "type": "analytics_engine",
                 "name": plumblog_model::STATS_BINDING,

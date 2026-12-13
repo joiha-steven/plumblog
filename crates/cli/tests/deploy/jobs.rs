@@ -14,7 +14,7 @@ const D1: &str = "/accounts/acc1/d1/database";
 
 /// A blog as `blog setup` made it before the plugin Worker: no jobs D1 or Worker, no tag on
 /// the blog Worker (`tags`: the owner's own, kept), and no `jobs_d1` in the folder.
-fn one_worker_blog(tags: &[&str]) -> (Fake, crate::TempDir, std::path::PathBuf) {
+pub(super) fn one_worker_blog(tags: &[&str]) -> (Fake, crate::TempDir, std::path::PathBuf) {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
     {
         let mut st = fake.state();
@@ -180,4 +180,40 @@ fn a_failed_switch_off_is_finished_by_the_next_deploy_without_a_new_upload() {
     let st = fake.state();
     assert_eq!(st.scripts["plumblog-jobs"].uploads, 1);
     assert!(!st.scripts["plumblog-jobs"].workers_dev);
+}
+
+/// The tag is not needed for the binding: a failed read or write of it warns and the deploy
+/// goes on with `JOBS`.
+#[test]
+fn a_failed_tag_warns_and_the_deploy_goes_on() {
+    // The read gets a 400: the client retries a GET that answers 5xx, so a single 500 would
+    // be retried away.
+    for (pattern, status) in [
+        (format!("GET {WORKERS}/settings$"), 400),
+        (format!("PATCH {WORKERS}/script-settings"), 500),
+    ] {
+        let (fake, dir, bundle) = one_worker_blog(&[]);
+        fake.fail_on(&pattern, Failure::Status(status));
+        let r = deploy(&fake, &dir, &bundle);
+        ok(&r);
+        assert!(
+            r.out
+                .contains("Could not tag Worker plumblog with plumblog:plumblog; the blog works"),
+            "{pattern}\n{}",
+            r.out
+        );
+        assert_eq!(active(&fake), V2, "{pattern}");
+        let bindings = metadata(&fake, V2)["bindings"].clone();
+        assert!(
+            bindings
+                .as_array()
+                .unwrap()
+                .contains(&json!({"type": "service", "name": "JOBS", "service": "plumblog-jobs"})),
+            "{pattern} {bindings}"
+        );
+        assert!(
+            fake.state().scripts["plumblog"].tags.is_empty(),
+            "{pattern}"
+        );
+    }
 }

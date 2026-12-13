@@ -106,10 +106,9 @@ pub(crate) fn ensure_worker(run: &mut Run, names: &Names, db_id: &str) -> Result
 
 /// Adds the blog's tag to the blog Worker, keeping any tag the owner gave it. Writes only
 /// when the tag is missing, so a deploy of a tagged blog changes nothing here.
-fn tag_blog(run: &Run, names: &Names) -> Result<(), Failure> {
-    let client = run.client;
+fn tag_blog(client: &Client, names: &Names) -> Result<(), ApiError> {
     let call = Call::new(Endpoint::ScriptSettingsGet).param("script_name", names.worker.clone());
-    let settings = client.call(&call).map_err(|e| run.api(&e))?;
+    let settings = client.call(&call)?;
     let mut tags: Vec<String> = settings
         .get("tags")
         .and_then(Value::as_array)
@@ -129,13 +128,18 @@ fn tag_blog(run: &Run, names: &Names) -> Result<(), Failure> {
                 .json(json!({"tags": tags})),
         )
         .map(drop)
-        .map_err(|e| run.api(&e))
 }
 
-/// Before the blog's new version: its D1 and Worker exist (the version's `JOBS` binding must
-/// name a Worker that does), and the blog Worker carries its tag.
-pub(super) fn before_version(run: &mut Run, site: &Site) -> Result<(), Failure> {
+/// Before the blog's new version; returns whether the plugin Worker exists, so the version
+/// binds `JOBS` only then (Cloudflare refuses a binding to a missing Worker). With `create`
+/// (`blog deploy`) its D1 and Worker are made when missing and the blog Worker is tagged;
+/// without (`blog theme push`) nothing is made or changed, only looked up.
+pub(super) fn before_version(run: &mut Run, site: &Site, create: bool) -> Result<bool, Failure> {
     let names = Names::of(&site.worker);
+    if !create {
+        let found = setup::script_secrets(run.client, &names.jobs_worker);
+        return Ok(found.map_err(|e| run.api(&e))?.is_some());
+    }
     let blog_db = run.state.d1.clone();
     let opts = setup::Options::default();
     let (db, created) = setup::jobs_database(run, &names, &opts, blog_db.as_ref())?;
@@ -147,7 +151,19 @@ pub(super) fn before_version(run: &mut Run, site: &Site) -> Result<(), Failure> 
         );
     }
     ensure_worker(run, &names, &db)?;
-    tag_blog(run, &names)
+    // The tag only groups the two Workers in the dashboard; the binding works without it.
+    if let Err(e) = tag_blog(run.client, &names) {
+        let error = run.api(&e).message;
+        run.line(
+            key!("cli.deploy.tag_failed"),
+            &[
+                ("name", names.worker.clone()),
+                ("tag", names.tag.clone()),
+                ("error", error),
+            ],
+        );
+    }
+    Ok(true)
 }
 
 #[cfg(test)]

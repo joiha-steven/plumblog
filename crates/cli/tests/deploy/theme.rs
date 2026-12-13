@@ -929,3 +929,50 @@ fn a_theme_is_fetched_back_from_workers_dev_uncached() {
         );
     }
 }
+
+fn jobs_binding(fake: &Fake, version: &str) -> Option<serde_json::Value> {
+    metadata(fake, version)["bindings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "JOBS")
+        .cloned()
+}
+
+/// A theme push never makes the plugin Worker: on a blog without one it creates nothing,
+/// tags nothing and binds no `JOBS` (Cloudflare would refuse a binding to a missing Worker).
+#[test]
+fn push_on_a_blog_without_a_plugin_worker_makes_none_and_binds_none() {
+    let (fake, dir, bundle) = super::jobs::one_worker_blog(&[]);
+    let theme = paper(&dir);
+    let skip = fake.requests().len();
+    ok(&run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme))));
+    let calls = requests_since(&fake, skip);
+    let made = |c: &&String| {
+        !c.starts_with("GET ")
+            && (c.ends_with("/d1/database")
+                || c.contains("plumblog-jobs")
+                || c.contains("script-settings"))
+    };
+    assert!(!calls.iter().any(|c| made(&c)), "{calls:?}");
+    assert_eq!(active(&fake), V2);
+    assert_eq!(jobs_binding(&fake, V2), None);
+    let st = fake.state();
+    assert!(!st.scripts.contains_key("plumblog-jobs"));
+    assert!(!st.d1.iter().any(|d| d["name"] == "plumblog-jobs"));
+    drop(st);
+    assert!(load(&dir).jobs_d1.is_none());
+}
+
+/// On a blog that has one, the pushed version keeps `JOBS`, and the plugin Worker is left alone.
+#[test]
+fn push_on_a_blog_with_a_plugin_worker_keeps_jobs() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let theme = paper(&dir);
+    ok(&run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme))));
+    assert_eq!(
+        jobs_binding(&fake, V2),
+        Some(serde_json::json!({"type": "service", "name": "JOBS", "service": "plumblog-jobs"}))
+    );
+    assert_eq!(fake.state().scripts["plumblog-jobs"].uploads, 1);
+}
