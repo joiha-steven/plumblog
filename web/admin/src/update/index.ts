@@ -33,6 +33,7 @@ const INFO_PATH = "/api/v1/update";
 export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void {
   let info: UpdateInfo | null = null;
   let loadError: ApiError | null = null;
+  let checking = false; // the last load asked for a check, so "Try again" asks again
   /** The run on screen: one found open when the page loaded, or the one this page started. */
   let run: Run | null = null;
   let heldToken = "";
@@ -88,6 +89,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   /** `quiet`: read the run again behind the message on screen (no loading rows, a failure ignored). */
   async function load(quiet = false, check = false): Promise<void> {
     if (!quiet) body.replaceChildren(loadingRows(3));
+    checking = check;
     // The first read may already be on its way (main.ts starts it beside `me`); later ones ask again.
     const r = await getOnce<UpdateInfo>(api, check ? `${INFO_PATH}?refresh=true` : INFO_PATH);
     if (!alive() || (quiet && (!r.ok || driving))) return;
@@ -167,7 +169,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
 
   function render(): void {
     sync();
-    if (loadError) return body.replaceChildren(failed(loadError, () => void load()));
+    if (loadError) return body.replaceChildren(failed(loadError, () => void load(false, checking)));
     if (!info || !panel || !allow) return;
     const c: Screen = { lost, refused, driving, heldToken, progress, startBtn, tryBtn, continueBtn, rollbackBtn, cancelBtn, abandonBtn, dismissBtn, checkBtn, reloadBtn };
     body.replaceChildren(allow.el, ...(run ? runView(c, run, info, panel) : idleView(c, info, panel)));

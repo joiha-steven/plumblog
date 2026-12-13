@@ -61,6 +61,24 @@ test("anonymity mode: nothing is claimed until Check now, which asks with refres
   assert.equal(s.calls.at(-1).path, "/api/v1/update?refresh=true");
 });
 
+test("anonymity mode: Try again after a failed Check now checks again", async () => {
+  const s = await ready({ i: info({ manual_check: true, available: false, latest: null }), failCheck: true });
+  const press = async (text) => {
+    [...s.box.querySelectorAll("button")].find((b) => b.textContent === text).click();
+    await settle();
+  };
+  await press(T("check_now"));
+  await press(en["admin.ui.retry"] ?? "Try again");
+  assert.equal(s.calls.filter((c) => c.path.endsWith("?refresh=true")).length, 2);
+});
+
+test("anonymity mode: the hint sits above the button, also when the check could not reach anyone", async () => {
+  const s = await ready({ i: info({ manual_check: true, available: false, latest: null, blocked: "github_unreachable" }) });
+  const hint = [...s.box.querySelectorAll("p")].find((p) => p.textContent === T("manual_hint"));
+  const next = hint.nextElementSibling;
+  assert.equal(next.querySelector("button").textContent, T("check_now"));
+});
+
 test("a blog deployed before the updater says to run blog deploy once", async () => {
   const s = await ready({ i: info({ available: true, blocked: "needs_deploy" }) });
   assert.match(s.box.textContent, /Run blog deploy once from your computer/);

@@ -36,7 +36,10 @@ export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[]
   if (i.manual_check) {
     // Every idle state offers the check: nothing else will ever ask.
     const hint = h("p", { class: "hint" }, t("admin.update.manual_hint"));
-    out = out.some((el) => el.contains(c.checkBtn)) ? [...out, hint] : [...out, hint, h("div", { class: "btn-row" }, c.checkBtn)];
+    // The hint says what the button sends, so it always sits right above it.
+    const row = out.findIndex((el) => el.contains(c.checkBtn));
+    if (row < 0) out.push(hint, h("div", { class: "btn-row" }, c.checkBtn));
+    else out.splice(row, 0, hint);
   }
   return !i.admin_updates && p.remembered() ? [...out, p.el] : out;
 }

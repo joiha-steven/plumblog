@@ -10,7 +10,7 @@ version><path>` (no theme tag: images do not depend on it). A change therefore m
 cannot be skipped or kept in the isolate (that would serve stale for the length of the keep).
 
 **Layers, nearest the reader first.**
-1. Browser: pages `max-age=0, must-revalidate` with a weak `ETag` (content version, theme tag, engine version and deployed version id: a deploy changes templates and asset stamps with no content edit, so an old tag must not get a 304): a revisit is a 304 from the entry, no body. Bundled theme and plugin assets and installed packages are immutable for a year (linked as `?v=<hash of the files>`,
+1. Browser: pages `max-age=0, must-revalidate` with a weak `ETag` (content version, theme tag, engine version and deployed version id: a deploy changes templates and asset stamps with no content edit, so an old tag must not get a 304): a revisit is a 304 from the entry, no body. Bundled theme and plugin assets and installed packages are immutable for a year (path `/<stamp>/`,
    `crates/worker/build.rs`; packages by content hash). Media is immutable too (a URL names the same bytes).
 2. Cloudflare edge, Cache API (per data centre): rendered pages, feeds, sitemap, search results (key adds `?q=`), public media. Misses fall to the next layer.
 3. R2 page store (`pages/<id>/v<cv><tag><path>`): one copy per page, global, read by `entry.mjs` without wasm; the cron pre-renders the home, feeds and newest posts and deletes retired versions (`KEEP_OLD_IDS` back).
