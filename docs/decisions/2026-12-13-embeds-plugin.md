@@ -14,7 +14,7 @@ belongs in core, what in a plugin, and how does the reader CSP stay tight?
   `near` (default, `IntersectionObserver`), `click` or `now`, one toggle per provider, space
   reserved per provider in a `head` partial, `postMessage` heights taken only from that frame's
   window and that provider's origin.
-- On by default for new and upgraded sites: migration 0050 inserts its `plugins` row with
+- On by default for new and upgraded sites: migration 0051 inserts its `plugins` row with
   `INSERT OR IGNORE`, so an owner's earlier choice (or a re-run) is never changed.
 - Policy, generic: a plugin declares `[capabilities] frames = [{ host, when }]` (`when` names a
   toggle). The reader CSP gains `frame-src 'self'` + the trusted markup's `<iframe src>` origins

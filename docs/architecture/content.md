@@ -30,7 +30,7 @@ removed from the address); a YouTube, Vimeo, X, Instagram, TikTok, Facebook or S
 a line is an embed: `crates/markdown/src/embed.rs` holds one row per provider (hosts, URL forms, a
 strict id rule, the canonical URL) and writes `<div class="embed" data-provider data-id><a
 href=canonical>`, which works as a link with no JS or with the plugin off; the `embeds` plugin (on
-by default, migration 0050) turns it into the provider's iframe player
+by default, migration 0051) turns it into the provider's iframe player
 (docs/decisions/2026-12-13-embeds-plugin.md); highlight is `==text==` (yellow) or `=={color}text==`, and underline `++text++` (see below); math is `$...$`, `$$...$$` or a `math`
 code block, rendered to MathML at save time by pulldown-latex (+~70 KB gzip wasm), so readers need
 no math script. Invalid LaTeX shows its source as `code.math-error` and

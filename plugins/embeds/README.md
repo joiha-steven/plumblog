@@ -1,6 +1,6 @@
 # embeds
 
-A YouTube, Vimeo, X, Instagram, TikTok, Facebook or Spotify link alone on a line shows the provider's own player. On by default, for new sites and for sites that upgrade (`migrations/0050_embeds_on.sql`); turning it off is remembered.
+A YouTube, Vimeo, X, Instagram, TikTok, Facebook or Spotify link alone on a line shows the provider's own player. On by default, for new sites and for sites that upgrade (`migrations/0051_embeds_on.sql`); turning it off is remembered.
 
 - **What core does:** recognises the link (`crates/markdown/src/embed.rs`: one row per provider, strict ids) and writes `<div class="embed" data-provider data-id>` around a plain link to the canonical URL. Without this plugin, without JS, or with that provider off, the reader gets that link.
 - **What the plugin does:** `assets/embeds.js` swaps the link for an iframe on the provider's player host. No provider script runs in the page. Each iframe has a translated `title`, a `sandbox` and `allow` list kept to what the player needs, and `referrerpolicy="strict-origin-when-cross-origin"` (the site's origin, never the post's address; YouTube refuses to play with no referrer).

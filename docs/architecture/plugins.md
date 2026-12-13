@@ -30,7 +30,7 @@
 - Plugins come only from `plugins/`, embedded at build (`stats` is Analytics;
   `weekly-backup` the site's own weekly copy of its database; `custom-css` and `custom-html` hold
   the owner's own code; `embeds` shows the provider players for core's embed markup and is the one
-  bundled plugin on by default (migration 0050 adds its row, never over an existing one);
+  bundled plugin on by default (migration 0051 adds its row, never over an existing one);
   `reading-progress`, `back-to-top` and `external-links` ship as samples of the contract; a root
   `README.md` is allowed and never embedded); their enabled state is the `plugins` table, disabled
   by default. Uploading plugins comes later.

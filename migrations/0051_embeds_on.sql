@@ -1,4 +1,4 @@
--- plumblog schema v50: the bundled `embeds` plugin (a provider link alone on a line shows the
+-- plumblog schema v51: the bundled `embeds` plugin (a provider link alone on a line shows the
 -- provider's player; docs/decisions/2026-12-13-embeds-plugin.md) starts on, for new sites and
 -- for sites upgrading to it. Bundled plugins are off until a row says otherwise, so this adds
 -- the one row. `OR IGNORE`: a row already there (an owner's choice, a site restored with it,
