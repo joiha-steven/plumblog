@@ -160,7 +160,7 @@ export function deletePairBackward(state: EditorState): TransactionSpec | null {
 }
 
 /** Marker colors, as the renderer names them (`HIGHLIGHT_COLORS`); the first needs no tag. */
-export const HIGHLIGHTS = ["yellow", "green", "pink"] as const;
+export const HIGHLIGHTS = ["yellow", "green", "pink", "orange", "blue"] as const;
 export type Highlight = (typeof HIGHLIGHTS)[number];
 
 /** Ring inks (`RING_COLORS`); the first needs no tag. */

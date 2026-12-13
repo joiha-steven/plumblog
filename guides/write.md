@@ -50,7 +50,7 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
 CommonMark and GFM, footnotes, math (`$...$`, `$$...$$`), GitHub alerts (`> [!NOTE]`,
 `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`). No raw HTML: tags are dropped. The title is the only
 top heading: start the body at `##`. A YouTube or Vimeo URL alone on a line is an embed.
-Mark sparingly: `==text==` highlights (yellow; `=={green}text==`, `=={pink}text==`, any case),
+Mark sparingly: `==text==` highlights (yellow; `=={green}text==`, `=={pink}text==`, `=={orange}text==`, `=={blue}text==`, any case),
 `++text++` underlines, `@@text@@` circles with a pen (`@@{red}text@@` in red).
 
 Put each image in a paragraph of its own, with blank lines around it: then it is a figure, and its
