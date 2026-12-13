@@ -6,16 +6,15 @@ use super::RouteId;
 /// MCP). Exhaustive on purpose: a route added to the table without this decision does not
 /// compile. Names are the id in snake case.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "one flat match over every route")]
 pub const fn tool_name(id: RouteId) -> Option<&'static str> {
     match id {
-        // Reference: `tools/list` already is the schema. MediaUpload: the body is raw image
-        // bytes, which a JSON-RPC message cannot carry.
-        // MediaOriginal: the answer is raw image bytes, not JSON. MediaVariant: raw image
-        // bytes in the body, like MediaUpload. SiteIconPut: a raw PNG body.
+        // Reference: `tools/list` already is the schema. MediaUpload, MediaVariant, SiteIconPut:
+        // raw bytes in the body, which a JSON-RPC message cannot carry. MediaOriginal: raw bytes out.
         // The upload in parts: a part's body is raw bytes, and a JSON-RPC message cannot carry
         // them, so the routes around it are no use to MCP either.
-        // User admin and the updater are session only, and MCP is token only: no tool could
-        // ever be allowed.
+        // User admin and the updater are session only, MCP is token only. The plugin deploy
+        // takes a Cloudflare token, which must never go through MCP.
         RouteId::PackageList
         | RouteId::PackageBlobPut
         | RouteId::PackageThemeInstall
@@ -25,6 +24,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::PackagePluginActivate
         | RouteId::PackageThemeRemove
         | RouteId::PackagePluginRemove
+        | RouteId::PluginJobsDeploy
         | RouteId::Reference
         | RouteId::MediaUpload
         | RouteId::MediaUploadStart
