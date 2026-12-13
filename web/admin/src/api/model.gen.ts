@@ -266,6 +266,11 @@ export const LOG_KINDS = [
   "theme.engine_output_missing",
   "theme.update_reverted",
   "theme.use_reverted",
+  "plugin.event_failed",
+  "plugin.over_budget",
+  "plugin.unavailable",
+  "plugin.log",
+  "plugin.install_failed",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 
@@ -720,6 +725,7 @@ export interface UpdateStatus {
   batch_files: number | null;
   run: unknown | null;
   admin_updates: boolean;
+  manual_check: boolean;
 }
 export interface UpdateRunning {
   version: string;
@@ -1412,6 +1418,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "batch_files": "integer|null",
     "run": "json|null",
     "admin_updates": "boolean",
+    "manual_check": "boolean",
   },
   "update_running": {
     "version": "string",

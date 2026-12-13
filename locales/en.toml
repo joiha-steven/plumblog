@@ -2071,7 +2071,7 @@ timezone_anon_hint = "The site runs on UTC while anonymity mode is on. This admi
 section_privacy = "Privacy"
 anonymity = "Anonymity mode"
 anonymity_hint = "Leaves as few traces of you as possible."
-help_anonymity = "No sign-in history is kept, and the system log keeps only the last 7 days. Passkeys are saved without device names or last-used times. Revoked tokens and used invites are deleted. The site runs on UTC, and public dates show the day only. Uploaded images lose their hidden data, like location, and get random file names. Only pictures and plain text files (TXT, CSV) can be added while the mode is on: PDF, Office, video, archives and SVG can carry your name or location and can't be cleaned."
+help_anonymity = "No sign-in history is kept, and the system log keeps only the last 7 days. Passkeys are saved without device names or last-used times. Revoked tokens and used invites are deleted. The site runs on UTC, and public dates show the day only. Uploaded images lose their hidden data, like location, and get random file names. Only pictures and plain text files (TXT, CSV) can be added while the mode is on: PDF, Office, video, archives and SVG can carry your name or location and can't be cleaned. It also stops the daily check for a new plumblog version."
 anonymity_clean = { one = "{count} image you uploaded earlier still keeps its hidden data. Run `blog media clean` to clean it.", other = "{count} images you uploaded earlier still keep their hidden data. Run `blog media clean` to clean them." }
 anonymity_title = "Turn on anonymity mode?"
 anonymity_text = "This deletes, for good: the sign-in history, log entries older than 7 days, revoked tokens, used invites, passkey names and last-used times, and the site's time zone. Large logs finish clearing within a day. Images you already uploaded keep their hidden data. To clean one, delete it and upload it again."
@@ -3359,6 +3359,11 @@ package_file_missing = "Theme or plugin file missing"
 theme_engine_output_missing = "Theme fonts missing: push the theme again with a current blog"
 theme_update_reverted = "Theme update undone: it could not render the site"
 theme_use_reverted = "Theme switch undone: it could not render the site"
+plugin_event_failed = "Plugin event failed"
+plugin_over_budget = "Plugin over its allowance"
+plugin_unavailable = "Background plugin unavailable"
+plugin_log = "Plugin message"
+plugin_install_failed = "Plugin setup failed"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3540,6 +3545,10 @@ blocked_deploy = "Your blog was deployed before one-click updates existed. Run b
 blocked_how = "How to update with the blog tool"
 blocked_github = "Couldn't check for a new version right now. Try again in a little while."
 check_again = "Check again"
+check_now = "Check now"
+check_failed_title = "Couldn't check for updates"
+check_failed = "The update server didn’t answer. Your blog is fine. Try again in a moment."
+manual_hint = "Anonymity mode is on, so your blog doesn’t look for new versions by itself. Check now asks the plumblog update server and GitHub, and they can see your blog’s domain name."
 checking = "Checking…"
 token_label = "Cloudflare API token"
 token_hint = "Paste a token from your Cloudflare account."

@@ -26,11 +26,14 @@ export class Unreachable extends Error {}
  * index }` (texts; `index` a Uint8Array; a missing file is null), or null when the repository
  * has none. From the cache unless `refresh` or it is CACHE_MS old; a cache that cannot be
  * read or written only costs a fetch (logged). Throws `Unreachable`.
+ *
+ * In anonymity mode (`c.anonymous`) only `refresh` (the owner's "Check now") asks anyone:
+ * otherwise the last answer, however old, or undefined when there is none.
  */
 export async function latest(c, refresh) {
   if (!refresh) {
-    const cached = await readCache(c);
-    if (cached !== undefined) return cached;
+    const cached = await readCache(c, c.anonymous);
+    if (cached !== undefined || c.anonymous) return cached;
   }
   const fresh = await fetchLatest(c);
   const doc = { fetched_at: c.now, release: fresh && toJson(fresh) };
@@ -42,8 +45,8 @@ export async function latest(c, refresh) {
   return fresh;
 }
 
-/** The cached release (null: none), or undefined when there is no fresh, readable copy. */
-async function readCache(c) {
+/** The cached release (null: none), or undefined when there is no readable copy, fresh unless `anyAge`. */
+async function readCache(c, anyAge) {
   let doc;
   try {
     const obj = await c.env.MEDIA.get(CACHE_KEY);
@@ -54,7 +57,7 @@ async function readCache(c) {
     return undefined;
   }
   const at = doc?.fetched_at;
-  if (!Number.isSafeInteger(at) || c.now - at >= CACHE_MS || at > c.now) return undefined;
+  if (!Number.isSafeInteger(at) || (!anyAge && (c.now - at >= CACHE_MS || at > c.now))) return undefined;
   return doc.release === null ? null : fromJson(doc.release);
 }
 
