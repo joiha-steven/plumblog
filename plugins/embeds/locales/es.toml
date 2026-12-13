@@ -1,0 +1,38 @@
+[meta]
+name = "Insertados"
+description = "Un enlace de YouTube, Vimeo, X, Instagram, TikTok, Facebook o Spotify solo en una línea muestra el reproductor del propio servicio."
+
+[groups]
+providers = "Servicios"
+providers_help = "Si desactivas un servicio, sus enlaces quedan como enlaces normales y la página nunca se conecta con él."
+
+[options]
+load = "Cuándo se cargan los reproductores"
+load_help = "Los reproductores vienen del sitio del servicio, que puede ver la dirección del lector y guardar cookies. Hasta que se carga, el lector ve un enlace."
+load_near = "Cuando el lector se acerca al desplazarse"
+load_click = "Cuando el lector hace clic"
+load_now = "De inmediato"
+youtube = "YouTube"
+youtube_help = "Muestra el reproductor, cargado desde www.youtube-nocookie.com. Desactivado: el enlace queda como enlace normal."
+vimeo = "Vimeo"
+vimeo_help = "Muestra el reproductor, cargado desde player.vimeo.com. Desactivado: el enlace queda como enlace normal."
+x = "X"
+x_help = "Muestra el reproductor, cargado desde platform.twitter.com. Desactivado: el enlace queda como enlace normal."
+instagram = "Instagram"
+instagram_help = "Muestra el reproductor, cargado desde www.instagram.com. Desactivado: el enlace queda como enlace normal."
+tiktok = "TikTok"
+tiktok_help = "Muestra el reproductor, cargado desde www.tiktok.com. Desactivado: el enlace queda como enlace normal."
+facebook = "Facebook"
+facebook_help = "Muestra el reproductor, cargado desde www.facebook.com. Desactivado: el enlace queda como enlace normal."
+spotify = "Spotify"
+spotify_help = "Muestra el reproductor, cargado desde open.spotify.com. Desactivado: el enlace queda como enlace normal."
+
+[embeds]
+title_youtube = "Video de YouTube"
+title_vimeo = "Video de Vimeo"
+title_x = "Publicación en X"
+title_instagram = "Publicación de Instagram"
+title_tiktok = "Video de TikTok"
+title_facebook = "Publicación de Facebook"
+title_spotify = "Reproductor de Spotify"
+load = "Haz clic para cargar el reproductor"
