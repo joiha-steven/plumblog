@@ -421,3 +421,27 @@ test("a lease stolen during one uninstall sends no further one: partial with wha
   assert.ok(!keys().some((k) => k.startsWith("PUT")), keys().join("\n"));
   noToken();
 });
+
+test("a deploy answers the lines leaving parts logged during uninstall; a bad level is left out", async () => {
+  answers["GET /d1/database"] = D1_LISTED;
+  const jobs = fakeJobs({ api: 1, plugins: [], stale: [{ name: "gone", installed: "1.0.0" }] });
+  const out = await deploy(input([part("a")]), env({ JOBS: jobs }));
+  assert.ok(out.body, JSON.stringify(out));
+  assert.deepEqual(out.logs, [{ plugin: "gone", level: "info", entry: "bye" }]);
+  const odd = { ...fakeJobs({ api: 1, plugins: [], stale: [{ name: "gone", installed: "1.0.0" }] }) };
+  odd.uninstall = async (_event, api) => (await api.call({ op: "log", level: "loud", code: "x" }), { outcome: "ok", fetches: 0, calls: 1 });
+  assert.deepEqual((await deploy(input([part("a")]), env({ JOBS: odd }))).logs, []);
+});
+
+test("anonymity mode turns the plugin Worker's logs and traces off after each upload; off sends nothing", async () => {
+  answers["GET /d1/database"] = D1_LISTED;
+  const off = await deploy(input([part("a")]), env({ JOBS: fakeJobs({ api: 1, plugins: [] }) }));
+  assert.ok(off.body, JSON.stringify(off));
+  assert.ok(!keys().some((k) => k.endsWith("/script-settings")), keys().join(" | "));
+  requests.length = 0;
+  const on = await deploy({ ...input([part("a")]), anonymous: true }, env({ JOBS: fakeJobs({ api: 1, plugins: [] }) }));
+  assert.ok(on.body, JSON.stringify(on));
+  assert.deepEqual(keys().slice(-2), ["PUT /workers/scripts/blog-jobs", "PATCH /workers/scripts/blog-jobs/script-settings"]);
+  assert.deepEqual(requests.at(-1).body, { logpush: false, observability: { enabled: false, logs: { enabled: false, invocation_logs: false }, traces: { enabled: false } } });
+  noToken();
+});

@@ -47,6 +47,8 @@ function within(promise, ms, what) {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
+const LEVELS = ["info", "warn", "error"];
+
 /** The handle a leaving part's `uninstall` gets: it answers `log` only (plugin-server.md, API v1). */
 export function logOnly(c, name) {
   let lines = 0;
@@ -55,7 +57,10 @@ export function logOnly(c, name) {
       if (request?.op !== "log") return { result: "error", code: "plugin.unavailable" };
       if (++lines > MAX_LOGS) return { result: "error", code: "plugin.over_budget" };
       const code = String(request?.code ?? "").slice(0, 64);
-      console.log(`${c.log} plugin.log plugin=${name} level=${String(request?.level ?? "").slice(0, 8)} entry=${code}`);
+      const level = String(request?.level ?? "").slice(0, 8);
+      console.log(`${c.log} plugin.log plugin=${name} level=${level} entry=${code}`);
+      // The wasm writes these to the System log, as it does a dispatch's (`plugin.log`).
+      if (LEVELS.includes(level)) c.logs?.push({ plugin: name, level, entry: code });
       return { result: "done" };
     },
   };
@@ -146,6 +151,7 @@ export async function deployJobs(c) {
   // The Cloudflare writes that ran, in order: after the first, a failure is `partial`, never
   // "nothing changed", and the list goes to the log for the System log.
   const done = [];
+  c.logs = [];
   try {
     return await checked(c, refuse, done);
   } catch (e) {
@@ -218,6 +224,14 @@ async function underLease(c, s, refuse, done) {
   if (!bound) {
     await cf.noAddress(names.worker);
     done.push("address_off");
+  }
+  if (c.anonymous) {
+    // Anonymity mode: Cloudflare keeps no logs or traces of the plugin Worker either, after
+    // every upload (the CLI's `blog deploy` does the same, crates/cli/src/anonymity.rs).
+    await cf.logsOff(names.worker);
+    done.push("logs_off");
+  }
+  if (!bound) {
     // The binding list is read again right before the write: one read earlier could be stale,
     // and a failed read throws, so the blog's bindings are never written from a guess.
     const fresh = await cf.blogSettings();

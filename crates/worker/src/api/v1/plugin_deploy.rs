@@ -469,6 +469,7 @@ async fn try_jobs(env: &Env, input: &Object, secrets: &[String]) -> Result<JsVal
     let out = lazy_js::call(env, "jobs", input, None)
         .await
         .map_err(|e| Failed::Call(fail(code, &format!("jobs module: {e}"), secrets)))?;
+    deploy_lines(env, input, &out).await;
     if let Some(raw) = lazy_js::field(&out, "error").as_string() {
         let detail = lazy_js::field(&out, "detail")
             .as_string()
@@ -486,6 +487,35 @@ async fn try_jobs(env: &Env, input: &Object, secrets: &[String]) -> Result<JsVal
         return Err(Failed::Answer(e));
     }
     Ok(lazy_js::field(&out, "body"))
+}
+
+/// Writes the lines leaving parts logged during `uninstall` (the answer's `logs`, a deploy's
+/// only, kept on a failed deploy too) to the System log, under the deploy's request id.
+async fn deploy_lines(env: &Env, input: &Object, out: &JsValue) {
+    let lines = lazy_js::field(out, "logs");
+    if lines.is_undefined() || lines.is_null() {
+        return;
+    }
+    let lines = JSON::stringify(&lines)
+        .ok()
+        .and_then(|s| s.as_string())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or(Value::Null);
+    if lines.as_array().is_none_or(Vec::is_empty) {
+        return;
+    }
+    let holder = lazy_js::field(input, "request_id")
+        .as_string()
+        .unwrap_or_default();
+    let id = plumblog_model::RequestId::parse(&holder)
+        .unwrap_or_else(plumblog_model::RequestId::unknown);
+    match env.d1("DB") {
+        Ok(db) => {
+            let scope = plumblog_syslog::Scope::new(id, None);
+            crate::plugin_events::deploy_lines(&D1Store::new(db), &scope, &lines).await;
+        }
+        Err(e) => worker::console_error!("[{holder}] plugin.deploy_lines: DB: {e}"),
+    }
 }
 
 /// The deploy call's outcome, after `give_back` ran when the call never answered: else the
@@ -529,16 +559,30 @@ async fn give_back(env: &Env, lease: &str, secrets: &[String]) {
 }
 
 /// What the deploy reads under the lease: the switched-on parts, the plugins still present,
-/// and the site's `(origin, lang)` for the uninstall envelope.
-async fn read_under_lease(env: &Env) -> Result<(Parts, Vec<String>, (String, String)), String> {
+/// whether anonymity mode is on, and the site's `(origin, lang)` for the uninstall envelope.
+type Read = (Parts, Vec<String>, bool, (String, String));
+
+/// Reads [`Read`].
+async fn read_under_lease(env: &Env) -> Result<Read, String> {
     let db = env.d1("DB").map_err(|e| format!("DB: {e}"))?;
     let store = D1Store::new(db);
     let parts = switched_on(env, &store).await?;
     let known = known(&store).await?;
+    // An unread setting fails the deploy: leaving the new Worker's logs on is the worse mistake.
+    let anonymous = store
+        .get_setting(plumblog_model::api::ANONYMITY_SETTING)
+        .await
+        .map_err(|e| format!("anonymity setting: {e}"))?;
+    let anonymous = plumblog_store::anonymity::is_on(anonymous.as_deref());
     let site = crate::pages::settings(&store)
         .await
         .map_err(|e| format!("settings: {e}"))?;
-    Ok((parts, known, (site.origin.unwrap_or_default(), site.lang)))
+    Ok((
+        parts,
+        known,
+        anonymous,
+        (site.origin.unwrap_or_default(), site.lang),
+    ))
 }
 
 /// Whether the remembered token may stand in for a pasted one: never for an API token, so a
@@ -602,7 +646,7 @@ pub async fn deploy_jobs(
     // Test builds: a worker-test installs a plugin here, which the reads below must see.
     #[cfg(feature = "contract-tests")]
     crate::test_hooks::pause_env(env, &holder, LEASED_POINT).await;
-    let (parts, known, (url, lang)) = match read_under_lease(env).await {
+    let (parts, known, anonymous, (url, lang)) = match read_under_lease(env).await {
         Ok(read) => read,
         Err(e) => {
             give_back(env, &lease, &secrets).await;
@@ -617,6 +661,7 @@ pub async fn deploy_jobs(
     let input = handed(&holder, chosen, (&parts.ready, &known), (&url, &lang));
     set(&input, "op", &"deploy".into());
     set(&input, "lease", &lease.as_str().into());
+    set(&input, "anonymous", &anonymous.into());
     let var = |n: &str| {
         env.var(n)
             .ok()

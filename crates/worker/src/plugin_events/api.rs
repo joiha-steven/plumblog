@@ -240,6 +240,30 @@ async fn log_line(
     ApiResponse::Done
 }
 
+/// The lines leaving parts wrote during `uninstall` in a plugin Worker deploy, which ran no
+/// dispatch of the blog Worker's (`lines`: the jobs module's `logs`). Checked again here, as
+/// for `log` above: a bad level, code or plugin name is dropped, and each plugin keeps
+/// `MAX_LOGS_PER_EVENT`. Details never pass through, so anonymity mode has nothing to drop.
+pub(crate) async fn deploy_lines(store: &D1Store, scope: &Scope, lines: &serde_json::Value) {
+    let mut per: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for l in lines.as_array().map_or(&[][..], Vec::as_slice) {
+        let field = |k: &str| l.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+        let (plugin, level, entry) = (field("plugin"), field("level"), field("entry"));
+        // The name the module took from the plugin's package: `code_ok`'s alphabet covers it.
+        let named = code_ok(plugin);
+        if !named || !["info", "warn", "error"].contains(&level) || !code_ok(entry) {
+            let id = scope.request_id().as_str();
+            console_error!("[{id}] plugin.deploy_line dropped: level={level:.8} entry={entry:.64}");
+            continue;
+        }
+        let n = per.entry(plugin).or_default();
+        *n += 1;
+        if *n <= MAX_LOGS_PER_EVENT as usize {
+            log::plugin_line(store, scope, plugin, level, entry, None).await;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{code_ok, cursor, page};
