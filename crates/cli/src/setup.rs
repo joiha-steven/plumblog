@@ -183,7 +183,7 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !name.starts_with('-')
         && !name.ends_with('-')
-        && !name.ends_with(crate::names::JOBS_SUFFIX)
+        && !name.ends_with(crate::names::PLUGIN_WORKER_SUFFIX)
 }
 
 /// A host name as the `origin` setting needs it: lowercase ASCII labels, at least two, no
