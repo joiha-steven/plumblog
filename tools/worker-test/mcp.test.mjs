@@ -244,6 +244,8 @@ describe("mcp tools", () => {
       // Installing or switching a theme puts code on the site: the owner's call through the CLI
       // or the admin, never an MCP tool (api.rs, mcp_tool); blob uploads are raw bytes too.
       .filter((k) => !k.includes(" /api/v1/packages"))
+      // Redeploying the plugin Worker takes a Cloudflare token, which must never pass through MCP.
+      .filter((k) => k !== "POST /api/v1/plugins/jobs/deploy")
       .sort();
     const r = await rpc("tools/list");
     const tools = r.json.result.tools;
