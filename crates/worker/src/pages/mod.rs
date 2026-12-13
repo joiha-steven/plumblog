@@ -14,6 +14,7 @@ mod icons;
 mod index_pages;
 pub(crate) mod menu;
 mod newest;
+mod plugin_results;
 mod prerender;
 mod preview;
 pub mod preview_boot;
@@ -70,6 +71,9 @@ pub use icons::ICON_HASH_META;
 use icons::icon_answer;
 pub use icons::icon_png_key;
 pub use icons::icon_status;
+// The jobs list (`jobs.rs` tests) names the cleanup job too.
+#[cfg(test)]
+pub(crate) use prerender::CLEANUP_JOB;
 pub(crate) use prerender::{PRERENDER_JOB, cron as store_cron};
 use routing::Choice;
 use routing::HTML;
@@ -329,6 +333,8 @@ struct Pages<'a, S> {
     /// The same for every site language, read on demand by the pages that link other
     /// languages' index pages.
     all_presence: RefCell<Option<Vec<IndexPresence>>>,
+    /// What plugins' server parts stored, read once (`ensure_results`); `None` until then.
+    results: RefCell<Option<plumblog_render::PluginResults>>,
 }
 
 type PageResult = std::result::Result<Option<String>, String>;

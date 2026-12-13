@@ -24,6 +24,7 @@ them. If the one wanted is missing, tell the owner it is not in this build.
 | Read options (owner only: may hold secrets) | `GET /api/v1/plugins/{name}/options` |
 | Set one option | `PUT /api/v1/plugins/{name}/options/{key}` `{"value": ...}` |
 | Reset all options to defaults | `DELETE /api/v1/plugins/{name}/options` |
+| Clean up after a plugin that is gone from the blog (not bundled, no package) but left results or an install: sends it `uninstall`, then forgets them (owner; 409 for one still here: switching off keeps data) | `POST /api/v1/plugins/{name}/uninstall` |
 
 Option keys and value shapes: `GET /api/v1/plugins/{name}/declarations` (from its
 `plugin.toml`); `blog guide options` gives the rules each value must pass. A value that fails
@@ -44,9 +45,8 @@ what it does. If the site breaks, the admin still works; without it, switch the 
 `PUT /api/v1/plugins/custom-html` `{"enabled": false}` and an owner token, then reload a page.
 
 For server work that a plugin's server part cannot do, build a separate service that uses the
-API, with an outgoing webhook (`POST /api/v1/webhooks`,
-owner only, at most 15 per site; the owner can also add them in Settings → Webhooks) to hear about
-published, updated and deleted posts.
+API, with an outgoing webhook (`POST /api/v1/webhooks`, owner only, at most 15 per site; the owner
+can also add them in Settings → Webhooks) to hear about published, updated and deleted posts.
 
 To replace a webhook's secret (say it leaked), call `POST /api/v1/webhooks/{id}/secret` (owner
 only; Settings → Webhooks → New secret does the same). The answer holds the new `whsec_` secret,

@@ -160,7 +160,8 @@ export async function deployJobs(c) {
 /** The refusals that need no Cloudflare call, then the deploy if the lease is still held. */
 async function checked(c, refuse, done) {
   const s = site(c.env);
-  if (!s) return refuse("cloudflare_error", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
+  // A Deploy-button blog has no account bindings until its first `blog deploy`, as the updater says.
+  if (!s) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
   if (!c.token) return refuse("token_missing", "no token passed");
   if (!tokenShaped(c.token)) return refuse("token_invalid", "not a token's shape");
   if (!Array.isArray(c.known)) return refuse("cloudflare_error", "no list of plugins still present");

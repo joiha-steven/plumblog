@@ -44,6 +44,8 @@ daily_quota = "This site takes at most {limit} of uploads a day, and {left} is l
 marker_failed = "The plugin could not be switched everywhere. Try again in a moment."
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "The plugin is off in settings, but it may keep working for a while: its switch outside the database could not be removed yet. Switch it off again later, or run blog deploy."
+uninstall_unanswered = "The plugin's background part did not answer, so it was not removed. Try again in a moment."
+removal_interrupted = "The plugin's saved data was removed, but the plugin was switched on again before it was deleted. Switch it off and remove it again."
 
 [mail.comments]
 # The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
@@ -3473,6 +3475,8 @@ media_daily_quota = "The daily upload limit was reached"
 api_daily_write_limit = "A token or account reached its daily write limit"
 plugin_marker_failed = "A plugin switch was not fully applied; try again"
 plugin_cleanup_pending = "A plugin is off in settings, but its marker is still to be removed"
+plugin_uninstall_unanswered = "A plugin's background part did not answer when it was being removed"
+plugin_removal_interrupted = "A plugin was switched on again while it was being removed; its data was already removed"
 package_invalid = "A theme or plugin upload was refused: a file did not match its checksum, or the theme did not load"
 package_incomplete = "A theme upload was refused: some of its files were not uploaded yet"
 package_key_changed = "A theme upload was refused: an earlier version came signed with a different key, or this one was not signed"

@@ -38,10 +38,11 @@ It runs from `POST /api/v1/plugins/jobs/deploy` (owner only). While updates from
 7. `PUT /scripts/<name>-jobs`: `plugin-worker/modules.mjs`'s module list, binding `DB`, the tag.
 8. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`). The binding list it sends is read again right before it; if that read fails, nothing is written.
 
-Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.cloudflare_error`), plus `update.partial` for a failure after the first write (the new D1, an `uninstall`): its detail, also in the System log, lists what was done in order (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`).
+Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.needs_deploy`, `update.cloudflare_error`), plus `update.partial` for a failure after the first write (the new D1, an `uninstall`): its detail, also in the System log, lists what was done in order (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`).
+`update.needs_deploy` is a Deploy-button blog before its first `blog deploy`: the button sets neither `CF_ACCOUNT_ID` nor `CF_SCRIPT_NAME`.
 The answer carries the same step ids as `done`: `{"error":"update.partial","done":[...]}`.
 A failure midway on a blog without `JOBS` may leave the new D1 and Worker behind: harmless, as nothing calls them, and the next deploy finds and reuses both.
-Step 8's `PATCH` has not run on a real Cloudflare account yet; a drill on a throwaway site proves it before the admin route ships.
+Drilled on a throwaway Deploy-button blog (2026-12-14): the first deploy added only `JOBS` to the blog's bindings and took 9 s, a re-run 5 s; pages, admin and media kept answering.
 
 ## Manifest: `[server]`
 
@@ -129,6 +130,7 @@ A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `pl
 - Results live in the blog's D1, one row per plugin and key. A key is `site` or `post:<id>`.
 - Page data gets `plugins.<name>.site` on every page and `plugins.<name>.post` on that post's page, for each plugin whose server part is switched on. A theme writes `{% if plugins["social-responses"].post %}`; the plugin's own partials see the same as `plugin.results`. Absent plugin, absent key: the part is not drawn.
 - A changed value invalidates pages as the edit it resembles does: `post:<id>` as an edit of that post, `site` as a settings change. An unchanged value writes nothing, so a plugin may put the same result every hour. Write `site` rarely: it re-renders every page.
+- A page reads them in one query on the primary key, only when a server part is switched on (a site without one pays nothing); a failed read draws the page without them and keeps it out of the cache.
 - Results stay when the plugin Worker is down and while the part is switched off (hidden at once, shown again when it is switched back on); they go with `uninstall`, when the package is removed.
 
 ## Budgets and the System log
@@ -159,6 +161,8 @@ Removing or changing a field bumps `SERVER_API`; `SERVER_API_MIN` stays on the o
 - Results in the blog D1 are rewritten by later events. `blog rollback` rolls back both Workers together, then reconciles.
 - Deleting a blog (and `throwaway-site`) deletes `<name>-jobs` and its D1 too.
 - The plugin Worker has no address, so `uninstall` only ever comes from the blog Worker: the admin's own action calls `JOBS` directly, and `blog deploy` and the reconcile above call the blog Worker's signed-in admin API (`POST /api/v1/plugins/<name>/uninstall`), which calls `JOBS`.
+  That route takes only a part already gone from the blog (not bundled, no package row) that left results or an install; for one still here it is 409, as switching off keeps data.
+- Removing the package is the one-call `DELETE /api/v1/packages/plugins/{author}/{name}` (`uninstall` first). The per-version delete never takes the active version (409 `package.in_use`), so an activation just before it is never undone.
   The CLI never drops plugin tables through the D1 API. When the blog Worker cannot be reached, the CLI refuses the removal with a plain message and changes nothing.
 
 ## Free and Paid

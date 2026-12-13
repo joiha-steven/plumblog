@@ -111,7 +111,7 @@ pub async fn install_failed(
 }
 
 /// `plugin.changed` for an install that worked after failing, or an uninstall
-/// (`action` `installed` or `uninstalled`), by `actor` (`None`: the cron).
+/// (`action` `installed`, `uninstalled`, or `forgotten`: data dropped without an answer to `uninstall`), by `actor` (`None`: the cron).
 pub async fn changed(store: &D1Store, scope: &Scope, plugin: &str, action: &str, version: &str) {
     let e = scope
         .event(EventKind::PluginChanged, at())

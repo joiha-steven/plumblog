@@ -49,6 +49,7 @@ const CODES: &[ErrorCode] = &[
     ErrorCode::UpdateTokenRejected,
     ErrorCode::UpdateAccountMismatch,
     ErrorCode::UpdateRunBusy,
+    ErrorCode::UpdateNeedsDeploy,
     ErrorCode::UpdateCloudflareError,
     // A failure after a Cloudflare write: something changed, so never "nothing changed".
     ErrorCode::UpdatePartial,

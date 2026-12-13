@@ -290,6 +290,14 @@ test("a failure after a write is partial and lists what was done, in order", asy
   noToken();
 });
 
+test("a Deploy-button blog without the account bindings is told to run blog deploy, with no call", async () => {
+  // Seen on real Cloudflare: the button's wrangler.jsonc sets neither var; `blog deploy` adds both.
+  const r = await deploy(input([part("a")]), { MEDIA: fakeBucket() });
+  assert.equal(r.error, "update.needs_deploy", JSON.stringify(r));
+  assert.deepEqual(keys(), []);
+  noToken();
+});
+
 test("a failure at the first write, or before any, is cloudflare_error as before", async () => {
   answers["POST /d1/database"] = [500, null];
   const first = await deploy(input([part("a")]), env());

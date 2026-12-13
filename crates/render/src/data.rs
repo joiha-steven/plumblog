@@ -233,6 +233,19 @@ pub struct PageInfo {
     pub origin: String,
 }
 
+/// What one plugin's server part stored for a page (`plugins.<name>` in page data): `site` on
+/// every page, `post` on that post's page. A missing key is not drawn.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PluginResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub post: Option<serde_json::Value>,
+}
+
+/// Each switched-on server part's results, by plugin name.
+pub type PluginResults = std::collections::BTreeMap<String, PluginResult>;
+
 /// The series a post belongs to: its page and the post's place in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SeriesRef {

@@ -168,6 +168,22 @@ pub(super) const PACKAGE_PLUGIN_REMOVE_ROUTE: Route = route(
     "package_list",
 );
 
+const REMOVE_ALL_FIELDS: &[Field] = &[path_name("author"), path_name("name")];
+
+/// Removes a switched-off plugin: every stored version, older ones first; before the last goes,
+/// the plugin Worker gets `uninstall` and the plugin's results and install state are forgotten
+/// (decision 2026-12-13-plugin-off-keeps-data). 409 `package.in_use` while the plugin is
+/// switched on; a retry after a partial run finishes it; nothing stored is 404. Answers the list.
+pub(super) const PACKAGE_PLUGIN_REMOVE_ALL_ROUTE: Route = route(
+    RouteId::PackagePluginRemoveAll,
+    Method::Delete,
+    "/api/v1/packages/plugins/{author}/{name}",
+    PLUGINS,
+    REMOVE_ALL_FIELDS,
+    200,
+    "package_list",
+);
+
 /// Redeploys the blog's plugin Worker `<name>-jobs` with the server parts of every plugin
 /// switched on. Body: `token`, a Cloudflare token, used for this call only and never stored;
 /// optional for an admin session only (it falls back to the remembered one). Answer: `{parts: [{name, version}], skipped: [{name, reason}], created}`; `created`

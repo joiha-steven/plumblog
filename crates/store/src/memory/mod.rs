@@ -9,6 +9,7 @@ mod generated_keys;
 mod log;
 mod media;
 mod media_upload;
+mod plugin_results;
 mod post_list;
 mod post_save;
 mod posts;

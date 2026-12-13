@@ -157,6 +157,12 @@ stable_codes! {
         // A plugin was turned off in D1 but its R2 marker could not be removed, so code that
         // reads the marker may still act for it until the next toggle or `blog deploy`.
         PluginCleanupPending => "plugin.cleanup_pending",
+        // Removing a plugin: its plugin Worker did not answer `uninstall`, so its last version
+        // and data are kept; the same call again retries (not `package.in_use`: nothing to switch).
+        PluginUninstallUnanswered => "plugin.uninstall_unanswered",
+        // Removing a plugin: `uninstall` ran and its data is gone, but it was switched on again
+        // before its last version was deleted, so that version stays (switch off, remove again).
+        PluginRemovalInterrupted => "plugin.removal_interrupted",
         // A package upload was refused as sent: a file whose bytes do not match its SHA-256,
         // or a theme document that is malformed, misnamed, mis-hashed or does not load (its
         // contract `api` range included). Nothing was stored.
@@ -706,6 +712,14 @@ mod tests {
         (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
         (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
         (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
+        (
+            ErrorCode::PluginUninstallUnanswered,
+            "plugin.uninstall_unanswered",
+        ),
+        (
+            ErrorCode::PluginRemovalInterrupted,
+            "plugin.removal_interrupted",
+        ),
         (ErrorCode::PackageInvalid, "package.invalid"),
         (ErrorCode::PackageIncomplete, "package.incomplete"),
         (ErrorCode::PackageKeyChanged, "package.key_changed"),
