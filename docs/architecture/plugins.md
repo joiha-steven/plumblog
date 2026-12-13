@@ -1,5 +1,16 @@
 # Plugins, options and packages
 
+## Where a feature goes
+
+The one placement table (decision `2026-12-13-plugin-worker`, which also holds the fixed rules: two Workers, one Install, names). A feature that fits no row is a question for the owner.
+
+| A feature that... | Goes in |
+|---|---|
+| every working blog needs (posts, pages, media, tags, feeds, sitemap, redirects, users/auth, backup/restore, updates, the plugin runtime itself) | core |
+| only changes how pages look | theme |
+| only adds something in the reader's browser (script, CSS, slot, option) | plugin, browser part |
+| needs a schedule, outside fetches, its own data, or reacts to events | plugin, server part (the `<name>-jobs` Worker) |
+
 ## Plugins and options
 
 - Themes and plugins declare options; they never ship admin UI. A declaration lists fields from a fixed set of types owned by the admin (short text, long text, number, toggle, single choice, color, image, list), with labels and help as locale keys, grouping, and icons by name from the admin icon set. The admin renders every field with its own components, so every theme and plugin tab follows the
@@ -9,7 +20,7 @@
   `plugin.manage` sees the plugin list only, with no tabs. Each list ends with one line naming the CLI command that adds one (no upload in the admin). `GET /api/v1/themes` and `/plugins` take `?lang=` for the descriptions.
   One form engine (`web/admin/src/options/`) draws both: a control per field type, groups as sections, Save sends only changed keys, per-field reset writes the declared default (no per-key DELETE), reset all is one DELETE after a confirm. A color is a light and a dark code, each a row of swatches (the theme's own color, then "+" for any color) beside its code, still typeable; an `image` is a media
   id typed by hand until the admin has a picture picker of its own. A choice the server offers alone is shown as text, numbers and media ids get a short field, and a field's "Default: x / Reset" line shows only while its value differs from the default.
-- Plugins are declarative only: settings, HTML partials for named slots that themes must expose (head, body end, before/after post, footer...), browser JS/CSS, locale files. No server code inside the blog. A disabled plugin costs zero bytes.
+- A plugin's browser part is declarative: settings, HTML partials for named slots that themes must expose (head, body end, before/after post, footer...), browser JS/CSS, locale files. No plugin code runs inside the blog Worker (a server part runs in the plugin Worker: Server part, below). A disabled plugin costs zero bytes.
   Two bundled plugins switch on server code that lives in core, because a plugin cannot carry it: `stats` (Analytics) and `weekly-backup` (no slots; its option `keep`; the cron job `crates/worker/js/backup-*.mjs` copies the database into `_plumblog/backups/` once a week; Scheduled jobs; decision `2026-12-10-weekly-backup`).
 - Plugin folder `plugins/<name>/` (name: lowercase letters, digits and `-`, equal to the folder): `plugin.toml` (`name`, `version`, `author`, `slots`, `css`, `js`, `requires`, `[groups.*]`, `[options.*]` in the theme schema), `partials/<slot>.html` for each declared slot, `assets/` (served at `/plugin/<name>/`), `locales/<lang>.toml`. A theme's or plugin's human name and one-line description are
   the optional locale keys `meta.name` and `meta.description` of its own locale files, not manifest fields (so they are translated; the folder name stays the id); `GET /api/v1/themes` and `/plugins` list them as `title` and `description`, with author. `disabled_reason` is for logs and tools: the admin never shows its text, only a translated line that the plugin was switched off automatically. Any
@@ -30,7 +41,7 @@
 - Plugins come only from `plugins/`, embedded at build (`stats` is Analytics;
   `weekly-backup` the site's own weekly copy of its database; `custom-css` and `custom-html` hold
   the owner's own code; `embeds` shows the provider players for core's embed markup and is the one
-  bundled plugin on by default (migration 0051 adds its row, never over an existing one);
+  bundled plugin on by default (migration 0051);
   `reading-progress`, `back-to-top` and `external-links` ship as samples of the contract; a root
   `README.md` is allowed and never embedded); their enabled state is the `plugins` table, disabled
   by default. Uploading plugins comes later.
@@ -54,9 +65,14 @@
   marker that would let an off plugin act. A restored table or a toggle that failed halfway is set right; a failed reconcile is one plain line (the first error), never a failed command, and the next deploy tries again. Readers of a marker may cache it: the stats endpoint honours a toggle within about a minute (Analytics).
 - A plugin that fails to load, or a partial that fails to render, is left out of the page and logged (`plugin.broken`); a reader page request never changes plugin state (what it may write is its copy and its version's seen marker in the R2 page store (`pages/cache.rs` `mark_seen`), the edge cache entry (entry.mjs, Cache API), and a system log row when the copy's put fails; never a plugin setting
   or a row about a plugin), so the automatic disable and naming it in the admin happen in the admin and `blog plugin check`.
-- Complex needs are the user's own project: a separate Worker or service talking to plumblog through the API and outgoing webhooks (post published/updated/deleted). Core adds webhooks, nothing more.
+- Needs past the server part's API are the user's own project: a separate Worker or service talking to plumblog through the API and outgoing webhooks (post published/updated/deleted).
 - Isolation: no theme or plugin HTML, CSS or JS ever runs in the admin. Theme CSS needed in the admin (editor typography, live preview) loads in an isolated frame. Admin has a strict CSP. `blog theme check` and `blog plugin check` reject unknown field types, hard-coded text and admin-targeted files.
 - A broken plugin is disabled automatically and named in the admin; the blog keeps working.
+
+## Server part
+
+A plugin may also have a server part: the `[server]` table of `plugin.toml` (entry, events, permissions, hosts, `plan`, `api`), run in the blog's second Worker, `<name>-jobs`, never inside the blog Worker and never while a page renders.
+It reaches blog data only through a permissioned API and writes results that pages show as `plugins.<name>.*`. The contract (manifest, events, API, page data, budgets, failure, versioning) is `plugin-server.md`; decision `2026-12-13-plugin-worker`.
 
 ## Theme and plugin packages
 
@@ -74,14 +90,8 @@ Decision `2026-12-07-theme-plugin-packages` (issue #456). Goal: install from a z
     `blog theme check` and a new install or theme push refuse a package with more (`package.inline_script`,
     `plumblog_render::inline_scripts`); a theme or plugin already installed still loads, whatever it says, because the reader
     script policy allows every inline script by hash. An update is a new install: one that lacks the declaration is refused and the old version keeps running. A value that is not a whole number is refused the same way.
-    Plugins may also declare `[capabilities] frames = [{ host, when }]`, hosts their scripts put in
-    an iframe, each tied to one of its toggle options (`when`), and `frames_any = true` for a plugin
-    holding the owner's own code (`custom-html`). The reader page's `frame-src` is `'self'`, the
-    `<iframe src>` origins the trusted markup prints, Turnstile when the comment form uses it, and
-    the frame hosts of enabled plugins whose toggle is on; while a `frames_any` plugin has any code
-    set, the page gets no `frame-src` (`crates/worker/src/pages/script_policy.rs`). Frame hosts
-    count as declared hosts for the host scan and for an update's new-host consent, and never join
-    `script-src`.
+    `[capabilities] frames = [{ host, when }]` and `frames_any` set what a page's `frame-src` allows
+    (decision `2026-12-13-embeds-plugin`); frame hosts count as declared hosts, never as script ones.
     Plugins also: `[capabilities] hosts = [...]`, the outside hosts the plugin loads from or sends to (lowercase DNS names, each once, at most 16; `plumblog_render::check_hosts`). `plumblog_render::undeclared_hosts` scans partials, assets and locales for absolute and protocol-relative URLs, and `package_problems` is what install calls: a plugin with `requires` (Worker
     bindings, so server code), an undeclared host, or the name of a bundled plugin is refused as a package; `check` reports the same as `package.host` (error) and `package.requires` (warning). Each problem is a typed `plumblog_render::Problem` (a stable code plus its values; decision `2026-12-09-package-problems-typed`): `blog` says it from `[cli.problem]` in the owner's language, and the Worker's
     log and error `detail` carry the code and values. It is a declaration verified by reading the files, not a runtime sandbox: reader pages get no per-plugin CSP and a plugin can still build a URL at run time, so install only plugins whose signer you trust.

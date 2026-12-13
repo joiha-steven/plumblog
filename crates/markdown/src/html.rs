@@ -6,9 +6,9 @@ mod image;
 
 use crate::link::{self, Embed};
 use crate::marks;
-use crate::mathml;
 use crate::text::{self, Counter};
 use crate::{Options, Rendered, TocEntry, Warning, math_text};
+use crate::{math, mathml};
 use pulldown_cmark::{
     Alignment, BlockQuoteKind, CodeBlockKind, Event, LinkType, Options as Ext, Parser, Tag, TagEnd,
     TextMergeStream,
@@ -24,6 +24,7 @@ pub fn render(src: &str, options: Options) -> Rendered {
         | Ext::ENABLE_MATH
         | Ext::ENABLE_GFM
         | Ext::ENABLE_YAML_STYLE_METADATA_BLOCKS;
+    let src = &*math::escape_prices(src, ext);
     let parsed = Parser::new_ext(src, ext).into_offset_iter().collect();
     let events: Vec<Event> = TextMergeStream::new(marks::apply(src, parsed).into_iter()).collect();
     let mut w = Writer::new(&events);

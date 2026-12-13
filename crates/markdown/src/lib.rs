@@ -11,6 +11,7 @@ mod html;
 mod keep;
 mod link;
 mod marks;
+mod math;
 mod math_text;
 mod mathml;
 pub mod stored;
