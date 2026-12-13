@@ -119,13 +119,12 @@ impl Sender<'_> {
                     });
                     log::event_failed(store, scope, name, kind, reason).await;
                 }
-                self.spend(FIXED + 2 * r.calls);
-                (false, FIXED + 2 * r.calls)
+                let (_, cost) = self.spend(FIXED + 2 * r.calls);
+                (false, cost)
             }
             Err(why) => {
                 log::unavailable(store, scope, name, kind, why).await;
-                let cost = FIXED + 2 * max_calls;
-                self.spend(cost);
+                let (_, cost) = self.spend(FIXED + 2 * max_calls);
                 (false, cost)
             }
         }
@@ -133,8 +132,11 @@ impl Sender<'_> {
 }
 
 impl Sender<'_> {
+    /// Charges `n` calls, at most what is left: a report can claim more calls than its grant
+    /// allowed (`over_budget` counts the refused one), and the run's claim must stay a real bound.
     fn spend(&self, n: u32) -> (bool, u32) {
-        self.left.set(self.left.get().saturating_sub(n));
+        let n = n.min(self.left.get());
+        self.left.set(self.left.get() - n);
         (true, n)
     }
 }

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { startWorker } from "./harness.mjs";
 import { wrapperSource } from "./jobs-fake.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
-import { NORMAL, createHook, cron, duePosts, gate, gateRuns, receiver } from "./subreq.mjs";
+import { NORMAL, assertWithinBudget, createHook, cron, duePosts, gate, gateRuns, jobRuns, receiver } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
@@ -294,6 +294,8 @@ test("scheduled posts: post.published once each from the cron, the rest of the c
   await cron(w, NORMAL + clock);
   assert.deepEqual((await events(1, 1_500)).events, [], "a stale row is never sent");
   assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0, "and it is gone");
+  // Every plugin run so far, these full ones included, counted within what it claimed and 50.
+  assertWithinBudget(jobRuns(w, "plugin.events"), "plugin.events");
 });
 
 test("a save between two crons leaves the gate shut for plugins", async () => {
