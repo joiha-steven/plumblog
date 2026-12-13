@@ -1,1 +1,1 @@
-- Prices written like `300$` or a bold `**$5**` no longer turn the text between them into a formula. A post saved before keeps its old look until you save it again.
+- Prices written like `300$` or a bold `**$5**` no longer turn the text between them into a formula. A post saved before keeps its old look until you save it again (#847).
