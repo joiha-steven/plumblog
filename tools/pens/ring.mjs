@@ -1,94 +1,99 @@
 // Hand-drawn rings for the spring theme, as three pictures (left cap, stretching middle, right
 // cap) that the page layers as backgrounds: the same in Chromium and WebKit, and the caps keep their
 // curve however long the phrase. Book: graphite, two grainy passes. Magazine: one bold felt-tip pass.
-// The picture is as tall as the line box and the oval spans all of it: it clears the descenders
-// and stacked diacritics inside the line, so it never reaches the lines above or below.
-import { rng, fnv, n1, clamp, svg, stack, ringRow, RING_ROWS } from './common.mjs'
+// The ring overflows the line box like a pen circling on paper: the picture is the font box plus
+// ~9px above and below (the sheet's vertical padding, no line moves), and the stroke is a real
+// oval round the text, not a stadium. Strokes are filled ribbons so the width can follow the pen:
+// full on the sides, thinner where the stroke runs over the neighbouring lines.
+import { rng, fnv, n1, svg, stack, ringRow, RING_ROWS } from './common.mjs'
 
-const W = 25.2, MW = 240, H = 36 // cap and middle width, picture height: about px at a 20px body
+// Drawn at a 20px em. W: cap width (1.3em), MW: middle width, H: font box (28) + 9.5 + 9.5.
+const W = 26, MW = 240, H = 47
 const INK = {
   book: { ink: ['#26262c', '#ece6ee'], red: ['#b02f1d', '#f39683'] },
   magazine: { ink: ['#1c1a19', '#efe9e0'], red: ['#d5281b', '#ff7d6b'] },
 }
-// A row is the line box plus a strip of .07em above and below (the sheet's transparent border), so a
-// stroke never touches the row's edge: WebKit samples a neighbouring row there. In a book row (36) the
-// line is 1.4..34.6, descenders end ~30 and stacked diacritics start ~5: each stroke hugs the line's
-// edge and wanders only within the room that is left. Strokes of two rings on neighbouring lines
-// keep ~1px apart. Dot-below marks reach deeper than descenders: the bottom stroke clears them by ~1px.
-const MARGIN = 1.7, MARGIN_B = 1.6, ROOM_T = 0.3, ROOM_B = 0.4
+// Stroke centres, in picture px. The font box is y 9.5..37.5; ink sits at 10.4..35.3. Line pitch
+// is 33: the line above ends its descenders ~8px above the box, the line below starts its accents
+// ~8px under it, so a centre 6px out leaves ~0.4px to either neighbour at the thinnest stroke.
+const TOP = 4.6, BOT = 40.0, BULGE = 1.0 // the caps join BULGE inside the apex a long edge swells to
+const THIN = { book: 0.8, magazine: 0.72 } // top and bottom edges: share of the side width
+const GROW = { book: 0, magazine: 0.7 } // the felt-tip is thicker: its centre line sits further out
+let cur = 'book' // the style being drawn (the helpers below read its weights)
 const pt = ([x, y]) => `${n1(x)} ${n1(y)}`
-const flip = (c) => c.map((p) => p.map(([x, y]) => [W - x, y]))
-const stroke = (d, w, c) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${n1(w)}" stroke-linecap="round" stroke-linejoin="round"/>`
+const sm = (t) => t * t * (3 - 2 * t) // smoothstep: zero slope at both ends
 
-/**
- * One end of the oval: a straight run from the join, then two cubics round the end (top to the
- * far side to bottom). The end is a narrow ellipse, so its lower corner is back at the bottom by
- * the time the first letter starts and never cuts the glyph's descender or dot.
- */
-function cap(r, { top, bot }) {
-  const xl = 4.2 + r() * 1.4, rc = 10.5 + r() * 3.5, cy = H / 2 + (r() - 0.5) * 3.2 // each end its own reach and height: the oval leans
-  const x1 = xl + rc, k = 0.6, j = (m) => (r() - 0.5) * m
-  return [
-    [[x1, top], [x1 - k * rc + j(1), top + r() * 0.3], [xl + j(0.5), cy - k * (cy - top) + j(1.2)], [xl, cy]],
-    [[xl, cy], [xl + j(0.5), cy + k * (bot - cy) + j(1.2)], [x1 - k * rc + j(1), bot - r() * 0.3], [x1, bot]],
-  ]
+/** Left end of one pass: half an ellipse from the top join round the leftmost point to the bottom join. */
+function capParams(r, ref, wob) {
+  const j = (m) => (r() - 0.5) * m
+  const top = TOP - GROW[cur] + BULGE + j(wob) + (ref ? ref.top - TOP - BULGE : 0), bot = BOT + GROW[cur] - BULGE + j(wob) + (ref ? ref.bot - BOT + BULGE : 0)
+  return { top, bot, cy: (top + bot) / 2 + j(2.6), xl: 5.4 + r() * 1.6 + (ref ? j(2.4) : 0), tilt: j(5) }
 }
-const capPath = ([a, b], jx) => `M${pt([jx, a[0][1]])}L${pt(a[0])}C${pt(a[1])} ${pt(a[2])} ${pt(a[3])}C${pt(b[1])} ${pt(b[2])} ${pt(b[3])}L${pt([jx, b[3][1]])}` // jx: where the join is (W, or 0 once flipped)
-
-function bez(c, t) {
-  const u = 1 - t
-  return [0, 1].map((i) => u * u * u * c[0][i] + 3 * u * u * t * c[1][i] + 3 * u * t * t * c[2][i] + t * t * t * c[3][i])
+function capPoint(c, t, grow = 0) {
+  const rx = W - c.xl + grow, up = c.cy - c.top + grow, dn = c.bot - c.cy + grow
+  const ry = Math.cos(t) >= 0 ? up : dn
+  return [W - rx * Math.sin(t), c.cy - ry * Math.cos(t) + c.tilt * Math.sin(t)]
 }
+/** Pressure along the cap: thin at the top and bottom (t = 0, pi), full at the side. */
+const capWidth = (w, t) => w * (THIN[cur] + (1 - THIN[cur]) * Math.sin(t))
 
-/**
- * The overshoot: the stroke that closes the loop runs on past where it began, round the left side,
- * drifting inside the first pass and thinning out like a pen lifting. Left of the first letter, so
- * it never touches the text. Shrinking pieces, thick at the root.
- */
-function tail(a, w, c, drift) {
-  const n = 12, cx = a[0][0][0], cy = a[0][3][1]
-  const along = (q) => (q <= 1 ? bez(a[0], q) : bez(a[1], q - 1))
-  const at = (i) => {
-    const s = i / n, [x, y] = along(0.62 + s * 0.68), [dx, dy] = [cx - x, cy - y], d = Math.hypot(dx, dy) || 1
-    const o = drift * Math.pow(s, 1.3)
-    return [x + (dx / d) * o, y + (dy / d) * o]
-  }
-  let out = ''
-  for (let i = 0; i < n; i += 2) {
-    const ww = w * (1 - 0.7 * (i / n))
-    out += stroke(`M${[i, i + 1, i + 2].map((q) => pt(at(q))).join('L')}`, ww, c)
-  }
-  return out
+/** A filled stroke along points [x, y, width]: offset both sides by the normal. */
+function ribbon(pts, c) {
+  const side = (s) => pts.map(([x, y, w], i) => {
+    const [ax, ay] = pts[Math.max(0, i - 1)], [bx, by] = pts[Math.min(pts.length - 1, i + 1)]
+    const d = Math.hypot(bx - ax, by - ay) || 1
+    return [x - ((by - ay) / d) * (w / 2) * s, y + ((bx - ax) / d) * (w / 2) * s]
+  })
+  const a = side(1), b = side(-1).reverse()
+  return `<path d="M${a.map(pt).join('L')}L${b.map(pt).join('L')}Z" fill="${c}"/>`
 }
 
-/**
- * A long edge: from one join to the other, wandering by up to +-room/2 around the join's height.
- * The room is all the line box leaves beside the text, so the wander is small and fixed in px: the
- * page uses it only on a long ring; a short one gets the straight edge (`f`).
- */
-function edge(r, y, room) {
-  const f1 = 1.1 + r() * 0.9, f2 = 2.3 + r() * 1.5, p1 = r() * 6.28, p2 = r() * 6.28, N = 24
+const N = 28
+/** One cap as a ribbon, with its flush joins reaching 1px past the picture edge so layers meet. */
+function capRibbon(c, w, col, flip) {
   const pts = []
   for (let i = 0; i <= N; i++) {
-    const t = i / N, e = Math.pow(Math.sin(Math.PI * t), 2) // zero slope at both joins
-    pts.push([MW * t, y + e * (room / 2) * (0.6 * Math.sin(2 * Math.PI * f1 * t + p1) + 0.4 * Math.sin(2 * Math.PI * f2 * t + p2))])
+    const t = (Math.PI * i) / N, [x, y] = capPoint(c, t)
+    pts.push([x, y, capWidth(w, t)])
   }
-  return `M${pts.map(pt).join('L')}`
+  const a = pts[0], z = pts[N]
+  const all = [[W + 1, a[1], a[2]], ...pts, [W + 1, z[1], z[2]]]
+  return ribbon(flip ? all.map(([x, y, ww]) => [W - x, y, ww]) : all, col)
 }
 
-/** One pass of the loop, cut into the three parts that share their joins. */
-function pass(r, ref, w, c, tailDrift) {
-  const lo = w / 2 + MARGIN, lob = w / 2 + MARGIN_B
-  const top = lo + ROOM_T / 2 + (ref ? ref.top - lo - ROOM_T / 2 + (r() - 0.5) * 0.2 : (r() - 0.5) * 0.15)
-  const bot = H - lob - ROOM_B / 2 + (ref ? ref.bot - (H - lob - ROOM_B / 2) + (r() - 0.5) * 0.2 : (r() - 0.5) * 0.15)
-  const left = cap(r, { top, bot }), right = flip(cap(r, { top, bot }))
-  return {
-    ref: { top, bot },
-    l: stroke(capPath(left, W), w, c) + (tailDrift ? tail(left, w, c, tailDrift) : ''),
-    r: stroke(capPath(right, 0), w, c),
-    f: stroke(`M0 ${n1(top)}H${MW}`, w, c) + stroke(`M0 ${n1(bot)}H${MW}`, w, c),
-    m: stroke(edge(r, top, ROOM_T), w, c) + stroke(edge(r, bot, ROOM_B), w, c),
+/**
+ * The overshoot: the stroke that closes the loop goes on past where it began, round the same oval
+ * a little way, drifting outward and thinning like a pen that did not stop at once.
+ */
+function tail(c, w, col, { reach, drift }) {
+  const n = 14, pts = []
+  for (let i = 0; i <= n; i++) {
+    const s = i / n, t = 0.04 + s * reach
+    const [x, y] = capPoint(c, t, drift * Math.pow(s, 1.1))
+    pts.push([x, y, capWidth(w, t) * (1 - 0.85 * Math.pow(s, 1.4))])
   }
+  return ribbon(pts, col)
+}
+
+/** A long edge from the left join to the right join: bulges outward and wanders a little (`wander` 0 = short ring). */
+function edge(r, yl, yr, out, wander, w) {
+  const f = 1 + r() * 1.2, p = r() * 6.28, f2 = 2.4 + r() * 1.6, p2 = r() * 6.28
+  const pts = []
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, e = Math.pow(Math.sin(Math.PI * t), 2)
+    const y = yl + (yr - yl) * sm(t) + e * (out + wander * 0.7 * (0.6 * Math.sin(2 * Math.PI * f * t + p) + 0.4 * Math.sin(2 * Math.PI * f2 * t + p2)))
+    pts.push([-1 + ((MW + 2) * i) / N, y, w * (1 + (wander ? 0.1 * Math.sin(2 * Math.PI * f2 * t + p) : 0))])
+  }
+  return pts
+}
+
+/** One pass of the loop: both caps, and the long and the short middle, sharing their joins. */
+function pass(r, ref, w, col, tl) {
+  const L = capParams(r, ref && ref.l, 0.8), R = capParams(r, ref && ref.r, 0.8)
+  R.tilt = -L.tilt * (0.6 + r() * 0.8)
+  const wt = w * THIN[cur]
+  const m = (wander) => ribbon(edge(r, L.top, R.top, -BULGE, wander, wt), col) + ribbon(edge(r, L.bot, R.bot, BULGE, wander, wt), col)
+  return { ref: { l: L, r: R }, l: capRibbon(L, w, col, false) + (tl ? tail(L, w, col, tl) : ''), r: capRibbon(R, w, col, true), f: m(0), m: m(1.0) }
 }
 
 /**
@@ -102,11 +107,12 @@ function grained(body, part, seed) {
 }
 
 function ring(style, pen, kind, dark) {
+  cur = style
   const c = INK[style][kind][dark]
   const r = rng(fnv(`${style}r${pen}`)) // the same drawing in light and dark
   const pencil = style === 'book'
-  const a = pass(r, null, pencil ? 2.2 : 2.6, c, pencil ? 2 : 3.2 + r() * 0.8)
-  const b = pencil ? pass(r, a.ref, 2.0, c, null) : null
+  const a = pass(r, null, pencil ? 2.0 : 3.0, c, pencil ? { reach: 0.8, drift: 1.8 } : { reach: 1.2, drift: 3.6 })
+  const b = pencil ? pass(r, a.ref, 1.9, c, null) : null
   const seed = 1 + Math.floor(r() * 90)
   const out = {}
   for (const part of ['l', 'm', 'f', 'r']) {
