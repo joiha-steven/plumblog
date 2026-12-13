@@ -10,6 +10,8 @@ belongs in core, what in a plugin, and how does the reader CSP stay tight?
   strict id rule, canonical URL), output `<div class="embed" data-provider data-id>` around a
   plain link. No JS, or the plugin off, is a link. Stored HTML from before keeps working: the
   markup did not change.
+- The plugin's script, partials and frame hosts load only on a post with embed markup
+  (`[capabilities] embed_pages`); its CSS is inlined like any plugin's.
 - Showing is the bundled `embeds` plugin: iframes only (no provider script in the page), load
   `near` (default, `IntersectionObserver`), `click` or `now`, one toggle per provider, space
   reserved per provider in a `head` partial, `postMessage` heights taken only from that frame's

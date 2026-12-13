@@ -57,8 +57,11 @@
     f.referrerPolicy = "strict-origin-when-cross-origin";
     f.setAttribute("sandbox", p.sandbox);
     f.allow = p.allow || "fullscreen";
-    box.querySelector(".embed-load")?.remove();
+    const button = box.querySelector(".embed-load");
+    button?.remove();
     box.append(f);
+    // A keyboard user who pressed the button keeps their place, on the player that replaced it.
+    if (button) f.focus();
     frames.push(f);
   };
 

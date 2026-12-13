@@ -1111,6 +1111,16 @@ fn sample_post() -> Post {
 
 /// The page `theme` renders for the sample post in language `lang`.
 fn post_html(theme: &Theme, lang: &str) -> String {
+    render_post(theme, lang, &sample_post())
+}
+
+fn embed_post_html(theme: &Theme, lang: &str) -> String {
+    let mut post = sample_post();
+    post.body.has_embed = true;
+    render_post(theme, lang, &post)
+}
+
+fn render_post(theme: &Theme, lang: &str, post: &Post) -> String {
     let r = theme
         .render_reporting(
             &site(),
@@ -1120,7 +1130,7 @@ fn post_html(theme: &Theme, lang: &str) -> String {
                 origin: "https://example.com".into(),
             },
             &Body::Post {
-                post: &sample_post(),
+                post,
                 prev: None,
                 next: None,
                 comments: None,
@@ -1190,13 +1200,17 @@ fn embeds_reserve_space_and_open_frames_only_for_providers_left_on() {
     let mark = plumblog_render::SCRIPT_HOSTS_MARK;
     let (on, problems) = with_bundled("embeds", &[]);
     assert!(problems.is_empty(), "{problems:?}");
-    let en = post_html(&on, "en");
+    // A page without an embed gets nothing of the plugin's but its CSS.
+    let plain = post_html(&on, "en");
+    assert!(!plain.contains("embeds.js") && !plain.contains("data-embeds"));
+    assert!(!plain.contains("youtube-nocookie"), "no frame host opened");
+    let en = embed_post_html(&on, "en");
     assert!(en.contains(".embed[data-provider=youtube]{aspect-ratio:16/9}"));
     assert!(en.contains("data-load=\"near\""));
     assert!(en.contains("data-on=\"youtube vimeo x instagram tiktok facebook spotify \""));
     assert!(en.contains("data-t-youtube=\"YouTube video\""));
     assert!(en.contains("<script src=\"/plugin/embeds/embeds.js\" defer></script>"));
-    assert!(post_html(&on, "vi").contains("data-t-youtube=\"Video YouTube\""));
+    assert!(embed_post_html(&on, "vi").contains("data-t-youtube=\"Video YouTube\""));
     let all = "open.spotify.com,platform.twitter.com,player.vimeo.com,www.facebook.com,\
                www.instagram.com,www.tiktok.com,www.youtube-nocookie.com";
     assert!(
@@ -1207,7 +1221,7 @@ fn embeds_reserve_space_and_open_frames_only_for_providers_left_on() {
 
     let (some, problems) = with_bundled("embeds", &[("x", "false"), ("load", "\"click\"")]);
     assert!(problems.is_empty(), "{problems:?}");
-    let html = post_html(&some, "en");
+    let html = embed_post_html(&some, "en");
     assert!(
         !html.contains("data-provider=x]"),
         "no space kept for a provider that is off"

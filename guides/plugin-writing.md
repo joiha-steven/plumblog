@@ -1,8 +1,7 @@
 # Plugin writing
 
 Write a new plugin: a small, optional reader feature in HTML, CSS and JavaScript, never server
-code. Start from a sample in `plugins/`: `reading-progress`, `back-to-top` (deferred JS, `toggle`),
-`external-links` (partial plus script). Using plugins: `blog guide plugin`. The samples are AGPL-3.0
+code. Start from a sample in `plugins/`: `reading-progress`, `back-to-top` (deferred JS, `toggle`), `external-links` (partial plus script). Using plugins: `blog guide plugin`. The samples are AGPL-3.0
 like the core, so a copy starts under that license (not legal advice).
 
 ```text
@@ -26,7 +25,8 @@ Such a plugin has server code: it ships bundled only, never as a package (`check
 `[capabilities] hosts = ["api.example.com"]` (optional; lowercase names, at most 16) lists the
 outside hosts the plugin loads from or sends to; `check` and install refuse any other host its
 files name. A static check, not a sandbox (a script can build a URL at run time): install only
-plugins whose signer you trust.
+plugins whose signer you trust. Frames a script creates need
+`[capabilities] frames = [{ host = "player.example.com", when = "toggle_key" }]` (`when` optional); `frames_any = true` is for owner code; `embed_pages = true` limits script, partials, frames to posts with embeds.
 
 **Partials.** A partial only fills its slot: no `extends`, `block`, `include`, `import`, `from`,
 `autoescape`, `| safe`, `| tojson`. It sees `site`, `page` (`page.kind`: `post`, `home`, `tag`...;
@@ -54,7 +54,6 @@ CSS budget:
 blog plugin check plugins/example
 ```
 
-Add a test rendering it with default and other options (the sample tests at the end of
-`crates/render/tests/extensions.rs`); look at a post at 375 and 1440 px, light and dark. Ship it
+Add a test rendering it with default and other options (the sample tests at the end of `crates/render/tests/extensions.rs`); look at a post at 375 and 1440 px, light and dark. Ship it
 in the build (add it to `plugins/`, deploy) or as a zip: `blog plugin pack|keygen|verify` work as
 the theme ones do. Files are public: no tokens or keys. Server code is a separate service.

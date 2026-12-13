@@ -77,6 +77,9 @@ struct Capabilities {
     frames: Vec<Frame>,
     #[serde(default)]
     frames_any: bool,
+    /// Its scripts, partials and frame hosts are only for a page whose post holds embed markup.
+    #[serde(default)]
+    embed_pages: bool,
     /// How many inline scripts its partials write: read by `crate::inline_scripts` at install,
     /// any value here, so a wrong one never stops an installed plugin from loading.
     #[serde(default, rename = "inline_scripts")]
@@ -101,6 +104,7 @@ pub struct Plugin {
     pub(crate) hosts: Vec<String>,
     pub(crate) frames: Vec<Frame>,
     pub(crate) frames_any: bool,
+    pub(crate) embed_pages: bool,
     pub(crate) catalogs: Catalogs,
 }
 
@@ -145,9 +149,9 @@ impl Plugin {
                 &[("name", &m.name)],
             )));
         }
-        let (hosts, frames, frames_any) = m
+        let (hosts, frames, frames_any, embed_pages) = m
             .capabilities
-            .map(|c| (c.hosts, c.frames, c.frames_any))
+            .map(|c| (c.hosts, c.frames, c.frames_any, c.embed_pages))
             .unwrap_or_default();
         check_slots(&m.slots)
             .and_then(|()| check_hosts(&hosts))
@@ -224,6 +228,7 @@ impl Plugin {
             hosts,
             frames,
             frames_any,
+            embed_pages,
             catalogs: catalogs(strings),
         })
     }

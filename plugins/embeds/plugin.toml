@@ -11,6 +11,8 @@ js = ["assets/embeds.js"]
 # script runs in the page. A host opens in the reader page's frame-src only while its toggle is
 # on (crates/render/src/plugin/frames.rs).
 [capabilities]
+# Script, partials and frame hosts only on a page that has an embed.
+embed_pages = true
 frames = [
   { host = "www.youtube-nocookie.com", when = "youtube" },
   { host = "player.vimeo.com", when = "vimeo" },
