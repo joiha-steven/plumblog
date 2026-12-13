@@ -47,10 +47,26 @@ pub struct Sender<'a> {
     pub left: std::cell::Cell<u32>,
 }
 
+/// How a sent event ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Worked,
+    /// The plugin Worker answered with a failure (logged).
+    Failed,
+    /// No answer: down, hung, or not sent (no allowance, or a part that speaks no contract).
+    None,
+}
+
 impl Sender<'_> {
     /// Sends `body` to `part` and logs what came back. Returns whether the event worked, and the
     /// calls it may have cost this invocation (the RPC call and the API's D1 calls, counted high).
     pub async fn one(&self, part: &Part, body: EventBody, now: i64) -> (bool, u32) {
+        let (a, cost) = self.answer(part, body, now).await;
+        (a == Answer::Worked, cost)
+    }
+
+    /// [`Sender::one`], telling a failure from no answer.
+    pub async fn answer(&self, part: &Part, body: EventBody, now: i64) -> (Answer, u32) {
         let Self {
             env,
             store,
@@ -62,12 +78,12 @@ impl Sender<'_> {
         } = self;
         let (env, store, scope): (&Env, &D1Store, &Scope) = (env, store, scope);
         let Some(v) = part.speaks() else {
-            return (false, 0);
+            return (Answer::None, 0);
         };
         // The RPC call, its log line and one to spare; then two per API call.
         let left = self.left.get();
         if left < FIXED {
-            return (false, 0);
+            return (Answer::None, 0);
         }
         let max_calls = ((left - FIXED) / 2).min(MAX_CALLS_PER_EVENT);
         let kind = body.kind();
@@ -106,7 +122,7 @@ impl Sender<'_> {
                     "{} plugin.event ok plugin={name} event={kind} calls={calls} fetches={fetches}",
                     scope.log_prefix()
                 );
-                self.spend(FIXED + 2 * calls)
+                (Answer::Worked, self.spend(FIXED + 2 * calls))
             }
             Ok(r) => {
                 let code = r.code.as_deref();
@@ -119,13 +135,11 @@ impl Sender<'_> {
                     });
                     log::event_failed(store, scope, name, kind, reason).await;
                 }
-                let (_, cost) = self.spend(FIXED + 2 * r.calls);
-                (false, cost)
+                (Answer::Failed, self.spend(FIXED + 2 * r.calls))
             }
             Err(why) => {
                 log::unavailable(store, scope, name, kind, why).await;
-                let (_, cost) = self.spend(FIXED + 2 * max_calls);
-                (false, cost)
+                (Answer::None, self.spend(FIXED + 2 * max_calls))
             }
         }
     }
@@ -134,10 +148,10 @@ impl Sender<'_> {
 impl Sender<'_> {
     /// Charges `n` calls, at most what is left: a report can claim more calls than its grant
     /// allowed (`over_budget` counts the refused one), and the run's claim must stay a real bound.
-    fn spend(&self, n: u32) -> (bool, u32) {
+    fn spend(&self, n: u32) -> u32 {
         let n = n.min(self.left.get());
         self.left.set(self.left.get() - n);
-        (true, n)
+        n
     }
 }
 

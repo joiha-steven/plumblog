@@ -281,6 +281,7 @@ mod tests {
                                 | RouteId::PackagePluginActivate
                                 | RouteId::PackageThemeRemove
                                 | RouteId::PackagePluginRemove
+                                | RouteId::PackagePluginRemoveAll
                                 | RouteId::PluginJobsDeploy
                         ),
                     "{:?} is not a tool",
@@ -307,7 +308,7 @@ mod tests {
             names.push(name);
         }
         let session_only = ROUTES.iter().filter(|r| r.session_only).count();
-        assert_eq!(names.len(), ROUTES.len() - 19 - session_only);
+        assert_eq!(names.len(), ROUTES.len() - 20 - session_only);
         let mut dedup = names.clone();
         dedup.sort_unstable();
         dedup.dedup();

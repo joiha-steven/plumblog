@@ -19,6 +19,7 @@ mod media;
 mod media_uncleaned;
 pub(crate) mod media_upload;
 mod option_carry;
+mod package_remove;
 mod package_smoke;
 pub(crate) mod package_update;
 mod package_use;
@@ -607,6 +608,7 @@ async fn dispatch_admin(
         RouteId::ThemeOptionsDelete => settings::options_delete(ctx, p, theme, input).await,
         RouteId::PluginList => settings::plugins(ctx, input).await,
         RouteId::PluginPut => settings::plugin_put(ctx, p, input).await,
+        RouteId::PluginUninstall => crate::plugin_events::uninstall(ctx, p, input).await,
         RouteId::PluginDeclarations => settings::declarations(ctx, p, plugin, input).await,
         RouteId::PluginOptions => settings::options(ctx, p, plugin, input).await,
         RouteId::PluginOptionPut => settings::option_put(ctx, p, plugin, input).await,
@@ -619,6 +621,7 @@ async fn dispatch_admin(
         | RouteId::PackagePluginActivate
         | RouteId::PackageThemeRemove
         | RouteId::PackagePluginRemove) => packages::handle(ctx, p, id, input, body).await,
+        RouteId::PackagePluginRemoveAll => package_remove::remove_plugin(ctx, p, input).await,
         RouteId::PackageUpdateInstall => package_update::install(ctx, p, input).await,
         RouteId::PluginJobsDeploy => plugin_deploy::route(ctx, p, input).await,
         RouteId::UpdateStatus => update::handle(ctx, p, "status", input).await,
