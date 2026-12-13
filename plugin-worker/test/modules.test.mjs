@@ -62,6 +62,8 @@ test("the uploaded modules load and run as one Worker", async () => {
       const ev = (plugin) => ({ v: 1, id: "1", plugin, at: 0, site: { url: "u", lang: "en" }, kind: "daily" });
       const call = { call: async () => ({ result: "done" }) };
       assert.equal((await w.dispatch(ev("social-responses"), call)).outcome, "ok");
+      // An event handler Cloudflare accepts the upload for; it answers nothing.
+      assert.equal((await w.fetch(new Request("https://x/"))).status, 404);
       assert.deepEqual(await w.dispatch(ev("keeps-fetch"), call), { outcome: "failed", fetches: 0, calls: 0, code: "plugin.global_fetch" });
     } finally {
       globalThis.fetch = saved;

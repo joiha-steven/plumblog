@@ -256,6 +256,11 @@ export function entrypoint(Base, parts, options) {
   let runtime;
   const rt = () => (runtime ??= createRuntime(parts, options));
   return class PluginWorker extends Base {
+    // Cloudflare refuses an upload with no event handler (10068, drill 2026-12-13), and RPC
+    // methods do not count. It has no route or address, so nothing should ever reach this.
+    fetch() {
+      return new Response(null, { status: 404 });
+    }
     info() {
       return rt().info(this.env.DB);
     }
