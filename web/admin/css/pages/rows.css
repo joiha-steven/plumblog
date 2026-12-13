@@ -11,6 +11,9 @@
 .pk-meta > span + span::before { content: "\00b7"; margin-inline-end: var(--sp-8); }
 /* An update's changelog: the author's plain text, line breaks kept; a long one scrolls inside the question. */
 .pk-news { white-space: pre-wrap; overflow-wrap: anywhere; max-block-size: 40vh; overflow-y: auto; }
+/* A plugin's background part: the label, then what it does, one line each; a long host wraps. */
+.pk-server { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin-block: var(--sp-4); font: var(--type-small); color: var(--muted); overflow-wrap: anywhere; }
+.pk-server > strong { color: var(--text); }
 /* The outside hosts a plugin update adds (asked before it installs): one per line, a long name wraps. */
 .pk-hosts { margin: 0; padding-inline-start: var(--sp-20); font: var(--type-field-mono); overflow-wrap: anywhere; }
 .acct-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); padding: var(--sp-16); border-radius: var(--r-16); background: var(--field); border: 1px solid var(--line); }

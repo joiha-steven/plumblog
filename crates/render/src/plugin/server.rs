@@ -2,28 +2,35 @@
 //! the rest of the manifest: whatever is wrong with it stops the server part only, so the
 //! browser part of the plugin always loads.
 
-use super::check_hosts;
-use crate::problem::Problem;
-use plumblog_model::plugin_server::{ServerManifest, ServerProblem};
+use super::{MAX_HOSTS, check_hosts};
+use crate::problem::{Problem, ProblemKind};
+use crate::theme::ThemeFiles;
+use plumblog_model::plugin_server::{SERVER_API, SERVER_API_MIN, ServerManifest, ServerProblem};
 
 /// What a plugin's `[server]` table holds.
-#[derive(Default)]
-pub(super) struct Server {
+#[derive(Clone, Default)]
+pub(crate) struct Server {
     manifest: Option<ServerManifest>,
     /// Why a declared table cannot be used at all: unreadable, or a host that breaks the rules.
     fault: Option<Problem>,
 }
 
 impl Server {
-    pub(super) fn read(table: Option<serde_json::Value>) -> Self {
+    pub(super) fn read(table: Option<serde_json::Value>, files: &dyn ThemeFiles) -> Self {
         let Some(table) = table else {
             return Self::default();
         };
         match serde_json::from_value::<ServerManifest>(table) {
-            Ok(m) => Self {
-                fault: check_hosts(&m.hosts).err(),
-                manifest: Some(m),
-            },
+            Ok(m) => {
+                // A sound `entry` path that names no file would break the upload of every part.
+                let missing = (!m.problems().contains(&ServerProblem::Entry)
+                    && files.read(&m.entry).is_none())
+                .then(|| Problem::new(ProblemKind::FileMissing, &[("path", &m.entry)]));
+                Self {
+                    fault: check_hosts(&m.hosts).err().or(missing),
+                    manifest: Some(m),
+                }
+            }
             Err(e) => Self {
                 manifest: None,
                 fault: Some(Problem::detail(format!("plugin.toml [server]: {e}"))),
@@ -32,17 +39,85 @@ impl Server {
     }
 
     /// The part the plugin Worker may run.
-    pub(super) fn usable(&self) -> Option<&ServerManifest> {
+    pub(crate) fn usable(&self) -> Option<&ServerManifest> {
         let m = self.manifest.as_ref().filter(|_| self.fault.is_none())?;
         (!m.problems().iter().any(ServerProblem::fatal)).then_some(m)
     }
 
-    pub(super) fn declared(&self) -> Option<&ServerManifest> {
+    pub(crate) fn declared(&self) -> Option<&ServerManifest> {
         self.manifest.as_ref()
     }
 
-    pub(super) fn fault(&self) -> Option<&Problem> {
+    pub(crate) fn fault(&self) -> Option<&Problem> {
         self.fault.as_ref()
+    }
+
+    /// Everything wrong with the table: why it cannot be used, then each problem the model
+    /// finds in what could be read. `blog plugin check` refuses them all.
+    pub(super) fn problems(&self) -> Vec<Problem> {
+        let mut out: Vec<Problem> = self.fault.iter().cloned().collect();
+        let Some(m) = &self.manifest else {
+            return out;
+        };
+        for p in m.problems() {
+            let p = said(&p, m);
+            // A list over the cap is the fault already.
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
+    }
+}
+
+/// `p`, found in `m`, as a problem the owner is told in their language.
+fn said(p: &ServerProblem, m: &ServerManifest) -> Problem {
+    use ProblemKind as K;
+    let new = Problem::new;
+    match p {
+        ServerProblem::Entry => new(K::ServerEntry, &[("entry", &m.entry)]),
+        ServerProblem::ApiRange => new(
+            K::ServerApiRange,
+            &[
+                ("min", &m.api.min.to_string()),
+                ("max", &m.api.max.to_string()),
+            ],
+        ),
+        ServerProblem::ApiUnsupported => new(
+            K::ServerApiUnsupported,
+            &[
+                ("min", &m.api.min.to_string()),
+                ("max", &m.api.max.to_string()),
+                ("low", &SERVER_API_MIN.to_string()),
+                ("high", &SERVER_API.to_string()),
+            ],
+        ),
+        ServerProblem::HostsTooMany => new(
+            K::HostsTooMany,
+            &[
+                ("count", &m.hosts.len().to_string()),
+                ("max", &MAX_HOSTS.to_string()),
+            ],
+        ),
+        ServerProblem::EventNeedsPermission(e) => new(
+            K::ServerEventNeedsPermission,
+            &[
+                ("event", e.as_str()),
+                ("permission", e.needs().map_or("", |p| p.as_str())),
+            ],
+        ),
+        ServerProblem::UnknownKey(k) => new(K::ServerUnknownKey, &[("key", k)]),
+        ServerProblem::UnknownEvent(e) => new(K::ServerUnknownEvent, &[("event", e)]),
+        ServerProblem::UnknownPermission(x) => {
+            new(K::ServerUnknownPermission, &[("permission", x)])
+        }
+        ServerProblem::EventAlwaysSent(e) => {
+            new(K::ServerEventAlwaysSent, &[("event", e.as_str())])
+        }
+        ServerProblem::EventTwice(e) => new(K::ServerEventTwice, &[("event", e.as_str())]),
+        ServerProblem::PermissionTwice(x) => {
+            new(K::ServerPermissionTwice, &[("permission", x.as_str())])
+        }
     }
 }
 

@@ -16,6 +16,8 @@ const PACKAGE_PROPS: &[Prop] = &[
     p("installed_at", Ty::Int),
     nullable("update", Ty::Shape("package_update")),
     nullable("auto_update", Ty::Bool),
+    // A plugin's server part, in the list and the upload answer; absent without one.
+    nullable("server", Ty::Shape("plugin_server_facts")),
 ];
 
 /// An update `POST /api/v1/packages/update` can install: its version, the zip's size in bytes

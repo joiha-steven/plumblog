@@ -12,7 +12,7 @@ import { readPackage } from "./packages-zip.mjs";
 import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
 import { updateRevert, useRevert } from "./packages-revert.mjs";
-import { addedHosts, checkHosts, checkIdentity, documentHostsIn, expectIn, hostList, readAuto, readAnonymous, readCache, readOffer, requireAccepted, updatePlan, withAuto, withUpdates } from "./packages-update.mjs";
+import { addedHosts, checkHosts, checkIdentity, documentFactsIn, expectIn, hostList, readAuto, readAnonymous, readCache, readOffer, requireAccepted, updatePlan, withAuto, withUpdates } from "./packages-update.mjs";
 
 const COLUMNS = "kind, id, version, hash, status, installed_at, signed, stopped";
 // Each holds only while that row exists and is not already active, so a repeated request
@@ -126,35 +126,38 @@ const listRows = (DB) =>
 
 // Hosts by document key. The key carries the content hash, so an entry never goes stale; only
 // successes are kept, so a missing or invalid document is tried again on the next list.
-const HOSTS_CACHE = new Map();
+const FACTS_CACHE = new Map();
 const MAX_CONCURRENT_READS = 6;
 
-/** Only `capabilities.hosts` of the stored document: no full install check, no hashing. */
-async function readHosts(MEDIA, docKey) {
+/** Only the hosts and `[server]` of the stored document: no full install check, no hashing. */
+async function readFacts(MEDIA, docKey) {
   const obj = await MEDIA.get(docKey);
   if (!obj) throw packageInvalid("the document is not in storage");
-  return documentHostsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await obj.arrayBuffer()));
+  return documentFactsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await obj.arrayBuffer()));
 }
 
 /**
- * A plugin document's declared hosts, read from R2 (the one source of truth: no D1 copy), or null
+ * A plugin document's declared hosts and server part, read from R2 (the one source of truth: no D1 copy), or null
  * when the document is missing or unreadable. Logged like plugin_package.rs does: console only,
  * `plugin.package_invalid` is no system log kind.
  */
-async function documentHosts(MEDIA, row) {
+async function documentFacts(MEDIA, row) {
   const ref = packageRef("plugin", row.id, row.version, row.hash);
   try {
     if (!ref) throw packageInvalid("bad package reference");
-    const hit = HOSTS_CACHE.get(ref.docKey);
+    const hit = FACTS_CACHE.get(ref.docKey);
     if (hit) return hit;
-    const hosts = await readHosts(MEDIA, ref.docKey);
-    HOSTS_CACHE.set(ref.docKey, hosts);
-    return hosts;
+    const facts = await readFacts(MEDIA, ref.docKey);
+    FACTS_CACHE.set(ref.docKey, facts);
+    return facts;
   } catch (e) {
     console.warn(`plugin.package_invalid package=${ref?.value ?? `${row.id}@${row.version}`} detail=${e?.message ?? e}; the list shows no hosts for it`);
     return null;
   }
 }
+
+/** The declared hosts alone, or null when the document cannot be read. */
+const documentHosts = async (MEDIA, row) => (await documentFacts(MEDIA, row))?.hosts ?? null;
 
 /** Runs `fn` over `items` with at most `limit` in flight; `fn` must not throw. */
 async function pooled(items, limit, fn) {
@@ -178,9 +181,13 @@ async function listJson(DB, MEDIA) {
   const [rows, stored, auto, anonymous] = await Promise.all([listRows(DB), readCache(MEDIA), readAuto(DB), readAnonymous(DB)]);
   const cache = anonymous ? {} : stored;
   const plugins = [...new Map(rows.filter((r) => r.kind === "plugin").map((r) => [r.hash, r])).values()];
-  const hosts = new Map();
-  await pooled(plugins, MAX_CONCURRENT_READS, async (r) => hosts.set(r.hash, await documentHosts(MEDIA, r)));
-  const listed = rows.map((r) => (r.kind === "plugin" ? { ...rowJson(r), hosts: hosts.get(r.hash) } : rowJson(r)));
+  const facts = new Map();
+  await pooled(plugins, MAX_CONCURRENT_READS, async (r) => facts.set(r.hash, await documentFacts(MEDIA, r)));
+  const listed = rows.map((r) => {
+    if (r.kind !== "plugin") return rowJson(r);
+    const f = facts.get(r.hash);
+    return { ...rowJson(r), hosts: f?.hosts ?? null, ...(f?.server ? { server: f.server } : {}) };
+  });
   return { packages: withAuto(withUpdates(listed, cache), auto) };
 }
 
@@ -281,7 +288,7 @@ async function again(DB, row, hash, signer, ensure) {
 async function install(b, bytes, signer, kind) {
   const doc = await checkedDocument(bytes, kind);
   const out = await installChecked(b, bytes, signer, doc);
-  if (kind === "plugin" && plainObject(out.body)) out.body = { ...out.body, hosts: doc.hosts, slots: doc.slots };
+  if (kind === "plugin" && plainObject(out.body)) out.body = { ...out.body, hosts: doc.hosts, slots: doc.slots, ...(doc.server ? { server: doc.server } : {}) };
   return out;
 }
 
@@ -460,7 +467,8 @@ async function pluginActivate({ json: j }, { DB, MEDIA }) {
   const accept = j?.accept_hosts ?? null;
   if (accept !== null && !hostList(accept)) throw invalid("accept_hosts", "a list of hostnames");
   // Before any activation statement: a refused switch changes nothing.
-  await checkActivationHosts(DB, MEDIA, id, version, accept);
+  // `restore`: the wasm puts back the version a failed change replaced (never a client's field).
+  if (j?.restore !== true) await checkActivationHosts(DB, MEDIA, id, version, accept);
   const subject = await activatePlugin(DB, id, version);
   return { body: await listJson(DB, MEDIA), logs: logged("activate", subject, "plugin") };
 }
@@ -690,7 +698,7 @@ async function remove({ params: p }, { DB, MEDIA }) {
     if (held(now)) throw inUse(what, now);
     throw new Fail("store.conflict", `${what} changed while it was being removed; try again`);
   }
-  HOSTS_CACHE.delete(ref.docKey);
+  FACTS_CACHE.delete(ref.docKey);
   BLOBS_CACHE.delete(ref.docKey);
   const candidates = removedBlobs(ref, bytes);
   const swept = await sweepBlobs(DB, MEDIA, candidates ?? []);

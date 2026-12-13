@@ -1,9 +1,11 @@
 //! `GET /api/v1/plugins` and `PUT /api/v1/plugins/:id`: the plugin list and switching one on or off, with the marker that survives a half-done switch.
 
+use super::super::plugin_deploy;
 use super::{
     Ctx, Error, ErrorCode, EventKind, Input, Out, Permission, PluginMeta, PluginState, Principal,
     Reply, Result, SettingsStore, changed, object, owner_name, pause,
 };
+use plumblog_model::plan::Plan;
 
 /// One row of `GET /api/v1/plugins`.
 #[derive(Debug, PartialEq, Eq)]
@@ -14,6 +16,8 @@ pub(super) struct PluginRow {
     /// Worker bindings its plugin.toml `requires` that this deployment lacks; with any, the
     /// plugin is not active even when enabled (the admin says to redeploy).
     pub(super) missing: Vec<String>,
+    /// Its server part as JSON ([`plugin_deploy::facts`]), for a plugin that has one.
+    pub(super) server: Option<String>,
 }
 
 /// Every bundled plugin with its stored state (none: disabled), then stored states of
@@ -33,6 +37,7 @@ pub(super) fn merge_plugins(
                 .map(|i| stored.remove(i)),
             meta: Some(m),
             missing: Vec::new(),
+            server: None,
         })
         .collect();
     rows.extend(stored.into_iter().map(|s| PluginRow {
@@ -40,6 +45,7 @@ pub(super) fn merge_plugins(
         meta: None,
         state: Some(s),
         missing: Vec::new(),
+        server: None,
     }));
     rows
 }
@@ -80,6 +86,7 @@ impl PluginRow {
                         .join(",")
                 )),
             ),
+            ("server", self.server.clone().map_or(Out::Null, Out::Raw)),
         ])
     }
 }
@@ -97,8 +104,12 @@ pub async fn plugins(ctx: &Ctx, input: &Input) -> Result<Reply> {
     })?;
     let bundled = theme.plugin_meta(input.str("lang").unwrap_or("en"));
     let mut rows = merge_plugins(bundled, ctx.store.list_plugins().await?);
+    let free = ctx.plan().await == Plan::Free;
     for row in &mut rows {
         row.missing = rt::missing(theme.plugin_requires(&row.name));
+        row.server = theme
+            .plugin_server(&row.name)
+            .map(|s| plugin_deploy::facts(&s, free));
     }
     let items: Vec<String> = rows.iter().map(PluginRow::json).collect();
     Ok(Reply::json(
@@ -115,8 +126,12 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     p.require(Permission::ManagePlugins)?;
     let n = owner_name(input)?;
     let enabled = input.bool("enabled").unwrap_or(false);
+    // Loads the theme, too: both directions weigh the plugin's server part below.
+    let before = plugin_deploy::before(ctx, n).await?;
     if enabled {
-        crate::theme_package::prepare(&ctx.env, &ctx.store).await;
+        if plugin_deploy::locked(ctx, n).await? {
+            return Err(plugin_deploy::plan_refusal(n));
+        }
         let bundled = rt::current().is_ok_and(|t| t.plugin_names().contains(&n));
         if !bundled {
             return Err(Error::new(
@@ -150,13 +165,23 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         if let Err(f) = converge(ctx, n, true).await {
             return Err(failed_enable(ctx, p, n, was, written, f).await);
         }
+        if let Err(error) = plugin_deploy::apply(ctx, n, &before).await {
+            let f = Failed {
+                step: "deploy",
+                error,
+            };
+            return Err(failed_enable(ctx, p, n, was, written, f).await);
+        }
     } else {
         marker(ctx, n, false).await?;
         pause(ctx, "disable:before_d1").await;
-        ctx.store.toggle_plugin(&state).await?;
+        let written = ctx.store.toggle_plugin(&state).await?;
         pause(ctx, "disable:before_marker").await;
         if let Err(f) = converge(ctx, n, false).await {
             failed_disable(ctx, p, n, f).await?;
+        }
+        if let Err(error) = plugin_deploy::apply(ctx, n, &before).await {
+            return Err(undo_disable(ctx, p, n, written, error).await);
         }
     }
     let action = if enabled {
@@ -253,6 +278,40 @@ pub(super) async fn failed_disable(ctx: &Ctx, p: &Principal, id: &str, f: Failed
         ErrorCode::PluginCleanupPending,
         format!("plugin {id}: off in settings; its R2 marker is still to be removed"),
     ))
+}
+
+/// A disable whose jobs Worker rebuild failed: switched on again, only while D1 still holds
+/// this request's own write. Returns the error to answer.
+async fn undo_disable(ctx: &Ctx, p: &Principal, id: &str, written: i64, error: Error) -> Error {
+    let ours = ctx.store.list_plugins().await.map(|all| {
+        all.iter()
+            .any(|s| s.id == id && !s.enabled && s.updated_at == written)
+    });
+    let undo = match ours {
+        Ok(true) => {
+            let back = PluginState {
+                id: id.to_owned(),
+                enabled: true,
+                disabled_reason: None,
+                updated_at: ctx.now,
+            };
+            match ctx.store.toggle_plugin(&back).await {
+                Ok(_) => match converge(ctx, id, true).await {
+                    Ok(()) => "undone".to_owned(),
+                    Err(g) => format!("undone, marker {} failed: {}", g.step, g.error.detail),
+                },
+                Err(e) => format!("failed: {}", e.detail),
+            }
+        }
+        Ok(false) => "kept: D1 changed since this write".to_owned(),
+        Err(e) => format!("failed: {}", e.detail),
+    };
+    let f = Failed {
+        step: "deploy",
+        error,
+    };
+    report(ctx, p, id, Toggle::Disable(Some(true)), &f, "none", &undo).await;
+    f.error
 }
 
 /// One more marker delete after a failure (the safe direction); `point` is a test hook.

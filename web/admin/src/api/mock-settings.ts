@@ -4,6 +4,7 @@ import settingsFixture from "../../fixtures/settings.json";
 import { menuRefused, seedMenu } from "./mock-menu";
 import { type JsonBody, type Method, type Result, fail } from "./client";
 import { type PluginInfo, type ThemeInfo } from "./model.gen";
+import { mockServer } from "./mock-server";
 
 type Body = JsonBody | undefined;
 
@@ -179,6 +180,7 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
   const done = (value: unknown): Result<T> => ({ ok: true, value: structuredClone(value) as T });
   const writer = params.get("role") === "writer";
   const l = lang?.startsWith("vi") ? "vi" : "en";
+  const part = params.get("server");
   let state = optionStates.get(params);
   if (!state) {
     state = {
@@ -186,7 +188,7 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
         "themes/spring": mode === "empty" ? {} : structuredClone(themeFixtures.stored),
         ...Object.fromEntries(Object.entries(pluginFixtures.stored).map(([n, v]) => [`plugins/${n}`, mode === "empty" ? {} : structuredClone(v)])),
       },
-      plugins: mode === "empty" ? [] : structuredClone(pluginFixtures.plugins).map((x) => (flag === "removed" ? { ...x, available: false } : x)),
+      plugins: mode === "empty" ? [] : structuredClone(pluginFixtures.plugins).map((x, i) => ({ ...x, server: part && i === 0 ? mockServer(part) : null, ...(flag === "removed" ? { available: false } : {}) })),
     };
     optionStates.set(params, state);
   }
@@ -205,6 +207,7 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
     // Like the API: a plugin that is not in the build cannot be switched on, only off.
     if (!p || (!p.available && body?.["enabled"] === true)) return fail("store.not_found", 404);
     if (flag === "plugin-error") return fail("internal", 500);
+    if (part === "fail" && p.server) return fail("update.cloudflare_error", 502);
     p.enabled = body?.["enabled"] === true;
     p.disabled_reason = null;
     return { ok: true, value: undefined as T };

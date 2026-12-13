@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 mod hosts;
 mod server;
 pub use hosts::{MAX_HOSTS, check_host, check_hosts, package_problems, undeclared_hosts};
+pub(crate) use server::Server;
 
 /// The manifest as the loader reads it (`plugin.toml` converted to JSON).
 pub(crate) const MANIFEST: &str = "plugin.toml.json";
@@ -99,7 +100,7 @@ pub struct Plugin {
     pub(crate) requires: Vec<String>,
     pub(crate) hosts: Vec<String>,
     pub(crate) catalogs: Catalogs,
-    server: server::Server,
+    pub(crate) server: server::Server,
 }
 
 /// Template tags a partial may not use: it fills a slot, it never takes over the page.
@@ -217,7 +218,7 @@ impl Plugin {
             requires: m.requires,
             hosts,
             catalogs: catalogs(strings),
-            server: server::Server::read(m.server),
+            server: server::Server::read(m.server, files),
         })
     }
 
@@ -260,6 +261,12 @@ impl Plugin {
     #[must_use]
     pub fn server_fault(&self) -> Option<&Problem> {
         self.server.fault()
+    }
+
+    /// Everything wrong with the `[server]` table; empty without one.
+    #[must_use]
+    pub fn server_problems(&self) -> Vec<Problem> {
+        self.server.problems()
     }
 
     #[must_use]

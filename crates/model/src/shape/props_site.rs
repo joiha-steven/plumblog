@@ -63,6 +63,27 @@ pub(super) const PLUGIN_INFO: &[Prop] = &[
     p("available", Ty::Bool),
     // Worker bindings its plugin.toml `requires` that the deployment lacks; any: not active.
     list("missing", Ty::Str),
+    // Its server part, for a plugin that has one.
+    nullable("server", Ty::Shape("plugin_server")),
+];
+
+/// What a plugin's server part would do, as the owner is told before and after install: the
+/// events and permissions this core knows, its outside `hosts`, and the Cloudflare `plan`.
+pub(super) const PLUGIN_SERVER_FACTS: &[Prop] = &[
+    list("events", Ty::Str),
+    list("hosts", Ty::Str),
+    list("permissions", Ty::Str),
+    p("plan", Ty::Str),
+];
+
+/// [`PLUGIN_SERVER_FACTS`] plus what the list knows of this blog: the browser part's hosts, why
+/// it is `locked` (`plan`), why the part cannot run (`api`, `invalid`), and `manual`: the blog
+/// cannot deploy it by itself.
+pub(super) const PLUGIN_SERVER: &[Prop] = &[
+    list("browser_hosts", Ty::Str),
+    nullable("locked", Ty::Str),
+    nullable("problem", Ty::Str),
+    p("manual", Ty::Bool),
 ];
 
 /// A theme's or plugin's option declarations, serialised from `plumblog_render`'s own types

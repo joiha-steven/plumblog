@@ -183,6 +183,33 @@ fn pack_refuses_an_undeclared_host() {
     assert!(e.contains("cdn.undeclared.test"), "{e}");
 }
 
+/// A sound server part is packed with its module; anything wrong in `[server]` refuses the pack
+/// (issue #856).
+#[test]
+fn pack_carries_a_server_part_and_refuses_a_bad_one() {
+    let tmp = Temp::new("server");
+    let dir = hello(&tmp);
+    std::fs::create_dir_all(dir.join("server")).unwrap();
+    std::fs::write(dir.join("server/jobs.mjs"), "export default {};\n").unwrap();
+    let toml = dir.join("plugin.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let table = "[server]\nentry = \"server/jobs.mjs\"\napi = { min = 1, max = 1 }\n";
+
+    std::fs::write(&toml, format!("{base}\n{table}events = [\"weekly\"]\n")).unwrap();
+    let e = pack_plugin(&dir, None, &tmp.0).unwrap_err();
+    assert!(e.contains("unknown event \"weekly\""), "{e}");
+
+    std::fs::write(&toml, format!("{base}\n{table}plan = \"team\"\n")).unwrap();
+    let e = pack_plugin(&dir, None, &tmp.0).unwrap_err();
+    assert!(e.contains("plugin.toml [server]"), "{e}");
+
+    std::fs::write(&toml, format!("{base}\n{table}")).unwrap();
+    let zip = pack_plugin(&dir, None, &tmp.0).unwrap();
+    let bytes = std::fs::read(zip).unwrap();
+    let name = b"server/jobs.mjs";
+    assert!(bytes.windows(name.len()).any(|w| w == name));
+}
+
 /// A folder of the other kind gets the command that fits it, before anything is checked.
 #[test]
 fn pack_refuses_the_other_kind() {

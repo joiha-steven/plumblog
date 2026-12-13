@@ -668,6 +668,19 @@ export interface PluginInfo {
   updated_at: number | null;
   available: boolean;
   missing: string[];
+  server: PluginServer | null;
+}
+export interface PluginServerFacts {
+  events: string[];
+  hosts: string[];
+  permissions: string[];
+  plan: string;
+}
+export interface PluginServer extends PluginServerFacts {
+  browser_hosts: string[];
+  locked: string | null;
+  problem: string | null;
+  manual: boolean;
 }
 export interface OptionDeclarations {
   name: string;
@@ -767,6 +780,7 @@ export interface Package {
   installed_at: number;
   update: PackageUpdate | null;
   auto_update: boolean | null;
+  server: PluginServerFacts | null;
 }
 export interface PackageUpdate {
   version: string;
@@ -1360,6 +1374,23 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "updated_at": "integer|null",
     "available": "boolean",
     "missing": "string[]",
+    "server": "shape:plugin_server|null",
+  },
+  "plugin_server_facts": {
+    "events": "string[]",
+    "hosts": "string[]",
+    "permissions": "string[]",
+    "plan": "string",
+  },
+  "plugin_server": {
+    "events": "string[]",
+    "hosts": "string[]",
+    "permissions": "string[]",
+    "plan": "string",
+    "browser_hosts": "string[]",
+    "locked": "string|null",
+    "problem": "string|null",
+    "manual": "boolean",
   },
   "option_declarations": {
     "name": "string",
@@ -1459,6 +1490,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "installed_at": "integer",
     "update": "shape:package_update|null",
     "auto_update": "boolean|null",
+    "server": "shape:plugin_server_facts|null",
   },
   "package_update": {
     "version": "string",

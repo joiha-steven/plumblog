@@ -1420,8 +1420,8 @@ host_no_dot = 'El host "{host}" necesita al menos un punto, como api.example.com
 host_bad_label = 'El host "{host}" tiene una parte vacía, o una parte que empieza o termina con -.'
 host_looks_like_ip = 'El host "{host}" parece una dirección IP; usa un nombre de dominio.'
 host_twice = 'El host "{host}" aparece dos veces.'
-hosts_too_many = "capabilities.hosts lista {count} hosts; el máximo es {max}."
-needs_bindings = "Necesita bindings de Worker ({bindings}), es decir, código de servidor; inclúyelo ya integrado."
+hosts_too_many = "Hay {count} hosts externos en la lista; el máximo es {max}."
+needs_bindings = "Necesita bindings de Worker ({bindings}), que un paquete no puede añadir; inclúyelo ya integrado."
 host_undeclared = "{path}: nombra el host {host}, que no está en [capabilities] hosts de plugin.toml."
 inline_scripts_undeclared = "{path}: tiene {count} script(s) en línea; el paquete tiene {total} en total y declara {declared} en [capabilities] inline_scripts."
 inline_scripts_invalid = "[capabilities] inline_scripts debe ser un número entero, como 1."
@@ -1440,13 +1440,23 @@ plugin_name_invalid = "Los nombres de plugin son letras minúsculas, dígitos y 
 plugin_name_mismatch = 'plugin.toml: el nombre "{name}" debe coincidir con el de la carpeta.'
 requires_invalid = 'plugin.toml: requires "{name}" no es un nombre de binding de Worker (A-Z, 0-9, _, empezando con una letra).'
 requires_twice = 'plugin.toml: requires "{name}" aparece dos veces.'
-file_foreign = "{path}: no forma parte de un plugin (solo plugin.toml, README.md, partials/, assets/, locales/)."
+file_foreign = "{path}: no forma parte de un plugin (solo plugin.toml, README.md, partials/, assets/, locales/ y server/ con una tabla [server])."
 partial_no_slot = "{path}: plugin.toml no tiene ningún slot con ese nombre."
 tag_forbidden = "{path}: {tag} no está permitido; un partial solo rellena su slot."
 filter_unsafe = "{path}: el filtro {filter} no está permitido; la salida de un partial siempre se escapa."
 path_outside = 'plugin.toml: "{path}" debe ser una ruta dentro de la carpeta.'
 asset_not_in_assets = 'plugin.toml: "{path}" debe estar en assets/.'
 detail = "{detail}"
+server_entry = "plugin.toml [server]: entry \"{entry}\" debe ser una ruta .mjs en minúsculas dentro de server/."
+server_api_range = "plugin.toml [server]: api min {min} y max {max} deben ser desde 1, sin que min supere a max."
+server_api_unsupported = "plugin.toml [server]: usa la API de servidor {min} a {max}; este blog admite de {low} a {high}."
+server_event_needs_permission = "plugin.toml [server]: el evento \"{event}\" necesita el permiso \"{permission}\"."
+server_unknown_key = "plugin.toml [server]: clave desconocida \"{key}\"."
+server_unknown_event = "plugin.toml [server]: evento desconocido \"{event}\"."
+server_unknown_permission = "plugin.toml [server]: permiso desconocido \"{permission}\"."
+server_event_always_sent = "plugin.toml [server]: \"{event}\" se envía siempre; quítalo de events."
+server_event_twice = "plugin.toml [server]: el evento \"{event}\" está dos veces."
+server_permission_twice = "plugin.toml [server]: el permiso \"{permission}\" está dos veces."
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1958,11 +1968,15 @@ fix = "Añádelo a [capabilities] hosts en plugin.toml (hosts = [\"{host}\"]) o 
 
 [cli.finding.package_requires]
 what = "Este plugin no se puede instalar como paquete: necesita bindings del Worker."
-fix = "`requires` implica código de servidor, que un paquete nunca incluye. El plugin aún puede ir incluido con el blog."
+fix = "`requires` pide bindings del Worker, que un paquete no puede añadir. El plugin aún puede ir incluido con el blog."
 
 [cli.finding.package_inline_script]
 what = "{file} imprime {count} script(s) en línea; el paquete imprime {total} en total y declara {declared}."
 fix = "La página de lectura permite todos los scripts en línea que imprime un paquete, así que declara cuántos hay: `[capabilities] inline_scripts = {total}` en el manifiesto. O mueve el código a un archivo en `assets/`, que no necesita declaración."
+
+[cli.finding.plugin_server]
+what = "La parte de servidor no es correcta: {detail}"
+fix = "Corrige la tabla `[server]` de plugin.toml. El blog omite una parte que no puede ejecutar; la parte del navegador se carga igual."
 
 [cli.finding.package]
 id_missing = "Falta `id`."
@@ -2276,6 +2290,28 @@ foot_hint = "Los enlaces que tu tema muestra al final de cada página, en este o
 foot_list = "Elementos del menú del pie"
 foot_empty = "No hay nada en el menú del pie. Añade un elemento abajo, o guárdalo vacío para no mostrar enlaces ahí."
 foot_save = "Guardar menú del pie"
+server_background = "Se ejecuta en segundo plano"
+server_events = "Trabaja {when}."
+server_on_hourly = "cada hora"
+server_on_daily = "una vez al día"
+server_on_publish = "cuando se publica una entrada"
+server_on_update = "cuando se edita una entrada publicada"
+server_on_comment = "cuando se aprueba un comentario"
+server_reads = "Puede leer {what}."
+server_read_posts = "tus entradas y páginas publicadas"
+server_read_comments = "los comentarios aprobados"
+server_reads_nothing = "No puede leer tus entradas ni comentarios."
+server_hosts = "En segundo plano se conecta con: {hosts}"
+server_browser_hosts = "En el navegador de los lectores se conecta con: {hosts}"
+server_hosts_none = "No declara ningún sitio externo."
+server_paid = "Necesita el plan Workers Paid. Este blog usa el plan Free, así que no se puede activar."
+server_api = "Su parte en segundo plano es para otra versión de plumblog, así que no se ejecuta."
+server_invalid = "Su parte en segundo plano tiene un error, así que no se ejecuta."
+server_setting_up = "Aún no funciona: preparando su parte en segundo plano…"
+server_manual_on = "Aún no funciona: ejecuta {command} en tu ordenador."
+server_manual_off = "Ejecuta {command} en tu ordenador para quitar su parte en segundo plano."
+server_manual = "Los cambios en su parte en segundo plano requieren {command} en tu ordenador."
+server_failed = "No se pudo preparar su parte en segundo plano, así que no cambió nada."
 
 [admin.packages]
 title = "Temas subidos"
@@ -2369,6 +2405,7 @@ auto_hint = "Instala por sí solo las correcciones pequeñas (solo cambia el úl
 auto_on_toast = "{id} instalará las correcciones pequeñas por sí solo."
 auto_off_toast = "{id} solo se actualizará cuando lo pulses."
 auto_err = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."
+plugin_err_plan = "Este plugin necesita el plan Workers Paid y este blog usa el plan Free."
 
 [admin.status]
 draft = "Borrador"

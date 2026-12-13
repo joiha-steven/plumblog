@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 mod data;
 mod env;
 mod pages;
+mod server;
 use data::{
     Context, IndexData, NotFoundData, PostPage, SearchData, ThemeData, YearsData, archive_data,
     author_data, home_data, html_formatter, kwargs_strings, listed, page_lang, plain, ser,
@@ -33,6 +34,7 @@ use data::{
 };
 pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;
+pub use server::PluginServer;
 
 /// Read-only access to one theme folder (paths relative to it, `/`-separated).
 pub trait ThemeFiles {
@@ -155,6 +157,7 @@ struct PluginInfo {
     requires: Vec<String>,
     /// `[capabilities] hosts`: where its scripts may load from at run time (`SCRIPT_HOSTS_MARK`).
     hosts: Vec<String>,
+    server: crate::plugin::Server,
 }
 
 /// One site's option values applied to the theme.

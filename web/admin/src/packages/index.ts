@@ -12,11 +12,12 @@
  */
 
 import type { Api, ApiError } from "../api/client";
-import type { PackageReverted, PackageUseReverted } from "../api/model.gen";
+import type { PackageReverted, PackageUseReverted, PluginServerFacts } from "../api/model.gen";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
 import { autoSwitch } from "./auto";
+import { serverBlock } from "./server";
 import { type Offer, hostsLines, updateButton } from "./update";
 
 interface Row {
@@ -29,6 +30,8 @@ interface Row {
   stopped?: boolean;
   /** Outside hosts a plugin says it talks to; the upload answer has it, the list may not. */
   hosts?: string[];
+  /** A plugin's background part; absent without one. */
+  server?: PluginServerFacts | null;
   /** The update the daily check found for this version (update.ts), on the list's row only. */
   update?: Offer | null;
   /** True on every row of a package the owner switched automatic patch updates on for (auto.ts). */
@@ -42,7 +45,7 @@ const versionPath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.plugin_err_plan admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -54,7 +57,8 @@ function stateOf(kind: PackageKind, r: Row): HTMLElement {
 
 /** A plugin's declaration, worded as what it says and not as a promise: nothing here enforces it. */
 function hostsLine(r: Row): string | null {
-  if (!Array.isArray(r.hosts)) return null;
+  // A background part's block says every host, the browser's among them.
+  if (r.server || !Array.isArray(r.hosts)) return null;
   return r.hosts.length ? t("admin.packages.plugin_hosts", { hosts: r.hosts.join(", ") }) : t("admin.packages.plugin_hosts_none");
 }
 /** The server's cap (`MAX_FILE_BYTES`): a larger file is refused before it is sent. */
@@ -66,8 +70,11 @@ type Use = { id: string; version: string; accept_hosts?: string[] };
 /** A refusal in words the owner can act on; anything else keeps the generic message. */
 function explain(kind: PackageKind, e: ApiError, offline: boolean, upload = false): string {
   if (offline || e.code === "network") return t("admin.state.network_title");
+  // A failed rebuild of the background part, which the server undid.
+  if (e.code.startsWith("update.")) return t("admin.options.server_failed");
   switch (e.code) {
     case "package.invalid":
+      if (e.reason === "plan") return t("admin.packages.plugin_err_plan");
       return say(kind, "err_invalid");
     case "package.key_changed":
       return say(kind, "err_key");
@@ -138,6 +145,7 @@ function installed(kind: PackageKind, r: Row, use: (b: HTMLButtonElement) => voi
     { class: "confirm-q" },
     h("strong", {}, t("admin.packages.installed", { id: r.id, version: r.version })),
     hostsLine(r) ? h("p", { class: "hint" }, hostsLine(r)) : null,
+    r.server ? serverBlock(r.server, r.hosts ?? []) : null,
     r.signed ? null : h("p", { class: "auth-alert" }, say(kind, "unsigned_hint", { id: r.id, version: r.version })),
     r.status === "active" ? null : h("div", { class: "btn-row" }, now),
   );
@@ -330,9 +338,9 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     const removeRow = r.status === "installed" && !r.stopped ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => remove(r, b), "btn quiet flush")) : null;
     // Update to X sits there too: the row keeps one primary action at 375 px.
     const upd = updateButton<Row>(r, `pkg-${i}`, updates);
-    const more = [upd, removeRow, autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (list: Row[]) => ((rows = list), draw()) })].filter((e): e is HTMLElement => e !== null);
-    const extra = more.length ? h("div", {}, ...more) : null;
-    const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra, end });
+    const about = r.server ? serverBlock(r.server, r.hosts ?? []) : null;
+    const more = [about, upd, removeRow, autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (list: Row[]) => ((rows = list), draw()) })].filter((e): e is HTMLElement => e !== null);
+    const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra: more.length ? h("div", {}, ...more) : null, end });
     row.dataset.pkg = `${r.id}@${r.version}`;
     return row;
   }

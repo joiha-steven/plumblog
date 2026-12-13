@@ -9,6 +9,7 @@ import type { Api } from "../api/client";
 import type { PluginInfo, PluginList } from "../api/model.gen";
 import { h } from "../dom";
 import { getOnce, listPath } from "../early";
+import { commandLine, serverBlock } from "../packages/server";
 import { loadArea, t } from "../i18n";
 import { seg } from "../seg";
 import { tabs } from "./tabs";
@@ -97,6 +98,19 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
     const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-label": p.title ?? p.name });
     const me = { sw, busy: false, p };
     switches.push(me);
+    // What this page asked of the background part: undefined until the switch is used.
+    let asked: boolean | undefined;
+    /** The background part's line under the row: a reason it does not run, or what the owner still has to do. */
+    const background = (): Node | null => {
+      const s = p.server;
+      if (!s) return null;
+      if (s.locked) return document.createTextNode(t("admin.options.server_paid"));
+      if (s.problem) return document.createTextNode(s.problem === "api" ? t("admin.options.server_api") : t("admin.options.server_invalid"));
+      if (me.busy && !s.manual) return document.createTextNode(t("admin.options.server_setting_up"));
+      if (!s.manual) return null;
+      if (asked !== undefined && !me.busy) return commandLine(asked ? "server_manual_on" : "server_manual_off");
+      return p.enabled ? commandLine("server_manual") : null;
+    };
     const paint = (): void => {
       // disabled_reason is free text from storage: never shown, only its presence.
       // A missing Worker binding (plugin.toml `requires`) keeps it inactive even when on.
@@ -107,9 +121,10 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
           : !p.enabled && p.disabled_reason
             ? t("admin.options.plugin_auto_off")
             : "";
-      state.replaceChildren(...(line ? [h("span", {}, line)] : []));
-      state.hidden = line === "";
-      if (line) sw.setAttribute("aria-describedby", state.id);
+      const more = background();
+      state.replaceChildren(...(line ? [h("span", {}, line)] : []), ...(more ? [h("span", {}, more)] : []));
+      state.hidden = !line && !more;
+      if (line || more) sw.setAttribute("aria-describedby", state.id);
       else sw.removeAttribute("aria-describedby");
     };
     paint();
@@ -118,12 +133,15 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
         const want = sw.checked;
         me.busy = true;
         err.hidden = true;
+        asked = undefined;
         follow();
+        paint();
         const r = await api.call<undefined>("PUT", `/api/v1/plugins/${enc(p.name)}`, { enabled: want });
         me.busy = false;
         if (r.ok) {
           p.enabled = want;
           p.disabled_reason = null;
+          if (p.server) asked = want;
           note?.();
         } else {
           // The server may have kept part of it (a disable stays off while its marker is still to
@@ -133,7 +151,8 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
           if (row) Object.assign(p, row);
           sw.checked = row ? row.enabled : !want;
           // The reason lives in the form chunk; if that is gone too, the plain line still says it.
-          const why = await core().then((c) => c.explain(r.error), (e: unknown) => (console.error("admin: plugin form code failed to load", e), ""));
+          // A failed rebuild of the background part is undone by the server: said as that, not as a Cloudflare error.
+          const why = p.server && r.error.code.startsWith("update.") ? t("admin.options.server_failed") : await core().then((c) => c.explain(r.error), (e: unknown) => (console.error("admin: plugin form code failed to load", e), ""));
           const lead = r.error.code === "plugin.cleanup_pending" ? "" : t("admin.options.plugin_failed", { name: p.title ?? p.name });
           err.textContent = `${lead} ${why}`.trim();
           err.hidden = false;
@@ -142,7 +161,9 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
         follow();
       })();
     });
-    return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra: note ? h("div", {}, note.el, err) : err, end: h("label", { class: "sw-hit" }, sw) });
+    const about = p.server ? serverBlock(p.server, p.server.browser_hosts) : null;
+    const extra = note || about ? h("div", {}, about, note?.el, err) : err;
+    return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end: h("label", { class: "sw-hit" }, sw) });
   });
   // A switch cannot be flipped while its write is out or the connection is down.
   let seen = false;
@@ -154,7 +175,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
       return;
     }
     // A plugin removed from the build can be switched off if it is stored on, never back on (the API answers 404).
-    for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || (!s.p.available && !s.p.enabled);
+    for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || ((!s.p.available || Boolean(s.p.server?.locked)) && !s.p.enabled);
   };
   addEventListener("online", follow);
   addEventListener("offline", follow);

@@ -5,7 +5,7 @@
 // the address it cached, never one a request names.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { MAX_ROWS, isSha256, isVersion, packageId, plainObject } from "./packages.mjs";
-import { Fail, declaredHosts, sha256 } from "./packages-check.mjs";
+import { Fail, declaredHosts, serverFacts, sha256 } from "./packages-check.mjs";
 
 // crates/worker/src/package_updates/mod.rs CACHE_KEY, read with the same cap.
 const CACHE_KEY = "_plumblog/package-updates/cache.json";
@@ -131,12 +131,12 @@ export function expectIn(v) {
   return v;
 }
 
-/** `capabilities.hosts` of a package document (its text), as the list shows them. */
-export function documentHostsIn(text) {
+/** What the list shows of a package document (its text): `capabilities.hosts` and `[server]`. */
+export function documentFactsIn(text) {
   const doc = JSON.parse(text);
   const m = plainObject(doc) && plainObject(doc.files) && typeof doc.files["plugin.toml.json"] === "string" ? JSON.parse(doc.files["plugin.toml.json"]) : null;
   if (!plainObject(m)) throw new Error("the document has no plugin.toml");
-  return declaredHosts(m);
+  return { hosts: declaredHosts(m), server: serverFacts(m) };
 }
 
 /** The hosts `next` declares that `old` did not, sorted and once each. */
@@ -152,7 +152,7 @@ export const addedHosts = (next, old) => [...new Set(next.filter((h) => !old.inc
 export function checkHosts(document, old, expect) {
   let next;
   try {
-    next = documentHostsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(document));
+    next = documentFactsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(document)).hosts;
   } catch (e) {
     throw offerInvalid("document", `the update's plugin document cannot be read: ${e?.message ?? e}`);
   }

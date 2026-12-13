@@ -48,6 +48,8 @@ const PATH = "/api/v1/packages/update";
 /** The refusal in words the owner can act on. */
 export function updateRefusal(e: ApiError, offline: boolean): string {
   if (offline || e.code === "network") return t("admin.state.network_title");
+  // A failed rebuild of a plugin's background part, which the server undid.
+  if (e.code.startsWith("update.")) return t("admin.options.server_failed");
   switch (e.code) {
     case "package.no_update":
       return t("admin.packages.update_err_none");
@@ -56,6 +58,7 @@ export function updateRefusal(e: ApiError, offline: boolean): string {
     case "package.invalid":
       if (e.reason === "hash") return t("admin.packages.update_err_hash");
       if (e.reason === "size") return t("admin.packages.update_err_size");
+      if (e.reason === "plan") return t("admin.packages.plugin_err_plan");
       return t("admin.packages.update_err_invalid");
     case "package.download_failed":
       return t("admin.packages.update_err_download");

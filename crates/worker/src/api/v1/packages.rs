@@ -11,6 +11,8 @@ use plumblog_auth::Crypto;
 use plumblog_auth::base64url::hex;
 use plumblog_model::api::RouteId;
 use plumblog_model::package_store::{MAX_THEME_UPLOAD, PackageKind, PackageRef};
+use plumblog_model::plan::Plan;
+use plumblog_model::plugin_server::PluginPlan;
 use plumblog_model::{Error, ErrorCode, Permission, Result};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_render::{DocumentHead, PushedPlugin, PushedTheme};
@@ -72,7 +74,14 @@ pub(super) async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result
             let r = package_ref(kind, id, &doc.version, &doc.hash)?;
             hash_matches(ctx, &doc.hash, &doc.hash_input()).await?;
             let bundled: Vec<&str> = source::PLUGIN_FILES.iter().map(|(n, _)| *n).collect();
-            crate::plugin_package::check_parsed(&r, &doc, &bundled).map_err(package_invalid)?;
+            let plugin =
+                crate::plugin_package::check_parsed(&r, &doc, &bundled).map_err(package_invalid)?;
+            let needs_paid = plugin
+                .declared_server()
+                .is_some_and(|m| m.plan == PluginPlan::Paid);
+            if needs_paid && ctx.plan().await == Plan::Free {
+                return Err(super::plugin_deploy::plan_refusal(&pid.name));
+            }
         }
     }
     Ok(())
@@ -163,7 +172,18 @@ pub async fn handle(
     if id == RouteId::PackageThemeActivate {
         worker::console_log!("package.use_calls start={}", crate::subrequests::total());
     }
+    // The plugin a Use switches: a changed server part rebuilds the jobs Worker.
+    let used = match input
+        .json("id")
+        .and_then(|j| serde_json::from_str::<String>(&j).ok())
+    {
+        Some(full) if id == RouteId::PackagePluginActivate => {
+            Some(super::plugin_deploy::watch(ctx, &full).await?)
+        }
+        _ => None,
+    };
     let out = module(ctx, &handed, None).await?;
+    super::plugin_deploy::settle(ctx, p, used, &out).await?;
     // `activated`: a package theme made active by hand is tried on the site's pages and not
     // kept when they fail (package_use.rs).
     if id == RouteId::PackageThemeActivate

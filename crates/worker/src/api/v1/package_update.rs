@@ -24,6 +24,7 @@ use plumblog_syslog::EventKind;
 use super::Input;
 use super::package_smoke::{self, Smoke};
 use super::packages::{checked, module, set};
+use super::plugin_deploy;
 use crate::api::{Ctx, Principal, Reply};
 use crate::d1::ThemeRow;
 use crate::lazy_js;
@@ -421,6 +422,11 @@ async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
         .ok_or_else(|| Error::new(ErrorCode::Internal, "packages module: no document"))?;
     same_package(&document, id, &plan.offer.version_text)?;
     checked(ctx, document.as_bytes(), kind).await?;
+    // A changed server part rebuilds the jobs Worker once the new version is in use.
+    let used = match kind {
+        PackageKind::Plugin => Some(plugin_deploy::watch(ctx, id).await?),
+        PackageKind::Theme => None,
+    };
     let post = Object::new();
     set(&post, "signer", &lazy_js::field(&out, "signer"));
     set(&post, "kind", &kind.as_str().into());
@@ -437,6 +443,7 @@ async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
         ("from", plan.from.as_str()),
     ]);
     let out = module(ctx, &call("update_finish", &finish), None).await?;
+    plugin_deploy::settle(ctx, p, used, &out).await?;
     // `activated`: the update's reference when it became active. Only a theme is tried: a
     // plugin partial that fails is left out of the page and logged as `plugin.broken`.
     match text(&out, "activated").filter(|_| kind == PackageKind::Theme) {

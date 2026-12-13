@@ -28,6 +28,8 @@
  */
 
 import { type JsonBody, type Method, type Result, fail } from "./client";
+import { mockFacts } from "./mock-server";
+import type { PluginServerFacts } from "./model.gen";
 
 interface Row {
   kind: "theme" | "plugin";
@@ -41,6 +43,7 @@ interface Row {
   hosts?: string[];
   update?: { version: string; size: number; changelog: string };
   auto_update?: boolean;
+  server?: PluginServerFacts | null;
 }
 
 const DAY = 86_400_000;
@@ -84,7 +87,7 @@ export function packagesMock(params: URLSearchParams) {
     flag === "plugins-empty"
       ? []
       : [
-          { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), ...(flag === "active" ? { update: PLUGIN_UPDATE } : {}) },
+          { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), server: mockFacts(params.get("server")), ...(flag === "active" ? { update: PLUGIN_UPDATE } : {}) },
           plugin("acme/lightbox", "1.0.0", "previous", 12, true, params.get("use") === "hosts" ? ["cdn.acme.example", ...ADDED_HOSTS] : []),
           plugin("studio/analytics-and-very-long-plugin-identifier-for-wrapping", "2.0.0-beta.1", "installed", 20, false, LONG),
           plugin("acme/seo", "0.4.0", "installed", 30),
@@ -155,6 +158,7 @@ export function packagesMock(params: URLSearchParams) {
     let version = "1.0.0";
     for (let n = 1; rows.some((r) => r.id === id && r.version === version); n++) version = `1.0.${n}`;
     const made = row(id, version, "installed", 0, !name.includes("unsigned"), kind, kind === "plugin" ? ["api.example.com"] : undefined);
+    if (kind === "plugin") made.server = mockFacts(params.get("server"));
     rows = [...rows, made];
     return done<T>(made);
   }
