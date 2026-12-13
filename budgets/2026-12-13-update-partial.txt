@@ -1,0 +1,5 @@
+# why: the admin's error labels gain update.partial; measured 21561 by CI on a merge with main
+appjs 8
+# why: the Worker carries the update.partial code, its status and its owner text; measured by CI on a merge with main (1782287 gzip, 4597626 raw)
+wasm-gzip 85
+wasm-raw 25

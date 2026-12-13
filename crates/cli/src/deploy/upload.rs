@@ -176,7 +176,7 @@ pub(super) fn upload_version(
         // The plugin Worker, found or made before this upload (`jobs::before_version`).
         if optional.jobs {
             list.push(
-                json!({"type": "service", "name": crate::names::JOBS_BINDING,
+                json!({"type": "service", "name": crate::names::PLUGIN_WORKER_BINDING,
                 "service": crate::names::Names::of(&site.worker).jobs_worker}),
             );
         }

@@ -27,7 +27,14 @@ pub const THEME_LAYOUT: &[&str] = &[
     "assets",
     "locales",
 ];
-pub const PLUGIN_LAYOUT: &[&str] = &["plugin.toml", "README.md", "partials", "assets", "locales"];
+pub const PLUGIN_LAYOUT: &[&str] = &[
+    "plugin.toml",
+    "README.md",
+    "partials",
+    "assets",
+    "locales",
+    "server",
+];
 
 /// Bytes gzip would send (deflate plus the 18-byte gzip frame).
 #[must_use]
@@ -733,6 +740,7 @@ pub fn check_plugin(files: &DirFiles, name: &str) -> Vec<Finding> {
             out.extend(hard_text(path, text, Level::Error));
         }
     }
+    out.extend(super::server::findings(files, &plugin));
     // Enabled on the default theme: the page must render with its partials, within budget.
     let default = Embedded::default_theme();
     let theme = match Theme::load(&default, None, vec![plugin], ASSETS_URL) {

@@ -1445,11 +1445,11 @@ BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
--- sequence "d1_migrations" 48
+-- sequence "d1_migrations" 49
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 48
+-- rows "d1_migrations" 49
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0

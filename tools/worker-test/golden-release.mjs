@@ -2,6 +2,7 @@
 // The CLIs talk to the CLI tests' fake Cloudflare API (crates/cli/examples/fake_cf_serve) whose
 // D1 database is the SQLite file `wrangler dev` serves: setup's and deploy's own migrations and
 // post-migration steps write the rows the local Worker then reads.
+import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -42,7 +43,23 @@ export const BACKFILLED = {
   },
 };
 
+/**
+ * 0051 turns the bundled `embeds` plugin on (owner's decision): one new `plugins` row, and the
+ * trigger on that table moves `site.content_version`. Only a release without the migration differs.
+ */
+export const EMBEDS_ON = "0051_embeds_on.sql";
+
+/** The `plugins` rows are those of before plus exactly one: embeds, on. */
+export function assertOnlyEmbedsAdded(before, after) {
+  const now = after.map((r) => JSON.stringify(r));
+  assert.deepEqual(before.filter((r) => !now.includes(JSON.stringify(r))), [], "every plugins row from before is kept as it was");
+  const old = before.map((r) => JSON.stringify(r));
+  const added = after.filter((r) => !old.includes(JSON.stringify(r)));
+  assert.deepEqual(added.map((r) => [r.id, r.enabled, r.disabled_reason]), [["embeds", 1, null]], "0051 adds only the embeds row, on");
+}
+
 export const UPGRADE_ADDS = {
+  "plugin embeds": "0051_embeds_on.sql: the bundled embeds plugin is on",
   ...Object.fromEntries(["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"])),
   "tag section_order": "0042_tag_order.sql: a new column; no old tag is a section (post_tags.position stays 0, so a post keeps its tag-id order)",
   "webhook comment_cursor": "0043_comment_notices.sql: a new column; an old webhook starts at the newest waiting comment (0 when none)",

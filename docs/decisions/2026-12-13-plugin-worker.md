@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+Superseded in part by `2026-12-13-plugin-off-keeps-data.md`: switching off keeps data; only removing the package uninstalls.
+
 Owner decisions of 2026-12-13 on issue #723; contract v1 written the same day.
 
 ## Where a feature goes
