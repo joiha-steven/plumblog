@@ -8,7 +8,7 @@ Rules for working here: `AGENTS.md`.
 | `crates/model` | Types, ids, error codes, permissions |
 | `crates/{markdown,i18n,auth,syslog,webhook,render,cache,mail,typography}` | Pure logic, no I/O |
 | `crates/store` | Storage trait + in-memory impl |
-| `crates/worker` | The Worker: `src/` routes, D1/R2/fetch, MCP; `js/` lazy modules (update, backup, packages, stats); `entry.mjs` is the isolate entry |
+| `crates/worker` | The Worker: `src/` routes, D1/R2/fetch, MCP; `js/` lazy modules (update, backup, packages, stats, jobs: `jobs-api.mjs` + `update-jobs*.mjs`, the plugin Worker's deploy); `entry.mjs` is the isolate entry |
 | `crates/cli` | The `blog` command |
 | `plugin-worker/` | The second Worker `<name>-jobs`: runtime for plugins' server parts (contract: `docs/architecture/plugin-server.md`) |
 | `crates/worker/src/plugin_events/` | The blog Worker's side of it: events out, the permissioned API, plugin results |

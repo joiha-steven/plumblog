@@ -21,13 +21,8 @@ fn env_db(env: &worker::Env) -> Option<worker::D1Database> {
     if unlocked { env.d1("DB").ok() } else { None }
 }
 
-/// Whether `sql` (bound to `point` and this request's id) returns a row; a missing test table
-/// returns none.
-#[cfg(feature = "contract-tests")]
-async fn test_row(ctx: &Ctx, sql: &str, point: &str) -> bool {
-    env_row(&ctx.env, ctx.request_id.as_str(), sql, point).await
-}
-
+/// Whether `sql` (bound to `point` and `holder`) returns a row; a missing test table returns
+/// none.
 #[cfg(feature = "contract-tests")]
 async fn env_row(env: &worker::Env, holder: &str, sql: &str, point: &str) -> bool {
     let Some(db) = env_db(env) else { return false };
@@ -66,10 +61,21 @@ pub(crate) async fn pause_env(env: &worker::Env, holder: &str, point: &str) {
 /// a pause (or any request if none did).
 #[cfg(feature = "contract-tests")]
 pub(crate) async fn fail_at(ctx: &Ctx, point: &str, code: ErrorCode) -> Result<()> {
+    fail_at_env(&ctx.env, ctx.request_id.as_str(), point, code).await
+}
+
+/// [`fail_at`] for code with no API context, `holder` naming the request.
+#[cfg(feature = "contract-tests")]
+pub(crate) async fn fail_at_env(
+    env: &worker::Env,
+    holder: &str,
+    point: &str,
+    code: ErrorCode,
+) -> Result<()> {
     let sql = "SELECT 1 AS held FROM test_fail WHERE point = ?1 AND \
                (NOT EXISTS (SELECT 1 FROM test_pause WHERE holder IS NOT NULL) \
                 OR EXISTS (SELECT 1 FROM test_pause WHERE holder = ?2))";
-    if test_row(ctx, sql, point).await {
+    if env_row(env, holder, sql, point).await {
         return Err(Error::new(
             code,
             format!("test: a failure injected at {point}"),
@@ -85,5 +91,15 @@ pub(crate) fn pause(_: &Ctx, _: &str) -> std::future::Ready<()> {
 
 #[cfg(not(feature = "contract-tests"))]
 pub(crate) fn fail_at(_: &Ctx, _: &str, _: ErrorCode) -> std::future::Ready<Result<()>> {
+    std::future::ready(Ok(()))
+}
+
+#[cfg(not(feature = "contract-tests"))]
+pub(crate) fn fail_at_env(
+    _: &worker::Env,
+    _: &str,
+    _: &str,
+    _: ErrorCode,
+) -> std::future::Ready<Result<()>> {
     std::future::ready(Ok(()))
 }

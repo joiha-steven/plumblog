@@ -1,0 +1,7 @@
+# why: update-jobs.mjs gains the plugin Worker deploy flow: the lease taken before the reads, the bounded uninstall budget and the re-checks before every write; measured by CI on a merge with main (run 49128732763)
+update-js 4200
+# why: the Worker carries deploy_jobs: the lease and read steps, the unloadable-plugin report and the partial-write report; measured by CI on a merge with main (run 49128732763)
+wasm-gzip 345
+wasm-raw 500
+# why: the entry module wires the lazy jobs module into the Worker; measured by CI on a merge with main (run 49128732763)
+entry 10
