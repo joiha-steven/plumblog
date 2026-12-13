@@ -1,11 +1,12 @@
 //! Declarative plugins (`plugins/<name>/`): options, HTML partials for slots the theme
-//! declares, browser CSS/JS and locales. No server code: partials are templates in the same
+//! declares, browser CSS/JS and locales. Partials are templates in the same
 //! sandbox as theme templates (autoescape on), and they only fill slots.
 //!
 //! ```text
 //! README.md            for people; allowed, ignored by the loader, not embedded
-//! plugin.toml          name, version, id, api, slots, css, js, requires, [capabilities], [groups.*], [options.*]
+//! plugin.toml          name, version, id, api, slots, css, js, requires, [server], [capabilities], [groups.*], [options.*]
 //! partials/<slot>.html one per declared slot
+//! server/              the server part's code, only with a `[server]` table (see `server`)
 //! assets/              served at <assets_url>/<path in assets/>
 //! locales/<lang>.toml  the plugin's own text; partials call t("section.key")
 //! ```
@@ -18,11 +19,13 @@ use crate::css;
 use crate::options::{Group, OptionDecl, Owner, Schema, safe_path};
 use crate::problem::{Problem, ProblemKind};
 use crate::theme::{Catalogs, Descriptions, ThemeError, ThemeFiles, catalogs, locale_strings};
+use plumblog_model::plugin_server::ServerManifest;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use std::collections::BTreeMap;
 
 mod hosts;
+mod server;
 pub use hosts::{MAX_HOSTS, check_host, check_hosts, package_problems, undeclared_hosts};
 
 /// The manifest as the loader reads it (`plugin.toml` converted to JSON).
@@ -59,6 +62,9 @@ pub(crate) struct Manifest {
     /// What the plugin reaches outside the site (see `hosts`).
     #[serde(default)]
     capabilities: Option<Capabilities>,
+    /// The server part, read by `server` so that nothing wrong in it refuses the whole file.
+    #[serde(default)]
+    server: Option<serde_json::Value>,
     #[serde(default)]
     groups: BTreeMap<String, Group>,
     #[serde(default)]
@@ -93,6 +99,7 @@ pub struct Plugin {
     pub(crate) requires: Vec<String>,
     pub(crate) hosts: Vec<String>,
     pub(crate) catalogs: Catalogs,
+    server: server::Server,
 }
 
 /// Template tags a partial may not use: it fills a slot, it never takes over the page.
@@ -141,7 +148,7 @@ impl Plugin {
             .and_then(|()| check_hosts(&hosts))
             .and_then(|()| check_requires(&m.requires))
             .map_err(err)?;
-        check_layout(files, &m.slots).map_err(err)?;
+        check_layout(files, &m.slots, m.server.is_some()).map_err(err)?;
         let mut partials = Vec::new();
         for slot in &m.slots {
             if partials.iter().any(|(s, _): &(String, String)| s == slot) {
@@ -210,6 +217,7 @@ impl Plugin {
             requires: m.requires,
             hosts,
             catalogs: catalogs(strings),
+            server: server::Server::read(m.server),
         })
     }
 
@@ -233,6 +241,25 @@ impl Plugin {
     #[must_use]
     pub fn hosts(&self) -> &[String] {
         &self.hosts
+    }
+
+    /// The server part the plugin Worker runs: `None` without a `[server]` table, or when the
+    /// table has a fatal problem.
+    #[must_use]
+    pub fn server(&self) -> Option<&ServerManifest> {
+        self.server.usable()
+    }
+
+    /// The `[server]` table as far as it reads, fatal problems and all, for checks and the admin.
+    #[must_use]
+    pub fn declared_server(&self) -> Option<&ServerManifest> {
+        self.server.declared()
+    }
+
+    /// Why the table cannot be used when its own `problems()` do not say: unreadable, or a bad host.
+    #[must_use]
+    pub fn server_fault(&self) -> Option<&Problem> {
+        self.server.fault()
     }
 
     #[must_use]
@@ -286,12 +313,13 @@ fn is_name(n: &str) -> bool {
 }
 
 /// Only a plugin's own files, and a partial only for a slot the manifest lists.
-fn check_layout(files: &dyn ThemeFiles, slots: &[String]) -> Result<(), Problem> {
+fn check_layout(files: &dyn ThemeFiles, slots: &[String], server: bool) -> Result<(), Problem> {
     for path in files.paths() {
         let top = path.split('/').next().unwrap_or_default();
         let kind = if !(path == MANIFEST
             || path == README
-            || matches!(top, "partials" | "assets" | "locales"))
+            || matches!(top, "partials" | "assets" | "locales")
+            || (server && top == "server"))
         {
             ProblemKind::FileForeign
         } else if top == "partials" && !slots.iter().any(|s| path == format!("partials/{s}.html")) {
