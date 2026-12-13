@@ -43,6 +43,7 @@ daily_quota = "Mỗi ngày blog này nhận tối đa {limit} dữ liệu tải 
 marker_failed = "Chưa đổi được trạng thái tiện ích ở mọi nơi. Đợi một lát rồi thử lại."
 cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng có thể vẫn chạy thêm một lúc vì chưa gỡ được công tắc nằm ngoài cơ sở dữ liệu. Hãy tắt lại sau, hoặc chạy blog deploy."
 uninstall_unanswered = "Phần chạy nền của tiện ích không trả lời nên chưa gỡ được. Hãy thử lại sau ít phút."
+removal_interrupted = "Dữ liệu đã lưu của tiện ích đã bị xoá, nhưng tiện ích được bật lại trước khi gỡ xong. Hãy tắt rồi gỡ lại."
 
 [mail.comments]
 # The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
@@ -3415,6 +3416,7 @@ api_daily_write_limit = "Một token hay tài khoản đã chạm giới hạn g
 plugin_marker_failed = "Chưa đổi xong trạng thái tiện ích; hãy thử lại"
 plugin_cleanup_pending = "Tiện ích đã tắt trong cài đặt, nhưng dấu bật của nó chưa được gỡ"
 plugin_uninstall_unanswered = "Phần chạy nền của một tiện ích không trả lời khi đang gỡ"
+plugin_removal_interrupted = "Một tiện ích được bật lại trong lúc đang gỡ; dữ liệu của nó đã bị xoá"
 package_invalid = "Đã từ chối một bản tải lên giao diện hoặc tiện ích: có tệp không khớp mã kiểm tra, hoặc giao diện không nạp được"
 package_incomplete = "Đã từ chối một bản tải lên giao diện: còn tệp chưa được tải lên"
 package_key_changed = "Đã từ chối một bản tải lên giao diện: bản trước được ký bằng khoá khác, hoặc bản này chưa ký"

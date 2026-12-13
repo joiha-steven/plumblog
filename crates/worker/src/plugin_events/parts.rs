@@ -5,7 +5,7 @@
 use std::sync::OnceLock;
 
 use plumblog_model::Result;
-use plumblog_model::plugin_server::ServerManifest;
+use plumblog_model::plugin_server::{RuntimeInfo, SERVER_API, SERVER_API_MIN, ServerManifest};
 use plumblog_render::Plugin;
 use plumblog_store::{SettingsStore, SiteStore};
 use worker::Env;
@@ -97,10 +97,26 @@ pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, Strin
     Ok((parts, set, 2 + reads))
 }
 
-/// The server part of plugin `name`, switched on or not (uninstall comes after switching off).
-pub async fn named(env: &Env, store: &D1Store, name: &str) -> Result<Option<Part>> {
-    let (all, _, _) = loaded(env, store).await?;
-    Ok(all.into_iter().find(|(n, _, _)| n == name).map(part))
+/// Whether `name` is a plugin bundled in this build, server part or not.
+pub fn is_bundled(name: &str) -> bool {
+    source::PLUGIN_FILES.iter().any(|(n, _)| *n == name)
+}
+
+/// The part named `name` as the plugin Worker still carries it, installed, when the blog has
+/// no manifest for it any more: spoken to at the newest contract both sides know.
+pub fn carried(info: &RuntimeInfo, name: &str) -> Option<Part> {
+    let b = info.plugins.iter().find(|b| b.name == name)?;
+    let version = b.installed.clone()?;
+    let manifest = serde_json::from_value(serde_json::json!({
+        "entry": "server/index.mjs",
+        "api": { "min": SERVER_API_MIN, "max": info.api.min(SERVER_API) },
+    }))
+    .ok()?;
+    Some(Part {
+        name: name.to_owned(),
+        version,
+        manifest,
+    })
 }
 
 /// The server part of the stored plugin package `value` (`<id>@<version>#<hash>`), switched

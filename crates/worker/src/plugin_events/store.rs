@@ -155,6 +155,23 @@ pub async fn last_version(store: &D1Store, id: &str, version: &str) -> Result<Op
     }
 }
 
+/// Whether a plugin package named `name` (the part after the slash) is stored, and whether
+/// `name` has results or an install row left. 1 query.
+pub async fn leftover(store: &D1Store, name: &str) -> Result<(bool, bool)> {
+    let s = store.stmt(
+        "plugin_leftover",
+        "SELECT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' \
+         AND substr(id, instr(id, '/') + 1) = ?1), \
+         EXISTS (SELECT 1 FROM plugin_dispatch WHERE plugin = ?1) \
+         OR EXISTS (SELECT 1 FROM plugin_results WHERE plugin = ?1)",
+        &[text(name)],
+    )?;
+    match store.rows(s).await?.into_iter().next() {
+        Some(mut r) => Ok((r.int()? == 1, r.int()? == 1)),
+        None => Ok((false, false)),
+    }
+}
+
 /// What `results.put` did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Put {

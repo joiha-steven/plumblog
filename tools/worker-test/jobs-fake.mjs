@@ -9,6 +9,8 @@
 // - GET /__jobs/seen: `{info, events, answers}` since the last read; `answers[i]` holds the API
 //   responses `events[i]` got.
 // - POST /__jobs/clock?shift=ms: moves the clock (Date.now and new Date()) for wasm and JS.
+// - config `onUninstall`: SQL run on the blog's D1 while `uninstall` is answered (another tab's
+//   write landing mid-removal).
 // - POST /__jobs/unbind?on=1: hides the binding, as a blog with one Worker.
 
 /** The wrapper module's source, importing the Worker entry at `entry`. */
@@ -23,6 +25,7 @@ globalThis.Date = new Proxy(Date, {
 });
 let config = { mode: "ok", calls: [], failInstall: false, code: null };
 let unbound = false;
+let db = null;
 const installed = {};
 const seen = { info: 0, events: [], answers: [] };
 const VERSIONS = {};
@@ -37,7 +40,10 @@ async function answer(event, api) {
     if (config.failInstall) return { outcome: "failed", fetches: 0, calls: 0, code: "boom" };
     installed[event.plugin] = event.data.version;
   }
-  if (event.kind === "uninstall") delete installed[event.plugin];
+  if (event.kind === "uninstall") {
+    delete installed[event.plugin];
+    if (config.onUninstall) await db.prepare(config.onUninstall).run();
+  }
   for (const c of config.calls) got.push(await api.call(c));
   if (config.mode === "failed" || config.mode === "over_budget") {
     return { outcome: config.mode, fetches: 0, calls: got.length, code: config.code ?? undefined };
@@ -54,7 +60,7 @@ const JOBS = {
   dispatch: (event, api) => answer(event, api),
   uninstall: (event, api) => answer(event, api),
 };
-const withJobs = (env) => (unbound ? { ...env } : { ...env, JOBS });
+const withJobs = (env) => ((db = env.DB), unbound ? { ...env } : { ...env, JOBS });
 export default class extends WorkerEntrypoint {
   async fetch(req) {
     const u = new URL(req.url);

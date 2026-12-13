@@ -160,6 +160,9 @@ stable_codes! {
         // Removing a plugin: its plugin Worker did not answer `uninstall`, so its last version
         // and data are kept; the same call again retries (not `package.in_use`: nothing to switch).
         PluginUninstallUnanswered => "plugin.uninstall_unanswered",
+        // Removing a plugin: `uninstall` ran and its data is gone, but it was switched on again
+        // before its last version was deleted, so that version stays (switch off, remove again).
+        PluginRemovalInterrupted => "plugin.removal_interrupted",
         // A package upload was refused as sent: a file whose bytes do not match its SHA-256,
         // or a theme document that is malformed, misnamed, mis-hashed or does not load (its
         // contract `api` range included). Nothing was stored.
@@ -712,6 +715,10 @@ mod tests {
         (
             ErrorCode::PluginUninstallUnanswered,
             "plugin.uninstall_unanswered",
+        ),
+        (
+            ErrorCode::PluginRemovalInterrupted,
+            "plugin.removal_interrupted",
         ),
         (ErrorCode::PackageInvalid, "package.invalid"),
         (ErrorCode::PackageIncomplete, "package.incomplete"),

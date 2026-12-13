@@ -2,7 +2,7 @@
 //! state, worked or failed (the failure is logged), as the contract says. Two callers: deleting a
 //! plugin's last installed version ([`before_remove`], decision 2026-12-13-plugin-off-keeps-data:
 //! switching a plugin off keeps its data), and `POST /api/v1/plugins/<name>/uninstall`, the
-//! plain send for `blog deploy` and the CLI.
+//! clean-up for a plugin that is gone from the blog but left data behind.
 
 use plumblog_model::package_store::{PackageKind, PackageRef};
 use plumblog_model::plugin_server::EventBody;
@@ -15,29 +15,65 @@ use crate::api::v1::Input;
 use crate::api::{Ctx, Principal, Reply};
 use crate::webhooks::SUBREQUESTS;
 
-/// Sends `uninstall` to the part named in the path. 204 once it is forgotten; 404 for a plugin
-/// with no server part; 409 without a `JOBS` binding; 503 `plugin.uninstall_unanswered` when the plugin Worker did not answer
-/// (nothing forgotten then, so a retry sends it again).
+/// `POST /api/v1/plugins/<name>/uninstall`: the clean-up for a plugin this blog no longer has (no
+/// bundled plugin and no package by that name) that left data or an install behind. Sends
+/// `uninstall` when the plugin Worker still carries it, then forgets its results and install
+/// state; with the Worker unbound or no longer carrying it, only forgets. 204 once forgotten.
+/// 409 `store.conflict` for a plugin still here, bundled or installed (switching off keeps its data;
+/// removing a package is `DELETE /api/v1/packages/plugins/{author}/{name}`). 404 with nothing
+/// left. 503 `plugin.uninstall_unanswered` when the plugin Worker did not answer (nothing
+/// forgotten then, so a retry sends it again).
 pub async fn uninstall(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManagePlugins)?;
     let name = input.str("name").unwrap_or_default();
-    let user = p.user()?;
-    let scope = Scope::new(ctx.request_id.clone(), Some(user.id));
-    let Some(jobs) = rpc::binding(&ctx.env) else {
+    if parts::is_bundled(name) {
         return Err(Error::new(
             ErrorCode::Conflict,
-            "this blog has no plugin Worker bound as JOBS",
-        ));
-    };
-    let Some(part) = parts::named(&ctx.env, &ctx.store, name).await? else {
-        return Err(Error::new(
-            ErrorCode::NotFound,
-            "no plugin with a server part by that name",
+            "a bundled plugin stays with the build; switch it off instead (its data is kept)",
         )
         .at("name"));
+    }
+    let (package, state) = store::leftover(&ctx.store, name).await?;
+    if package {
+        return Err(Error::new(
+            ErrorCode::Conflict,
+            "this plugin is installed; remove it with DELETE /api/v1/packages/plugins/{author}/{name}",
+        )
+        .at("name"));
+    }
+    let scope = Scope::new(ctx.request_id.clone(), Some(p.user()?.id));
+    let carried = match rpc::binding(&ctx.env) {
+        Some(jobs) => match rpc::info(&jobs).await {
+            Ok(info) => parts::carried(&info, name).map(|part| (jobs, part)),
+            Err(why) => {
+                send::info_failed(&ctx.store, &scope, why).await;
+                return Err(unanswered());
+            }
+        },
+        None => None,
     };
-    send_and_forget(ctx, &scope, jobs, &part).await?;
+    match carried {
+        Some((jobs, part)) => send_and_forget(ctx, &scope, jobs, &part).await?,
+        None if state => {
+            store::forget(&ctx.store, name).await?;
+            log::changed(&ctx.store, &scope, name, "forgotten", "").await;
+        }
+        None => {
+            return Err(Error::new(
+                ErrorCode::NotFound,
+                "no plugin by that name has data or an install left",
+            )
+            .at("name"));
+        }
+    }
     Ok(Reply::empty())
+}
+
+fn unanswered() -> Error {
+    Error::new(
+        ErrorCode::PluginUninstallUnanswered,
+        "the plugin Worker did not answer uninstall; try again",
+    )
 }
 
 /// Before `DELETE /api/v1/packages/plugins/{author}/{name}/{version}`: when that takes away the
@@ -53,29 +89,32 @@ pub async fn before_remove(ctx: &Ctx, p: &Principal, input: &Input) -> Result<()
         input.str("author").unwrap_or_default(),
         input.str("name").unwrap_or_default()
     );
-    before_version(ctx, p, &id, input.str("version").unwrap_or_default()).await
+    before_version(ctx, p, &id, input.str("version").unwrap_or_default())
+        .await
+        .map(drop)
 }
 
-/// [`before_remove`] for plugin package `id@version`.
+/// [`before_remove`] for plugin package `id@version`: `true` when the part's data was forgotten.
 ///
 /// # Errors
 /// As [`before_remove`].
-pub async fn before_version(ctx: &Ctx, p: &Principal, id: &str, version: &str) -> Result<()> {
+pub async fn before_version(ctx: &Ctx, p: &Principal, id: &str, version: &str) -> Result<bool> {
     let Some(hash) = store::last_version(&ctx.store, id, version).await? else {
-        return Ok(());
+        return Ok(false);
     };
     let Some(r) = PackageRef::new(PackageKind::Plugin, id, version, &hash) else {
-        return Ok(());
+        return Ok(false);
     };
     // `None` too for a plugin without a server part: nothing to send.
     let Some(part) = parts::of_package(&ctx.env, &r.value()).await else {
-        return Ok(());
+        return Ok(false);
     };
     let scope = Scope::new(ctx.request_id.clone(), Some(p.user()?.id));
     match rpc::binding(&ctx.env) {
-        Some(jobs) => send_and_forget(ctx, &scope, jobs, &part).await,
-        None => store::forget(&ctx.store, &part.name).await,
+        Some(jobs) => send_and_forget(ctx, &scope, jobs, &part).await?,
+        None => store::forget(&ctx.store, &part.name).await?,
     }
+    Ok(true)
 }
 
 /// Sends `uninstall` to `part`; on any answer forgets its results and install state.
@@ -85,6 +124,13 @@ async fn send_and_forget(
     jobs: worker::wasm_bindgen::JsValue,
     part: &super::plan::Part,
 ) -> Result<()> {
+    // A part sharing no contract number with this core cannot be spoken to (a package with
+    // one is refused at install, so this is a defence): its data still goes.
+    if part.speaks().is_none() {
+        store::forget(&ctx.store, &part.name).await?;
+        log::changed(&ctx.store, scope, &part.name, "forgotten", &part.version).await;
+        return Ok(());
+    }
     let urls = crate::pages::post_urls(&ctx.store).await;
     let Some(site) = send::site(&urls) else {
         return Err(Error::new(
@@ -103,10 +149,7 @@ async fn send_and_forget(
     };
     let (answer, _) = sender.answer(part, EventBody::Uninstall, ctx.now).await;
     if answer == Answer::None {
-        return Err(Error::new(
-            ErrorCode::PluginUninstallUnanswered,
-            "the plugin Worker did not answer uninstall; try again",
-        ));
+        return Err(unanswered());
     }
     store::forget(&ctx.store, &part.name).await?;
     if answer == Answer::Worked {

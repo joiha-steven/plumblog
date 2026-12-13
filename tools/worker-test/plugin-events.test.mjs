@@ -24,6 +24,10 @@ const sha = (b) => createHash("sha256").update(b).digest("hex");
 const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
 const OWNER = `plb_${randomBytes(32).toString("base64url")}`;
 const WRITER = `plb_${randomBytes(32).toString("base64url")}`;
+const tok = () => `plb_${randomBytes(32).toString("base64url")}`;
+/** Tokens that must not manage plugins: a read and a media_clean token of the owner, and an
+ * owner-scoped token of a user demoted to writer. */
+const NOT_OWNERS = { read: tok(), media_clean: tok(), demoted: tok() };
 const KEY = minisignKey();
 
 /** `PushedPlugin::hash_input`, as packages-plugin.test.mjs has it. */
@@ -48,10 +52,14 @@ function serverPlugin(name, { events = ["hourly", "daily", "post.published", "po
 const seedSql = [
   `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
     (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}),
-    (2, 'wes', 'wes', 'Wes', 'writer', NULL, NULL, ${T}, ${T});`,
+    (2, 'wes', 'wes', 'Wes', 'writer', NULL, NULL, ${T}, ${T}),
+    (3, 'dee', 'dee', 'Dee', 'writer', NULL, NULL, ${T}, ${T});`,
   `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
     (1, 'boss', ${sq(sha(OWNER))}, 'owner', ${T}, NULL, NULL),
-    (2, 'pen', ${sq(sha(WRITER))}, 'writer', ${T}, NULL, NULL);`,
+    (2, 'pen', ${sq(sha(WRITER))}, 'writer', ${T}, NULL, NULL),
+    (1, 'look', ${sq(sha(NOT_OWNERS.read))}, 'read', ${T}, NULL, NULL),
+    (1, 'sweep', ${sq(sha(NOT_OWNERS.media_clean))}, 'media_clean', ${T}, NULL, NULL),
+    (3, 'was-boss', ${sq(sha(NOT_OWNERS.demoted))}, 'owner', ${T}, NULL, NULL);`,
 ].join("\n");
 
 let w;
@@ -403,30 +411,59 @@ test("results reach pages: site on every page, post on its own page, escaped; st
   assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false })).status, 204);
 });
 
+/** `method path` refused with 403 for a writer and every token in NOT_OWNERS. */
+async function ownerOnly(method, path) {
+  for (const [who, token] of Object.entries({ writer: WRITER, ...NOT_OWNERS })) {
+    assert.equal((await call(method, path, undefined, token)).status, 403, `${who}: ${method} ${path}`);
+  }
+}
+const rows = (table, plugin) => w.query(`SELECT count(*) n FROM ${table} WHERE plugin = ${sq(plugin)}`)[0].n;
+
 // version-moves: PluginUninstall
-test("uninstall: owner only, sends uninstall, then forgets results and install state", async () => {
+test("uninstall by name: refused for a plugin still here (installed or bundled), data kept; for one gone, sends uninstall and forgets", async () => {
   await configure();
   const version = () => w.query("SELECT content_version v FROM site")[0].v;
-  assert.equal((await call("POST", "/api/v1/plugins/nope/uninstall")).status, 404);
-  await jobs("unbind?on=1");
-  assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 409, "no JOBS binding");
-  await jobs("unbind?on=0");
+  await ownerOnly("POST", "/api/v1/plugins/board/uninstall");
+  const anon = await fetch(`${w.url}/api/v1/plugins/board/uninstall`, { method: "POST" });
+  assert.ok([401, 403].includes(anon.status), `${anon.status}: no token, no uninstall`);
+  assert.equal((await call("POST", "/api/v1/plugins/nope/uninstall")).status, 404, "nothing left by that name");
+  // Switched off but installed: switching off keeps the data, so this route must not drop it.
+  const present = await call("POST", "/api/v1/plugins/board/uninstall");
+  assert.equal(present.status, 409, present.text);
+  assert.equal(present.json.error, "store.conflict");
+  // Bundled: part of the build, whatever is stored under its name stays.
+  w.exec("INSERT INTO plugin_results (plugin, key, value_json, updated_at) VALUES ('back-to-top', 'site', '{}', 0);");
+  const bundled = await call("POST", "/api/v1/plugins/back-to-top/uninstall");
+  assert.equal(bundled.status, 409, bundled.text);
+  assert.equal(rows("plugin_results", "back-to-top"), 1, "a bundled plugin's data is kept");
+  w.exec("DELETE FROM plugin_results WHERE plugin = 'back-to-top';");
+  assert.deepEqual((await seen()).events, [], "nothing sent for a plugin still here");
+  assert.equal(rows("plugin_results", "board"), 2, "the refused calls kept board's results");
+  assert.equal(rows("plugin_dispatch", "board"), 1);
+  // Gone, as after a deploy that dropped it: no package row, its data and install left.
+  w.exec("DELETE FROM packages WHERE kind = 'plugin' AND id = 'test/board';");
   await configure({ mode: "throw" });
   const silent = await call("POST", "/api/v1/plugins/board/uninstall");
   assert.equal(silent.status, 503, "no answer: nothing forgotten");
   assert.equal(silent.json.error, "plugin.uninstall_unanswered");
-  assert.equal(w.query("SELECT count(*) n FROM plugin_results WHERE plugin = 'board'")[0].n, 2);
-  await seen(); // the refused attempt above reached the fake too
+  assert.equal(rows("plugin_results", "board"), 2);
+  await seen();
   await configure();
   const before = version();
-  const anon = await fetch(`${w.url}/api/v1/plugins/board/uninstall`, { method: "POST" });
-  assert.ok([401, 403].includes(anon.status), `${anon.status}: no token, no uninstall`);
   assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 204);
   assert.deepEqual((await events(1)).events.map((e) => [e.kind, e.plugin]), [["uninstall", "board"]]);
-  assert.equal(w.query("SELECT count(*) n FROM plugin_results WHERE plugin = 'board'")[0].n, 0);
-  assert.equal(w.query("SELECT count(*) n FROM plugin_dispatch WHERE plugin = 'board'")[0].n, 0);
+  assert.equal(rows("plugin_results", "board"), 0);
+  assert.equal(rows("plugin_dispatch", "board"), 0);
   assert.ok(version() > before, "dropping results moves the content version");
   assert.match(logs("plugin.changed").at(-1), /uninstalled/);
+  assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 404, "done: nothing left");
+  // Gone with data left and no plugin Worker bound: only forgets.
+  w.exec("INSERT INTO plugin_results (plugin, key, value_json, updated_at) VALUES ('ghost', 'site', '{}', 0);");
+  await jobs("unbind?on=1");
+  assert.equal((await call("POST", "/api/v1/plugins/ghost/uninstall")).status, 204);
+  await jobs("unbind?on=0");
+  assert.equal(rows("plugin_results", "ghost"), 0);
+  assert.match(logs("plugin.changed").at(-1), /forgotten/);
 });
 
 // version-moves: PackagePluginRemove
@@ -438,6 +475,7 @@ test("a plugin's old version goes any time; its last goes once switched off, aft
   await events(99, 1_500);
   w.exec("INSERT INTO plugin_results (plugin, key, value_json, updated_at) VALUES ('gone', 'site', '{}', 0);");
   const gonePath = "/api/v1/packages/plugins/test/gone/1.0.0";
+  await ownerOnly("DELETE", gonePath);
   // An older version left from before: the previous one, not in use.
   const cols = w.query("SELECT name FROM pragma_table_info('packages')").map((c) => c.name);
   const pick = cols.map((c) => (c === "version" ? "'0.9.0'" : c === "stopped" ? "0" : c === "status" ? "'previous'" : c)).join(", ");
@@ -482,7 +520,7 @@ test("removing a plugin in one call: owner only, refused while on; older version
   w.exec(`INSERT INTO packages (${cols.join(", ")}) SELECT ${older("0.9.0", "previous")} FROM packages WHERE id = 'test/whole';`);
   const path = "/api/v1/packages/plugins/test/whole";
   const count = () => w.query("SELECT count(*) n FROM packages WHERE id = 'test/whole'")[0].n;
-  assert.equal((await call("DELETE", path, undefined, WRITER)).status, 403, "a writer's token");
+  await ownerOnly("DELETE", path);
   const on = await call("DELETE", path);
   assert.equal(on.status, 409, "switched on");
   assert.match(on.text, /package\.in_use/);
@@ -494,13 +532,21 @@ test("removing a plugin in one call: owner only, refused while on; older version
   assert.equal(silent.json.error, "plugin.uninstall_unanswered", "not in_use: the same call again retries");
   assert.equal(count(), 1, "the older version went, the last one stays");
   await seen();
+  // Switched on again in another tab while uninstall runs: the data is gone, the last version
+  // stays, and the answer says so instead of a bare in_use.
+  await configure({ onUninstall: "UPDATE plugins SET enabled = 1 WHERE id = 'whole'" });
+  const raced = await call("DELETE", path);
+  assert.equal(raced.status, 409, raced.text);
+  assert.equal(raced.json.error, "plugin.removal_interrupted");
+  assert.equal(count(), 1, "the last version stays while on");
+  assert.equal(rows("plugin_results", "whole") + rows("plugin_dispatch", "whole"), 0, "its data went with the uninstall");
+  assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false })).status, 204);
+  await seen();
   await configure();
   const done = await call("DELETE", path);
   assert.equal(done.status, 200, done.text);
-  assert.deepEqual((await events(1)).events.map((e) => [e.kind, e.plugin]), [["uninstall", "whole"]]);
   assert.equal(count(), 0);
-  const rows = w.query("SELECT (SELECT count(*) FROM plugin_dispatch WHERE plugin = 'whole') + (SELECT count(*) FROM plugin_results WHERE plugin = 'whole') n")[0].n;
-  assert.equal(rows, 0, "results and install state forgotten");
+  assert.equal(rows("plugin_results", "whole") + rows("plugin_dispatch", "whole"), 0, "results and install state forgotten");
   assert.doesNotMatch(w.query("SELECT coalesce(plugin_packages, '') p FROM site")[0].p, /test\/whole/);
   assert.equal((await call("DELETE", path)).status, 404, "gone: nothing left to remove");
 });

@@ -45,6 +45,7 @@ marker_failed = "無法在所有位置切換這個外掛程式，請稍後再試
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "這個外掛程式已在設定中關閉，但可能還會持續運作一段時間：它在資料庫以外的開關尚未移除。請稍後再關閉一次，或執行 blog deploy。"
 uninstall_unanswered = "外掛程式的背景部分沒有回應，因此未能移除。請稍後再試一次。"
+removal_interrupted = "外掛程式儲存的資料已刪除，但在移除完成前外掛程式又被開啟了。請關閉後再移除一次。"
 
 [mail.comments]
 # The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
@@ -3452,6 +3453,7 @@ api_daily_write_limit = "某個權杖或帳號已達每日寫入上限"
 plugin_marker_failed = "外掛程式的開關沒有完全套用，請再試一次"
 plugin_cleanup_pending = "外掛程式已在設定中關閉，但它的標記仍待移除"
 plugin_uninstall_unanswered = "移除外掛程式時，它的背景部分沒有回應"
+plugin_removal_interrupted = "移除外掛程式時它又被開啟了；它的資料已刪除"
 package_invalid = "佈景主題或外掛程式的上傳被拒絕：有檔案與檢查碼不符，或佈景主題無法載入"
 package_incomplete = "佈景主題的上傳被拒絕：部分檔案還沒有上傳"
 package_key_changed = "佈景主題的上傳被拒絕：之前的版本用另一把金鑰簽署，或者這個版本沒有簽署"

@@ -134,6 +134,7 @@ Removing or changing a field bumps `SERVER_API`; `SERVER_API_MIN` stays on the o
 - Results in the blog D1 are rewritten by later events. `blog rollback` rolls back both Workers together, then reconciles.
 - Deleting a blog (and `throwaway-site`) deletes `<name>-jobs` and its D1 too.
 - The plugin Worker has no address, so `uninstall` only ever comes from the blog Worker: the admin's own action calls `JOBS` directly, and `blog deploy` and the reconcile above call the blog Worker's signed-in admin API (`POST /api/v1/plugins/<name>/uninstall`), which calls `JOBS`.
+  That route takes only a part already gone from the blog (not bundled, no package row) that left results or an install; for one still here it is 409, as switching off keeps data.
   The CLI never drops plugin tables through the D1 API. When the blog Worker cannot be reached, the CLI refuses the removal with a plain message and changes nothing.
 
 ## Free and Paid

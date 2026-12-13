@@ -70,6 +70,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PackageIncomplete
         | ErrorCode::PackageKeyChanged
         | ErrorCode::PackageInUse
+        | ErrorCode::PluginRemovalInterrupted
         | ErrorCode::PackageNoUpdate
         | ErrorCode::PackageUpdateUnsigned
         | ErrorCode::PackageHostsAdded => 409,

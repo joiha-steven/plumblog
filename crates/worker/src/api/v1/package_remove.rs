@@ -15,7 +15,8 @@ use crate::lazy_js;
 /// # Errors
 /// `package.in_use` while the plugin is switched on, `store.not_found` with nothing stored,
 /// `plugin.uninstall_unanswered` (503) when the plugin Worker did not answer `uninstall` (the older versions are gone
-/// then, the last one is kept), or the module's refusal.
+/// then, the last one is kept), `plugin.removal_interrupted` when it was switched on again after
+/// its data was forgotten, or the module's refusal.
 pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     p.require(Permission::ManagePlugins)?;
     let (author, name) = (
@@ -45,8 +46,19 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
     for v in older {
         one(ctx, p, author, name, v).await?;
     }
-    crate::plugin_events::before_version(ctx, p, &id, last).await?;
-    one(ctx, p, author, name, last).await
+    let forgot = crate::plugin_events::before_version(ctx, p, &id, last).await?;
+    match one(ctx, p, author, name, last).await {
+        // Switched on in another tab between `uninstall` and the delete: the data is gone
+        // already, so `package.in_use` alone would read as "nothing happened".
+        Err(e) if forgot && e.code == ErrorCode::PackageInUse => Err(Error::new(
+            ErrorCode::PluginRemovalInterrupted,
+            format!(
+                "plugin {id}'s data was removed, but it was switched on again before version \
+                 {last} was deleted; switch it off and remove it again"
+            ),
+        )),
+        other => other,
+    }
 }
 
 /// The per-version delete of the packages module, its logs written, its refusal as the error.
