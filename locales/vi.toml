@@ -2918,6 +2918,8 @@ divider = "Đường kẻ"
 highlight = "Tô màu"
 highlight_green = "Tô màu xanh lá"
 highlight_pink = "Tô màu hồng"
+highlight_orange = "Tô màu cam"
+highlight_blue = "Tô màu xanh dương"
 underline = "Gạch chân"
 ring = "Khoanh tròn"
 ring_red = "Khoanh đỏ"
@@ -2927,6 +2929,8 @@ ring_red = "Khoanh đỏ"
 yellow = "Vàng"
 green = "Xanh lá"
 pink = "Hồng"
+orange = "Cam"
+blue = "Xanh dương"
 
 # The shortcut sheet (Mod-/) and the names of its rows
 [admin.editor.keys]

@@ -31,8 +31,7 @@ a line is an embed: `crates/markdown/src/embed.rs` holds one row per provider (h
 strict id rule, the canonical URL) and writes `<div class="embed" data-provider data-id><a
 href=canonical>`, which works as a link with no JS or with the plugin off; the `embeds` plugin (on
 by default, migration 0050) turns it into the provider's iframe player
-(docs/decisions/2026-12-13-embeds-plugin.md); highlight is `==text==` (yellow) or `=={green}text==`
-/ `=={pink}text==`, and underline `++text++` (see below); math is `$...$`, `$$...$$` or a `math`
+(docs/decisions/2026-12-13-embeds-plugin.md); highlight is `==text==` (yellow) or `=={color}text==`, and underline `++text++` (see below); math is `$...$`, `$$...$$` or a `math`
 code block, rendered to MathML at save time by pulldown-latex (+~70 KB gzip wasm), so readers need
 no math script. Invalid LaTeX shows its source as `code.math-error` and
 returns a `markdown.math_invalid` warning to the editor. Author `<`/`>` become `\lt`/`\gt` before parsing and the MathML is rebuilt through a MathML Core allowlist; no `style` attribute is ever emitted, so `\color` is ignored. The output is then compacted (`mathml::compact`, issue #160): a run of two or more upright ASCII letters becomes one `<mi>` (`\mathrm{PbCO_3}` gives `<mi>PbC</mi>` and an
@@ -40,7 +39,7 @@ returns a `markdown.math_invalid` warning to the editor. Author `<`/`>` become `
 becomes `<mo lspace="0" rspace="0">,</mo>`; a number with its own `mathvariant` is never merged. Opening brackets and closing punctuation that touch an inline formula are wrapped with it in `span.nowrap` (`crates/markdown/src/keep.rs`), so a line never starts with its comma; a theme styles the class `white-space: nowrap`. Stored posts keep their old HTML until saved again. Word count, excerpt and
 reading time follow one rule (decision `2026-12-08-cjk-word-count`): each Han, Kana or halfwidth Kana character is a word of its own, CJK punctuation is none, other text counts by spaces; reading time is 230 words or 500 CJK characters a minute, and an excerpt counts a CJK character as half a word and prefers to end at a full stop, `!` or `?` of CJK width (U+3002, U+FF01, U+FF1F).
 
-Highlight, underline and ring (`crates/markdown/src/marks.rs`, a pass over pulldown-cmark's events, which parse none of them): three marker colors, like highlighter pens: yellow (default), green, pink. The writer picks only the color; the theme decides how it is drawn.
+Highlight, underline and ring (`crates/markdown/src/marks.rs`, a pass over pulldown-cmark's events, which parse none of them): five marker colors, like highlighter pens: yellow (default), green, pink, orange, blue. The writer picks only the color; the theme decides how it is drawn.
 A delimiter is exactly two `=` or `+` and pairs by CommonMark's `_` rules: it opens before text and not after a letter or digit, closes after
 text and not before one, so `a==b`, `x == y`, `C++` and `i++ and j++` stay text. Chinese, Japanese and Korean letters count as punctuation there, since a mark touches the words around it; a Latin letter or digit still blocks, so `C++` written twice in a Chinese sentence stays text (Thai, Lao, Khmer and Myanmar still need a space). Both ends sit in the same element (no pair across a link or
 emphasis edge), a closer takes the nearest open delimiter of its kind and leaves any unclosed one between as text; nothing pairs in code, math, alt text or across paragraphs; an escaped `\==` never counts. Two highlights side by side need a space (`=={green}a== =={pink}b==`): a `==` after a letter closes, and four in a row are text. The color tag is `{name}` (ASCII letters in any case, at most 16)

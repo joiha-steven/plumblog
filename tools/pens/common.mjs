@@ -31,11 +31,13 @@ export function grain(w, h, seed, fx, lo) {
 /* A theme file costs the push document ~100 bytes, so each kind of picture is ONE sprite: the
  * variants stacked as equal rows, and the page picks a row with background-position (a percent
  * position of a sprite N boxes tall is row i at i/(N-1)). Strokes keep clear of a row's edge. */
-export const RING_ROWS = 32, HL_ROWS = 24, UL_ROWS = 8
+/** The inks, as `HIGHLIGHT_COLORS` in crates/markdown names them. */
+export const INKS = ['yellow', 'green', 'pink', 'orange', 'blue']
+export const RING_ROWS = 32, HL_ROWS = INKS.length * 8, UL_ROWS = 8
 // Layers that share a file: caps are the left rows then the right rows; the highlight tile shares with the underline.
 export const RING_CAPS = RING_ROWS * 2, HL_CAPS = HL_ROWS * 2, HL_TILES = HL_ROWS + UL_ROWS
 export const ringRow = (dark, kind, pen) => dark * 16 + (kind === 'red' ? 8 : 0) + pen
-export const hlRow = (dark, color, pen) => dark * 12 + ['yellow', 'green', 'pink'].indexOf(color) * 4 + pen
+export const hlRow = (dark, color, pen) => dark * INKS.length * 4 + INKS.indexOf(color) * 4 + pen
 export const ulRow = (dark, pen) => dark * 4 + pen
 export const rowPos = (i, n) => +((i / (n - 1)) * 100).toFixed(3)
 

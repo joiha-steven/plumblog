@@ -69,6 +69,9 @@ del { color: var(--c-text-2); text-decoration-thickness: .07em; }
 mark { --mark: var(--c-mark-yellow, color-mix(in srgb, var(--c-accent) 20%, transparent)); color: var(--c-text); background: var(--mark); border-radius: var(--hr, .2em); padding: calc(.1em + var(--dy, 0em)) .1em calc(.06em - var(--dy, 0em)); margin: 0 -.1em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 mark[data-color="green"] { --mark: var(--c-mark-green); }
 mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+/* A theme older than these two inks has no token for them: its yellow shows. */
+mark[data-color="orange"] { --mark: var(--c-mark-orange, var(--c-mark-yellow)); }
+mark[data-color="blue"] { --mark: var(--c-mark-blue, var(--c-mark-yellow)); }
 /* Ring: a fineliner oval in the text color, painted by the border so it moves no line. The vertical padding may reach past the line box (it adds no height); a space sits before the ring, so its margin may reach into it, but a comma can follow at once, so the right margin keeps the stroke off it. A theme can draw its own. */
 mark[data-form="ring"] { --ring: var(--c-text); background: none; border: 1.75px solid var(--ring); border-radius: var(--rr, .8em); padding: .14em min(.66em, 2.6vw) .1em; margin: 0 .12em 0 -.06em; }
 /* Red mixed with the text color: darker on a light page, lighter on a dark one, whatever way the theme switches. Only rings read --ring, so a red highlight still falls back to yellow. */
