@@ -215,9 +215,11 @@ export function openPop(anchor: HTMLElement, content: HTMLElement, label: string
   if (asks && !extra) {
     closePop(false);
     waiting = content;
-    anchor.setAttribute("aria-busy", "true");
+    // Looks unpressable meanwhile (components.css), and keeps focus, which `disabled` would not.
+    const hold = (on: boolean): void => ["aria-busy", "aria-disabled"].forEach((a) => (on ? anchor.setAttribute(a, "true") : anchor.removeAttribute(a)));
+    hold(true);
     void loadExtra().then(() => {
-      anchor.removeAttribute("aria-busy");
+      hold(false);
       if (waiting === content && anchor.isConnected) openPop(anchor, content, label, { ...o, inline: extra !== undefined });
     });
     return content;

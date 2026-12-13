@@ -191,9 +191,13 @@ test("a click before the part that places the question has arrived opens it once
   p.del.addEventListener("click", () => ui.openPop(p.del, q.body, "Delete this?"));
   p.del.click();
   assert.equal(p.del.getAttribute("aria-busy"), "true", "the click is not silent");
+  // The look of a button that cannot be pressed (components.css), without `disabled`, which would drop focus.
+  assert.equal(p.del.getAttribute("aria-disabled"), "true", "and it shows");
+  assert.equal(p.del.disabled, false);
   assert.equal(document.querySelector(".pop") === null, true, "no popover over its neighbours");
   await arrived(ui);
   assert.equal(p.del.hasAttribute("aria-busy"), false);
+  assert.equal(p.del.hasAttribute("aria-disabled"), false);
   assert.ok(q.body.classList.contains("inline"));
   assert.equal(q.body.parentElement === p.row, true, "inside the row");
   assert.equal(shut(p.row.querySelector(".row-act")), true);
