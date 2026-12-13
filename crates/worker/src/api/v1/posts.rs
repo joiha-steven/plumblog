@@ -116,6 +116,8 @@ async fn save(ctx: &Ctx, mut post: SavePost, before: Option<&Post>) -> Result<Sa
     drop_dead_links(ctx, &mut post).await?;
     let (lang_v, slug_v, id) = (post.lang.clone(), post.slug.clone(), post.id);
     let group_v = post.translation_group;
+    let live = post.kind == PostKind::Post && post.status == PostStatus::Published;
+    let first = !before.is_some_and(|b| b.status == PostStatus::Published);
     let refs = (post.series_id, post.cover_media_id, post.tag_ids.clone());
     cover_is_picture(ctx, &post, before).await?;
     let deliveries = save_deliveries(ctx, &post, before).await?;
@@ -161,6 +163,17 @@ async fn save(ctx: &Ctx, mut post: SavePost, before: Option<&Post>) -> Result<Sa
                 Some(n) => e.with_number("post_id", n),
                 None => e,
             })
+        }
+        Ok(saved) => {
+            if live && saved.wrote {
+                let scope = plumblog_syslog::Scope::new(ctx.request_id.clone(), None);
+                let what = crate::plugin_events::Saved::Post {
+                    id: saved.id.0,
+                    first,
+                };
+                crate::plugin_events::after(&ctx.env, &scope, what, ctx.now);
+            }
+            Ok(saved)
         }
         r => r,
     }

@@ -1,0 +1,75 @@
+// Test-only plugin Worker for the Worker tests (docs/architecture/plugin-server.md): a main
+// module (never shipped) that hands the build's entry a fake `JOBS` binding with the RPC methods
+// the real one has (`info`, `dispatch`, `uninstall`), so no second Worker is needed. The test
+// steers it and reads what it got through /__jobs/* routes:
+// - POST /__jobs/config `{mode, calls, failInstall}`: `mode` is `ok`, `throw` (the call rejects:
+//   the Worker is down), `hang` (never answers), `failed` or `over_budget` (that outcome, with
+//   `code`); `calls` are API requests made on every dispatch, in order; `failInstall` fails
+//   `install`.
+// - GET /__jobs/seen: `{info, events, answers}` since the last read; `answers[i]` holds the API
+//   responses `events[i]` got.
+// - POST /__jobs/clock?shift=ms: moves the clock (Date.now and new Date()) for wasm and JS.
+// - POST /__jobs/unbind?on=1: hides the binding, as a blog with one Worker.
+
+/** The wrapper module's source, importing the Worker entry at `entry`. */
+export const wrapperSource = (entry) => `
+import Entry from ${JSON.stringify(entry)};
+import { WorkerEntrypoint } from "cloudflare:workers";
+let shift = 0;
+const now = Date.now;
+Date.now = () => now() + shift;
+globalThis.Date = new Proxy(Date, {
+  construct: (t, a, nt) => (a.length === 0 ? new t(now() + shift) : Reflect.construct(t, a, nt)),
+});
+let config = { mode: "ok", calls: [], failInstall: false, code: null };
+let unbound = false;
+const installed = {};
+const seen = { info: 0, events: [], answers: [] };
+const VERSIONS = {};
+async function answer(event, api) {
+  seen.events.push(event);
+  const got = [];
+  seen.answers.push(got);
+  if (config.mode === "throw") throw new Error("plugin Worker down");
+  if (config.mode === "hang") return new Promise(() => {});
+  if (event.kind === "install") {
+    VERSIONS[event.plugin] = event.data.version;
+    if (config.failInstall) return { outcome: "failed", fetches: 0, calls: 0, code: "boom" };
+    installed[event.plugin] = event.data.version;
+  }
+  if (event.kind === "uninstall") delete installed[event.plugin];
+  for (const c of config.calls) got.push(await api.call(c));
+  if (config.mode === "failed" || config.mode === "over_budget") {
+    return { outcome: config.mode, fetches: 0, calls: got.length, code: config.code ?? undefined };
+  }
+  return { outcome: "ok", fetches: 0, calls: got.length };
+}
+const JOBS = {
+  info: async () => {
+    seen.info++;
+    if (config.mode === "throw") throw new Error("plugin Worker down");
+    const names = new Set([...Object.keys(VERSIONS), ...(config.bundled ?? [])]);
+    return { api: 1, plugins: [...names].map((name) => ({ name, version: VERSIONS[name] ?? "0", installed: installed[name] })) };
+  },
+  dispatch: (event, api) => answer(event, api),
+  uninstall: (event, api) => answer(event, api),
+};
+const withJobs = (env) => (unbound ? { ...env } : { ...env, JOBS });
+export default class extends WorkerEntrypoint {
+  async fetch(req) {
+    const u = new URL(req.url);
+    if (u.pathname === "/__jobs/config") return (config = { mode: "ok", calls: [], failInstall: false, code: null, ...(await req.json()) }), new Response("ok");
+    if (u.pathname === "/__jobs/seen") {
+      const out = { info: seen.info, events: seen.events.splice(0), answers: seen.answers.splice(0) };
+      seen.info = 0;
+      return Response.json(out);
+    }
+    if (u.pathname === "/__jobs/clock") return (shift = Number(u.searchParams.get("shift"))), new Response("ok");
+    if (u.pathname === "/__jobs/unbind") return (unbound = u.searchParams.get("on") === "1"), new Response("ok");
+    return new Entry(this.ctx, withJobs(this.env)).fetch(req);
+  }
+  scheduled(e) {
+    return new Entry(this.ctx, withJobs(this.env)).scheduled(e);
+  }
+}
+`;

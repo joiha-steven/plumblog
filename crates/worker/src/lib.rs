@@ -17,6 +17,7 @@ mod mark;
 mod media;
 mod package_updates;
 mod pages;
+mod plugin_events;
 mod plugin_package;
 mod reader_locales;
 mod stats;
@@ -38,6 +39,10 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     // Log rows queued while answering finish after the answer, whoever's request ends first.
     for write in theme_log::take() {
         ctx.wait_until(write);
+    }
+    // Plugin events a write caused (`plugin_events::after`): after the answer, never before it.
+    for send in plugin_events::take() {
+        ctx.wait_until(send);
     }
     res
 }

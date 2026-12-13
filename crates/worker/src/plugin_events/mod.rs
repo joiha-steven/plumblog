@@ -1,0 +1,16 @@
+//! The blog Worker's side of plugin server parts (decision 2026-12-13-plugin-worker,
+//! docs/architecture/plugin-server.md): events to the plugin Worker bound as `JOBS`, the
+//! permissioned API it calls back on, results stored for pages, and the owner's uninstall.
+
+mod api;
+pub mod cron;
+mod log;
+mod parts;
+pub mod plan;
+mod rpc;
+mod save;
+mod send;
+pub(crate) mod store;
+
+pub(crate) use save::take;
+pub use save::{Saved, after};

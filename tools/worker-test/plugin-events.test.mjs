@@ -1,0 +1,259 @@
+// Plugin server parts, the blog Worker's side (docs/architecture/plugin-server.md; decision
+// 2026-12-13-plugin-worker): events to the plugin Worker bound as JOBS from the cron and after a
+// save, the permissioned API it calls back on, install backoff, and the System log lines. The
+// plugin Worker is faked in the Worker's own isolate (jobs-fake.mjs): what crosses is the same
+// JSON the RPC carries.
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { startWorker } from "./harness.mjs";
+import { wrapperSource } from "./jobs-fake.mjs";
+import { minisignKey, packageZip } from "./package-zip.mjs";
+import { NORMAL, cron, gate, gateRuns } from "./subreq.mjs";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
+const T = Date.now();
+const HOUR = 3_600_000;
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+const sq = (s) => `'${String(s).replaceAll("'", "''")}'`;
+const OWNER = `plb_${randomBytes(32).toString("base64url")}`;
+const KEY = minisignKey();
+
+/** `PushedPlugin::hash_input`, as packages-plugin.test.mjs has it. */
+function hashOf(files) {
+  const parts = [Buffer.from("plumblog-plugin 1\n")];
+  for (const p of Object.keys(files).sort()) {
+    const t = Buffer.from(files[p]);
+    parts.push(Buffer.from(`f ${Buffer.byteLength(p)} ${p} ${t.length}\n`), t, Buffer.from("\n"));
+  }
+  return sha(Buffer.concat(parts));
+}
+
+/** A plugin with a server part wanting `events` and holding `permissions`. */
+function serverPlugin(name, { events = ["hourly", "daily", "post.published", "post.updated", "comment.approved"], permissions = ["posts.read"] } = {}) {
+  const server = { entry: "index.mjs", api: { min: 1, max: 1 }, events, permissions };
+  const m = { name, id: `test/${name}`, version: "1.0.0", api: { min: 1, max: 1 }, slots: [], server };
+  const files = { "plugin.toml.json": JSON.stringify(m), "server/index.mjs": "export default {};\n" };
+  return { kind: "plugin", id: m.id, api: 2, name, version: m.version, hash: hashOf(files), files };
+}
+
+const seedSql = [
+  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
+    (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
+  `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
+    (1, 'boss', ${sq(sha(OWNER))}, 'owner', ${T}, NULL, NULL);`,
+].join("\n");
+
+let w;
+before(async () => {
+  const dir = mkdtempSync(join(process.env.WORKER_TEST_RUN_DIR ?? tmpdir(), "plumblog-jobs-"));
+  const main = join(dir, "jobs-wrapper.mjs");
+  writeFileSync(main, wrapperSource(join(OUT, "entry.mjs")));
+  w = await startWorker({ seedSql, main });
+});
+after(async () => {
+  await w?.stop();
+});
+
+async function call(method, path, body) {
+  const headers = { authorization: `Bearer ${OWNER}` };
+  if (body !== undefined) headers["content-type"] = Buffer.isBuffer(body) ? "application/octet-stream" : "application/json";
+  const res = await fetch(`${w.url}${path}`, { method, headers, body: Buffer.isBuffer(body) ? body : body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  return { status: res.status, json: text ? JSON.parse(text) : null, text };
+}
+const jobs = (path, body) => fetch(`${w.url}/__jobs/${path}`, { method: "POST", body: JSON.stringify(body ?? {}) }).then((r) => r.text());
+const configure = (c = {}) => jobs("config", c);
+let clock = 0;
+const shift = (ms) => jobs(`clock?shift=${(clock += ms)}`);
+/** What the fake got since the last read. */
+const seen = () => fetch(`${w.url}/__jobs/seen`).then((r) => r.json());
+/** Waits (bounded) for `n` events: a save's events go out after its answer. */
+async function events(n, ms = 8_000) {
+  const all = { info: 0, events: [], answers: [] };
+  const end = Date.now() + ms;
+  do {
+    const s = await seen();
+    all.info += s.info;
+    all.events.push(...s.events);
+    all.answers.push(...s.answers);
+    if (all.events.length >= n) return all;
+    await new Promise((ok) => setTimeout(ok, 100));
+  } while (Date.now() < end);
+  return all;
+}
+const logs = (kind) => w.query(`SELECT detail FROM system_log WHERE kind = ${sq(kind)} ORDER BY id`).map((r) => r.detail);
+const slot = (name) => ({ ...w.query(`SELECT * FROM plugin_dispatch WHERE plugin = ${sq(name)}`)[0] });
+/** A cron run in its own hour (the clock moves an hour first). */
+async function hourRun() {
+  await shift(HOUR);
+  await cron(w, NORMAL + clock);
+}
+
+test("no server part: one run notes the plugin set, then the gate stays shut for plugins", async () => {
+  await configure();
+  const n = gateRuns(w).length;
+  await cron(w);
+  assert.match((await gate(w, n + 1)).why, /plugins/, "the first plan writes the seen version");
+  await cron(w);
+  assert.doesNotMatch((await gate(w, n + 2)).why, /plugins/);
+  assert.equal(w.query("SELECT count(*) n FROM plugin_dispatch")[0].n, 0);
+  assert.deepEqual((await seen()).events, [], "no part, no event");
+});
+
+test("install first, once; then hourly and daily, each once per hour and day", async () => {
+  const doc = serverPlugin("pulse");
+  assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
+  assert.equal((await call("PUT", "/api/v1/plugins/pulse", { enabled: true })).status, 204);
+  await hourRun();
+  const first = await events(1);
+  assert.deepEqual(first.events.map((e) => e.kind), ["install"], "a new part gets install and nothing else");
+  const e = first.events[0];
+  assert.deepEqual([e.v, e.plugin, e.data, e.site.lang], [1, "pulse", { version: "1.0.0" }, "en"]);
+  assert.match(e.id, /^install:pulse:/);
+  assert.match(e.site.url, /^https?:\/\//);
+  assert.equal(slot("pulse").install_failures, 0);
+  await hourRun();
+  const second = await events(2);
+  assert.deepEqual(second.events.map((x) => x.kind).sort(), ["daily", "hourly"]);
+  await cron(w, NORMAL + clock);
+  assert.deepEqual((await events(1, 1_000)).events, [], "the same hour sends nothing again");
+  await hourRun();
+  assert.deepEqual((await events(1)).events.map((x) => x.kind), ["hourly"], "daily waits for the next day");
+});
+
+test("the API over RPC: reads, results, logs and each refusal code", async () => {
+  await configure({
+    calls: [
+      { op: "posts.list", limit: 2 },
+      { op: "nope" },
+      { op: "posts.list", limit: 0 },
+      { op: "comments.list", post_id: 1 },
+      { op: "results.put", key: "site", value: { n: 1 } },
+      { op: "results.put", key: "site", value: "x".repeat(17_000) },
+      { op: "log", level: "warn", code: "feed.down", detail: "the feed answered 500" },
+      { op: "log", level: "info", code: "Bad Code" },
+    ],
+  });
+  await hourRun();
+  const { answers } = await events(1);
+  const got = answers[0];
+  assert.equal(got[0].result, "posts");
+  assert.deepEqual(got.slice(1, 4).map((a) => a.code), ["plugin.unsupported", "plugin.bad_request", "plugin.permission_denied"]);
+  assert.equal(got[4].result, "done");
+  assert.equal(got[5].code, "plugin.too_large");
+  assert.equal(got[6].result, "done");
+  assert.equal(got[7].code, "plugin.bad_request");
+  assert.deepEqual(w.query("SELECT plugin, key, value_json FROM plugin_results").map((r) => ({ ...r })), [{ plugin: "pulse", key: "site", value_json: '{"n":1}' }]);
+  const line = logs("plugin.log").at(-1);
+  assert.match(line, /feed\.down/);
+  assert.match(line, /the feed answered 500/);
+});
+
+test("the call allowance: past 20 calls each answers over_budget", async () => {
+  await configure({ calls: Array.from({ length: 22 }, () => ({ op: "results.delete", key: "post:1" })) });
+  await hourRun();
+  const got = (await events(1)).answers[0];
+  assert.equal(got.length, 22);
+  assert.deepEqual(got.slice(20).map((a) => a.code), ["plugin.over_budget", "plugin.over_budget"]);
+  assert.ok(got.slice(0, 20).every((a) => a.result === "done"));
+});
+
+test("a post saved published sends post.published with public fields only; an edit sends post.updated", async () => {
+  await configure();
+  const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "hello-pulse", title: "Hello pulse", markdown: "Body.", status: "published" });
+  assert.equal(made.status, 201, made.text);
+  const e = (await events(1)).events[0];
+  assert.equal(e.kind, "post.published");
+  assert.deepEqual(Object.keys(e.data.post).sort(), ["id", "published_at", "slug", "tags", "title", "updated_at", "url"]);
+  assert.deepEqual([e.data.post.id, e.data.post.slug, e.data.post.title], [made.json.id, "hello-pulse", "Hello pulse"]);
+  const draft = await call("POST", "/api/v1/posts", { lang: "en", slug: "draft-pulse", title: "Draft", markdown: "D." });
+  assert.equal(draft.status, 201);
+  assert.deepEqual((await events(1, 1_500)).events, [], "a draft sends nothing");
+});
+
+test("a pending comment sends nothing; approving it sends ids and time only", async () => {
+  await configure();
+  const post = w.query("SELECT id FROM posts WHERE slug = 'hello-pulse'")[0].id;
+  w.exec(`INSERT INTO comments (post_id, author_name, body, status, created_at) VALUES (${post}, 'Mia', 'Nice.', 'pending', ${T});`);
+  const id = w.query("SELECT max(id) id FROM comments")[0].id;
+  assert.deepEqual((await events(1, 1_500)).events, []);
+  // The part lacks comments.read: even approved, nothing goes to it.
+  assert.equal((await call("PUT", `/api/v1/comments/${id}/status`, { status: "approved" })).status, 204);
+  assert.deepEqual((await events(1, 1_500)).events, [], "comment.approved needs comments.read");
+});
+
+test("the plugin Worker down or silent: pages and saves answer, one plugin.unavailable line each", async () => {
+  await configure({ mode: "throw" });
+  assert.equal((await fetch(`${w.url}/`)).status, 200);
+  const before = logs("plugin.unavailable").length;
+  const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "while-down", title: "Down", markdown: "B.", status: "published" });
+  assert.equal(made.status, 201, "a save never waits on the plugin Worker");
+  await events(0, 1_500);
+  assert.equal(logs("plugin.unavailable").length, before + 1);
+  assert.match(logs("plugin.unavailable").at(-1), /down/);
+  await configure({ mode: "hang" });
+  await hourRun();
+  await events(1, 20_000);
+  const end = Date.now() + 20_000;
+  while (!/timeout/.test(logs("plugin.unavailable").at(-1)) && Date.now() < end) await new Promise((ok) => setTimeout(ok, 200));
+  assert.match(logs("plugin.unavailable").at(-1), /timeout/, "no answer in 15 s is a timeout");
+  await jobs("unbind?on=1");
+  assert.equal((await fetch(`${w.url}/`)).status, 200, "no binding: pages as before");
+  await jobs("unbind?on=0");
+});
+
+test("failed outcomes: plugin.event_failed and plugin.over_budget lines", async () => {
+  await configure({ mode: "failed", code: "boom" });
+  await hourRun();
+  await events(1);
+  assert.match(logs("plugin.event_failed").at(-1), /boom/);
+  await configure({ mode: "over_budget", code: "plugin.over_budget.fetches" });
+  await hourRun();
+  await events(1);
+  assert.match(logs("plugin.over_budget").at(-1), /fetches/);
+});
+
+test("anonymity mode drops a plugin.log line's detail", async () => {
+  assert.equal((await call("PUT", "/api/v1/settings/anonymity", { value: true })).status, 204);
+  await configure({ calls: [{ op: "log", level: "info", code: "anon.check", detail: "secret words" }] });
+  await hourRun();
+  await events(1);
+  const line = logs("plugin.log").at(-1);
+  assert.match(line, /anon\.check/);
+  assert.doesNotMatch(line, /secret words/);
+  assert.equal((await call("PUT", "/api/v1/settings/anonymity", { value: false })).status, 204);
+});
+
+test("a failing install backs off 1 h, then 6 h, with one plugin.install_failed line per streak", async () => {
+  const doc = serverPlugin("echo", { events: ["hourly"] });
+  assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
+  assert.equal((await call("PUT", "/api/v1/plugins/echo", { enabled: true })).status, 204);
+  await configure({ failInstall: true });
+  const lines = logs("plugin.install_failed").length;
+  await hourRun();
+  const sent = (await events(2)).events.filter((e) => e.plugin === "echo");
+  assert.deepEqual(sent.map((e) => e.kind), ["install"]);
+  assert.equal(slot("echo").install_failures, 1);
+  assert.equal(logs("plugin.install_failed").length, lines + 1);
+  await hourRun();
+  assert.deepEqual((await events(2)).events.filter((e) => e.plugin === "echo").map((e) => e.kind), ["install"], "retried after 1 h");
+  assert.equal(slot("echo").install_failures, 2);
+  assert.equal(logs("plugin.install_failed").length, lines + 1, "logged once per streak");
+  await hourRun();
+  assert.deepEqual((await events(1)).events.filter((e) => e.plugin === "echo"), [], "the next try waits 6 h");
+  await configure();
+  await shift(6 * HOUR);
+  await cron(w, NORMAL + clock);
+  assert.deepEqual((await events(2)).events.filter((e) => e.plugin === "echo").map((e) => e.kind), ["install"]);
+  assert.equal(slot("echo").install_failures, 0);
+  assert.match(w.query("SELECT detail FROM system_log WHERE kind = 'plugin.changed' ORDER BY id DESC LIMIT 1")[0].detail, /installed/);
+});

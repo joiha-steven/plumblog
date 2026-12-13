@@ -206,6 +206,10 @@ async fn run(ctx: &Ctx, p: &Principal, id: CommentId, action: Moderation) -> Res
             }
             e
         })?;
+    if matches!(action, Moderation::Approve) {
+        let what = crate::plugin_events::Saved::Comment { id: id.0 };
+        crate::plugin_events::after(&ctx.env, &scope, what, ctx.now);
+    }
     Ok(Reply::empty())
 }
 
@@ -242,6 +246,9 @@ pub async fn reply(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         }
         e
     })?;
+    // The author's reply is approved at once: a comment readers now see.
+    let what = crate::plugin_events::Saved::Comment { id: id.0 };
+    crate::plugin_events::after(&ctx.env, &scope, what, ctx.now);
     let urls = crate::pages::try_post_urls(&ctx.store).await?;
     // One read for the new comment with its post, then the same item the queue returns.
     let c = ctx.store.get_comment(id).await?;

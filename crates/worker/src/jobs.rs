@@ -201,6 +201,15 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         crate::subrequests::lap(ROLLUP_JOB, rolled);
         used += rolled;
     }
+    // Plugin server parts' events, in runs of their own: never the daily or the auto slot.
+    if !daily && !is_auto_slot(scheduled_ms) {
+        let now = now_ms();
+        // Half of what is left: deliveries and the pre-render after it keep the rest.
+        let left = webhooks::SUBREQUESTS.saturating_sub(used) / 2;
+        let sent = crate::plugin_events::cron::run(env, &store, &scope, now, left).await;
+        crate::subrequests::lap(crate::plugin_events::cron::PLUGIN_JOB, sent);
+        used += sent;
+    }
     let delivered = webhooks::deliver_job(
         env,
         &store,

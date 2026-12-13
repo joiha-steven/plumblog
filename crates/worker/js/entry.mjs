@@ -270,6 +270,15 @@ async function stored(req, env, ctx, key, cacheKey) {
 }
 
 /**
+ * A plugin server part is due (plugin_events::cron, its twin): a slot not run this hour (`?2`,
+ * the hour's start), an install retry past its backoff, or the plugin set changed since the
+ * last plan (a blog with no server part stores the version it saw, so it never wakes for this).
+ */
+const PLUGINS_DUE =
+  "(EXISTS (SELECT 1 FROM plugin_dispatch WHERE hourly_at < ?2 OR (install_next_at > 0 AND install_next_at <= ?1)) " +
+  "OR (SELECT content_version FROM plugin_dispatch_seen WHERE id = 1) IS NOT content_version)";
+
+/**
  * Why the cron run at `t` must load wasm ([] when nothing is due), mirroring crates/worker:
  * the daily slot (jobs::is_daily; NaN counts as daily), publish_due's and claim_deliveries'
  * due rows (both read the clock, not `t`), the stats rollup window, and pages::prerender's done
@@ -316,12 +325,14 @@ async function due(t, env, c) {
       "EXISTS (SELECT 1 FROM settings WHERE key = 'package_auto_update' AND value_json LIKE '%:%') a, " +
       "(SELECT enabled FROM plugins WHERE id = 'weekly-backup') be, (SELECT json_extract(value_json, '$.phase') || ' ' || " +
       "ifnull(json_extract(value_json, '$.last_ok_at'), '') || ' ' || ifnull(json_extract(value_json, '$.last_error.at'), '') " +
-      "FROM settings WHERE key = 'weekly_backup') bs FROM site WHERE id = 1",
-  ).bind(Date.now()).first();
+      "FROM settings WHERE key = 'weekly_backup') bs, " +
+      // Plugin server parts (plugin_events::cron): only with a JOBS binding, never in the auto slot.
+      (env.JOBS && !(m >= 200 && m < 210) ? PLUGINS_DUE : "0") + " pl FROM site WHERE id = 1",
+  ).bind(Date.now(), Date.now() - (Date.now() % 36e5)).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
   c.comments = !!r.n; // the wasm skips its notice job on "no" (webhooks::gate_says_none)
   c.backup = backupDue(t, m, r.be === 1, r.bs);
-  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments", r.a && m >= 200 && m < 210 && "package_auto_update"].filter(Boolean);
+  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments", r.a && m >= 200 && m < 210 && "package_auto_update", r.pl && "plugins"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
   if (stats) return ["stats", ...why];
