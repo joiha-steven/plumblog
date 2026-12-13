@@ -11,6 +11,8 @@ pub(crate) type ThemeRow = (String, String, String, String);
 
 /// Rows read at most; an owner installs a few themes and plugins.
 const LIMIT: &str = "500";
+/// [`LIMIT`] as a count: a list this long may be cut short.
+pub(crate) const INSTALLED_MAX: usize = 500;
 
 impl D1Store {
     /// Every installed theme and plugin version, by kind, id then version. 1 query.

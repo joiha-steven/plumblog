@@ -2,13 +2,14 @@
 // deploy, import()ed by entry.mjs only when the wasm's `deploy_jobs`
 // (crates/worker/src/api/v1/plugin_deploy.rs) hands it the switched-on server parts. It gets
 // only the bindings crates/worker/src/lazy_js.rs lists for it; anything else is refused.
-// Answer: `{ body }` or `{ error, detail }` (an `update.*` code; detail token-free).
+// Answer: `{ body }` or `{ error, detail }` (an `update.*` code, `update.partial` after a
+// Cloudflare write; detail token-free).
 
 import { scrub } from "./update-cloudflare.mjs";
 import { bases } from "./update-fetch.mjs";
 import { deployJobs } from "./update-jobs.mjs";
 
-const INPUT = ["request_id", "fields", "parts", "runtime", "site", "test"];
+const INPUT = ["request_id", "fields", "parts", "known", "runtime", "site", "test"];
 const BINDINGS = ["MEDIA", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME", "JOBS"];
 
 /** The deploy's context: the pasted token, else the remembered one ("" when neither). */
@@ -22,6 +23,9 @@ export function context(input, env) {
     env,
     bases: bases(input.test),
     parts: Array.isArray(input.parts) ? input.parts : [],
+    // Every plugin whose package is still here (bundled, or installed at any version); null
+    // when not handed over, which refuses the deploy rather than uninstall what it cannot see.
+    known: Array.isArray(input.known) ? input.known.filter((n) => typeof n === "string") : null,
     runtime: String(input.runtime ?? ""),
     site: { url: String(input.site?.url ?? ""), lang: String(input.site?.lang ?? "") },
   };

@@ -166,3 +166,43 @@ fn constants_match_the_js() {
     let modules = crate::lazy_js::MODULES.iter().find(|(m, _)| *m == "jobs");
     assert!(modules.is_some_and(|(_, b)| b.contains(&JOBS_BINDING) && b.contains(&TOKEN_SECRET)));
 }
+
+/// `known` names an installed package by its plugin name, as `info()` names a part.
+#[test]
+fn an_installed_package_is_known_by_its_plugin_name() {
+    assert_eq!(package_name("alice/bsky-replies"), "bsky-replies");
+    assert_eq!(package_name("bare"), "bare");
+}
+
+/// A list as long as the read's cap may be cut short: a kept package missing from it would
+/// look removed and lose its tables, so the deploy refuses instead.
+#[test]
+fn a_list_at_the_read_cap_refuses() {
+    use plumblog_model::package_store::PackageKind;
+    let row = |id: &str| {
+        let r = (
+            id.to_owned(),
+            "1.0.0".to_owned(),
+            "h".to_owned(),
+            "installed".to_owned(),
+        );
+        (PackageKind::Plugin, r)
+    };
+    let few = vec![row("alice/bsky-replies"), row("bob/notes")];
+    let names = known_from(&few).expect("a short list reads");
+    assert!(names.iter().any(|n| n == "bsky-replies") && names.iter().any(|n| n == "notes"));
+    let full: Vec<_> = (0..crate::d1::INSTALLED_MAX)
+        .map(|i| row(&format!("a/p{i}")))
+        .collect();
+    let err = known_from(&full).expect_err("a list at the cap refuses");
+    assert!(err.contains("cut short"), "{err}");
+    assert!(known_from(&full[1..]).is_ok(), "one under the cap reads");
+}
+
+/// A failure after a Cloudflare write keeps its own code, so the admin never says "nothing
+/// changed" for it.
+#[test]
+#[ignore = "needs update.partial from the model PR"]
+fn a_partial_deploy_keeps_its_code() {
+    assert_eq!(code_of(PARTIAL).as_str(), PARTIAL);
+}

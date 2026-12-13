@@ -25,11 +25,13 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 2. The parts: the switched-on plugins' `[server]` parts with their `server/` files. A part whose `api` this core does not speak, or that `plugin-worker/modules.mjs` refuses, is left out with a reason (`skipped`) and keeps its tables. An installed plugin whose document did not read refuses the whole deploy: an upload without it would drop its part.
 3. The updater's lease; held, or an update running or holding its rollback: `update.run_busy`. Then the token is checked against this script.
 4. The blog's `compatibility_date` (`GET /scripts/<blog>/settings`), the D1 `<name>-jobs` found by exact name or made.
-5. With `JOBS`: `info()`, then `uninstall` (15 s each, its handle answers `log` only) for each part carried or installed there that is no longer switched on. A failure is logged and the deploy goes on.
+5. With `JOBS`: `info()`, then `uninstall` (15 s each, its handle answers `log` only) for each part carried or installed there whose package is gone: not bundled and no installed package of that name (any version).
+   Switching a part off keeps its data; only removing its package drops it. A part with no install state left there (the package delete already sent `uninstall`) gets none.
+   The list of plugins still present comes from D1; if it does not read, or may be cut short at its cap, nothing is deployed. A failure is logged and the deploy goes on.
 6. `PUT /scripts/<name>-jobs`: `plugin-worker/modules.mjs`'s module list, binding `DB`, the tag.
 7. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`). The binding list it sends is read again right before it; if that read fails, nothing is written.
 
-Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.cloudflare_error`).
+Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.cloudflare_error`), plus `update.partial` for a failure after the first write (the new D1, an `uninstall`): its detail, also in the System log, lists what was done in order (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`).
 A failure midway on a blog without `JOBS` may leave the new D1 and Worker behind: harmless, as nothing calls them, and the next deploy finds and reuses both.
 Step 7's `PATCH` has not run on a real Cloudflare account yet; a drill on a throwaway site proves it before the admin route ships.
 

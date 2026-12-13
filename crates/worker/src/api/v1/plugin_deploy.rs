@@ -188,11 +188,16 @@ fn scrub(text: &str, secrets: &[String]) -> String {
         .fold(text.to_owned(), |t, s| t.replace(s.as_str(), "[token]"))
 }
 
-/// The module's error code as one of [`CODES`]: anything else (a bug, a refusal the deploy
-/// does not name, such as `update.rollback_first`) is a Cloudflare error with its detail.
+/// A failure after a Cloudflare write: something changed, so never "nothing changed".
+const PARTIAL: &str = "update.partial";
+
+/// The module's error code as one of [`CODES`] or [`PARTIAL`]: anything else (a bug, a refusal
+/// the deploy does not name, such as `update.rollback_first`) is a Cloudflare error with its
+/// detail. `update.partial` maps by name: until the model knows it, it reads as a Cloudflare
+/// error (the detail still lists what was done).
 fn code_of(raw: &str) -> ErrorCode {
     ErrorCode::parse(raw)
-        .filter(|c| CODES.contains(c))
+        .filter(|c| CODES.contains(c) || c.as_str() == PARTIAL)
         .unwrap_or(ErrorCode::UpdateCloudflareError)
 }
 
@@ -210,6 +215,50 @@ fn holder() -> String {
     // The bits of a random float: unique enough beside the time, with no lossy cast.
     let n = worker::js_sys::Math::random().to_bits();
     format!("jobs-{}-{n:x}", worker::Date::now().as_millis())
+}
+
+/// The plugin name of an installed package id (`<author>/<name>`): the part after the slash.
+fn package_name(id: &str) -> &str {
+    id.rsplit_once('/').map_or(id, |(_, n)| n)
+}
+
+/// Every plugin whose package is still here, switched on or off: each bundled plugin and each
+/// installed plugin package (any version). Only a part outside this list gets `uninstall`
+/// (switching off keeps the data; removing the package drops it). A failed read refuses.
+async fn known(store: &D1Store) -> Result<Vec<String>, String> {
+    let rows = store
+        .installed_packages()
+        .await
+        .map_err(|e| format!("installed packages: {e}"))?;
+    known_from(&rows)
+}
+
+/// [`known`] from the rows read. A list as long as the read's cap refuses.
+fn known_from(
+    rows: &[(
+        plumblog_model::package_store::PackageKind,
+        crate::d1::ThemeRow,
+    )],
+) -> Result<Vec<String>, String> {
+    // A cut-short list would make a kept package look removed, and removal drops its tables.
+    if rows.len() >= crate::d1::INSTALLED_MAX {
+        return Err(format!(
+            "installed packages: {} rows, the list may be cut short",
+            rows.len()
+        ));
+    }
+    let installed = rows
+        .iter()
+        .filter(|(k, _)| *k == plumblog_model::package_store::PackageKind::Plugin)
+        .map(|(_, (id, ..))| package_name(id).to_owned());
+    let mut names: Vec<String> = source::PLUGIN_FILES
+        .iter()
+        .map(|(n, _)| (*n).to_owned())
+        .chain(installed)
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
 }
 
 /// The switched-on server parts, bundled and installed. An installed plugin whose document
@@ -240,11 +289,18 @@ fn set(o: &Object, key: &str, v: &JsValue) {
     let _ = Reflect::set(o, &key.into(), v);
 }
 
-/// The module's input: the lease holder, the pasted token (if any), the parts, the runtime,
-/// what the uninstall envelope says of the site and, in test builds, the fake's origin.
-fn handed(holder: &str, pasted: Option<&str>, parts: &[ServerPart], site: (&str, &str)) -> Object {
+/// The module's input: the lease holder, the pasted token (if any), the parts, the plugins
+/// still present (`known`), the runtime, what the uninstall envelope says of the site and, in
+/// test builds, the fake's origin.
+fn handed(
+    holder: &str,
+    pasted: Option<&str>,
+    (parts, known): (&[ServerPart], &[String]),
+    site: (&str, &str),
+) -> Object {
     let list: Vec<Value> = parts.iter().map(part_json).collect();
     let parts = JSON::parse(&Value::Array(list).to_string()).unwrap_or(JsValue::NULL);
+    let known = JSON::parse(&serde_json::json!(known).to_string()).unwrap_or(JsValue::NULL);
     let fields = Object::new();
     if let Some(t) = pasted {
         set(&fields, "token", &t.into());
@@ -256,6 +312,7 @@ fn handed(holder: &str, pasted: Option<&str>, parts: &[ServerPart], site: (&str,
     set(&o, "request_id", &holder.into());
     set(&o, "fields", &fields);
     set(&o, "parts", &parts);
+    set(&o, "known", &known);
     set(&o, "runtime", &RUNTIME_SOURCE.into());
     set(&o, "site", &s);
     o
@@ -337,11 +394,12 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
     let parts = switched_on(env, &store)
         .await
         .map_err(|e| fail(code, &e, &secrets))?;
+    let known = known(&store).await.map_err(|e| fail(code, &e, &secrets))?;
     let site = crate::pages::settings(&store)
         .await
         .map_err(|e| fail(code, &format!("settings: {e}"), &secrets))?;
     let url = site.origin.clone().unwrap_or_default();
-    let input = handed(&holder, pasted, &parts.ready, (&url, &site.lang));
+    let input = handed(&holder, pasted, (&parts.ready, &known), (&url, &site.lang));
     let var = |n: &str| {
         env.var(n)
             .ok()

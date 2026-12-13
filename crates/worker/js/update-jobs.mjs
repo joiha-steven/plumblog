@@ -51,12 +51,22 @@ export function logOnly(c, name) {
   };
 }
 
+/** The names in `info()` that still have install state there: a carried part with an installed version, or a stale one. */
+function withInstallState(info) {
+  const carried = (Array.isArray(info?.plugins) ? info.plugins : []).filter((p) => typeof p?.installed === "string");
+  const stale = Array.isArray(info?.stale) ? info.stale : [];
+  return [...carried, ...stale].map((p) => p?.name).filter((n) => typeof n === "string");
+}
+
 /**
- * `uninstall` for each part the running plugin Worker carries or still has installed that this
- * deploy drops. `keep` names every switched-on part (a skipped one too: it stays switched on, so
- * its tables stay). Errors are logged only: a failed `uninstall` never blocks the removal.
+ * `uninstall` for each part the running plugin Worker carries or still has installed whose
+ * package is gone. `known` names every plugin still here, switched on or off (switching off
+ * keeps the data; only removing the package drops it). A part with no install state left
+ * (the package delete route already sent `uninstall`) gets none. Each name is pushed to `done`
+ * before its call: one that ran may have dropped tables, failed or not. Errors are logged
+ * only: a failed `uninstall` never blocks the removal.
  */
-export async function uninstallLeaving(c, keep) {
+export async function uninstallLeaving(c, known, done) {
   let info;
   try {
     info = await within(c.env[JOBS_BINDING].info(), RPC_TIMEOUT_MS, "info");
@@ -64,10 +74,10 @@ export async function uninstallLeaving(c, keep) {
     console.error(`${c.log} plugin.jobs_info_failed: ${scrub(e?.message ?? e, c.token)}`);
     return [];
   }
-  const listed = [...(Array.isArray(info?.plugins) ? info.plugins : []), ...(Array.isArray(info?.stale) ? info.stale : [])];
-  const leaving = [...new Set(listed.map((p) => p?.name).filter((n) => typeof n === "string" && !keep.has(n)))].sort();
+  const leaving = [...new Set(withInstallState(info).filter((n) => !known.has(n)))].sort();
   for (const name of leaving) {
     const event = { v: 1, id: `uninstall:${name}:${c.now}`, plugin: name, at: c.now, site: c.site, kind: "uninstall" };
+    done.push(`uninstalled:${name}`);
     try {
       const report = await within(c.env[JOBS_BINDING].uninstall(event, logOnly(c, name)), RPC_TIMEOUT_MS, `uninstall ${name}`);
       if (report?.outcome !== "ok") console.error(`${c.log} plugin.uninstall_failed plugin=${name} reason=${String(report?.code ?? report?.outcome)}`);
@@ -85,6 +95,7 @@ export async function deployJobs(c) {
   if (!s) return refuse("cloudflare_error", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
   if (!c.token) return refuse("token_missing", "no pasted or remembered token");
   if (!tokenShaped(c.token)) return refuse("token_invalid", "not a token's shape");
+  if (!Array.isArray(c.known)) return refuse("cloudflare_error", "no list of plugins still present");
   const bucket = c.env.MEDIA;
   let lease;
   try {
@@ -93,9 +104,13 @@ export async function deployJobs(c) {
     return refuse("cloudflare_error", `lease: ${e}`);
   }
   if (!lease) return refuse("run_busy", "a run step holds the lease");
+  // The Cloudflare writes that ran, in order: after the first, a failure is `partial`, never
+  // "nothing changed", and the list goes to the log for the System log.
+  const done = [];
   try {
-    return await underLease(c, s, refuse);
+    return await underLease(c, s, refuse, done);
   } catch (e) {
+    if (done.length) return partial(c, done, e);
     if (!(e instanceof CfError)) throw e;
     return refuse(e.code, e.message);
   } finally {
@@ -103,8 +118,15 @@ export async function deployJobs(c) {
   }
 }
 
-/** The deploy itself, under the lease. Throws CfError. */
-async function underLease(c, s, refuse) {
+/** `update.partial`: what was done (`done`, in order) and what failed after it; logged, token-free. */
+function partial(c, done, e) {
+  const detail = scrub(`done=${done.join(",")} failed=${e?.code ?? "internal"}: ${e?.message ?? e}`, c.token);
+  console.error(`${c.log} plugin.jobs_partial ${detail}`);
+  return { error: "update.partial", detail };
+}
+
+/** The deploy itself, under the lease; each write that ran goes to `done`. Throws CfError. */
+async function underLease(c, s, refuse, done) {
   let stored;
   try {
     stored = await loadRun(c.env.MEDIA);
@@ -122,12 +144,20 @@ async function underLease(c, s, refuse) {
   const bindings = Array.isArray(settings?.bindings) ? settings.bindings : [];
   const bound = Boolean(c.env[JOBS_BINDING]) || bindings.some((b) => b?.type === "service" && b?.name === JOBS_BINDING);
   const names = jobsNames(s.script);
-  const db = (await cf.findD1(names.d1)) ?? (await cf.createD1(names.d1));
-  if (c.env[JOBS_BINDING]) await uninstallLeaving(c, new Set([...ok, ...skipped].map((p) => p.name)));
+  let db = await cf.findD1(names.d1);
+  if (!db) {
+    db = await cf.createD1(names.d1);
+    done.push("d1_created");
+  }
+  // A switched-on part is known too; named again so a skipped one can never lose its tables.
+  const known = new Set([...c.known, ...ok.map((p) => p.name), ...skipped.map((p) => p.name)]);
+  if (c.env[JOBS_BINDING]) await uninstallLeaving(c, known, done);
   const metadata = { main_module: INDEX, compatibility_date: date, bindings: [{ type: "d1", name: "DB", id: db }], tags: [names.tag] };
   await cf.upload(names.worker, metadata, moduleList(c.runtime, ok));
+  done.push("worker_uploaded");
   if (!bound) {
     await cf.noAddress(names.worker);
+    done.push("address_off");
     // The binding list is read again right before the write: one read earlier could be stale,
     // and a failed read throws, so the blog's bindings are never written from a guess.
     await cf.patchBlog(blogPatch(await cf.blogSettings(), names));

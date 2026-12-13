@@ -1,8 +1,9 @@
 // The plugin Worker's deploy (crates/worker/js/update-jobs*.mjs, jobs-api.mjs) without a Worker:
 // a fake Cloudflare API, R2 bucket and JOBS binding. What it proves: the token never reaches a
 // log line, the updater's lease and running update refuse it, a JOBS-less blog gets the D1, the
-// Worker and the binding, an existing one only re-uploads, leaving parts get `uninstall`, and the
-// upload is plugin-worker/modules.mjs's module list.
+// Worker and the binding, an existing one only re-uploads, only parts whose package is gone get
+// `uninstall` (a switched-off one keeps its data), a failure after a write is `partial` with what
+// was done, and the upload is plugin-worker/modules.mjs's module list.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
@@ -109,7 +110,7 @@ function defaults(key) {
 }
 
 const env = (extra = {}) => ({ MEDIA: fakeBucket(), CF_ACCOUNT_ID: ACCOUNT, CF_SCRIPT_NAME: "blog", UPDATE_TOKEN: TOKEN, ...extra });
-const input = (parts, fields = {}) => ({ request_id: "r1", fields, parts, runtime: "<runtime.mjs>", site: { url: "https://b.test", lang: "en" }, test: { base: BASE } });
+const input = (parts, fields = {}, known = []) => ({ request_id: "r1", fields, parts, known, runtime: "<runtime.mjs>", site: { url: "https://b.test", lang: "en" }, test: { base: BASE } });
 const keys = () => requests.map((r) => r.key);
 const noToken = () => {
   for (const l of lines) assert.ok(!l.includes(TOKEN), `a log line held the token: ${l}`);
@@ -145,16 +146,22 @@ test("a blog without JOBS gets the D1, the Worker without an address, then the b
   noToken();
 });
 
-test("a blog with JOBS only re-uploads; leaving parts get uninstall, kept and skipped ones do not", async () => {
-  answers["GET /d1/database"] = [200, [{ name: "blog-jobs-old", uuid: "99999999-2222-3333-4444-555555555555" }, { name: "blog-jobs", uuid: DB_ID }]];
-  const jobs = fakeJobs({ api: 1, plugins: [{ name: "a" }, { name: "old" }, { name: "broken" }], stale: [{ name: "gone" }] });
+const D1_LISTED = [200, [{ name: "blog-jobs-old", uuid: "99999999-2222-3333-4444-555555555555" }, { name: "blog-jobs", uuid: DB_ID }]];
+const at = (name, installed = "1.0.0") => ({ name, version: "1.0.0", installed });
+
+test("a blog with JOBS only re-uploads; only parts whose package is gone get uninstall", async () => {
+  answers["GET /d1/database"] = D1_LISTED;
+  // "off": switched off, its package still installed (known); "deleted": its package is gone,
+  // but the delete route already sent its uninstall (no install state left).
+  const plugins = [at("a"), at("old"), at("broken"), at("off"), { name: "deleted", version: "1.0.0" }];
+  const jobs = fakeJobs({ api: 1, plugins, stale: [{ name: "gone", installed: "0.9.0" }] });
   const broken = part("broken", { entry: "server/missing.mjs" });
-  const out = await handle(input([part("a"), broken]), env({ JOBS: jobs }));
+  const out = await handle(input([part("a"), broken], {}, ["off"]), env({ JOBS: jobs }));
   assert.equal(out.body.created, false);
   assert.deepEqual(out.body.skipped, [{ name: "broken", reason: "plugin.bundle_entry:broken" }]);
   assert.deepEqual(keys(), ["GET /workers/scripts/blog/secrets", "GET /workers/scripts/blog/settings", "GET /d1/database", "PUT /workers/scripts/blog-jobs"]);
   assert.equal(JSON.parse(requests[3].body[0].text).bindings[0].id, DB_ID, "the D1 named exactly");
-  assert.deepEqual(jobs.calls.map((c) => c.event.plugin), ["gone", "old"]);
+  assert.deepEqual(jobs.calls.map((c) => c.event.plugin), ["gone", "old"], "not a, broken (on), off (known) nor deleted (no install state)");
   const c = jobs.calls[0];
   assert.deepEqual([c.event.kind, c.event.v, c.event.site], ["uninstall", 1, { url: "https://b.test", lang: "en" }]);
   assert.deepEqual([c.log, c.other], [{ result: "done" }, { result: "error", code: "plugin.unavailable" }], "uninstall's handle answers log only");
@@ -164,7 +171,7 @@ test("a blog with JOBS only re-uploads; leaving parts get uninstall, kept and sk
 test("a failed info or uninstall is logged and the upload goes on", async () => {
   for (const opts of [{ failInfo: true }, { failUninstall: true }]) {
     requests.length = 0;
-    const jobs = fakeJobs({ plugins: [{ name: "old" }] }, opts);
+    const jobs = fakeJobs({ plugins: [at("old")] }, opts);
     const out = await handle(input([part("a")]), env({ JOBS: jobs }));
     assert.ok(out.body, JSON.stringify(out));
     assert.ok(keys().includes("PUT /workers/scripts/blog-jobs"));
@@ -203,7 +210,7 @@ test("a pasted token is used over the remembered one", async () => {
 test("a failed upload on a JOBS-less blog never binds JOBS", async () => {
   answers["PUT /workers/scripts/blog-jobs"] = [500, null];
   const out = await handle(input([part("a")]), env());
-  assert.equal(out.error, "update.cloudflare_error");
+  assert.equal(out.error, "update.partial", "the D1 was made first");
   assert.ok(!out.detail.includes(TOKEN), out.detail);
   assert.ok(!keys().some((k) => k.startsWith("PATCH")), keys().join("\n"));
   noToken();
@@ -217,9 +224,63 @@ test("the binding write uses the list read right before it, and a failed read wr
   requests.length = 0;
   answers["GET /workers/scripts/blog/settings"] = [defaults("GET /workers/scripts/blog/settings"), [500, null], [500, null], [500, null]];
   const out = await handle(input([part("a")]), env());
-  assert.equal(out.error, "update.cloudflare_error");
+  assert.equal(out.error, "update.partial");
   assert.ok(!keys().some((k) => k.startsWith("PATCH")), keys().join("\n"));
   noToken();
+});
+
+/** The `done=` list of a partial answer, checked against the log line that carries it. */
+function doneList(out) {
+  assert.equal(out.error, "update.partial", JSON.stringify(out));
+  assert.ok(!out.detail.includes(TOKEN), out.detail);
+  const list = /^done=(\S*) /.exec(out.detail)?.[1];
+  assert.ok(lines.some((l) => l.includes(`plugin.jobs_partial done=${list} `)), lines.join("\n"));
+  return list.split(",");
+}
+
+test("a failure after a write is partial and lists what was done, in order", async () => {
+  const fail = (key, status = 500) => {
+    requests.length = 0;
+    lines.length = 0;
+    for (const k of Object.keys(answers)) delete answers[k];
+    answers[key] = [status, null];
+  };
+  fail("PUT /workers/scripts/blog-jobs");
+  assert.deepEqual(doneList(await handle(input([part("a")]), env())), ["d1_created"]);
+  fail("POST /workers/scripts/blog-jobs/subdomain");
+  assert.deepEqual(doneList(await handle(input([part("a")]), env())), ["d1_created", "worker_uploaded"]);
+  fail("GET /workers/scripts/blog/settings");
+  answers["GET /workers/scripts/blog/settings"] = [defaults("GET /workers/scripts/blog/settings"), [500, null]];
+  assert.deepEqual(doneList(await handle(input([part("a")]), env())), ["d1_created", "worker_uploaded", "address_off"]);
+  fail("PATCH /workers/scripts/blog/settings", 403);
+  assert.deepEqual(doneList(await handle(input([part("a")]), env())), ["d1_created", "worker_uploaded", "address_off"]);
+  // An uninstall that ran counts as done, even a failed one.
+  fail("PUT /workers/scripts/blog-jobs");
+  answers["GET /d1/database"] = D1_LISTED;
+  const jobs = fakeJobs({ plugins: [at("old")] }, { failUninstall: true });
+  assert.deepEqual(doneList(await handle(input([part("a")]), env({ JOBS: jobs }))), ["uninstalled:old"]);
+  noToken();
+});
+
+test("a failure at the first write, or before any, is cloudflare_error as before", async () => {
+  answers["POST /d1/database"] = [500, null];
+  const first = await handle(input([part("a")]), env());
+  assert.equal(first.error, "update.cloudflare_error", JSON.stringify(first));
+  assert.deepEqual(keys().at(-1), "POST /d1/database");
+  answers["GET /d1/database"] = D1_LISTED;
+  answers["PUT /workers/scripts/blog-jobs"] = [500, null];
+  const none = await handle(input([part("a")]), env({ JOBS: fakeJobs({ plugins: [at("a")] }) }));
+  assert.equal(none.error, "update.cloudflare_error", JSON.stringify(none));
+  assert.ok(!lines.some((l) => l.includes("plugin.jobs_partial")), lines.join("\n"));
+  noToken();
+});
+
+test("without the list of plugins still present, nothing is called or uninstalled", async () => {
+  const jobs = fakeJobs({ plugins: [at("old")] });
+  const { known, ...rest } = input([part("a")]);
+  assert.deepEqual(known, []);
+  assert.equal((await handle(rest, env({ JOBS: jobs }))).error, "update.cloudflare_error");
+  assert.deepEqual([requests, jobs.calls], [[], []]);
 });
 
 test("the module refuses input and bindings it does not list", async () => {

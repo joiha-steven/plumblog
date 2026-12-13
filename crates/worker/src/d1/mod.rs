@@ -28,6 +28,7 @@ pub(crate) mod mail;
 mod media;
 mod media_upload;
 mod package_heads;
+pub(crate) use package_heads::INSTALLED_MAX;
 mod post_save;
 mod posts;
 mod reader;
