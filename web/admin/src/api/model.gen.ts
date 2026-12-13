@@ -52,6 +52,7 @@ export const ERROR_CODES = [
   "api.daily_write_limit",
   "plugin.marker_failed",
   "plugin.cleanup_pending",
+  "plugin.needs_paid",
   "package.invalid",
   "package.incomplete",
   "package.key_changed",

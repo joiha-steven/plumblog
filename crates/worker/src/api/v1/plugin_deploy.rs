@@ -8,7 +8,7 @@ use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_render::PluginServer;
 use plumblog_store::SettingsStore;
 use plumblog_syslog::EventKind;
-use serde_json::{Value, json};
+use serde_json::json;
 use worker::js_sys::Object;
 use worker::wasm_bindgen::JsValue;
 
@@ -98,10 +98,9 @@ pub(super) async fn apply(ctx: &Ctx, name: &str, was: &Before) -> Result<()> {
 /// A Paid-only server part on the Free plan.
 pub(super) fn plan_refusal(name: &str) -> Error {
     Error::new(
-        ErrorCode::PackageInvalid,
+        ErrorCode::PluginNeedsPaid,
         format!("plugin {name}: its server part needs the Workers Paid plan"),
     )
-    .with_extra("reason", Value::from("plan").to_string())
 }
 
 /// Whether switching `name` on must be refused for the plan.

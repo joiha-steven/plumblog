@@ -58,8 +58,9 @@ export function updateRefusal(e: ApiError, offline: boolean): string {
     case "package.invalid":
       if (e.reason === "hash") return t("admin.packages.update_err_hash");
       if (e.reason === "size") return t("admin.packages.update_err_size");
-      if (e.reason === "plan") return t("admin.packages.plugin_err_plan");
       return t("admin.packages.update_err_invalid");
+    case "plugin.needs_paid":
+      return t("admin.packages.plugin_err_plan");
     case "package.download_failed":
       return t("admin.packages.update_err_download");
     case "package.revert_failed":

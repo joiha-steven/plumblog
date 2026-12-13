@@ -74,8 +74,9 @@ function explain(kind: PackageKind, e: ApiError, offline: boolean, upload = fals
   if (e.code.startsWith("update.")) return t("admin.options.server_failed");
   switch (e.code) {
     case "package.invalid":
-      if (e.reason === "plan") return t("admin.packages.plugin_err_plan");
       return say(kind, "err_invalid");
+    case "plugin.needs_paid":
+      return t("admin.packages.plugin_err_plan");
     case "package.key_changed":
       return say(kind, "err_key");
     case "store.conflict":

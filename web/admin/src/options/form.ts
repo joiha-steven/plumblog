@@ -339,6 +339,8 @@ export function explain(e: ApiError): string {
       return t("error.plugin.marker_failed");
     case "plugin.cleanup_pending":
       return t("error.plugin.cleanup_pending");
+    case "plugin.needs_paid":
+      return t("error.plugin.needs_paid");
     default:
       return limitText(e) ?? t("admin.settings.err_other", { code: e.code });
   }

@@ -115,8 +115,7 @@ test("a server part installs, is listed before and after use, and a failed rebui
 test("a Paid-only part is refused on Free, at install and at the switch", async () => {
   plan("free");
   let r = await install("heavy", "1.0.0", { plan: "paid" });
-  assert.equal(r.json?.error, "package.invalid", r.text);
-  assert.equal(r.json.reason, "plan", r.text);
+  assert.equal(r.json?.error, "plugin.needs_paid", r.text);
   assert.equal(w.query("SELECT COUNT(*) AS n FROM packages WHERE id = 'test/heavy'")[0].n, 0);
 
   plan("paid");
@@ -124,7 +123,7 @@ test("a Paid-only part is refused on Free, at install and at the switch", async 
   assert.equal((await use("heavy", "1.0.0")).status, 200);
   plan("free");
   r = await enable("heavy", true);
-  assert.equal(r.json?.reason, "plan", r.text);
+  assert.equal(r.json?.error, "plugin.needs_paid", r.text);
   assert.equal(enabledInD1("heavy"), 0);
   assert.equal((await row("heavy")).server.locked, "plan");
 });

@@ -4,6 +4,7 @@ use plumblog_model::ErrorCode;
 
 /// HTTP status for each stable code. Exhaustive, so a new code must pick one.
 pub(super) fn status(code: ErrorCode) -> u16 {
+    use ErrorCode::{NotFound, PostNotFound, RouteNotFound, UserNotFound};
     match code {
         ErrorCode::InvalidInput
         | ErrorCode::PostPublishedInFuture
@@ -36,10 +37,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::DemoReadOnly
         | ErrorCode::UpdateAdminDisabled
         | ErrorCode::CommentCheckFailed => 403,
-        ErrorCode::PostNotFound
-        | ErrorCode::UserNotFound
-        | ErrorCode::NotFound
-        | ErrorCode::RouteNotFound => 404,
+        PostNotFound | UserNotFound | NotFound | RouteNotFound => 404,
         ErrorCode::Conflict
         | ErrorCode::ThemeUnavailable
         | ErrorCode::LastOwner
@@ -68,7 +66,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PackageInUse
         | ErrorCode::PackageNoUpdate
         | ErrorCode::PackageUpdateUnsigned
-        | ErrorCode::PackageHostsAdded => 409,
+        | ErrorCode::PackageHostsAdded
+        | ErrorCode::PluginNeedsPaid => 409,
         ErrorCode::InviteInvalid | ErrorCode::MediaCleanUpdateBlog => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,

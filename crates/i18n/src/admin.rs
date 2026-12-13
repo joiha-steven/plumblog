@@ -202,6 +202,7 @@ mod build {
         ("admin.options.plugins_hint", "settings"),
         ("error.plugin.marker_failed", "options"),
         ("error.plugin.cleanup_pending", "options"),
+        ("error.plugin.needs_paid", "options"),
         ("error.post.multilang_off", "editor"),
     ];
 
