@@ -1191,7 +1191,7 @@ reply_malformed = "{what}时，Cloudflare 返回了 blog 无法读取的响应�
 base_refused = "{var} 只能指向本地测试服务器（http://127.0.0.1:<port> 或 http://[::1]:<port>）；已拒绝“{value}”。取消设置即可使用 Cloudflare API。"
 internal = "blog 内部错误：{detail}。请附上这条信息反馈问题。"
 no_turnstile_unconfirmed = "--no-turnstile 会关闭对登录洪水攻击的防护：没有 Turnstile 时，大量错误登录会让所有人在 15 分钟的时间窗内无法登录，评论也会保持关闭。如果你确实想这样，请加上 --yes-i-understand。"
-name_invalid = "不能使用名称“{name}”：请使用 1 到 {max} 个小写字母、数字和连字符，且不能以连字符开头或结尾。"
+name_invalid = "不能使用名称“{name}”：请使用 1 到 {max} 个小写字母、数字和连字符，且不能以连字符开头或结尾，也不能以“-jobs”结尾。"
 domain_invalid = "“{domain}”不是域名。只需填写主机名，例如 blog.example.com（不带 https://、路径和端口）。"
 region_invalid = "未知的区域“{region}”。请使用以下之一：{names}。没有创建任何内容。"
 region_saved_invalid = "{path} 中写的是 region = \"{region}\"，这不是有效的区域。请把“region”一行改为以下之一：{names}，或删除它。没有据此创建任何内容。"
