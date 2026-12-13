@@ -14,7 +14,7 @@ use worker::wasm_bindgen::JsValue;
 
 use super::Input;
 use super::packages::{module, set};
-use super::plugin_deploy_stub::{Readiness, can_deploy, deploy_jobs};
+use super::plugin_deploy::{Readiness, can_deploy, deploy_jobs};
 use crate::api::{Ctx, Principal};
 use crate::lazy_js;
 use crate::theme_runtime::{self as rt, ActiveTheme};
@@ -45,8 +45,8 @@ async fn deploy(ctx: &Ctx, name: &str, token: Option<&str>) -> Result<()> {
 }
 
 /// Whether the blog has no jobs Worker yet: the next install makes it.
-pub(super) async fn first_deploy(ctx: &Ctx) -> bool {
-    can_deploy(&ctx.env).await == Readiness::NoJobsYet
+pub(super) fn first_deploy(ctx: &Ctx) -> bool {
+    can_deploy(&ctx.env) == Readiness::NoJobsYet
 }
 
 /// The Cloudflare token the owner pasted for this change. Only a signed-in session sends one, as

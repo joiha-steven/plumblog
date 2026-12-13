@@ -207,8 +207,16 @@ pub const TABLES: &[(&str, Class)] = &[
         Class::Hidden("when plugin events were last sent and install retries; never on a page"),
     ),
     (
+        "plugin_dispatch_key",
+        Class::Hidden("the plugin set the plugin events last planned for; never on a page"),
+    ),
+    (
         "plugin_dispatch_seen",
-        Class::Hidden("the content version the plugin events last planned for; never on a page"),
+        Class::Hidden("no longer read (0052's plugin_dispatch_key took its place)"),
+    ),
+    (
+        "plugin_pending",
+        Class::Hidden("scheduled posts whose post.published is not sent yet; never on a page"),
     ),
     (
         "plugin_results",

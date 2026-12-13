@@ -56,7 +56,7 @@ const run = async (ctx, env, what, call, again) => {
 // Lazy JS modules (docs/ARCHITECTURE.md; crates/worker/src/lazy_js.rs lists each name with the
 // only bindings it gets): the wasm calls this after routing and authorizing, with a plain object
 // it built (no headers), those bindings and maybe the request body. Each is imported only then.
-const LAZY = { guides: () => import("./guides-api.mjs"), update: () => import("./update-api.mjs"), packages: () => import("./packages-api.mjs"), backup: () => import("./backup-api.mjs") };
+const LAZY = { guides: () => import("./guides-api.mjs"), update: () => import("./update-api.mjs"), packages: () => import("./packages-api.mjs"), backup: () => import("./backup-api.mjs"), jobs: () => import("./jobs-api.mjs") };
 globalThis.__plumblogLazy = (name, input, bindings, body) => LAZY[name]().then((m) => m.handle(input, bindings, body));
 
 // Security headers on every answer, set here so cache and R2 hits carry them as wasm answers
@@ -270,6 +270,19 @@ async function stored(req, env, ctx, key, cacheKey) {
 }
 
 /**
+ * A plugin server part is due (plugin_events::cron, its twin): a slot not run this hour (`?2`,
+ * the hour's start), an install retry past its backoff, a scheduled post's `post.published`
+ * waiting, or the plugin set changed since the last plan (a blog with no server part stores
+ * the set it saw, so it never wakes for this; a post or comment write leaves the set alone).
+ */
+const PLUGINS_DUE =
+  "(EXISTS (SELECT 1 FROM plugin_dispatch WHERE hourly_at < ?2 OR (install_next_at > 0 AND install_next_at <= ?1)) " +
+  "OR EXISTS (SELECT 1 FROM plugin_pending) " +
+  // The plugin set as parts::key builds it; plugins is WITHOUT ROWID, so the scan is in id order.
+  "OR (SELECT plugins FROM plugin_dispatch_key WHERE id = 1) IS NOT " +
+  "(coalesce(plugin_packages, '') || '|' || coalesce((SELECT group_concat(id || ':' || enabled) FROM plugins), '')))";
+
+/**
  * Why the cron run at `t` must load wasm ([] when nothing is due), mirroring crates/worker:
  * the daily slot (jobs::is_daily; NaN counts as daily), publish_due's and claim_deliveries'
  * due rows (both read the clock, not `t`), the stats rollup window, and pages::prerender's done
@@ -287,6 +300,8 @@ async function due(t, env, c) {
   // plugin and missing days itself (one D1 query). The gate still makes its one query then, so
   // the wasm knows whether a comment notice is due and spends nothing of the rollup's share on it.
   const stats = m >= 20 && m < 90 && env.STATS_READ_TOKEN;
+  // Plugin server parts (plugin_events::cron) run only with a JOBS binding, never in the auto slot.
+  const plugins = !!env.JOBS && !(m >= 200 && m < 210);
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id !== "string") throw new Error("no version id");
   c.n++;
@@ -316,12 +331,13 @@ async function due(t, env, c) {
       "EXISTS (SELECT 1 FROM settings WHERE key = 'package_auto_update' AND value_json LIKE '%:%') a, " +
       "(SELECT enabled FROM plugins WHERE id = 'weekly-backup') be, (SELECT json_extract(value_json, '$.phase') || ' ' || " +
       "ifnull(json_extract(value_json, '$.last_ok_at'), '') || ' ' || ifnull(json_extract(value_json, '$.last_error.at'), '') " +
-      "FROM settings WHERE key = 'weekly_backup') bs FROM site WHERE id = 1",
-  ).bind(Date.now()).first();
+      "FROM settings WHERE key = 'weekly_backup') bs, " +
+      (plugins ? PLUGINS_DUE : "0") + " pl FROM site WHERE id = 1",
+  ).bind(...(plugins ? [Date.now(), Date.now() - (Date.now() % 36e5)] : [Date.now()])).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
   c.comments = !!r.n; // the wasm skips its notice job on "no" (webhooks::gate_says_none)
   c.backup = backupDue(t, m, r.be === 1, r.bs);
-  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments", r.a && m >= 200 && m < 210 && "package_auto_update"].filter(Boolean);
+  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments", r.a && m >= 200 && m < 210 && "package_auto_update", r.pl && "plugins"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
   if (stats) return ["stats", ...why];

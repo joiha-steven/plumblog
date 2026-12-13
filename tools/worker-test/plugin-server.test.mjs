@@ -6,13 +6,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
+import { fakeJobsCloudflare } from "./jobs-cf-fake.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
 
 const T = Date.now();
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const TOK = `plb_${randomBytes(32).toString("base64url")}`;
 const KEY = minisignKey();
-
 /** `PushedPlugin::hash_input`: lengths in bytes, paths in order. */
 function hashOf(files) {
   const parts = [Buffer.from("plumblog-plugin 1\n")];
@@ -44,13 +44,15 @@ const seedSql = [
   `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 'boss', '${sha(TOK)}', 'owner', ${T}, NULL, NULL);`,
 ].join("\n");
 
-let w;
+let w, cf;
 before(async () => {
-  w = await startWorker({ seedSql, vars: { PLUMBLOG_TEST_PAUSES: "1" } });
+  cf = await fakeJobsCloudflare();
+  w = await startWorker({ seedSql, vars: { PLUMBLOG_TEST_PAUSES: "1", ...cf.vars } });
   w.exec("CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS test_fail (point TEXT PRIMARY KEY);");
 });
 after(async () => {
   await w?.stop();
+  await cf?.close();
 });
 
 async function call(method, path, { body, raw } = {}) {
@@ -83,7 +85,7 @@ test("a server part installs, is listed before and after use, and a failed rebui
   // In use but switched off: nothing of it runs, so nothing is rebuilt.
   failDeploy();
   assert.equal((await use("mailer", "1.0.0")).status, 200);
-  assert.deepEqual((await row("mailer")).server, { ...facts, browser_hosts: ["cdn.example.com"], locked: null, problem: null, first: false });
+  assert.deepEqual((await row("mailer")).server, { ...facts, browser_hosts: ["cdn.example.com"], locked: null, problem: null, first: true });
 
   r = await enable("mailer", true);
   assert.equal(r.json?.error, "update.cloudflare_error", r.text);
@@ -93,6 +95,11 @@ test("a server part installs, is listed before and after use, and a failed rebui
   r = await call("PUT", "/plugins/mailer", { body: { enabled: true, token: "cf-test-token" } });
   assert.equal(r.status, 403, r.text);
   assert.equal(enabledInD1("mailer"), 0);
+  r = await call("PUT", "/packages/plugins/active", { body: { id: "test/mailer", version: "2.0.0", token: "cf-test-token" } });
+  assert.equal(r.status, 403, `Use: ${r.text}`);
+  assert.equal(active("mailer"), "1.0.0");
+  r = await call("POST", "/packages/update", { body: { kind: "plugin", id: "test/mailer", version: "2.0.0", token: "cf-test-token" } });
+  assert.equal(r.status, 403, `Update: ${r.text}`);
   assert.equal((await enable("mailer", true)).status, 204);
 
   failDeploy();

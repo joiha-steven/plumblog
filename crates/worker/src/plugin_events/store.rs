@@ -1,0 +1,275 @@
+//! The plugin events' D1 statements: dispatch slots, results, and the reads the API answers
+//! with (published posts, approved comments). Every read is bounded by a primary key or a
+//! `LIMIT` of at most `MAX_PAGE` (+1 for the probe row).
+
+use std::collections::BTreeMap;
+
+use plumblog_model::Result;
+use plumblog_model::plugin_server::{MAX_RESULT_ROWS, Post, PostRef};
+
+use super::plan::Slot;
+use crate::d1::{D1Store, bound, int, text};
+use crate::pages::PostUrls;
+
+/// Every part's dispatch row. 1 query.
+pub async fn slots(store: &D1Store) -> Result<BTreeMap<String, Slot>> {
+    let s = store.stmt(
+        "plugin_slots",
+        "SELECT plugin, hourly_at, daily_at, install_failures, install_next_at \
+         FROM plugin_dispatch",
+        &[],
+    )?;
+    let mut out = BTreeMap::new();
+    for mut r in store.rows(s).await? {
+        let name = r.text()?;
+        let slot = Slot {
+            hourly_at: r.int()?,
+            daily_at: r.int()?,
+            install_failures: u32::try_from(r.int()?).unwrap_or(u32::MAX),
+            install_next_at: r.int()?,
+        };
+        out.insert(name, slot);
+    }
+    Ok(out)
+}
+
+/// Writes the rows of `parts` and drops the rows of parts no longer switched on, then records
+/// `key` (the plugin set, `parts::key`) as planned for; one batch.
+pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], key: &str) -> Result<()> {
+    let mut stmts = Vec::with_capacity(rows.len() + 2);
+    for (name, s) in rows {
+        stmts.push(store.stmt(
+            "plugin_slot_put",
+            "INSERT INTO plugin_dispatch \
+             (plugin, hourly_at, daily_at, install_failures, install_next_at) \
+             VALUES (?, ?, ?, ?, ?) ON CONFLICT (plugin) DO UPDATE SET \
+             hourly_at = excluded.hourly_at, daily_at = excluded.daily_at, \
+             install_failures = excluded.install_failures, \
+             install_next_at = excluded.install_next_at",
+            &[
+                text(name),
+                int(s.hourly_at)?,
+                int(s.daily_at)?,
+                int(i64::from(s.install_failures))?,
+                int(s.install_next_at)?,
+            ],
+        )?);
+    }
+    let names: Vec<&str> = rows.iter().map(|(n, _)| n.as_str()).collect();
+    let keep = serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_owned());
+    stmts.push(store.stmt(
+        "plugin_slot_drop",
+        "DELETE FROM plugin_dispatch WHERE plugin NOT IN (SELECT value FROM json_each(?))",
+        &[text(&keep)],
+    )?);
+    if rows.is_empty() {
+        // No server part left: no one waits for a scheduled post's event.
+        stmts.push(store.stmt("plugin_pending_clear", "DELETE FROM plugin_pending", &[])?);
+    }
+    stmts.push(store.stmt(
+        "plugin_seen",
+        "INSERT INTO plugin_dispatch_key (id, plugins) VALUES (1, ?) \
+         ON CONFLICT (id) DO UPDATE SET plugins = excluded.plugins",
+        &[text(key)],
+    )?);
+    store.batch("plugin_slots_save", stmts).await.map(drop)
+}
+
+/// The scheduled posts waiting for their `post.published`, oldest first, at most `limit`, none
+/// queued more than `stale_ms` ago (by D1's clock, as [`drop_pending`]). 1 query.
+pub async fn pending(store: &D1Store, limit: u32, stale_ms: i64) -> Result<Vec<i64>> {
+    let s = store.stmt(
+        "plugin_pending",
+        "SELECT post_id FROM plugin_pending \
+         WHERE at >= CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) - ? \
+         ORDER BY at, post_id LIMIT ?",
+        &[int(stale_ms)?, bound(i64::from(limit))],
+    )?;
+    let mut out = Vec::new();
+    for mut r in store.rows(s).await? {
+        out.push(r.int()?);
+    }
+    Ok(out)
+}
+
+/// Drops the waiting posts `sent` and any queued more than `stale_ms` ago, by D1's own clock (the
+/// one the trigger of migration 0052 stamped `at` with). 1 query.
+pub async fn drop_pending(store: &D1Store, sent: &[i64], stale_ms: i64) -> Result<()> {
+    let ids = serde_json::to_string(sent).unwrap_or_else(|_| "[]".to_owned());
+    let s = store.stmt(
+        "plugin_pending_drop",
+        "DELETE FROM plugin_pending WHERE post_id IN (SELECT value FROM json_each(?)) \
+         OR at < CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) - ?",
+        &[text(&ids), int(stale_ms)?],
+    )?;
+    store.exec(s).await.map(drop)
+}
+
+/// What `results.put` did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Put {
+    /// Written (new or changed): its pages re-render (the table's version triggers).
+    Written,
+    /// The same value was stored already: nothing written.
+    Unchanged,
+    /// A new key past [`MAX_RESULT_ROWS`].
+    Full,
+}
+
+/// Stores `value` (JSON text) under `key` for `plugin`. A new key is refused once the plugin
+/// has [`MAX_RESULT_ROWS`] rows; an unchanged value writes nothing. 1 query, 2 when nothing
+/// was written (to tell unchanged from full).
+pub async fn put_result(
+    store: &D1Store,
+    plugin: &str,
+    key: &str,
+    value: &str,
+    now: i64,
+) -> Result<Put> {
+    let s = store.stmt(
+        "plugin_result_put",
+        "INSERT INTO plugin_results (plugin, key, value_json, updated_at) \
+         SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM plugin_results \
+         WHERE plugin = ?1 AND key = ?2) \
+         OR (SELECT count(*) FROM plugin_results WHERE plugin = ?1) < ?5 \
+         ON CONFLICT (plugin, key) DO UPDATE SET value_json = excluded.value_json, \
+         updated_at = excluded.updated_at WHERE value_json IS NOT excluded.value_json",
+        &[
+            text(plugin),
+            text(key),
+            text(value),
+            int(now)?,
+            int(i64::from(MAX_RESULT_ROWS))?,
+        ],
+    )?;
+    let r = store.exec(s).await?;
+    if D1Store::changes("plugin_result_put", &r)? > 0 {
+        return Ok(Put::Written);
+    }
+    let s = store.stmt(
+        "plugin_result_has",
+        "SELECT EXISTS (SELECT 1 FROM plugin_results WHERE plugin = ? AND key = ?)",
+        &[text(plugin), text(key)],
+    )?;
+    let has = match store.rows(s).await?.pop() {
+        Some(mut r) => r.int()? == 1,
+        None => false,
+    };
+    Ok(if has { Put::Unchanged } else { Put::Full })
+}
+
+/// Deletes one result (`key`), or every result of `plugin` (`None`, on uninstall). 1 query.
+pub async fn delete_results(store: &D1Store, plugin: &str, key: Option<&str>) -> Result<()> {
+    let s = match key {
+        Some(k) => store.stmt(
+            "plugin_result_delete",
+            "DELETE FROM plugin_results WHERE plugin = ? AND key = ?",
+            &[text(plugin), text(k)],
+        )?,
+        None => store.stmt(
+            "plugin_results_clear",
+            "DELETE FROM plugin_results WHERE plugin = ?",
+            &[text(plugin)],
+        )?,
+    };
+    store.exec(s).await.map(drop)
+}
+
+/// A published post's public fields: `kind = 'post'`, status published. Tag names in one
+/// `group_concat` (names joined by a unit separator, which no tag name holds).
+const POST_COLS: &str = "p.id, p.slug, p.lang, p.title, p.published_at, p.updated_at, \
+     (SELECT group_concat(t.name, char(31)) FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
+      WHERE pt.post_id = p.id)";
+
+fn read_post(r: &mut crate::d1::Row, urls: &PostUrls) -> Result<PostRef> {
+    let id = r.int()?;
+    let slug = r.text()?;
+    let lang = r.text()?;
+    Ok(PostRef {
+        id,
+        url: urls.url(&lang, &slug),
+        slug,
+        title: r.text()?,
+        published_at: r.int()?,
+        updated_at: r.int()?,
+        tags: r
+            .opt_text()?
+            .map(|t| t.split('\u{1f}').map(str::to_owned).collect())
+            .unwrap_or_default(),
+    })
+}
+
+/// Published posts, newest update first, after the cursor `(updated_at, id)`, updated at or
+/// after `since`; `n` + 1 rows read, so the caller knows whether a next page exists. 1 query.
+pub async fn list_posts(
+    store: &D1Store,
+    urls: &PostUrls,
+    after: Option<(i64, i64)>,
+    since: Option<i64>,
+    n: u32,
+) -> Result<Vec<PostRef>> {
+    let (au, ai) = after.unwrap_or((i64::MAX, i64::MAX));
+    let sql = format!(
+        "SELECT {POST_COLS} FROM posts p WHERE p.kind = 'post' AND p.status = 'published' \
+         AND p.updated_at >= ?1 AND (p.updated_at < ?2 OR (p.updated_at = ?2 AND p.id < ?3)) \
+         ORDER BY p.updated_at DESC, p.id DESC LIMIT ?4"
+    );
+    let s = store.stmt(
+        "plugin_posts_list",
+        &sql,
+        &[
+            bound(since.unwrap_or(i64::MIN)),
+            bound(au),
+            bound(ai),
+            probe(n),
+        ],
+    )?;
+    let mut out = Vec::new();
+    for mut r in store.rows(s).await? {
+        out.push(read_post(&mut r, urls)?);
+    }
+    Ok(out)
+}
+
+/// One published post with its Markdown, or `None`. 1 query.
+pub async fn get_post(store: &D1Store, urls: &PostUrls, id: i64) -> Result<Option<Post>> {
+    let sql = format!(
+        "SELECT {POST_COLS}, p.markdown FROM posts p WHERE p.id = ? AND p.kind = 'post' \
+         AND p.status = 'published'"
+    );
+    let s = store.stmt("plugin_post_get", &sql, &[bound(id)])?;
+    let Some(mut r) = store.rows(s).await?.pop() else {
+        return Ok(None);
+    };
+    let post = read_post(&mut r, urls)?;
+    Ok(Some(Post {
+        post,
+        markdown: r.text()?,
+    }))
+}
+
+/// Whether `id` is a published post (a comment list of anything else is `not_found`). 1 query.
+pub async fn is_published(store: &D1Store, id: i64) -> Result<bool> {
+    let s = store.stmt(
+        "plugin_post_live",
+        "SELECT EXISTS (SELECT 1 FROM posts WHERE id = ? AND kind = 'post' \
+         AND status = 'published')",
+        &[bound(id)],
+    )?;
+    Ok(match store.rows(s).await?.pop() {
+        Some(mut r) => r.int()? == 1,
+        None => false,
+    })
+}
+
+/// `LIMIT` for a page of `n` (at most `MAX_PAGE`), without the probe row.
+#[must_use]
+pub fn page_len(n: Option<u32>) -> u32 {
+    n.unwrap_or(plumblog_model::plugin_server::MAX_PAGE)
+        .clamp(1, plumblog_model::plugin_server::MAX_PAGE)
+}
+
+/// `LIMIT` for a page of `n` read with its probe row.
+pub(crate) fn probe(n: u32) -> worker::wasm_bindgen::JsValue {
+    worker::wasm_bindgen::JsValue::from(page_len(Some(n)) + 1)
+}

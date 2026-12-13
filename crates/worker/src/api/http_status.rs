@@ -3,8 +3,11 @@
 use plumblog_model::ErrorCode;
 
 /// HTTP status for each stable code. Exhaustive, so a new code must pick one.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one flat match, an arm per error code"
+)]
 pub(super) fn status(code: ErrorCode) -> u16 {
-    use ErrorCode::{NotFound, PostNotFound, RouteNotFound, UserNotFound};
     match code {
         ErrorCode::InvalidInput
         | ErrorCode::PostPublishedInFuture
@@ -37,7 +40,10 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::DemoReadOnly
         | ErrorCode::UpdateAdminDisabled
         | ErrorCode::CommentCheckFailed => 403,
-        PostNotFound | UserNotFound | NotFound | RouteNotFound => 404,
+        ErrorCode::PostNotFound
+        | ErrorCode::UserNotFound
+        | ErrorCode::NotFound
+        | ErrorCode::RouteNotFound => 404,
         ErrorCode::Conflict
         | ErrorCode::ThemeUnavailable
         | ErrorCode::LastOwner
@@ -100,6 +106,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         ErrorCode::WebhookDeliveryFailed
         | ErrorCode::PackageDownloadFailed
         | ErrorCode::UpdateCloudflareError
+        | ErrorCode::UpdatePartial
         | ErrorCode::UpdateGithubUnreachable
         | ErrorCode::UpdateSignatureInvalid
         | ErrorCode::UpdateHashMismatch

@@ -59,6 +59,13 @@ uses to judge the check. Sign-in leaves the address out.
 A webhook sends a post's details to the address you choose, when you publish. Nothing is sent until
 you create one, and only to the addresses you entered.
 
+## Plugins with a server part
+
+A plugin with a server part runs in a second Worker in your own account. The blog sends it public
+post details and comment ids when something happens, never who wrote, read or visited. A comment is
+sent only once it is approved, and only to a plugin you allowed to read comments. In anonymity
+mode its log lines keep their code but lose their text.
+
 ## What your blog never sends
 
 No visitor data, post content or settings go to the plumblog project. Reader pages load no

@@ -23,7 +23,7 @@ mod package_smoke;
 pub(crate) mod package_update;
 mod package_use;
 mod packages;
-mod plugin_deploy_stub;
+mod plugin_deploy;
 mod plugin_parts;
 pub(crate) mod post_body;
 mod posts;

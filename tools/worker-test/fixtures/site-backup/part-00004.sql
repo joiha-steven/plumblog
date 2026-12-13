@@ -1445,11 +1445,20 @@ BEGIN
   UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
     WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
 END;
--- sequence "d1_migrations" 49
+CREATE TRIGGER plugin_pending_on_schedule AFTER UPDATE OF status ON posts
+  WHEN OLD.status = 'scheduled' AND NEW.status = 'published' AND NEW.kind = 'post'
+    AND OLD.updated_at IS NEW.updated_at
+    AND EXISTS (SELECT 1 FROM plugin_dispatch)
+BEGIN
+  -- `at`: now, in ms (a post published late still waits its full day, plugin_events::pending).
+  INSERT OR IGNORE INTO plugin_pending (post_id, at)
+    VALUES (NEW.id, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
+END;
+-- sequence "d1_migrations" 50
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 49
+-- rows "d1_migrations" 50
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0
@@ -1502,5 +1511,7 @@ END;
 -- rows "plugin_results" 0
 -- rows "plugin_dispatch" 0
 -- rows "plugin_dispatch_seen" 0
+-- rows "plugin_pending" 0
+-- rows "plugin_dispatch_key" 0
 -- rows "posts_fts" 10
 -- end of plumblog dump

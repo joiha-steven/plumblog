@@ -48,11 +48,11 @@ const TEST_WINDOW_VAR: &str = "PLUMBLOG_TEST_HEALTH_WINDOW_MS";
 const TEST_NOWHERE: &str = "http://127.0.0.1:9";
 
 /// What only a test build hands over: the fake's origin and, if set, a health window (ms).
-type TestOverrides = (String, Option<u32>);
+pub(super) type TestOverrides = (String, Option<u32>);
 
 /// The release key and, in test builds only, the overrides. A release build never reads a
 /// variable, so no variable can point it elsewhere or shorten its health window.
-fn trust(var: impl Fn(&str) -> Option<String>) -> (String, Option<TestOverrides>) {
+pub(super) fn trust(var: impl Fn(&str) -> Option<String>) -> (String, Option<TestOverrides>) {
     #[cfg(feature = "contract-tests")]
     {
         let key = var(TEST_KEY_VAR).unwrap_or_else(|| RELEASE_KEY.to_owned());
@@ -154,7 +154,7 @@ pub async fn daily_check(
     }
 }
 
-fn set_test(handed: &Object, test: Option<TestOverrides>) {
+pub(super) fn set_test(handed: &Object, test: Option<TestOverrides>) {
     if let Some((base, window_ms)) = test {
         let t = Object::new();
         set(&t, "base", &base.into());

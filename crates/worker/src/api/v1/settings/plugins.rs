@@ -105,7 +105,7 @@ pub async fn plugins(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let bundled = theme.plugin_meta(input.str("lang").unwrap_or("en"));
     let mut rows = merge_plugins(bundled, ctx.store.list_plugins().await?);
     let free = ctx.plan().await == Plan::Free;
-    let first = plugin_parts::first_deploy(ctx).await;
+    let first = plugin_parts::first_deploy(ctx);
     for row in &mut rows {
         row.missing = rt::missing(theme.plugin_requires(&row.name));
         row.server = theme

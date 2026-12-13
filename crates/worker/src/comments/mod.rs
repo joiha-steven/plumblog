@@ -19,6 +19,7 @@ mod origin_tests;
 mod own;
 #[cfg(test)]
 pub(crate) mod plan_tests;
+pub(crate) mod plugin_reads;
 mod rate;
 pub(crate) mod reply_mail;
 #[cfg(test)]
@@ -557,6 +558,16 @@ async fn store_post(
     match comment::submit_as(store, scope, post, checked, &hash, reply_to, now, report).await {
         Ok(posted) => {
             use plumblog_store::CommentStatus;
+            if posted.status == CommentStatus::Approved {
+                let what = crate::plugin_events::Saved::Comment { id: posted.id.0 };
+                crate::plugin_events::after(
+                    env,
+                    scope,
+                    what,
+                    i64::try_from(now).unwrap_or(0),
+                    store.calls(),
+                );
+            }
             // A blocked browser's comment is stored as spam: no address is kept for it, and the
             // answer stays the plain `pending` so the spammer is not tipped off.
             let kept = !form.subscribe

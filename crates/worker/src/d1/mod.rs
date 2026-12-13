@@ -28,6 +28,7 @@ pub(crate) mod mail;
 mod media;
 mod media_upload;
 mod package_heads;
+pub(crate) use package_heads::INSTALLED_MAX;
 mod post_save;
 mod posts;
 mod reader;
@@ -84,6 +85,9 @@ pub struct D1Store {
     /// for the daily write budget (`api::v1`, `LogStore::add_day_rows`). One store serves one
     /// request, so this is the request's total.
     written: std::cell::Cell<u64>,
+    /// D1 calls this store made: with the rest of a request's calls it must stay under the
+    /// request's subrequest limit (`plugin_events::after` shares what is left between parts).
+    calls: std::cell::Cell<u32>,
 }
 
 impl D1Store {
@@ -94,6 +98,7 @@ impl D1Store {
             #[cfg(feature = "contract-tests")]
             fake_daily_limit: None,
             written: std::cell::Cell::new(0),
+            calls: std::cell::Cell::new(0),
         }
     }
 
@@ -193,10 +198,21 @@ impl D1Store {
         })
     }
 
+    /// One D1 call made: counted here and, in test builds, in `crate::subrequests`.
+    pub(crate) fn called(&self) {
+        self.calls.set(self.calls.get().saturating_add(1));
+        crate::subrequests::count();
+    }
+
+    /// The D1 calls this store has made so far.
+    pub(crate) fn calls(&self) -> u32 {
+        self.calls.get()
+    }
+
     /// Runs a read and returns its rows.
     pub(crate) async fn rows(&self, s: Stmt) -> Result<Vec<Row>> {
         self.faked(s.name, false)?;
-        crate::subrequests::count();
+        self.called();
         if s.writes {
             return self.returning(s).await;
         }
@@ -256,7 +272,7 @@ impl D1Store {
     /// Runs one write statement.
     pub(crate) async fn exec(&self, s: Stmt) -> Result<D1Result> {
         self.faked(s.name, true)?;
-        crate::subrequests::count();
+        self.called();
         let r = s.inner.run().await.map_err(|e| map_error(s.name, &e))?;
         self.wrote_results(s.name, [&r]);
         Ok(r)
@@ -281,7 +297,7 @@ impl D1Store {
         stmts: Vec<Stmt>,
     ) -> std::result::Result<Vec<D1Result>, Failure> {
         self.faked(what, true)?;
-        crate::subrequests::count();
+        self.called();
         let names: Vec<&str> = stmts.iter().map(|s| s.name).collect();
         let n = stmts.len();
         let results = self
