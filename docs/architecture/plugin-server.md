@@ -77,7 +77,8 @@ One envelope per plugin per event, sent as JSON:
 - `post` is `{id, slug, url, title, published_at, updated_at, tags}`: what the post's page shows. No event carries a reader's, commenter's or visitor's name, address, email, browser or location.
 - Unknown fields must be ignored: a later core may add fields without a new `v`. `v` is the contract number the blog speaks to this plugin, the highest both know (`ServerManifest::speaks`).
 - `id` is stable per event, so a resent event can be skipped. v1 has no queue: post and comment events are sent once, after the save has answered (`waitUntil`); a lost one is caught up by the plugin's own `hourly` or `daily` (`posts.list` with `updated_since`).
-- A save sends its event to every part that wants it at once (in parallel, each with its own 15 s), not one after another, and does not count toward the cron cap. A part still running when the save's `waitUntil` ends is cut and logged (`plugin.unavailable`, reason `cut`).
+- A save sends its event to every part that wants it at once (in parallel, each with its own 15 s, well inside the time a `waitUntil` gets), not one after another, and does not count toward the cron cap. A part that does not answer in time is logged (`plugin.unavailable`, reason `timeout`). The parts share what the request's subrequest limit leaves after its own calls (`D1Store::calls`).
+- A post published on schedule (by the cron, or by the reader request that finds it due) is queued by a trigger (`plugin_pending`, migration 0052; never by a save) while some part has a dispatch row, and sent by the next cron run's plugin step, oldest first and inside the cap; one over the cap waits for the next run, and one still unsent after a day is dropped.
 - `hourly` and `daily` ride the existing 10-minute cron in slots of their own, never the daily upkeep's or the automatic updates' (`crates/worker/src/jobs.rs` names them); the cron gate in `entry.mjs` counts them as work. At most `MAX_DISPATCHES_PER_RUN` (8) events per cron run, oldest first; the rest wait.
 - Install state lives in the plugin Worker's D1 (`RuntimeInfo`: the version whose `install` succeeded), so a restored or empty `<name>-jobs` D1 asks for `install` again on its own.
   A failed `install` is retried after 1 h, 6 h, then every 24 h (`INSTALL_BACKOFF_MS`), at most 2 of a run's 8 events (`MAX_INSTALL_RETRIES_PER_RUN`); one System log line when it starts failing and one when it works, none per retry.
@@ -133,9 +134,9 @@ A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `pl
 - These numbers may change with the plan profile (`plan.rs`) after the real-account measurements; a plugin must handle `plugin.over_budget`.
 - The runtime answers each event with `{outcome, fetches, calls, code?}`: `ok`, `failed`, `over_budget`, or `not_bundled`.
 - System log lines carry the plugin's name, with these fields (never one called `code`, which the System log masks):
-  `plugin.event_failed` {`event`, `reason`: the report's code}, `plugin.over_budget` {`event`, `allowance`}, `plugin.unavailable` {`event`, `reason`: `no_binding`, `timeout`, `cut` or `down`}, `plugin.log` {`level`, `entry`: the plugin's own code, `detail`},
+  `plugin.event_failed` {`event`, `reason`: the report's code}, `plugin.over_budget` {`event`, `allowance`}, `plugin.unavailable` {`event`, `reason`: `timeout` or `down`}, `plugin.log` {`level`, `entry`: the plugin's own code, `detail`},
   `plugin.install_failed` {`version`, `reason`, `failures`} (once per failing streak), and `plugin.changed` for install and uninstall of a part.
-  A successful event writes one Worker console line, not a System log line.
+  A successful event writes one Worker console line, not a System log line. A blog with no plugin Worker bound as `JOBS` sends nothing and logs nothing.
 - Anonymity mode: `plugin.log` keeps `level` and `entry` and drops `detail` (plugin text could hold anything), and the plugin Worker's own Cloudflare logs are switched off with the blog's.
 
 ## Failure

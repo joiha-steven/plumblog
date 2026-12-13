@@ -133,6 +133,9 @@ Pictures over 20 MiB are scrubbed in the browser and the Worker trusts the flag 
 | Files served sandboxed from `/_pkg/` | `crates/worker/js/packages.mjs` | `tools/worker-test/packages-js.test.mjs` (header pinned) |
 | Pushed theme files under `/_theme/` served with `Content-Security-Policy: sandbox` (an `.html` or `.svg` opened directly gets no script on the site's origin) | `scripts/assemble-assets` (the `_headers` rule) | `tools/worker-test/theme.test.mjs` "the page renders with the pushed theme and its assets" |
 | CLI theme push refuses secrets and unsafe names | `crates/cli` (`blog theme check`) | `crates/cli` theme tests |
+| A server part reaches the blog only through the API its permissions allow, at most 20 calls an event; unknown ops refused | `crates/worker/src/plugin_events/api.rs` | `tools/worker-test/plugin-events.test.mjs` "the API over RPC...", "the call allowance..." |
+| Events carry public post fields and ids only; a pending comment sends nothing; `comment.approved` only with `comments.read` | `crates/worker/src/plugin_events/save.rs`, `crates/model/src/plugin_server/event.rs` | `tools/worker-test/plugin-events.test.mjs` "a post saved published...", "a pending comment sends nothing..." |
+| The plugin Worker down or silent never blocks a page or a save | `crates/worker/src/plugin_events/rpc.rs` (15 s timeout, after the answer) | `tools/worker-test/plugin-events.test.mjs` "the plugin Worker down or silent..." |
 
 An installed theme or plugin is trusted code: its scripts run on reader pages with the site's
 origin, and so with the owner's power while they are signed in (it can edit or delete posts or invite accounts). The owner decides what to install; plumblog checks the package, not its intent. A signature only shows the same author as the previous version. The admin says so before the upload dialog opens. Pushed
