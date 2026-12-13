@@ -63,6 +63,8 @@ fn timer(ms: u32) -> Promise {
 
 /// Calls `jobs.<method>(args...)` and waits for its answer, at most `EVENT_TIMEOUT_MS`.
 async fn call(jobs: &JsValue, method: &str, args: &Array) -> Result<JsValue, Unavailable> {
+    // A service binding call is a subrequest like a fetch.
+    crate::subrequests::count();
     let f = Reflect::get(jobs, &method.into())
         .ok()
         .and_then(|f| f.dyn_into::<Function>().ok())

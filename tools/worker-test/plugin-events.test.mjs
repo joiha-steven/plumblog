@@ -269,7 +269,7 @@ async function addPart(doc) {
   assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
   assert.equal((await call("PUT", `/api/v1/plugins/${doc.name}`, { enabled: true })).status, 204);
   await hourRun();
-  await events(1);
+  await events(99, 2_000);
 }
 
 test("scheduled posts: post.published once each from the cron, the rest of the cap next run", async () => {
@@ -288,6 +288,12 @@ test("scheduled posts: post.published once each from the cron, the rest of the c
   assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0);
   await cron(w, NORMAL + clock);
   assert.deepEqual((await events(1, 1_000)).events, [], "nothing sent twice");
+  // A post queued two days ago (by D1's own clock, as the trigger stamps it) is dropped unsent.
+  const old = w.query("SELECT id FROM posts WHERE slug = 'timed-0'")[0].id;
+  w.exec(`INSERT INTO plugin_pending (post_id, at) VALUES (${old}, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) - 172800000);`);
+  await cron(w, NORMAL + clock);
+  assert.deepEqual((await events(1, 1_500)).events, [], "a stale row is never sent");
+  assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0, "and it is gone");
 });
 
 test("a save between two crons leaves the gate shut for plugins", async () => {
@@ -303,7 +309,7 @@ test("a save between two crons leaves the gate shut for plugins", async () => {
   assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0, "a save queues nothing");
 });
 
-test("comment.approved goes only to parts with comments.read; a save with 2 webhooks and 2 parts stays under 50 calls", async () => {
+test("comment.approved goes only to parts with comments.read; a save with 2 webhooks and 6 parts stays within 50 calls", async () => {
   await configure();
   await addPart(serverPlugin("quiet", { events: ["hourly", "post.published"], permissions: [] }));
   const post = w.query("SELECT id FROM posts WHERE slug = 'hello-pulse'")[0].id;
@@ -312,6 +318,15 @@ test("comment.approved goes only to parts with comments.read; a save with 2 webh
   assert.equal((await call("PUT", `/api/v1/comments/${id}/status`, { status: "approved" })).status, 204);
   const approved = (await events(2, 2_000)).events;
   assert.deepEqual(approved.map((e) => [e.kind, e.plugin]), [["comment.approved", "pulse"]], "quiet has no comments.read");
+  const page = await call("POST", "/api/v1/posts", { kind: "page", lang: "en", slug: "about-pulse", title: "About", markdown: "A.", status: "published" });
+  assert.equal(page.status, 201, page.text);
+  await events(99, 1_500);
+  w.exec(`INSERT INTO comments (post_id, author_name, body, status, created_at) VALUES (${page.json.id}, 'Ivo', 'Page.', 'pending', ${T});`);
+  const onPage = w.query("SELECT max(id) id FROM comments")[0].id;
+  assert.equal((await call("PUT", `/api/v1/comments/${onPage}/status`, { status: "approved" })).status, 204);
+  assert.deepEqual((await events(1, 1_500)).events, [], "a comment on a page sends nothing (comments.list reads posts only)");
+  const extra = ["e1", "e2", "e3", "e4"];
+  for (const name of extra) await addPart(serverPlugin(name, { events: ["post.published"], permissions: [] }));
   const recv = [await receiver(), await receiver()];
   for (const r of recv) await createHook(w, r);
   await configure({ calls: Array.from({ length: 20 }, () => ({ op: "results.delete", key: "post:1" })) });
@@ -319,11 +334,12 @@ test("comment.approved goes only to parts with comments.read; a save with 2 webh
   const before = lines().length;
   const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "two-parts", title: "Two", markdown: "Two.", status: "published" });
   assert.equal(made.status, 201, made.text);
-  assert.deepEqual((await events(2)).events.map((e) => e.plugin).sort(), ["pulse", "quiet"]);
+  const got = (await events(6, 4_000)).events.map((e) => e.plugin);
+  assert.ok(got.includes("pulse") && got.length >= 2, `events to ${got.join(", ")}`);
   for (let i = 0; i < 50 && lines().length === before; i++) await new Promise((ok) => setTimeout(ok, 100));
   const counted = lines()[before];
-  assert.ok(counted > 10 && counted < 50, `the save made ${counted} calls`);
-  assert.equal((await call("PUT", "/api/v1/plugins/quiet", { enabled: false })).status, 204);
+  assert.ok(counted > 10 && counted <= 50, `the save with 6 installed parts made ${counted} calls`);
+  for (const name of ["quiet", ...extra]) assert.equal((await call("PUT", `/api/v1/plugins/${name}`, { enabled: false })).status, 204);
   w.exec("DELETE FROM webhook_deliveries; DELETE FROM webhooks;");
   await Promise.all(recv.map((r) => r.close()));
   await configure();

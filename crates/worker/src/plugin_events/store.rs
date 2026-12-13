@@ -75,12 +75,15 @@ pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], key: &str) -> 
     store.batch("plugin_slots_save", stmts).await.map(drop)
 }
 
-/// The scheduled posts waiting for their `post.published`, oldest first, at most `limit`. 1 query.
-pub async fn pending(store: &D1Store, limit: u32) -> Result<Vec<i64>> {
+/// The scheduled posts waiting for their `post.published`, oldest first, at most `limit`, none
+/// queued more than `stale_ms` ago (by D1's clock, as [`drop_pending`]). 1 query.
+pub async fn pending(store: &D1Store, limit: u32, stale_ms: i64) -> Result<Vec<i64>> {
     let s = store.stmt(
         "plugin_pending",
-        "SELECT post_id FROM plugin_pending ORDER BY at, post_id LIMIT ?",
-        &[bound(i64::from(limit))],
+        "SELECT post_id FROM plugin_pending \
+         WHERE at >= CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) - ? \
+         ORDER BY at, post_id LIMIT ?",
+        &[int(stale_ms)?, bound(i64::from(limit))],
     )?;
     let mut out = Vec::new();
     for mut r in store.rows(s).await? {

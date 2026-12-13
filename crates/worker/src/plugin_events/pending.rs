@@ -23,13 +23,15 @@ pub async fn send(
     installed: &BTreeMap<String, String>,
     now: i64,
 ) -> Result<(usize, u32)> {
-    let ids = store::pending(sender.store, MAX_DISPATCHES_PER_RUN).await?;
+    let ids = store::pending(sender.store, MAX_DISPATCHES_PER_RUN, STALE_MS).await?;
     // This step's own reads come out of the calls the events may use: the read, the drop.
     let take = |n: u32| sender.left.set(sender.left.get().saturating_sub(n));
     take(2);
     let mut used = 1;
     if ids.is_empty() {
-        return Ok((0, used));
+        // Only stale rows, if any: they go without being sent.
+        store::drop_pending(sender.store, &[], STALE_MS).await?;
+        return Ok((0, used + 1));
     }
     let to = plan::on_save(parts, installed, EventKind::PostPublished);
     let (mut sent, mut done) = (0, Vec::new());

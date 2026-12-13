@@ -70,7 +70,7 @@ async fn send_all(
         plumblog_model::Error::new(plumblog_model::ErrorCode::Internal, e.to_string())
     })?;
     let store = D1Store::new(db);
-    let (parts, _, _) = parts::switched_on(env, &store).await?;
+    let (parts, _, read) = parts::switched_on(env, &store).await?;
     let kind = match saved {
         Saved::Post { first: true, .. } => EventKind::PostPublished,
         Saved::Post { .. } => EventKind::PostUpdated,
@@ -122,7 +122,8 @@ async fn send_all(
     let all = Array::new();
     // The request's limit (Free: 50) less what it used and the reads above, split between parts.
     let parts_n = u32::try_from(to.len()).unwrap_or(u32::MAX).max(1);
-    let spent = used + REQUEST_RESERVE + store.calls();
+    // `store.calls()` holds the D1 reads; add switched_on's R2 package reads and the `info` call.
+    let spent = used + REQUEST_RESERVE + store.calls() + read.saturating_sub(2) + 1;
     let share = crate::webhooks::SUBREQUESTS.saturating_sub(spent) / parts_n;
     for part in to {
         let (env, scope, jobs) = (env.clone(), scope.clone(), jobs.clone());
