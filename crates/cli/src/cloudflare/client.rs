@@ -236,7 +236,8 @@ impl Client {
         &self.agent
     }
 
-    pub(super) fn token(&self) -> &ApiToken {
+    /// Also read by `deploy::plugins`, which sends it to the blog's own origin only.
+    pub(crate) fn token(&self) -> &ApiToken {
         &self.token
     }
 

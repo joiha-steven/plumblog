@@ -34,6 +34,7 @@ pub(super) fn deploy_or_rollback(text: &Text, action: Versions) -> Result<String
             .ok()
             .filter(|v| !v.is_empty()),
         smoke_budget: deploy::SMOKE_BUDGET,
+        site: theme::install::Env::from_process(),
     };
     let mut out = std::io::stdout().lock();
     let account = creds.account_id.as_deref();

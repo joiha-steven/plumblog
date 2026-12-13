@@ -25,6 +25,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub(crate) mod jobs;
+mod plugins;
 mod rollback;
 mod smoke;
 mod stages;
@@ -162,6 +163,8 @@ pub struct Runtime<'a> {
     pub smoke_base: Option<String>,
     /// [`SMOKE_BUDGET`] outside tests.
     pub smoke_budget: Duration,
+    /// The owner token and API address `blog deploy` uses for the plugin Worker, last.
+    pub site: crate::theme::install::Env,
 }
 
 /// `2026-11-28T10:15:00Z` and `20261128T101500Z` for Unix milliseconds.
@@ -686,7 +689,10 @@ pub fn run(
                     Ok(())
                 }
             });
-        finish(run, &db, &mut rec, result)
+        finish(run, &db, &mut rec, result)?;
+        // Only `blog deploy`, once the deploy stands and is recorded: `blog theme push` shares
+        // `release` and never makes parts. A failure here fails the command, nothing rolled back.
+        plugins::deploy(run, &site, &rt.site, &flow.plugins_on)
     })
 }
 

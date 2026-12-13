@@ -35,6 +35,9 @@ pub enum SiteError {
     /// 404 `api.not_found`: the site has no such route. A blog older than this `blog` answers so
     /// for an API it does not have yet; the owner's fix is to deploy, not to retry.
     RouteMissing,
+    /// 502 `update.partial`: a plugin Worker deploy stopped after some Cloudflare writes; the
+    /// ids of the steps that ran, in order (`d1_created`, `uninstalled:<name>`...).
+    Partial { done: Vec<String> },
     /// Any other error answer: its status and stable code (`auth.forbidden`, `input.invalid`...).
     Refused { status: u16, code: String },
     /// An answer that is not the API's JSON (a proxy page, a cut body): status and an excerpt.
@@ -57,6 +60,7 @@ impl fmt::Display for SiteError {
                 write!(f, "409 package.hosts_added ({})", hosts.join(", "))
             }
             Self::RouteMissing => write!(f, "404 api.not_found"),
+            Self::Partial { done } => write!(f, "502 update.partial ({})", done.join(", ")),
             Self::Refused { status, code } => write!(f, "{status} {code}"),
             Self::BadReply { status, excerpt } => {
                 write!(f, "{status}: not the API's JSON: {excerpt}")
@@ -114,6 +118,9 @@ pub fn parse_error(status: u16, body: &str) -> SiteError {
             hosts: strings(&v, "hosts"),
         },
         Some(ErrorCode::RouteNotFound) => SiteError::RouteMissing,
+        Some(ErrorCode::UpdatePartial) => SiteError::Partial {
+            done: strings(&v, "done"),
+        },
         _ => SiteError::Refused {
             status,
             code: code.to_string(),
@@ -342,6 +349,12 @@ mod tests {
             parse_error(400, r#"{"error":"package.invalid","field":"id"}"#),
             SiteError::PackageInvalid {
                 field: Some("id".into())
+            }
+        );
+        assert_eq!(
+            parse_error(502, r#"{"error":"update.partial","done":["d1_created"]}"#),
+            SiteError::Partial {
+                done: vec!["d1_created".into()]
             }
         );
         assert!(matches!(
