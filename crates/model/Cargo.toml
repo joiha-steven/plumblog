@@ -11,6 +11,10 @@ publish.workspace = true
 unicode-normalization.workspace = true
 # Slugs (src/slug.rs) keep letters, numbers and marks of every script by General_Category.
 unicode-properties.workspace = true
+# The server plugin contract (src/plugin_server.rs) is JSON both Workers and the CLI exchange;
+# both crates are already linked into the Worker by render and store.
+serde.workspace = true
+serde_json.workspace = true
 
 [features]
 # Adds `ssrf::Policy::AllowLoopbackHttpForTests` for the local webhook receiver (the webhook crate's
@@ -21,8 +25,8 @@ test-receiver = []
 workspace = true
 
 [dev-dependencies]
-# Reads tests/sizes-cases.json; already in the workspace (worker, render), dev-only here.
-serde_json.workspace = true
+# Tests only: the `[server]` table read from TOML as `plugin.toml` holds it (src/plugin_server/tests.rs).
+toml.workspace = true
 # Tests only: the zone table's generator and check (tests/zone_table.rs).
 jiff.workspace = true
 jiff-tzdb.workspace = true
