@@ -123,7 +123,6 @@ mod build {
         "admin.comments.no_permission_title",
         "admin.editor.pub.failed",
         "admin.editor.pub.restored",
-        "admin.options.by",
         "admin.settings.help_for",
         "admin.settings.help_more",
         "admin.tags.find",

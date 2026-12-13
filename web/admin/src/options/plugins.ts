@@ -13,7 +13,8 @@ import { answerInRow, busyText, deployFailure, serverBlock } from "../packages/s
 import { loadArea, t } from "../i18n";
 import { seg } from "../seg";
 import { tabs } from "./tabs";
-import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
+import { extRow } from "../ext-row";
+import { afterPaint, chunkFailed, empty, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 /** The form code and the options reader, each in its own chunk (loaded on first use, then cached). */
 const core = () => Promise.all([import("./index"), import("./form")]).then(([i, f]) => ({ loadOptions: i.loadOptions, optionsForm: f.optionsForm, explain: f.explain }));
