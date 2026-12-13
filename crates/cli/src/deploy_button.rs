@@ -136,7 +136,10 @@ mod tests {
         let c = wrangler_config("entry.mjs");
         assert!(c.get("services").is_none(), "{c}");
         let text = wrangler_jsonc("entry.mjs");
-        assert!(!text.contains(crate::names::JOBS_BINDING), "{text}");
+        assert!(
+            !text.contains(crate::names::PLUGIN_WORKER_BINDING),
+            "{text}"
+        );
         assert!(!text.contains("-jobs"), "{text}");
     }
 
