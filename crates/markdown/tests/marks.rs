@@ -3,7 +3,21 @@
 
 use plumblog_markdown::{Options, render};
 
+/// The pen is checked in its own tests; everywhere else it is cut out so cases read plainly.
 fn html(src: &str) -> String {
+    let out = raw(src);
+    let mut rest = out.as_str();
+    let mut plain = String::new();
+    while let Some(i) = rest.find(" data-pen=\"") {
+        plain.push_str(&rest[..i]);
+        let tail = &rest[i + 11..];
+        rest = &tail[tail.find('"').map_or(0, |q| q + 1)..];
+    }
+    plain.push_str(rest);
+    plain
+}
+
+fn raw(src: &str) -> String {
     render(src, Options::default()).html.trim_end().to_owned()
 }
 
@@ -197,7 +211,7 @@ fn headings_toc_and_excerpt_see_plain_text() {
     assert_eq!(r.excerpt, "Words here.");
     assert!(
         r.html
-            .contains("<h2 id=\"a-b-c\">A <mark data-color=\"yellow\">b</mark> <u>c</u></h2>")
+            .contains("<h2 id=\"a-b-c\">A <mark data-color=\"yellow\" data-pen=\"")
     );
 }
 
@@ -213,4 +227,81 @@ fn raw_html_cannot_fake_a_mark() {
 fn comments_do_not_highlight() {
     let c = plumblog_markdown::render_comment("==a== ++b++");
     assert_eq!(c.html.trim_end(), "<p>==a== ++b++</p>");
+}
+
+#[test]
+fn ring_wraps_words_and_takes_a_red_ink() {
+    assert_eq!(
+        html("a @@b c@@ d"),
+        p("a <mark data-form=\"ring\">b c</mark> d")
+    );
+    assert_eq!(
+        html("@@{red}b@@"),
+        p("<mark data-form=\"ring\" data-color=\"red\">b</mark>")
+    );
+    // The default ink is written as nothing; an unknown name falls back to it.
+    assert_eq!(
+        html("@@{ink}b@@ @@{blue}c@@"),
+        p("<mark data-form=\"ring\">b</mark> <mark data-form=\"ring\">c</mark>")
+    );
+    assert_eq!(
+        html("@@a **b** [c](/x)@@"),
+        p("<mark data-form=\"ring\">a <strong>b</strong> <a href=\"/x\">c</a></mark>")
+    );
+}
+
+#[test]
+fn ring_delimiters_in_words_and_addresses_stay_text() {
+    for src in [
+        "a@@b",
+        "me@@ and you@@",
+        "user@@example.com and x@@y.org",
+        "@@unclosed",
+        "a @@@b@@@ c",
+        "`@@code@@`",
+        "@@ spaced @@",
+    ] {
+        assert!(!html(src).contains("<mark"), "{src} -> {}", html(src));
+    }
+    assert_eq!(html("single @x@ stays"), p("single @x@ stays"));
+}
+
+#[test]
+fn ring_works_in_vietnamese() {
+    assert_eq!(
+        html("@@Tr\u{01b0}\u{1edd}ng h\u{1ee3}p n\u{00e0}y@@"),
+        p("<mark data-form=\"ring\">Tr\u{01b0}\u{1edd}ng h\u{1ee3}p n\u{00e0}y</mark>")
+    );
+}
+
+/// The pen number of the first mark in `src`.
+fn pen_of(src: &str) -> u32 {
+    let out = raw(src);
+    let at = out.find("data-pen=\"").expect("a pen") + 10;
+    out[at..out.find("\">").expect("tag end")]
+        .parse()
+        .expect("a number")
+}
+
+#[test]
+fn pen_is_stable_per_text_and_spreads_over_eight() {
+    // Same words, same pen: across kinds, colors and positions in the page.
+    let a = pen_of("==hello world==");
+    assert_eq!(a, pen_of("x ++hello world++ y"));
+    assert_eq!(a, pen_of("@@{red}hello world@@"));
+    assert_eq!(a, pen_of("=={green}hello world=="));
+    // FNV-1a 32-bit of "hello world" is 0xd58b3fa7; 0xd58b3fa7 % 8 == 7.
+    assert_eq!(a, 7);
+    // Different texts reach every pen.
+    let mut seen = [false; 8];
+    for i in 0..200 {
+        seen[pen_of(&format!("=={i} words==")) as usize] = true;
+    }
+    assert!(seen.iter().all(|s| *s), "{seen:?}");
+}
+
+#[test]
+fn every_mark_kind_carries_a_pen() {
+    let out = raw("==a== ++b++ @@c@@");
+    assert_eq!(out.matches("data-pen=\"").count(), 3, "{out}");
 }

@@ -59,6 +59,9 @@ del { color: var(--c-text-2); text-decoration-thickness: .07em; }
 mark { --mark: var(--c-mark-yellow, color-mix(in srgb, var(--c-accent) 20%, transparent)); color: var(--c-text); background: var(--mark); border-radius: .2em; padding: .1em .1em .06em; margin: 0 -.1em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 mark[data-color="green"] { --mark: var(--c-mark-green); }
 mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+/* Ring: a thin rounded oval in the text color, painted by the border so it moves no line. The side padding is given back by the margin. A theme can draw its own. */
+mark[data-form="ring"] { --ring: var(--c-text); background: none; border: 1.5px solid var(--ring); border-radius: .8em; padding: .02em .3em; margin: 0 -.3em; }
+mark[data-form="ring"][data-color="red"] { --ring: light-dark(#c4281c, #ff8a7a); }
 mark a, mark a:hover, mark .fnref a { color: inherit; }
 
 /* Inline code follows the size of its line, in headings and notes too. */

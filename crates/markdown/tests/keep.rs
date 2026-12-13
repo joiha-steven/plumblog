@@ -3,7 +3,21 @@
 
 use plumblog_markdown::{Options, render};
 
+/// The pen is checked in its own tests; everywhere else it is cut out so cases read plainly.
 fn html(src: &str) -> String {
+    let out = raw(src);
+    let mut rest = out.as_str();
+    let mut plain = String::new();
+    while let Some(i) = rest.find(" data-pen=\"") {
+        plain.push_str(&rest[..i]);
+        let tail = &rest[i + 11..];
+        rest = &tail[tail.find('"').map_or(0, |q| q + 1)..];
+    }
+    plain.push_str(rest);
+    plain
+}
+
+fn raw(src: &str) -> String {
     render(src, Options::default()).html.trim_end().to_owned()
 }
 

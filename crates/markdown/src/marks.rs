@@ -1,8 +1,8 @@
-//! Highlight (`==text==`, `=={green}text==`) and underline (`++text++`), docs/ARCHITECTURE.md,
-//! Content > Markdown. pulldown-cmark parses neither, so this pass pairs the delimiters in its
+//! Highlight (`==text==`, `=={green}text==`), underline (`++text++`) and ring (`@@text@@`,
+//! `@@{red}text@@`), docs/ARCHITECTURE.md, Content > Markdown. pulldown-cmark parses neither, so this pass pairs the delimiters in its
 //! events before the writer runs.
 //!
-//! Pairing follows `CommonMark`'s `_` rules: a delimiter is a run of exactly two `=` or `+`
+//! Pairing follows `CommonMark`'s `_` rules: a delimiter is a run of exactly two `=`, `+` or `@`
 //! characters, opens when followed by text and not preceded by a letter or digit, closes when
 //! preceded by text and not followed by one (so `a==b`, `C++` and `x++y++` stay text); Chinese,
 //! Japanese and Korean letters do not count as such a letter. Both ends
@@ -17,12 +17,18 @@ use std::ops::Range;
 /// Marker colors; the first is the default and the fallback for an unknown name.
 pub const HIGHLIGHT_COLORS: &[&str] = &["yellow", "green", "pink"];
 
+/// Ring inks; the first is the default and is not written out.
+pub const RING_COLORS: &[&str] = &["ink", "red"];
+
 /// Writer sentinels carry the HTML to emit after this byte. Raw HTML from the source always
 /// starts with `<`, so it can never look like one (and any that did is dropped below).
 pub(crate) const SENTINEL: char = '\0';
 
 /// A color name is short ASCII letters (any case) inside braces right after the opener.
 const MAX_COLOR_LEN: usize = 16;
+
+/// Pens per theme style; a theme draws each mark kind in this many variants.
+const PENS: u32 = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Class {
@@ -47,6 +53,20 @@ fn class(c: char) -> Class {
 enum Kind {
     Mark,
     Under,
+    Ring,
+}
+
+const KINDS: usize = 3;
+
+impl Kind {
+    fn of(c: u8) -> Option<Self> {
+        match c {
+            b'=' => Some(Self::Mark),
+            b'+' => Some(Self::Under),
+            b'@' => Some(Self::Ring),
+            _ => None,
+        }
+    }
 }
 
 /// What a text run neighbours: a block edge or a break reads as space, an inline element as
@@ -114,14 +134,14 @@ struct Open {
 /// `openers_bottom`).
 struct Scope {
     base: usize,
-    bottom: [usize; 2],
+    bottom: [usize; KINDS],
 }
 
 impl Scope {
     fn at(base: usize) -> Self {
         Self {
             base,
-            bottom: [base; 2],
+            bottom: [base; KINDS],
         }
     }
 }
@@ -244,10 +264,10 @@ fn scan(
     let mut at = 0;
     while at < b.len() {
         let c = b[at];
-        if !(c == b'=' || c == b'+') || !r.literal[at] {
+        let Some(kind) = Kind::of(c).filter(|_| r.literal[at]) else {
             at += 1;
             continue;
-        }
+        };
         let mut end = at;
         while end < b.len() && b[end] == c && r.literal[end] {
             end += 1;
@@ -259,7 +279,6 @@ fn scan(
             let right = prev != Class::Space && (prev != Class::Punct || next != Class::Word);
             let opens = left && (!right || prev == Class::Punct);
             let closes = right && (!left || next == Class::Punct);
-            let kind = if c == b'=' { Kind::Mark } else { Kind::Under };
             // The nearest open delimiter of this kind in this element; any above it stay text.
             let k = kind as usize;
             let found = if closes {
@@ -289,13 +308,32 @@ fn scan(
 }
 
 fn close(runs: &[Run], open: &Open, (run, at): (usize, usize), edits: &mut [Vec<Edit>]) {
-    let (open_html, close_html, tag_len) = match open.kind {
-        Kind::Under => ("<u>".to_owned(), "</u>", 0),
-        Kind::Mark => {
-            // The color tag must end before the closer when both share a run.
-            let limit = if open.run == run { at } else { usize::MAX };
-            let (color, len) = color_tag(&runs[open.run], open.at + 2, limit);
-            (format!("<mark data-color=\"{color}\">"), "</mark>", len)
+    // The color tag must end before the closer when both share a run.
+    let limit = if open.run == run { at } else { usize::MAX };
+    let (color, tag_len) = match open.kind {
+        Kind::Under => (None, 0),
+        Kind::Mark => color_tag(&runs[open.run], open.at + 2, limit, HIGHLIGHT_COLORS),
+        Kind::Ring => color_tag(&runs[open.run], open.at + 2, limit, RING_COLORS),
+    };
+    let pen = pen(runs, open.run, open.at + 2 + tag_len, (run, at));
+    let (open_html, close_html) = match (open.kind, color) {
+        (Kind::Under, _) => (format!("<u data-pen=\"{pen}\">"), "</u>"),
+        (Kind::Mark, c) => {
+            let c = c.unwrap_or(HIGHLIGHT_COLORS[0]);
+            (
+                format!("<mark data-color=\"{c}\" data-pen=\"{pen}\">"),
+                "</mark>",
+            )
+        }
+        (Kind::Ring, c) => {
+            // The default ink is the absence of a color.
+            let c = c
+                .filter(|c| *c != RING_COLORS[0])
+                .map_or(String::new(), |c| format!(" data-color=\"{c}\""));
+            (
+                format!("<mark data-form=\"ring\"{c} data-pen=\"{pen}\">"),
+                "</mark>",
+            )
         }
     };
     // Nothing between the marks (`=={green}==`): nothing to show.
@@ -316,27 +354,46 @@ fn close(runs: &[Run], open: &Open, (run, at): (usize, usize), edits: &mut [Vec<
     });
 }
 
-/// `{name}` at `from`: the color (unknown names fall back to the default) and its length.
-fn color_tag(r: &Run, from: usize, limit: usize) -> (&'static str, usize) {
-    let default = (HIGHLIGHT_COLORS[0], 0);
+/// Which of the theme's pens draws this mark: FNV-1a of the marked source text, so the same
+/// words always get the same stroke. Text only; code or math between the ends does not count.
+fn pen(runs: &[Run], open_run: usize, from: usize, (run, at): (usize, usize)) -> u32 {
+    let mut h: u32 = 0x811c_9dc5;
+    for (k, r) in runs.iter().enumerate().take(run + 1).skip(open_run) {
+        let lo = if k == open_run { from } else { 0 };
+        let hi = if k == run { at } else { r.text.len() };
+        for b in r.text.as_bytes().get(lo..hi).unwrap_or_default() {
+            h = (h ^ u32::from(*b)).wrapping_mul(0x0100_0193);
+        }
+    }
+    h % PENS
+}
+
+/// `{name}` at `from`: the color (unknown names fall back to the first of `names`) and its
+/// length. `None` when there is no tag.
+fn color_tag(
+    r: &Run,
+    from: usize,
+    limit: usize,
+    names: &'static [&'static str],
+) -> (Option<&'static str>, usize) {
     let rest = &r.text.as_bytes()[from..];
     if rest.first() != Some(&b'{') {
-        return default;
+        return (None, 0);
     }
     let Some(end) = rest.iter().take(MAX_COLOR_LEN + 2).position(|&c| c == b'}') else {
-        return default;
+        return (None, 0);
     };
     let name = &rest[1..end];
     let typed = r.literal[from..=from + end].iter().all(|&l| l);
     if name.is_empty() || !name.iter().all(u8::is_ascii_alphabetic) || !typed || from + end >= limit
     {
-        return default;
+        return (None, 0);
     }
-    let color = HIGHLIGHT_COLORS
+    let color = names
         .iter()
         .find(|c| c.as_bytes().eq_ignore_ascii_case(name))
-        .unwrap_or(&HIGHLIGHT_COLORS[0]);
-    (color, end + 1)
+        .unwrap_or(&names[0]);
+    (Some(color), end + 1)
 }
 
 fn emit<'a>(events: Vec<Event<'a>>, runs: &[Run], edits: Vec<Vec<Edit>>) -> Vec<Event<'a>> {
