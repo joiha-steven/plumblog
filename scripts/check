@@ -315,9 +315,9 @@ worker   rusqlite               # tests only: EXPLAIN QUERY PLAN of every reader
 worker   serde_json             # tests only: edits the JSON form of the embedded theme
 model    jiff                   # tests only: the zone table is checked against jiff on real instants (tests/zone_table.rs)
 model    jiff-tzdb              # tests only: the tz database the zone table is generated from
-model    serde                  # the plugin server contract's wire types (plugin_server); the Worker and the CLI already link it, so no new code ships
-model    serde_json             # plugin_server's free-form JSON values (results, unknown manifest keys); in tests also reads tests/sizes-cases.json and site-image-cases.json
-model    toml                   # tests only: plugin_server's [server] table is pinned as real TOML
+model    serde                  # wire types of the plugin server contract (plugin_server); the Worker and the CLI already link it, so no new code ships
+model    serde_json             # free-form JSON values of plugin_server (results, unknown manifest keys); in tests also reads tests/sizes-cases.json and site-image-cases.json
+model    toml                   # tests only: the [server] table of plugin_server is pinned as real TOML
 markdown serde_json             # tests only: reads tests/word-cases.json, the cases the admin node tests run too
 cli      clap                   # argument parsing for the `blog` binary
 cli      ureq                   # blocking HTTPS to the Cloudflare REST API (setup, deploy)
