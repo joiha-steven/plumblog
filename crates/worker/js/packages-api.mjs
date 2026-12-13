@@ -525,6 +525,15 @@ async function updateFinish({ json: j }, { DB, MEDIA }) {
 // this a no-op, and of two concurrent removes only one deletes.
 // Not the stopped plugin version either (0040): it is what Use again brings back.
 const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed' AND stopped = 0";
+// A switched-off plugin's last version (stopped, no other version of its id): deleting it is
+// removing the plugin (decision 2026-12-13-plugin-off-keeps-data); the wasm sent `uninstall` first.
+const REMOVE_LAST = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed' AND stopped = 1 AND NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND o.id = ?2 AND o.version <> ?3)";
+/** `row` is a stopped plugin version and the only version of its id. 1 query when stopped. */
+async function lastStopped(DB, kind, row) {
+  if (kind !== "plugin" || row.status !== "installed" || row.stopped !== 1) return false;
+  const other = await d1("package_siblings", () => DB.prepare("SELECT 1 FROM packages WHERE kind = ?1 AND id = ?2 AND version <> ?3 LIMIT 1").bind(kind, row.id, row.version).first());
+  return !other;
+}
 // A file stored this long ago and named by no document is an orphan: an install in progress
 // uploads its files before its document exists.
 const ORPHAN_AGE_MS = 60 * 60 * 1000;
@@ -678,12 +687,13 @@ async function remove({ params: p }, { DB, MEDIA }) {
   const what = `${kind} ${id}@${version}`;
   const row = await packageRow(DB, kind, id, version);
   if (!row) throw new Fail("store.not_found", `${what} is not installed`);
-  if (held(row)) throw inUse(what, row);
+  const last = await lastStopped(DB, kind, row);
+  if (held(row) && !last) throw inUse(what, row);
   const ref = packageRef(kind, row.id, row.version, row.hash);
   if (!ref) throw storage("package", `bad row ${id}@${version}`);
   // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
   const bytes = await MEDIA.get(ref.docKey).then((o) => o && o.arrayBuffer()).catch(() => null);
-  const del = await d1("remove_package", () => DB.prepare(REMOVE).bind(kind, id, version).run());
+  const del = await d1("remove_package", () => DB.prepare(last ? REMOVE_LAST : REMOVE).bind(kind, id, version).run());
   if (del.meta.changes !== 1) {
     const now = await packageRow(DB, kind, id, version);
     if (!now) throw new Fail("store.not_found", `${what} is not installed`);

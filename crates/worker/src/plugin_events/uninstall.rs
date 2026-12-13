@@ -4,6 +4,7 @@
 //! switching a plugin off keeps its data), and `POST /api/v1/plugins/<name>/uninstall`, the
 //! plain send for `blog deploy` and the CLI.
 
+use plumblog_model::package_store::{PackageKind, PackageRef};
 use plumblog_model::plugin_server::EventBody;
 use plumblog_model::{Error, ErrorCode, Permission, Result};
 use plumblog_syslog::Scope;
@@ -56,8 +57,11 @@ pub async fn before_remove(ctx: &Ctx, p: &Principal, input: &Input) -> Result<()
     let Some(hash) = store::last_version(&ctx.store, &id, version).await? else {
         return Ok(());
     };
-    let value = format!("{id}@{version}#{hash}");
-    let Some(part) = parts::of_package(&ctx.env, &value).await else {
+    let Some(r) = PackageRef::new(PackageKind::Plugin, &id, version, &hash) else {
+        return Ok(());
+    };
+    // `None` too for a plugin without a server part: nothing to send.
+    let Some(part) = parts::of_package(&ctx.env, &r.value()).await else {
         return Ok(());
     };
     let scope = Scope::new(ctx.request_id.clone(), Some(p.user()?.id));

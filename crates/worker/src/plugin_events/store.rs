@@ -117,14 +117,15 @@ pub async fn drop_pending(store: &D1Store, sent: &[i64], stale_ms: i64) -> Resul
     store.exec(s).await.map(drop)
 }
 
-/// The hash of plugin package `id@version` when deleting it takes away the plugin's last
-/// installed version (the row is installed, not stopped, and no other version is). 1 query.
+/// The hash of plugin package `id@version` when deleting it removes the plugin: it is switched
+/// off (stopped) and no other version of `id` is stored, as the packages module's `REMOVE_LAST`
+/// checks. 1 query.
 pub async fn last_version(store: &D1Store, id: &str, version: &str) -> Result<Option<String>> {
     let s = store.stmt(
         "plugin_last_version",
         "SELECT hash FROM packages WHERE kind = 'plugin' AND id = ?1 AND version = ?2 \
-         AND status = 'installed' AND stopped = 0 AND NOT EXISTS (SELECT 1 FROM packages o \
-         WHERE o.kind = 'plugin' AND o.id = ?1 AND o.version <> ?2 AND o.status = 'installed')",
+         AND status = 'installed' AND stopped = 1 AND NOT EXISTS (SELECT 1 FROM packages o \
+         WHERE o.kind = 'plugin' AND o.id = ?1 AND o.version <> ?2)",
         &[text(id), text(version)],
     )?;
     match store.rows(s).await?.into_iter().next() {
