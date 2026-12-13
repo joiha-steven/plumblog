@@ -112,23 +112,5 @@ figcaption{margin-top:calc(var(--u) * .5);text-align:center}
 .thumb{display:none}
 @media (min-width: 64rem){.year{display:block;margin-inline-start:0}}
 
-/* Highlight and underline (renderer contract: mark[data-color], u), drawn by hand: a marker stroke with wandering edges and a lighter second pass; an underline like a tilted pen line. Each fragment of a wrapped highlight gets its own stroke. An unknown color stays yellow. */
-mark {
-  --mark: var(--c-mark-yellow);
-  --pass: color-mix(in srgb, var(--mark) 55%, transparent);
-  color: var(--c-text);
-  background:
-    linear-gradient(90deg, color-mix(in srgb, var(--c-bg) 35%, transparent), transparent .8em calc(100% - 1em), color-mix(in srgb, var(--c-bg) 25%, transparent)) 0 0 / 100% 100% no-repeat,
-    linear-gradient(182.5deg, transparent .14em, var(--pass) .18em .36em, transparent .4em) 0 0 / 4.3em 100% repeat-x,
-    linear-gradient(177deg, transparent .3em, var(--mark) .34em) 0 0 / 3.7em 52% repeat-x,
-    linear-gradient(181.5deg, var(--mark) calc(100% - .26em), transparent calc(100% - .21em)) 0 100% / 5.3em 50% repeat-x;
-  border-radius: .2em .7em .35em .9em / .5em .3em .6em .4em;
-  padding: 0 .28em;
-  margin: 0 -.12em;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-mark[data-color="green"]{--mark:var(--c-mark-green)}
-mark[data-color="pink"]{--mark:var(--c-mark-pink)}
 /* On a marker, links and note numbers keep the text color, so any accent stays readable. */
 mark a, mark a:hover, mark .fnref a{color:inherit}

@@ -7,8 +7,8 @@
 
 // Markdown that is not text: links and images, highlight colors, and marks around words. Marks that
 // can sit inside a word (a hyphen, a colon in a URL, a snake_case underscore) only go at a word's edge.
-const SYNTAX = /!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-zA-Z]{1,16}\}|[*`~|[\]]+/g;
-const EDGE = /(^|\s)[#>_^:$=+-]+|[#>_^:$=+-]+(?=\s|$)/g;
+const SYNTAX = /!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|(?:==|@@)\{[a-zA-Z]{1,16}\}|[*`~|[\]]+/g;
+const EDGE = /(^|\s)(?:[#>_^:$=+-]+|@@)|(?:[#>_^:$=+-]+|@@)(?=\s|$)/g;
 
 // Thai to Khmer (a superset of Thai, Lao, Myanmar and Khmer), the ellipsis (dropped inside a word), CJK blocks, kana and full-width forms, and the high
 // surrogates of the kana supplement (U+1B000) and of planes 2 and 3 (a plain class: no `u` flag, a shorter source).

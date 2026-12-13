@@ -7,7 +7,7 @@ import { type IconName, icon } from "../icons";
 import { t } from "../i18n";
 import { closePop, openPop } from "../ui";
 import { BLOCKS, picker } from "./blocks";
-import { HIGHLIGHTS, heading, highlight, highlightAt, linePrefixes, wrap } from "./commands";
+import { HIGHLIGHTS, heading, highlight, highlightAt, linePrefixes, ring, wrap } from "./commands";
 import { shortcutOf, withKey } from "./keys";
 import { roving } from "./roving";
 import { openSheet } from "./sheet";
@@ -28,6 +28,8 @@ const TOOLS: Tool[][] = [
     // Highlight takes strikethrough's place so the bar keeps its width; strikethrough stays in
     // the selection bubble and, with underline, in "More".
     { id: "underline", icon: "underline", show: "menu" },
+    { id: "ring", icon: "ring", show: "menu" },
+    { id: "ring_red", icon: "ring", show: "menu" },
     { id: "strike", icon: "strike", show: "menu" },
     { id: "code", icon: "code", show: "mid" },
   ],
@@ -55,7 +57,7 @@ const TOOLS: Tool[][] = [
 const SHOW_CLASS: Record<Show, string> = { all: "", wide: " wide-only", mid: " wide-only mid", menu: " menu-only" };
 
 export const toolName = (id: string): string =>
-  // i18n: admin.editor.tool.heading admin.editor.tool.bold admin.editor.tool.italic admin.editor.tool.strike admin.editor.tool.code admin.editor.tool.link admin.editor.tool.quote admin.editor.tool.picture admin.editor.tool.list admin.editor.tool.numbered admin.editor.tool.task admin.editor.tool.table admin.editor.tool.math admin.editor.tool.footnote admin.editor.tool.divider admin.editor.tool.undo admin.editor.tool.redo admin.editor.tool.highlight admin.editor.tool.underline
+  // i18n: admin.editor.tool.heading admin.editor.tool.bold admin.editor.tool.italic admin.editor.tool.strike admin.editor.tool.code admin.editor.tool.link admin.editor.tool.quote admin.editor.tool.picture admin.editor.tool.list admin.editor.tool.numbered admin.editor.tool.task admin.editor.tool.table admin.editor.tool.math admin.editor.tool.footnote admin.editor.tool.divider admin.editor.tool.undo admin.editor.tool.redo admin.editor.tool.highlight admin.editor.tool.underline admin.editor.tool.ring admin.editor.tool.ring_red
   t(`admin.editor.tool.${id}`);
 
 /** A menu row's shortcut, right-aligned and quiet, or nothing when it has none. */
@@ -258,6 +260,8 @@ export function createTools(c: ToolsCtx): Tools {
       strike: () => wrap(view, "~~"),
       highlight: () => (btn ? highlightMenu(c, btn) : highlight(view, HIGHLIGHTS[0])),
       underline: () => wrap(view, "++"),
+      ring: () => ring(view, "ink"),
+      ring_red: () => ring(view, "red"),
       code: () => wrap(view, "`"),
       link: () => c.linkPrompt(view, btn),
       picture: () => picker.open(view.state.selection.main.head),

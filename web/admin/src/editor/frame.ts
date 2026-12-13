@@ -203,7 +203,7 @@ const MAX_LINES = 120;
 // index.ts TOOLS: [icon, where it shows] per group; "" every width, "w" wide only, "m" from 760 px, "-" in "More" only.
 const TOOLS: [IconName, string][][] = [
   [["heading", "h"]],
-  [["bold", ""], ["italic", ""], ["highlight", "m"], ["underline", "-"], ["strike", "-"], ["code", "m"]],
+  [["bold", ""], ["italic", ""], ["highlight", "m"], ["underline", "-"], ["ring", "-"], ["ring", "-"], ["strike", "-"], ["code", "m"]],
   [["link", ""], ["quote", "m"], ["image", ""]],
   [["ul", "w"], ["ol", "m"], ["task", "m"]],
   [["table", "w"], ["math", "-"], ["footnote", "-"], ["hr", "-"]],

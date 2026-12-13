@@ -2927,6 +2927,8 @@ redo = "重做"
 # Highlight and underline
 highlight = "螢光標示"
 underline = "底線"
+ring = "圈出"
+ring_red = "紅圈"
 
 [admin.editor.heading]
 paragraph = "內文"
@@ -2954,6 +2956,8 @@ highlight = "螢光標示"
 highlight_green = "綠色螢光標示"
 highlight_pink = "粉紅色螢光標示"
 underline = "底線"
+ring = "圈出"
+ring_red = "紅圈"
 
 # Highlight and underline: marker colors
 [admin.editor.color]

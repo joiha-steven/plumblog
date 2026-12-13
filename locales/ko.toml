@@ -2927,6 +2927,8 @@ redo = "다시 실행"
 # Highlight and underline
 highlight = "형광펜"
 underline = "밑줄"
+ring = "동그라미"
+ring_red = "빨간 동그라미"
 
 [admin.editor.heading]
 paragraph = "본문"
@@ -2954,6 +2956,8 @@ highlight = "형광펜"
 highlight_green = "초록 형광펜"
 highlight_pink = "분홍 형광펜"
 underline = "밑줄"
+ring = "동그라미"
+ring_red = "빨간 동그라미"
 
 # Highlight and underline: marker colors
 [admin.editor.color]

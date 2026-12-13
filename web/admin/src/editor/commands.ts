@@ -163,31 +163,39 @@ export function deletePairBackward(state: EditorState): TransactionSpec | null {
 export const HIGHLIGHTS = ["yellow", "green", "pink"] as const;
 export type Highlight = (typeof HIGHLIGHTS)[number];
 
-const OPEN_MARK = /==(?:\{([a-zA-Z]{1,16})\})?$/;
+/** Ring inks (`RING_COLORS`); the first needs no tag. */
+export const RINGS = ["ink", "red"] as const;
+export type Ring = (typeof RINGS)[number];
 
-/** The color of the highlight the main selection sits in exactly (`==|text|==`), if any. */
-export function highlightAt(view: EditorView): Highlight | undefined {
+/** A delimiter that wraps text with an optional `{color}` tag: `==` highlights, `@@` rings. */
+type Delim = "==" | "@@";
+const openMark = (d: Delim): RegExp => new RegExp(`${d}(?:\\{([a-zA-Z]{1,16})\\})?$`);
+
+/** The color of the mark the main selection sits in exactly (`==|text|==`), if any. */
+function markAt<C extends string>(view: EditorView, d: Delim, colors: readonly C[]): C | undefined {
   const { state } = view;
   const r = state.selection.main;
-  const m = state.sliceDoc(Math.max(0, r.from - 20), r.from).match(OPEN_MARK);
-  if (!m || state.sliceDoc(r.to, r.to + 2) !== "==") return undefined;
-  const name = m[1]?.toLowerCase() ?? HIGHLIGHTS[0];
-  return HIGHLIGHTS.find((c) => c === name) ?? HIGHLIGHTS[0];
+  const m = state.sliceDoc(Math.max(0, r.from - 20), r.from).match(openMark(d));
+  if (!m || state.sliceDoc(r.to, r.to + 2) !== d) return undefined;
+  const name = m[1]?.toLowerCase() ?? colors[0];
+  return colors.find((c) => c === name) ?? colors[0];
 }
 
 /**
- * Highlights each selection in `color` (`==text==`, `=={green}text==`). On text that is already
- * highlighted, the same color removes it and another color replaces the tag.
+ * Marks each selection in `color` (`==text==`, `=={green}text==`). On text that is already
+ * marked, the same color removes it and another color replaces the tag.
  */
-export function highlight(view: EditorView, color: Highlight): void {
+function mark<C extends string>(view: EditorView, d: Delim, colors: readonly C[], color: C): void {
   const { state } = view;
-  const open = color === HIGHLIGHTS[0] ? "==" : `=={${color}}`;
+  const first = colors[0];
+  const re = openMark(d);
+  const open = color === first ? d : `${d}{${color}}`;
   view.dispatch(
     state.changeByRange((r) => {
-      const m = state.sliceDoc(Math.max(0, r.from - 20), r.from).match(OPEN_MARK);
-      if (m && state.sliceDoc(r.to, r.to + 2) === "==") {
+      const m = state.sliceDoc(Math.max(0, r.from - 20), r.from).match(re);
+      if (m && state.sliceDoc(r.to, r.to + 2) === d) {
         const at = r.from - m[0].length;
-        if ((m[1]?.toLowerCase() ?? HIGHLIGHTS[0]) === color) {
+        if ((m[1]?.toLowerCase() ?? first) === color) {
           return {
             changes: [
               { from: at, to: r.from },
@@ -202,7 +210,7 @@ export function highlight(view: EditorView, color: Highlight): void {
       return {
         changes: [
           { from: r.from, insert: open },
-          { from: r.to, insert: "==" },
+          { from: r.to, insert: d },
         ],
         range: EditorSelection.range(r.from + open.length, r.to + open.length),
       };
@@ -210,6 +218,11 @@ export function highlight(view: EditorView, color: Highlight): void {
   );
   view.focus();
 }
+
+export const highlightAt = (view: EditorView): Highlight | undefined => markAt(view, "==", HIGHLIGHTS);
+export const highlight = (view: EditorView, color: Highlight): void => mark(view, "==", HIGHLIGHTS, color);
+export const ringAt = (view: EditorView): Ring | undefined => markAt(view, "@@", RINGS);
+export const ring = (view: EditorView, color: Ring): void => mark(view, "@@", RINGS, color);
 
 /**
  * The lines the selection touches, each once, in order. A selection that ends at the start of a

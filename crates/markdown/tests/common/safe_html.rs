@@ -92,6 +92,8 @@ const ATTRIBUTES: &[&str] = &[
     "data-provider",
     "data-id",
     "data-color",
+    "data-form",
+    "data-pen",
     "href",
     // Comment links only (`nofollow ugc noopener`).
     "rel",

@@ -1,0 +1,17 @@
+# why: the core sheet draws the ring mark and per-pen variation of highlight, underline and ring; measured 11194 by CI on a merge with main e30fa3d6b
+typography-sheet-text 2294
+# why: the inlined core text sheet grows with the ring mark and per-pen variation; largest inline set measured 61892 by CI on a merge with main e30fa3d6b
+theme-css 1377
+# why: the Worker parses @@ rings and stamps data-pen on every mark; measured by CI on a merge with main e30fa3d6b (1770938 gzip, 4573718 raw)
+wasm-gzip 422
+wasm-raw 415
+# why: guides/write.md teaches the ring mark; measured 47718 by CI on a merge with main e30fa3d6b
+guides-js 38
+# why: the editor's ring tools (menus, toggle, word counts, frame toolbar) and their styles; measured by CI on a merge with main e30fa3d6b
+chunk 108
+shell 9
+auth 5
+frame 20
+editor-load 385
+css 94
+appjs 12

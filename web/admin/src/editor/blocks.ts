@@ -84,11 +84,13 @@ export const BLOCKS: readonly Block[] = [
   { id: "highlight_green", icon: "highlight", run: inline("=={green}", "==") },
   { id: "highlight_pink", icon: "highlight", run: inline("=={pink}", "==") },
   { id: "underline", icon: "underline", run: inline("++", "++") },
+  { id: "ring", icon: "ring", run: inline("@@", "@@") },
+  { id: "ring_red", icon: "ring", run: inline("@@{red}", "@@") },
 ];
 
 /** The block's name in the UI language. */
 export const blockName = (b: Block): string =>
-  // i18n: admin.editor.block.h2 admin.editor.block.h3 admin.editor.block.list admin.editor.block.numbered admin.editor.block.task admin.editor.block.quote admin.editor.block.picture admin.editor.block.callout admin.editor.block.code admin.editor.block.math admin.editor.block.table admin.editor.block.footnote admin.editor.block.divider admin.editor.block.highlight admin.editor.block.highlight_green admin.editor.block.highlight_pink admin.editor.block.underline
+  // i18n: admin.editor.block.h2 admin.editor.block.h3 admin.editor.block.list admin.editor.block.numbered admin.editor.block.task admin.editor.block.quote admin.editor.block.picture admin.editor.block.callout admin.editor.block.code admin.editor.block.math admin.editor.block.table admin.editor.block.footnote admin.editor.block.divider admin.editor.block.highlight admin.editor.block.highlight_green admin.editor.block.highlight_pink admin.editor.block.underline admin.editor.block.ring admin.editor.block.ring_red
   t(`admin.editor.block.${b.id}`);
 
 /** Lowercase without marks, so "/bang" finds the Vietnamese "table" item and "/table" finds it too. */

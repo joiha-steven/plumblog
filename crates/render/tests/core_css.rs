@@ -93,7 +93,8 @@ fn the_text_sheet_stays_small() {
     let added = css("core_css = [\"text\"]").unwrap().len() - css("").unwrap().len();
     println!("text sheet inlined: {added} bytes");
     // 5249 B on main; the element tokens (h3 look, quote, caption font) add their defaults and the rules that read them: 5849 B, +600 B; the compact context for comment text adds one rule: 5976 B.
-    assert!(added < 5990, "{added}");
+    // The pen variations (data-pen) and the ring look add the rest: 7351 B.
+    assert!(added < 7360, "{added}");
 }
 
 /// A theme that opts into the text sheet and styles `h3` itself keeps its look: the sheet sets the

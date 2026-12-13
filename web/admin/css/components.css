@@ -695,6 +695,8 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .pop { position: fixed; z-index: var(--z-pop); min-width: var(--pop-w); padding: var(--sp-6); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-16); box-shadow: var(--sh-pop); animation: rise var(--dur-2) var(--ease); }
 /* A row of color pots (the editor's highlight colors) is as wide as its pots. */
 .pop.pop-pots { min-width: 0; padding: var(--sp-4) var(--sp-12); }
+/* A long menu (the phone's "More" has 19 rows) scrolls inside the viewport instead of running off it; 32 = the pop's two 16 px screen margins (ui.ts openPop), 12 = its padding. A scroll box clips what draws past it, so it gets 4 px of room (taken back by the margin) for the selection, hover and focus rings. */
+.pop > [role="menu"] { max-height: calc(100dvh - var(--sp-32) - var(--sp-12) + var(--sp-8)); overflow-y: auto; padding: var(--sp-4); margin: calc(-1 * var(--sp-4)); }
 /* Every tag: a fixed width (long names end in an ellipsis) and its own scroll. */
 /* Overlays move in but never fade: a half-transparent panel over text cannot be read. */
 @keyframes rise { from { transform: translateY(var(--sp-4)); } }

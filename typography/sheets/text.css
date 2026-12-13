@@ -51,14 +51,28 @@ sub, sup { line-height: 0; }
 /* Underlines sit below Vietnamese dot-below marks and descenders, and skip ink. */
 a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; }
 a:hover { color: var(--c-accent); text-decoration-color: var(--c-accent); }
-/* The author's underline has the link's metrics in ink, so the two never read as one thing. */
-u { text-decoration: underline .075em color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; }
+/* The author's underline has the link's metrics in ink, so the two never read as one thing. data-pen (0..7, from the text) nudges thickness and offset a hair, so no two look stamped. */
+u { text-decoration: underline var(--ut, .075em) color-mix(in srgb, currentColor 50%, transparent); text-underline-offset: var(--uo, .3em); text-decoration-skip-ink: auto; }
 del { color: var(--c-text-2); text-decoration-thickness: .07em; }
 
+/* Pens: data-pen picks one of eight small variations, the same text always the same one. --hr and --dy shape a highlight, --rr a ring, --ut and --uo an underline. */
+[data-pen="0"] { --hr: .12em .4em .2em .34em; --dy: 0em; --rr: 1.1em .88em 1.21em .99em / .6em .85em .7em .9em; --ut: .075em; --uo: .3em; }
+[data-pen="1"] { --hr: .38em .14em .36em .1em; --dy: .02em; --rr: .88em 1.21em .99em 1.1em / .85em .55em .9em .65em; --ut: .082em; --uo: .33em; }
+[data-pen="2"] { --hr: .2em .3em .12em .44em; --dy: -.015em; --rr: 1.21em .99em .88em 1.1em / .5em .8em .75em .95em; --ut: .066em; --uo: .28em; }
+[data-pen="3"] { --hr: .4em .2em .32em .14em; --dy: .03em; --rr: .99em 1.1em 1.21em .88em / .75em .6em .65em .75em; --ut: .08em; --uo: .31em; }
+[data-pen="4"] { --hr: .14em .42em .16em .36em; --dy: .01em; --rr: 1.1em .77em 1.1em 1.21em / .55em .75em .75em .9em; --ut: .07em; --uo: .34em; }
+[data-pen="5"] { --hr: .34em .12em .4em .18em; --dy: -.02em; --rr: .94em 1.16em .99em .94em / .7em .6em .8em .75em; --ut: .085em; --uo: .29em; }
+[data-pen="6"] { --hr: .1em .36em .3em .42em; --dy: .025em; --rr: 1.21em .94em 1.05em .88em / .9em .7em .55em .6em; --ut: .066em; --uo: .32em; }
+[data-pen="7"] { --hr: .3em .4em .12em .24em; --dy: -.01em; --rr: .83em 1.1em .94em 1.21em / .65em .9em .6em .85em; --ut: .078em; --uo: .3em; }
+
 /* Highlight: room above for stacked accents; the margin takes back the side padding. */
-mark { --mark: var(--c-mark-yellow, color-mix(in srgb, var(--c-accent) 20%, transparent)); color: var(--c-text); background: var(--mark); border-radius: .2em; padding: .1em .1em .06em; margin: 0 -.1em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+mark { --mark: var(--c-mark-yellow, color-mix(in srgb, var(--c-accent) 20%, transparent)); color: var(--c-text); background: var(--mark); border-radius: var(--hr, .2em); padding: calc(.1em + var(--dy, 0em)) .1em calc(.06em - var(--dy, 0em)); margin: 0 -.1em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 mark[data-color="green"] { --mark: var(--c-mark-green); }
 mark[data-color="pink"] { --mark: var(--c-mark-pink); }
+/* Ring: a fineliner oval in the text color, painted by the border so it moves no line. The vertical padding may reach past the line box (it adds no height); a space sits before the ring, so its margin may reach into it, but a comma can follow at once, so the right margin keeps the stroke off it. A theme can draw its own. */
+mark[data-form="ring"] { --ring: var(--c-text); background: none; border: 1.75px solid var(--ring); border-radius: var(--rr, .8em); padding: .14em min(.66em, 2.6vw) .1em; margin: 0 .12em 0 -.06em; }
+/* Red mixed with the text color: darker on a light page, lighter on a dark one, whatever way the theme switches. Only rings read --ring, so a red highlight still falls back to yellow. */
+mark[data-color="red"] { --ring: color-mix(in srgb, #d42a1c 72%, var(--c-text)); }
 mark a, mark a:hover, mark .fnref a { color: inherit; }
 
 /* Inline code follows the size of its line, in headings and notes too. */
