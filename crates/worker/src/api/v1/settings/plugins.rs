@@ -1,6 +1,6 @@
 //! `GET /api/v1/plugins` and `PUT /api/v1/plugins/:id`: the plugin list and switching one on or off, with the marker that survives a half-done switch.
 
-use super::super::plugin_deploy;
+use super::super::plugin_parts;
 use super::{
     Ctx, Error, ErrorCode, EventKind, Input, Out, Permission, PluginMeta, PluginState, Principal,
     Reply, Result, SettingsStore, changed, object, owner_name, pause,
@@ -16,7 +16,7 @@ pub(super) struct PluginRow {
     /// Worker bindings its plugin.toml `requires` that this deployment lacks; with any, the
     /// plugin is not active even when enabled (the admin says to redeploy).
     pub(super) missing: Vec<String>,
-    /// Its server part as JSON ([`plugin_deploy::facts`]), for a plugin that has one.
+    /// Its server part as JSON ([`plugin_parts::facts`]), for a plugin that has one.
     pub(super) server: Option<String>,
 }
 
@@ -105,11 +105,12 @@ pub async fn plugins(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let bundled = theme.plugin_meta(input.str("lang").unwrap_or("en"));
     let mut rows = merge_plugins(bundled, ctx.store.list_plugins().await?);
     let free = ctx.plan().await == Plan::Free;
+    let first = plugin_parts::first_deploy(ctx).await;
     for row in &mut rows {
         row.missing = rt::missing(theme.plugin_requires(&row.name));
         row.server = theme
             .plugin_server(&row.name)
-            .map(|s| plugin_deploy::facts(&s, free));
+            .map(|s| plugin_parts::facts(&s, free, first));
     }
     let items: Vec<String> = rows.iter().map(PluginRow::json).collect();
     Ok(Reply::json(
@@ -126,11 +127,12 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     p.require(Permission::ManagePlugins)?;
     let n = owner_name(input)?;
     let enabled = input.bool("enabled").unwrap_or(false);
+    let token = plugin_parts::token(p, input)?;
     // Loads the theme, too: both directions weigh the plugin's server part below.
-    let before = plugin_deploy::before(ctx, n).await?;
+    let before = plugin_parts::before(ctx, n).await?;
     if enabled {
-        if plugin_deploy::locked(ctx, n).await? {
-            return Err(plugin_deploy::plan_refusal(n));
+        if plugin_parts::locked(ctx, n).await? {
+            return Err(plugin_parts::plan_refusal(n));
         }
         let bundled = rt::current().is_ok_and(|t| t.plugin_names().contains(&n));
         if !bundled {
@@ -165,7 +167,7 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         if let Err(f) = converge(ctx, n, true).await {
             return Err(failed_enable(ctx, p, n, was, written, f).await);
         }
-        if let Err(error) = plugin_deploy::apply(ctx, n, &before).await {
+        if let Err(error) = plugin_parts::apply(ctx, n, &before, token).await {
             let f = Failed {
                 step: "deploy",
                 error,
@@ -180,7 +182,7 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         if let Err(f) = converge(ctx, n, false).await {
             failed_disable(ctx, p, n, f).await?;
         }
-        if let Err(error) = plugin_deploy::apply(ctx, n, &before).await {
+        if let Err(error) = plugin_parts::apply(ctx, n, &before, token).await {
             return Err(undo_disable(ctx, p, n, written, error).await);
         }
     }

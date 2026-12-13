@@ -1,0 +1,2 @@
+# why: the plugins screen splits one more lazy chunk (the token prompt), which moves shell chunk names by a few bytes; measured 21533 locally, confirm with CI on a merge with current main
+appjs 2

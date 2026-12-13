@@ -11,6 +11,24 @@ pub const SETTING: &str = "package_auto_update";
 /// The most packages the switch can hold.
 pub const MAX: usize = 64;
 
+/// Setting: the automatic updates left for the owner's yes because they ask for more than the
+/// version in use (`kind:id@version`, a JSON array, one per package). The list marks them `held`.
+pub const HELD_SETTING: &str = "package_update_held";
+
+/// The stored value of [`HELD_SETTING`] with `version` of the package held, newest last, at most
+/// [`MAX`]; an older version held for the same package is dropped.
+#[must_use]
+pub fn hold(value: Option<&str>, kind: PackageKind, id: &str, version: &str) -> String {
+    let own = format!("{}@", entry(kind, id));
+    let mut list: Vec<String> = value
+        .and_then(|v| serde_json::from_str(v).ok())
+        .unwrap_or_default();
+    list.retain(|e| !e.starts_with(&own));
+    list.push(format!("{own}{version}"));
+    let from = list.len().saturating_sub(MAX);
+    serde_json::Value::from(&list[from..]).to_string()
+}
+
 /// The entry for a package: `theme:<author>/<name>` or `plugin:<author>/<name>`.
 #[must_use]
 pub fn entry(kind: PackageKind, id: &str) -> String {
@@ -91,6 +109,19 @@ mod tests {
         ] {
             assert!(!patch_only(&v(from), &v(to)), "{from} -> {to}");
         }
+    }
+
+    #[test]
+    fn a_held_update_replaces_the_one_held_before_for_the_package() {
+        let one = hold(None, PackageKind::Plugin, "a/b", "1.0.1");
+        assert_eq!(one, r#"["plugin:a/b@1.0.1"]"#);
+        let two = hold(Some(&one), PackageKind::Theme, "a/b", "2.0.1");
+        let new = hold(Some(&two), PackageKind::Plugin, "a/b", "1.0.2");
+        assert_eq!(new, r#"["theme:a/b@2.0.1","plugin:a/b@1.0.2"]"#);
+        assert_eq!(
+            hold(Some("nonsense"), PackageKind::Plugin, "a/b", "1.0.1"),
+            one
+        );
     }
 
     #[test]

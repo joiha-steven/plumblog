@@ -4,10 +4,10 @@
  * The facts are what the author's manifest says; every host is shown as text.
  */
 
+import type { Api } from "../api/client";
 import type { PluginServerFacts } from "../api/model.gen";
 import { h } from "../dom";
-import { t } from "../i18n";
-import { withCode } from "../ui";
+import { loadArea, t } from "../i18n";
 
 function when(event: string): string | null {
   switch (event) {
@@ -26,7 +26,7 @@ function when(event: string): string | null {
   }
 }
 
-function reads(permission: string): string | null {
+export function reads(permission: string): string | null {
   switch (permission) {
     case "posts.read":
       return t("admin.options.server_read_posts");
@@ -59,9 +59,34 @@ export function serverBlock(s: PluginServerFacts, browserHosts: string[]): HTMLE
   return h("div", { class: "pk-server" }, h("strong", {}, t("admin.options.server_background")), ...lines.map((line) => (line ? h("p", {}, line) : null)));
 }
 
-/** A sentence that names the command the owner runs when the blog cannot deploy the part itself. */
-export function commandLine(key: "server_manual" | "server_manual_on" | "server_manual_off"): HTMLElement {
-  const say = (args: Record<string, string>): string =>
-    key === "server_manual" ? t("admin.options.server_manual", args) : key === "server_manual_on" ? t("admin.options.server_manual_on", args) : t("admin.options.server_manual_off", args);
-  return h("span", {}, ...withCode(say, { command: "blog deploy" }));
+/** The line while a change redeploys a background part: several seconds with nothing else to see. */
+export const busyText = (): string => t("admin.options.server_setting_up");
+
+/** A failed redeploy, which the server undid. */
+export function deployFailure(code: string): string {
+  if (code === "update.run_busy") return t("admin.options.server_busy");
+  return stoppedPartway(code) ? t("admin.options.server_partial") : t("admin.options.server_failed");
+}
+
+/** A redeploy that changed some things on Cloudflare before it failed: running it again finishes it. */
+const stoppedPartway = (code: string): boolean => code === "update.partial";
+
+/** Says so in the row's `.pk-token` slot, with a button that makes the same change again. */
+function retryLine(slot: HTMLElement, code: string, again: () => void): void {
+  const retry = h("button", { class: "btn", type: "button", onclick: () => (slot.replaceChildren(), again()) }, t("admin.state.retry"));
+  slot.replaceChildren(h("p", { class: "auth-alert", role: "alert" }, deployFailure(code)), h("div", { class: "btn-row end" }, retry));
+}
+
+/** Whether the refusal is one a pasted token answers (token-ask.ts). */
+const wantsToken = (code: string): boolean => /^update\.(token_missing|token_invalid|token_rejected|account_mismatch)$/.test(code);
+
+/**
+ * A refused redeploy answered in the row's `.pk-token` slot: Try again after one that stopped partway, the token prompt
+ * (token-ask.ts, loaded on the first refusal) for a token refusal; `again` makes the same change with `sent`, or with the
+ * token pasted now. Null when it is neither.
+ */
+export function answerInRow(slot: HTMLElement, api: Api, code: string, offline: () => boolean, again: (token?: string) => void, sent?: string): Promise<void> | null {
+  if (stoppedPartway(code)) return Promise.resolve(retryLine(slot, code, () => again(sent)));
+  if (!wantsToken(code)) return null;
+  return Promise.all([import("./token-ask"), loadArea("update")]).then(([m]) => m.askToken(slot, api, code, offline, again));
 }

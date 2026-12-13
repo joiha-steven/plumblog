@@ -1,6 +1,6 @@
 //! `POST /api/v1/packages/update`: installs the update the daily check found for a package
 //! (decisions 2026-12-10-package-update-install, 2026-12-10-plugin-updates). The body names only
-//! the package (`kind`, `id`, `accept_unsigned`, `accept_hosts`): the zip's address, SHA-256 and
+//! the package (`kind`, `id`, `accept_unsigned`, `accept_hosts`, `accept_permissions`): the zip's address, SHA-256 and
 //! size come from the check's cache, and the zip goes through the same path as an uploaded one
 //! (`zip_open`: offer, signature, key pin and, for a plugin, the hosts it adds;
 //! [`super::packages::checked`]: the load; `zip_post`: the row), so nothing is written before
@@ -24,12 +24,15 @@ use plumblog_syslog::EventKind;
 use super::Input;
 use super::package_smoke::{self, Smoke};
 use super::packages::{checked, module, set};
-use super::plugin_deploy;
+use super::plugin_parts;
 use crate::api::{Ctx, Principal, Reply};
 use crate::d1::ThemeRow;
 use crate::lazy_js;
 use crate::package_updates::fetch::{Budget, FetchError, MAX_REDIRECTS, Wire, open_capped};
 use crate::package_updates::plan;
+
+/// `MAX_PERMISSIONS` of `packages-update.mjs`.
+const MAX_PERMISSIONS: usize = 16;
 
 /// What the module's `update_plan` answered, checked here.
 struct Plan {
@@ -212,25 +215,34 @@ fn same_package(document: &str, id: &str, version: &str) -> Result<()> {
     Ok(())
 }
 
-/// `accept_hosts`: absent (null), or a list of at most [`MAX_HOSTS`] hostnames the owner said
-/// yes to after a `package.hosts_added`; anything else is refused before any work. Also read by
-/// `PUT .../plugins/active` (packages.rs), which asks the same question.
+/// `accept_hosts`: absent (null), or the hostnames the owner said yes to after a
+/// `package.hosts_added` (a version's browser and background hosts); anything else is refused
+/// before any work. Also read by `PUT .../plugins/active` (packages.rs), which asks the same.
 pub(super) fn accepted_hosts(input: &Input) -> Result<JsValue> {
-    if !input.has("accept_hosts") {
+    accepted(input, "accept_hosts", 2 * MAX_HOSTS)
+}
+
+/// `accept_permissions`: the same for what the background part may newly read.
+pub(super) fn accepted_permissions(input: &Input) -> Result<JsValue> {
+    accepted(input, "accept_permissions", MAX_PERMISSIONS)
+}
+
+fn accepted(input: &Input, name: &'static str, max: usize) -> Result<JsValue> {
+    if !input.has(name) {
         return Ok(JsValue::NULL);
     }
     let bad = || {
         Error::new(
             ErrorCode::InvalidInput,
-            format!("accept_hosts: a list of at most {MAX_HOSTS} hostnames"),
+            format!("{name}: a list of at most {max} names"),
         )
-        .at("accept_hosts")
+        .at(name)
     };
-    let hosts = input.strs("accept_hosts").ok_or_else(bad)?;
-    if hosts.len() > MAX_HOSTS || hosts.iter().any(|h| h.is_empty() || h.len() > 253) {
+    let list = input.strs(name).ok_or_else(bad)?;
+    if list.len() > max || list.iter().any(|h| h.is_empty() || h.len() > 253) {
         return Err(bad());
     }
-    Ok(hosts
+    Ok(list
         .iter()
         .map(|h| JsValue::from_str(h))
         .collect::<worker::js_sys::Array>()
@@ -275,6 +287,8 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         id: input.str("id").unwrap_or_default(),
         accept_unsigned: input.bool("accept_unsigned") == Some(true),
         accept_hosts: accepted_hosts(input)?,
+        accept_permissions: accepted_permissions(input)?,
+        token: plugin_parts::token(p, input)?,
         auto: false,
         planned: std::cell::RefCell::default(),
     };
@@ -288,6 +302,9 @@ struct Req<'a> {
     id: &'a str,
     accept_unsigned: bool,
     accept_hosts: JsValue,
+    accept_permissions: JsValue,
+    /// The Cloudflare token pasted for a background part's deploy.
+    token: Option<&'a str>,
     auto: bool,
     /// An automatic update's `(from, version)`, set once its plan is read, for the log line.
     planned: std::cell::RefCell<Option<(String, String)>>,
@@ -304,12 +321,12 @@ pub enum Auto {
     },
     /// Not the automatic kind of update (none cached, not a patch, no pinned key): left for a click.
     Manual,
-    /// Refused, nothing changed.
-    Refused(Error),
+    /// Refused, nothing changed. `version`: the one offered, empty when refused before the plan.
+    Refused { error: Error, version: String },
 }
 
-/// The scheduled run's update of one package (a plugin only with no new hosts: `accept_hosts`
-/// is the empty set), as a click would make it, through the same checks, load, activation and
+/// The scheduled run's update of one package (a plugin only with no new hosts or permissions:
+/// both accepted sets are empty), as a click would make it, through the same checks, load, activation and
 /// smoke render ([`run`]). `p` is [`Principal::Auto`].
 pub async fn install_auto(ctx: &Ctx, p: &Principal, kind: PackageKind, id: &str) -> Auto {
     let req = Req {
@@ -317,6 +334,8 @@ pub async fn install_auto(ctx: &Ctx, p: &Principal, kind: PackageKind, id: &str)
         id,
         accept_unsigned: false,
         accept_hosts: worker::js_sys::Array::new().into(),
+        accept_permissions: worker::js_sys::Array::new().into(),
+        token: None,
         auto: true,
         planned: std::cell::RefCell::default(),
     };
@@ -339,8 +358,30 @@ pub async fn install_auto(ctx: &Ctx, p: &Principal, kind: PackageKind, id: &str)
         {
             Auto::Manual
         }
-        Err(e) => Auto::Refused(e),
+        Err(error) => Auto::Refused { error, version },
     }
+}
+
+/// What the module holds the downloaded zip to: the offer, the version replaced and the
+/// owner's accepted additions.
+fn expectation(req: &Req<'_>, plan: &Plan) -> Object {
+    let expect = strings(&[
+        ("kind", req.kind.as_str()),
+        ("id", req.id),
+        ("version", &plan.offer.version_text),
+        ("sha256", &plan.offer.sha256),
+        // The module compares a plugin's hosts and permissions with those of `from` (the
+        // version replaced) before it stores a file: what is added needs exactly this yes.
+        ("from", &plan.from),
+    ]);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "at most 25 MiB, exact in an f64"
+    )]
+    set(&expect, "size", &(plan.offer.size as f64).into());
+    set(&expect, "accept_hosts", &req.accept_hosts);
+    set(&expect, "accept_permissions", &req.accept_permissions);
+    expect
 }
 
 async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
@@ -398,20 +439,7 @@ async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
             "size",
         ));
     }
-    let expect = Object::new();
-    set(&expect, "kind", &kind.as_str().into());
-    set(&expect, "id", &id.into());
-    set(&expect, "version", &plan.offer.version_text.as_str().into());
-    set(&expect, "sha256", &plan.offer.sha256.as_str().into());
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "at most 25 MiB, exact in an f64"
-    )]
-    set(&expect, "size", &(plan.offer.size as f64).into());
-    // The module compares a plugin's declared hosts with those of `from` (the version replaced)
-    // before it stores a file: added hosts need exactly this yes.
-    set(&expect, "from", &plan.from.as_str().into());
-    set(&expect, "accept_hosts", &req.accept_hosts);
+    let expect = expectation(req, &plan);
     let json = Object::new();
     set(&json, "expect", &expect);
     let out = module(ctx, &call("zip_open", &json), Some(stream)).await?;
@@ -424,7 +452,7 @@ async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
     checked(ctx, document.as_bytes(), kind).await?;
     // A changed server part rebuilds the jobs Worker once the new version is in use.
     let used = match kind {
-        PackageKind::Plugin => Some(plugin_deploy::watch(ctx, id).await?),
+        PackageKind::Plugin => Some(plugin_parts::watch(ctx, id).await?),
         PackageKind::Theme => None,
     };
     let post = Object::new();
@@ -443,7 +471,7 @@ async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
         ("from", plan.from.as_str()),
     ]);
     let out = module(ctx, &call("update_finish", &finish), None).await?;
-    plugin_deploy::settle(ctx, p, used, &out).await?;
+    plugin_parts::settle(ctx, p, used, &out, req.token).await?;
     // `activated`: the update's reference when it became active. Only a theme is tried: a
     // plugin partial that fails is left out of the page and logged as `plugin.broken`.
     match text(&out, "activated").filter(|_| kind == PackageKind::Theme) {

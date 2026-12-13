@@ -77,13 +77,13 @@ pub(super) const PLUGIN_SERVER_FACTS: &[Prop] = &[
 ];
 
 /// [`PLUGIN_SERVER_FACTS`] plus what the list knows of this blog: the browser part's hosts, why
-/// it is `locked` (`plan`), why the part cannot run (`api`, `invalid`), and `manual`: the blog
-/// cannot deploy it by itself.
+/// it is `locked` (`plan`), why the part cannot run (`api`, `invalid`), and `first`: the blog
+/// runs no background part yet.
 pub(super) const PLUGIN_SERVER: &[Prop] = &[
     list("browser_hosts", Ty::Str),
     nullable("locked", Ty::Str),
     nullable("problem", Ty::Str),
-    p("manual", Ty::Bool),
+    p("first", Ty::Bool),
 ];
 
 /// A theme's or plugin's option declarations, serialised from `plumblog_render`'s own types

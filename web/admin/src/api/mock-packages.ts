@@ -16,7 +16,8 @@
  * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
  * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
  * `hash` / `size` (`package.invalid` with that reason), `download` (`package.download_failed`), `hosts` (a plugin only:
- * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them), `reverted` (a theme only: installed, then
+ * `package.hosts_added` with two long hosts until `accept_hosts` is exactly them), `held` (the same, adding a permission
+ * too, on an offer the automatic update left), `reverted` (a theme only: installed, then
  * switched back as after a failed smoke render, with `reverted`).
  * PUT `/packages/plugins/active` asks as the server does: a version declaring hosts the id's active (else stopped, else previous)
  * version did not is `package.hosts_added` until `accept_hosts` is exactly them. `?use=hosts`: acme/lightbox 1.0.0 (previous)
@@ -41,7 +42,7 @@ interface Row {
   signed: boolean;
   stopped?: boolean;
   hosts?: string[];
-  update?: { version: string; size: number; changelog: string };
+  update?: { version: string; size: number; changelog: string; held?: boolean | null };
   auto_update?: boolean;
   server?: PluginServerFacts | null;
 }
@@ -75,6 +76,15 @@ function withAutoOn<R extends { kind: string; id: string }>(rows: R[], body?: Js
   return rows.map(({ auto_update: _, ...r }: R & { auto_update?: boolean }) => (on.has(`${r.kind}:${r.id}`) ? { ...r, auto_update: true } : r) as R);
 }
 
+/** `?update=hosts|held`: what the offered plugin adds, and the refusal until the request accepts exactly that. */
+function askedFor(kind: string, refuse: string | null, body: JsonBody | undefined) {
+  const added = kind === "plugin" && (refuse === "hosts" || refuse === "held") ? ADDED_HOSTS : [];
+  const reads = kind === "plugin" && refuse === "held" ? ["comments.read"] : [];
+  const same = (key: string, want: string[]) => JSON.stringify(body?.[key] ?? []) === JSON.stringify(want);
+  const yes = !added.length || (same("accept_hosts", added) && same("accept_permissions", reads));
+  return { added, refusal: yes ? null : fail<never>("package.hosts_added", 409, { hosts: added, permissions_added: reads }) };
+}
+
 export function packagesMock(params: URLSearchParams) {
   const flag = params.get("packages");
   let rows: Row[] =
@@ -87,10 +97,10 @@ export function packagesMock(params: URLSearchParams) {
     flag === "plugins-empty"
       ? []
       : [
-          { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), server: mockFacts(params.get("server")), ...(flag === "active" ? { update: PLUGIN_UPDATE } : {}) },
+          { ...plugin("acme/lightbox", "1.1.0", "active", 2, true, ["cdn.acme.example"]), server: mockFacts(params.get("server")), ...(flag === "active" ? { update: { ...PLUGIN_UPDATE, held: params.get("update") === "held" || null } } : {}) },
           plugin("acme/lightbox", "1.0.0", "previous", 12, true, params.get("use") === "hosts" ? ["cdn.acme.example", ...ADDED_HOSTS] : []),
           plugin("studio/analytics-and-very-long-plugin-identifier-for-wrapping", "2.0.0-beta.1", "installed", 20, false, LONG),
-          plugin("acme/seo", "0.4.0", "installed", 30),
+          { ...plugin("acme/seo", "0.4.0", "installed", 30), server: mockFacts(params.get("server")) },
           plugin("other/lightbox", "1.0.0", "installed", 40),
         ];
   rows = [...rows, ...plugins];
@@ -133,10 +143,8 @@ export function packagesMock(params: URLSearchParams) {
     if (refuse === "key") return fail("package.key_changed", 409);
     if (refuse === "hash" || refuse === "size") return fail("package.invalid", 400, { reason: refuse });
     if (refuse === "download") return fail("package.download_failed", 502, { reason: "status_404" });
-    const added = from.kind === "plugin" && refuse === "hosts" ? ADDED_HOSTS : [];
-    const accepted = body?.["accept_hosts"];
-    const same = Array.isArray(accepted) && accepted.length === added.length && added.every((host, i) => accepted[i] === host);
-    if (added.length && !same) return fail("package.hosts_added", 409, { hosts: added });
+    const { added, refusal } = askedFor(from.kind, refuse, body);
+    if (refusal) return refusal;
     const { update: offer, ...old } = from;
     if (from.kind === "theme" && refuse === "reverted") {
       // As the server after a failed smoke render: the update stays installed, the one it replaced is in use, the offer stands.

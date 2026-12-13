@@ -12,24 +12,54 @@ use serde_json::json;
 use worker::js_sys::Object;
 use worker::wasm_bindgen::JsValue;
 
+use super::Input;
 use super::packages::{module, set};
+use super::plugin_deploy_stub::{Readiness, can_deploy, deploy_jobs};
 use crate::api::{Ctx, Principal};
 use crate::lazy_js;
 use crate::theme_runtime::{self as rt, ActiveTheme};
 
-/// Rebuilds the `<blog>-jobs` Worker from the switched-on server parts, after `name` changed.
+/// Rebuilds the jobs Worker after `name` changed, and says in the log what went into it.
 ///
-/// STUB until `crates/worker/js/update-jobs.mjs` (the updater's jobs deploy) lands: it deploys
-/// nothing, which [`can_deploy`] tells the admin. Test builds can make it fail.
-async fn deploy_jobs(ctx: &Ctx, name: &str) -> Result<()> {
-    let _ = name;
-    crate::test_hooks::fail_at(ctx, "plugin:deploy_jobs", ErrorCode::UpdateCloudflareError).await
+/// # Errors
+/// The deploy's: a `update.*` code, with nothing changed on Cloudflare.
+async fn deploy(ctx: &Ctx, name: &str, token: Option<&str>) -> Result<()> {
+    let done = deploy_jobs(&ctx.env, token).await?;
+    let parts: Vec<String> = done
+        .parts
+        .iter()
+        .map(|p| format!("{}@{}", p.name, p.version))
+        .collect();
+    let skipped: Vec<String> = done
+        .skipped
+        .iter()
+        .map(|s| format!("{}:{}", s.name, s.reason))
+        .collect();
+    worker::console_log!(
+        "plugin.deployed id={name} parts={} skipped={} created={}",
+        parts.join(","),
+        skipped.join(","),
+        done.created
+    );
+    Ok(())
 }
 
-/// Whether the blog rebuilds the jobs Worker by itself; while it cannot, the owner runs
-/// `blog deploy`. STUB with [`deploy_jobs`].
-fn can_deploy() -> bool {
-    false
+/// Whether the blog has no jobs Worker yet: the next install makes it.
+pub(super) async fn first_deploy(ctx: &Ctx) -> bool {
+    can_deploy(&ctx.env).await == Readiness::NoJobsYet
+}
+
+/// The Cloudflare token the owner pasted for this change. Only a signed-in session sends one, as
+/// for the one-click update.
+///
+/// # Errors
+/// `auth.forbidden` for an API token sending one.
+pub(super) fn token<'a>(p: &Principal, input: &'a Input) -> Result<Option<&'a str>> {
+    let token = input.str("token").filter(|t| !t.is_empty());
+    if token.is_some() {
+        p.session_user()?;
+    }
+    Ok(token)
 }
 
 /// The server part of `name` that the jobs Worker would run.
@@ -84,7 +114,7 @@ pub(super) async fn before(ctx: &Ctx, name: &str) -> Result<Before> {
 ///
 /// # Errors
 /// A Paid-only part on the Free plan, or a failed rebuild: the caller undoes its change.
-pub(super) async fn apply(ctx: &Ctx, name: &str, was: &Before) -> Result<()> {
+pub(super) async fn apply(ctx: &Ctx, name: &str, was: &Before, token: Option<&str>) -> Result<()> {
     let now = self::before(ctx, name).await?.running;
     if now == was.running {
         return Ok(());
@@ -92,7 +122,7 @@ pub(super) async fn apply(ctx: &Ctx, name: &str, was: &Before) -> Result<()> {
     if now.is_some_and(|r| r.paid) && ctx.plan().await == Plan::Free {
         return Err(plan_refusal(name));
     }
-    deploy_jobs(ctx, name).await
+    deploy(ctx, name, token).await
 }
 
 /// A Paid-only server part on the Free plan.
@@ -113,7 +143,7 @@ pub(super) async fn locked(ctx: &Ctx, name: &str) -> Result<bool> {
 }
 
 /// A server part as the plugin list shows it.
-pub(super) fn facts(part: &PluginServer<'_>, free: bool) -> String {
+pub(super) fn facts(part: &PluginServer<'_>, free: bool, first: bool) -> String {
     let m = part.declared;
     let paid = m.is_some_and(|m| m.plan == PluginPlan::Paid);
     let problem = (!part.usable).then(|| match m {
@@ -128,7 +158,7 @@ pub(super) fn facts(part: &PluginServer<'_>, free: bool) -> String {
         "browser_hosts": part.browser_hosts,
         "locked": (paid && free).then_some("plan"),
         "problem": problem,
-        "manual": !can_deploy(),
+        "first": first,
     })
     .to_string()
 }
@@ -160,12 +190,13 @@ pub(super) async fn settle(
     p: &Principal,
     watched: Option<Use>,
     out: &JsValue,
+    token: Option<&str>,
 ) -> Result<()> {
     let Some(u) = watched else { return Ok(()) };
     if lazy_js::field(out, "error").is_string() {
         return Ok(());
     }
-    match apply(ctx, &u.name, &u.before).await {
+    match apply(ctx, &u.name, &u.before, token).await {
         Ok(()) => Ok(()),
         Err(error) => Err(undo_use(ctx, p, &u.id, u.before, error).await),
     }

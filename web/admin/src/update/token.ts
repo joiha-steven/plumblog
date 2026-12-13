@@ -22,6 +22,8 @@ export interface TokenPanel {
   ask: (text: string) => void;
   /** The server holds a token: nothing to paste. */
   remembered: () => boolean;
+  /** Nothing to send, which is then said at the field. */
+  missing: () => boolean;
 }
 
 export interface TokenOptions {
@@ -169,5 +171,10 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
     },
     ask,
     remembered: () => saved,
+    missing: () => {
+      const none = !saved && input.value.trim() === "";
+      if (none) ask(t("admin.update.token_empty"));
+      return none;
+    },
   };
 }

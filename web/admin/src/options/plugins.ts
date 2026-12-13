@@ -9,7 +9,7 @@ import type { Api } from "../api/client";
 import type { PluginInfo, PluginList } from "../api/model.gen";
 import { h } from "../dom";
 import { getOnce, listPath } from "../early";
-import { commandLine, serverBlock } from "../packages/server";
+import { answerInRow, busyText, deployFailure, serverBlock } from "../packages/server";
 import { loadArea, t } from "../i18n";
 import { seg } from "../seg";
 import { tabs } from "./tabs";
@@ -86,85 +86,103 @@ function backupNote(api: Api, p: PluginInfo, canManage: boolean): ((() => void) 
 
 const pluginsHint = (): HTMLElement => h("p", { class: "hint" }, ...withCode((a) => t("admin.options.plugins_add", a), { folder: "plugins/", command: "blog deploy" }));
 
-function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean): HTMLElement {
-  const switches: { sw: HTMLInputElement; busy: boolean; p: PluginInfo }[] = [];
-  const rows = plugins.map((p) => {
-    // Only the exceptional states get a line; on/off is the switch itself.
-    const state = h("div", { class: "pk-meta", id: `pks-${p.name}` });
-    const err = h("span", { class: "err", role: "alert" });
+interface Switch {
+  sw: HTMLInputElement;
+  busy: boolean;
+  p: PluginInfo;
+}
+
+/** The background part's line under the row: why it does not run, that it is being deployed, or when it starts. */
+function serverLine({ p, busy }: Switch): string {
+  const s = p.server;
+  if (!s) return "";
+  if (s.locked) return t("admin.options.server_paid");
+  if (s.problem) return s.problem === "api" ? t("admin.options.server_api") : t("admin.options.server_invalid");
+  if (busy) return busyText();
+  return s.first && !p.enabled ? t("admin.options.server_after_on") : "";
+}
+
+/** One plugin's row with its switch; `follow` sets every switch's disabled state again. */
+function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: boolean, follow: () => void): HTMLElement {
+  const { p, sw } = me;
+  // Only the exceptional states get a line; on/off is the switch itself.
+  const state = h("div", { class: "pk-meta", id: `pks-${p.name}` });
+  const err = h("span", { class: "err", role: "alert" });
+  err.hidden = true;
+  // Where a change that needs the Cloudflare token asks for it.
+  const prompt = h("div", { class: "pk-token" });
+  const note = backupNote(api, p, canManage);
+  const paint = (): void => {
+    // disabled_reason is free text from storage: never shown, only its presence.
+    // A missing Worker binding (plugin.toml `requires`) keeps it inactive even when on.
+    const line = !p.available
+      ? t("admin.options.plugin_removed")
+      : p.missing.length
+        ? t("admin.options.plugin_inactive")
+        : !p.enabled && p.disabled_reason
+          ? t("admin.options.plugin_auto_off")
+          : "";
+    const lines = [line, serverLine(me)].filter(Boolean);
+    state.replaceChildren(...lines.map((text) => h("span", {}, text)));
+    state.hidden = !lines.length;
+    if (lines.length) sw.setAttribute("aria-describedby", state.id);
+    else sw.removeAttribute("aria-describedby");
+  };
+  paint();
+  const change = async (want: boolean, token?: string): Promise<void> => {
+    me.busy = true;
+    sw.checked = want;
     err.hidden = true;
-    const note = backupNote(api, p, canManage);
-    // Named by the plugin alone: its name line also carries the version, which read as "Stats0.1.0".
-    const sw = h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-label": p.title ?? p.name });
-    const me = { sw, busy: false, p };
-    switches.push(me);
-    // What this page asked of the background part: undefined until the switch is used.
-    let asked: boolean | undefined;
-    /** The background part's line under the row: a reason it does not run, or what the owner still has to do. */
-    const background = (): Node | null => {
-      const s = p.server;
-      if (!s) return null;
-      if (s.locked) return document.createTextNode(t("admin.options.server_paid"));
-      if (s.problem) return document.createTextNode(s.problem === "api" ? t("admin.options.server_api") : t("admin.options.server_invalid"));
-      if (me.busy && !s.manual) return document.createTextNode(t("admin.options.server_setting_up"));
-      if (!s.manual) return null;
-      if (asked !== undefined && !me.busy) return commandLine(asked ? "server_manual_on" : "server_manual_off");
-      return p.enabled ? commandLine("server_manual") : null;
-    };
-    const paint = (): void => {
-      // disabled_reason is free text from storage: never shown, only its presence.
-      // A missing Worker binding (plugin.toml `requires`) keeps it inactive even when on.
-      const line = !p.available
-        ? t("admin.options.plugin_removed")
-        : p.missing.length
-          ? t("admin.options.plugin_inactive")
-          : !p.enabled && p.disabled_reason
-            ? t("admin.options.plugin_auto_off")
-            : "";
-      const more = background();
-      state.replaceChildren(...(line ? [h("span", {}, line)] : []), ...(more ? [h("span", {}, more)] : []));
-      state.hidden = !line && !more;
-      if (line || more) sw.setAttribute("aria-describedby", state.id);
-      else sw.removeAttribute("aria-describedby");
-    };
+    prompt.replaceChildren();
+    follow();
     paint();
-    sw.addEventListener("change", () => {
-      void (async () => {
-        const want = sw.checked;
-        me.busy = true;
-        err.hidden = true;
-        asked = undefined;
-        follow();
-        paint();
-        const r = await api.call<undefined>("PUT", `/api/v1/plugins/${enc(p.name)}`, { enabled: want });
-        me.busy = false;
-        if (r.ok) {
-          p.enabled = want;
-          p.disabled_reason = null;
-          if (p.server) asked = want;
-          note?.();
-        } else {
-          // The server may have kept part of it (a disable stays off while its marker is still to
-          // remove): show the row as it now reports, or the old state if that cannot be read.
-          const now = await api.call<PluginList>("GET", listPath("plugins"));
-          const row = now.ok ? now.value.plugins.find((x) => x.name === p.name) : undefined;
-          if (row) Object.assign(p, row);
-          sw.checked = row ? row.enabled : !want;
-          // The reason lives in the form chunk; if that is gone too, the plain line still says it.
-          // A failed rebuild of the background part is undone by the server: said as that, not as a Cloudflare error.
-          const why = p.server && r.error.code.startsWith("update.") ? t("admin.options.server_failed") : await core().then((c) => c.explain(r.error), (e: unknown) => (console.error("admin: plugin form code failed to load", e), ""));
-          const lead = r.error.code === "plugin.cleanup_pending" ? "" : t("admin.options.plugin_failed", { name: p.title ?? p.name });
-          err.textContent = `${lead} ${why}`.trim();
+    const r = await api.call<undefined>("PUT", `/api/v1/plugins/${enc(p.name)}`, { enabled: want, ...(token ? { token } : {}) });
+    me.busy = false;
+    if (r.ok) {
+      p.enabled = want;
+      p.disabled_reason = null;
+      // The jobs Worker exists now, so the line about the first install goes.
+      if (p.server && want) p.server.first = false;
+      note?.();
+    } else {
+      // The server may have kept part of it (a disable stays off while its marker is still to
+      // remove): show the row as it now reports, or the old state if that cannot be read.
+      const now = await api.call<PluginList>("GET", listPath("plugins"));
+      const row = now.ok ? now.value.plugins.find((x) => x.name === p.name) : undefined;
+      if (row) Object.assign(p, row);
+      sw.checked = row ? row.enabled : !want;
+      const inRow = p.server ? answerInRow(prompt, api, r.error.code, offline, (pasted) => void change(want, pasted), token) : null;
+      if (inRow) {
+        await inRow.catch((e: unknown) => {
+          console.error("admin: the token prompt failed to load", e);
+          err.textContent = deployFailure(r.error.code);
           err.hidden = false;
-        }
-        paint();
-        follow();
-      })();
-    });
-    const about = p.server ? serverBlock(p.server, p.server.browser_hosts) : null;
-    const extra = note || about ? h("div", {}, about, note?.el, err) : err;
-    return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end: h("label", { class: "sw-hit" }, sw) });
-  });
+        });
+      } else {
+        // The reason lives in the form chunk; if that is gone too, the plain line still says it.
+        // A failed redeploy of the background part is undone by the server: said as that, not as a Cloudflare error.
+        const why = p.server && r.error.code.startsWith("update.") ? deployFailure(r.error.code) : await core().then((c) => c.explain(r.error), (e: unknown) => (console.error("admin: plugin form code failed to load", e), ""));
+        const lead = r.error.code === "plugin.cleanup_pending" ? "" : t("admin.options.plugin_failed", { name: p.title ?? p.name });
+        err.textContent = `${lead} ${why}`.trim();
+        err.hidden = false;
+      }
+    }
+    paint();
+    follow();
+  };
+  sw.addEventListener("change", () => void change(sw.checked));
+  const about = p.server ? serverBlock(p.server, p.server.browser_hosts) : null;
+  const extra = note || about ? h("div", {}, about, note?.el, err, about ? prompt : null) : err;
+  return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end: h("label", { class: "sw-hit" }, sw) });
+}
+
+function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean): HTMLElement {
+  const switches: Switch[] = plugins.map((p) => ({
+    // Named by the plugin alone: its name line also carries the version, which read as "Stats0.1.0".
+    sw: h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-label": p.title ?? p.name }),
+    busy: false,
+    p,
+  }));
   // A switch cannot be flipped while its write is out or the connection is down.
   let seen = false;
   const follow = (): void => {
@@ -177,6 +195,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
     // A plugin removed from the build can be switched off if it is stored on, never back on (the API answers 404).
     for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || ((!s.p.available || Boolean(s.p.server?.locked)) && !s.p.enabled);
   };
+  const rows = switches.map((me) => pluginRow(api, me, offline, canManage, follow));
   addEventListener("online", follow);
   addEventListener("offline", follow);
 

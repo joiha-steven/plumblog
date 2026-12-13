@@ -77,8 +77,10 @@ pub(super) const PACKAGE_ZIP_INSTALL_ROUTE: Route = Route {
 /// pinned key when there is one (409 `package.key_changed`). 409 `package.no_update` when there
 /// is no update for the version now in place; 409 `package.update_unsigned` for a package with
 /// no pinned key until `accept_unsigned: true` is sent. A plugin also needs `plugin.manage`, and
-/// a plugin update that declares outside hosts the replaced version did not is 409
-/// `package.hosts_added` (`extra.hosts`, sorted) until `accept_hosts` names exactly those.
+/// a plugin update that declares outside hosts (browser or background) or
+/// permissions the replaced version did not is 409 `package.hosts_added` (`extra.hosts` and
+/// `extra.permissions_added`, sorted) until `accept_hosts` and `accept_permissions` name exactly
+/// those.
 /// A theme update that fails to render the site's pages once active is switched back to the
 /// version it replaced: still 200, with `reverted` (500 `package.revert_failed` when the switch
 /// back fails). Session only: an owner's call in the admin.
@@ -94,6 +96,8 @@ pub(super) const PACKAGE_UPDATE_INSTALL_ROUTE: Route = Route {
             req("id", Type::Str),
             opt("accept_unsigned", Type::Bool),
             opt("accept_hosts", Type::Json),
+            opt("accept_permissions", Type::Json),
+            opt("token", Type::Str),
         ],
         200,
         "package_updated",
@@ -123,9 +127,10 @@ pub(super) const PACKAGE_THEME_ACTIVATE_ROUTE: Route = route(
 /// active version becomes `previous`; activate that again to roll back), or `{id, "off": true}`:
 /// the active version becomes `previous`. Several plugins can be active at once, never two of
 /// one name (409). Activating does not enable it: Settings > Plugins does. A version that declares
-/// outside hosts the id's active version (else its stopped one, else its `previous` one) did not
-/// is 409 `package.hosts_added` (`extra.hosts`, sorted) until `accept_hosts` names exactly those;
-/// a first activation is not asked.
+/// outside hosts or permissions the id's active version (else its stopped one, else its
+/// `previous` one) did not is 409 `package.hosts_added` (`extra.hosts`, `extra.permissions_added`,
+/// sorted) until `accept_hosts` and `accept_permissions` name exactly those; a first activation is
+/// not asked.
 pub(super) const PACKAGE_PLUGIN_ACTIVATE_ROUTE: Route = route(
     RouteId::PackagePluginActivate,
     Method::Put,
@@ -136,6 +141,8 @@ pub(super) const PACKAGE_PLUGIN_ACTIVATE_ROUTE: Route = route(
         opt("version", Type::Str),
         opt("off", Type::Bool),
         opt("accept_hosts", Type::Json),
+        opt("accept_permissions", Type::Json),
+        opt("token", Type::Str),
     ],
     200,
     "package_list",

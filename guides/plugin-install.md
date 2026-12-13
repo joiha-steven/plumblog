@@ -19,7 +19,7 @@ version active (`--no-activate`: install only); `use` switches versions or rolls
 previous one; `--off` stops using it (its versions stay installed); `installed` lists them all;
 `update` takes the update the site's daily check found: it shows the version and the publisher's
 notes, asks (`--yes` skips only the question), downloads the zip here, holds it to the listed size
-and checksum, then installs it like `install`, same pinned key and `--accept-hosts` rule. An unsigned
+and checksum, then installs it like `install`, same pinned key and `--accept-` rules. An unsigned
 update needs `--accept-unsigned`; a version not in use is installed but not switched on.
 
 `install` says the outside hosts the plugin declares and who signed it, and warns when it is
@@ -35,13 +35,14 @@ The site refuses a zip that is not a plugin, has server code (`requires`), loads
 to a host it does not declare, takes a bundled plugin's name, or needs another contract API
 (`package.invalid`, `blog plugin check` says why). `use` answers 409 when another active plugin
 has the same name or 16 are active: stop one with `--off` first. A version that adds outside hosts
-to the one in use (or stopped) is 409 `package.hosts_added`: tell the owner those hosts, and only
-on their yes run it again with `--accept-hosts` and exactly them; a first activation is not asked.
+or permissions to the one in use (or stopped) is 409 `package.hosts_added`: tell the owner, and
+only on their yes add `--accept-hosts` and `--accept-permissions` with exactly them (the message
+names the command); a first activation is not asked.
 
 If an installed plugin cannot load later (its file gone, a core update outside its API range),
 pages render without it, still 200, and the log says `plugin.package_invalid`: install it again
 or a newer version. The API behind these commands: `POST /api/v1/packages/zip`,
-`PUT /api/v1/packages/plugins/active` (`{id, version, accept_hosts?}` or `{id, off: true}`),
+`PUT /api/v1/packages/plugins/active` (`{id, version, accept_hosts?, accept_permissions?}` or `{id, off: true}`),
 `DELETE /api/v1/packages/{themes|plugins}/{author}/{name}/{version}` (removes a version that is
 neither active nor previous, else 409 `package.in_use`; its files go unless another version uses them),
 `GET /api/v1/packages` (`blog guide api` for the fields; each plugin row has `hosts`, read from its

@@ -80,7 +80,7 @@ pub(super) async fn checked(ctx: &Ctx, body: &[u8], kind: PackageKind) -> Result
                 .declared_server()
                 .is_some_and(|m| m.plan == PluginPlan::Paid);
             if needs_paid && ctx.plan().await == Plan::Free {
-                return Err(super::plugin_deploy::plan_refusal(&pid.name));
+                return Err(super::plugin_parts::plan_refusal(&pid.name));
             }
         }
     }
@@ -151,13 +151,18 @@ pub async fn handle(
             set(&json, name, &v);
         }
     }
-    // A plugin version switched on by hand may add outside hosts: the owner's yes, checked as the
-    // update route checks it (decision 2026-12-10-plugin-use-hosts).
+    // A plugin version switched on by hand may add outside hosts or permissions: the owner's yes,
+    // checked as the update route checks it (decision 2026-12-10-plugin-use-hosts).
     if id == RouteId::PackagePluginActivate {
         set(
             &json,
             "accept_hosts",
             &super::package_update::accepted_hosts(input)?,
+        );
+        set(
+            &json,
+            "accept_permissions",
+            &super::package_update::accepted_permissions(input)?,
         );
     }
     let handed = Object::new();
@@ -172,18 +177,19 @@ pub async fn handle(
     if id == RouteId::PackageThemeActivate {
         worker::console_log!("package.use_calls start={}", crate::subrequests::total());
     }
+    let token = super::plugin_parts::token(p, input)?;
     // The plugin a Use switches: a changed server part rebuilds the jobs Worker.
     let used = match input
         .json("id")
         .and_then(|j| serde_json::from_str::<String>(&j).ok())
     {
         Some(full) if id == RouteId::PackagePluginActivate => {
-            Some(super::plugin_deploy::watch(ctx, &full).await?)
+            Some(super::plugin_parts::watch(ctx, &full).await?)
         }
         _ => None,
     };
     let out = module(ctx, &handed, None).await?;
-    super::plugin_deploy::settle(ctx, p, used, &out).await?;
+    super::plugin_parts::settle(ctx, p, used, &out, token).await?;
     // `activated`: a package theme made active by hand is tried on the site's pages and not
     // kept when they fail (package_use.rs).
     if id == RouteId::PackageThemeActivate

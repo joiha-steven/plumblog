@@ -1,6 +1,7 @@
 /**
- * `?server=` gives the mock's first plugins a background part: `on` (the blog deploys it itself), `manual` (the owner runs
- * `blog deploy`), `paid` (a Free blog, locked), `broken` (made for another version), `fail` (switching it fails and nothing changes).
+ * `?server=` gives the mock's first plugins a background part: `on`, `first` (the blog runs none yet), `paid` (a Free
+ * blog, locked), `broken` (made for another version), `fail` (switching it fails and nothing changes), `token` (switching
+ * asks for the Cloudflare token), `partial` (switching stops partway, with Try again).
  */
 
 import type { PluginServer, PluginServerFacts } from "./model.gen";
@@ -21,6 +22,6 @@ export function mockServer(flag: string): PluginServer {
     browser_hosts: ["cdn.acme.example"],
     locked: flag === "paid" ? "plan" : null,
     problem: flag === "broken" ? "api" : null,
-    manual: flag === "manual",
+    first: flag === "first",
   };
 }

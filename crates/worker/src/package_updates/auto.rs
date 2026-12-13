@@ -5,12 +5,13 @@
 //! part of the check: the check's budget is a few calls, an install is some thirty. It installs
 //! what the check cached (never one address of its own) through the same function as the admin's
 //! Update button (`install_auto`), so a patch of the version in place, from the pinned author key,
-//! with no new outside host, installs; anything else is left for a click. A theme goes through
+//! with no new outside host or permission, installs; anything else is left for a click (one that
+//! asks for more is listed as `held`). A theme goes through
 //! the smoke render and its switch back too. One package at most per run, every outcome that
 //! changed or tried to change something is one system log line.
 
 use plumblog_model::ErrorCode;
-use plumblog_model::package_auto::{self, SETTING};
+use plumblog_model::package_auto::{self, HELD_SETTING, SETTING};
 use plumblog_model::package_store::PackageKind;
 use plumblog_store::SettingsStore;
 use plumblog_syslog::{EventKind, Scope};
@@ -85,8 +86,11 @@ pub async fn run(env: &Env, store: &D1Store, scope: &Scope, left: u32) -> u32 {
         };
         match install_auto(&ctx, &Principal::Auto, kind, id).await {
             Auto::Manual => used += PROBE_CALLS,
-            Auto::Refused(e) => {
+            Auto::Refused { error: e, version } => {
                 used += REFUSED_CALLS;
+                if e.code == ErrorCode::PackageHostsAdded {
+                    hold(&ctx, kind, id, &version).await;
+                }
                 console_error!(
                     "{prefix} package_updates.auto refused id={entry} why={}",
                     e.code.as_str()
@@ -119,6 +123,22 @@ pub async fn run(env: &Env, store: &D1Store, scope: &Scope, left: u32) -> u32 {
         }
     }
     used
+}
+
+/// Remembers the version that waits for the owner's yes, for the list's `held`. Written only
+/// when it changes: the same refusal comes back every day, and a settings write rolls pages over.
+async fn hold(ctx: &Ctx, kind: PackageKind, id: &str, version: &str) {
+    let stored = match ctx.store.get_setting(HELD_SETTING).await {
+        Ok(v) => v,
+        Err(e) => return console_error!("package_updates.hold_unread id={id} detail={}", e.detail),
+    };
+    let new = package_auto::hold(stored.as_deref(), kind, id, version);
+    if stored.as_deref() == Some(new.as_str()) {
+        return;
+    }
+    if let Err(e) = ctx.store.put_setting(HELD_SETTING, &new, ctx.now).await {
+        console_error!("package_updates.hold_failed id={id} detail={}", e.detail);
+    }
 }
 
 /// One system log line: `theme.changed` or `plugin.changed`, `via=auto`, the action, and with an

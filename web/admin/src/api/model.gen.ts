@@ -681,7 +681,7 @@ export interface PluginServer extends PluginServerFacts {
   browser_hosts: string[];
   locked: string | null;
   problem: string | null;
-  manual: boolean;
+  first: boolean;
 }
 export interface OptionDeclarations {
   name: string;
@@ -789,6 +789,7 @@ export interface PackageUpdate {
   changelog: string;
   url: string;
   sha256: string;
+  held: boolean | null;
 }
 export interface PackageList {
   packages: Package[];
@@ -1391,7 +1392,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "browser_hosts": "string[]",
     "locked": "string|null",
     "problem": "string|null",
-    "manual": "boolean",
+    "first": "boolean",
   },
   "option_declarations": {
     "name": "string",
@@ -1499,6 +1500,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "changelog": "string",
     "url": "string",
     "sha256": "string",
+    "held": "boolean|null",
   },
   "package_list": {
     "packages": "shape:package[]",

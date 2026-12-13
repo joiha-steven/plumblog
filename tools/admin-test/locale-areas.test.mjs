@@ -70,6 +70,7 @@ const LOADS = {
   "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
   "redirects/index.ts": ["settings", "redirects"],
   "update/index.ts": ["settings", "update"],
+  "packages/token-ask.ts": ["options", "update"], // the Cloudflare token prompt a background part's redeploy asks in its row
   "encode/index.ts": [],
   "onboarding.ts": ["onboarding"], // the first-run checklist on Posts, loaded for owners with its text
   "backup/index.ts": ["backup"], // the weekly backup status (Posts warning, Plugins row), loaded with its text

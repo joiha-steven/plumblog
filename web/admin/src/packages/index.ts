@@ -7,7 +7,7 @@
  * marks the stopped version `stopped` and keeps the `previous` one (decision 2026-12-09-plugin-stop-keeps-previous), so the
  * stopped row offers Use again and the previous row Roll back, each one click. Using a plugin does not turn it on: its switch in the list above does.
  * Its own chunk, asked for by options/index.ts and options/plugins.ts once their list is drawn.
- * Remove (a version that is neither in use, previous nor stopped) deletes it from the blog, after a question; the zip can be uploaded again.
+ * Remove (a version that is neither in use, previous nor stopped) deletes it from the blog, after a question (a background part's says its saved data goes too); the zip can be uploaded again.
  * Owner only (`theme.manage` / `plugin.manage`): without it the list answers 403 and this draws nothing.
  */
 
@@ -17,8 +17,8 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
 import { autoSwitch } from "./auto";
-import { serverBlock } from "./server";
-import { type Offer, hostsLines, updateButton } from "./update";
+import { answerInRow, busyText, deployFailure, serverBlock } from "./server";
+import { type Added, type Offer, accepting, addedIn, addedLines, updateButton } from "./update";
 
 interface Row {
   kind: string;
@@ -45,7 +45,7 @@ const versionPath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.plugin_err_plan admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.plugin_err_plan admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_data_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.use_more_hint admin.packages.update_more_q admin.packages.update_more_hint admin.packages.update_held admin.packages.adds_read admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -64,14 +64,14 @@ function hostsLine(r: Row): string | null {
 /** The server's cap (`MAX_FILE_BYTES`): a larger file is refused before it is sent. */
 const MAX_ZIP = 25 * 1024 * 1024;
 
-/** Switching to one version; `accept_hosts` only once the owner said yes to the hosts it adds. */
-type Use = { id: string; version: string; accept_hosts?: string[] };
+/** Switching to one version; the `accept_` fields only once the owner said yes to what it adds. */
+type Use = { id: string; version: string; accept_hosts?: string[]; accept_permissions?: string[] };
 
 /** A refusal in words the owner can act on; anything else keeps the generic message. */
 function explain(kind: PackageKind, e: ApiError, offline: boolean, upload = false): string {
   if (offline || e.code === "network") return t("admin.state.network_title");
-  // A failed rebuild of the background part, which the server undid.
-  if (e.code.startsWith("update.")) return t("admin.options.server_failed");
+  // A failed redeploy of the background part, which the server undid.
+  if (e.code.startsWith("update.")) return deployFailure(e.code);
   switch (e.code) {
     case "package.invalid":
       return say(kind, "err_invalid");
@@ -100,7 +100,7 @@ function ask(anchor: HTMLElement, title: string, hint: string, yes: string, run:
   askLines(anchor, [h("strong", {}, title), h("p", { class: "hint" }, hint)], yes, run, danger);
 }
 
-/** The question with its own lines (the outside hosts a plugin version adds, update.ts hostsLines). */
+/** The question with its own lines (what a plugin version adds, update.ts addedLines). */
 function askLines(anchor: HTMLElement, lines: HTMLElement[], yes: string, run: (msg: HTMLElement) => void, danger = false): void {
   const msg = h("div", { class: "auth-alert", role: "alert" });
   const go = h("button", { class: danger ? "btn danger" : "btn primary", type: "button", onclick: () => run(msg) }, yes);
@@ -118,14 +118,14 @@ function askLines(anchor: HTMLElement, lines: HTMLElement[], yes: string, run: (
 }
 
 /**
- * A plugin version that talks to outside hosts the one in place does not (decision 2026-12-10-plugin-use-hosts): the
- * update's second question, then `send` with exactly those hosts. Asked again if the set changed meanwhile.
+ * A plugin version that asks for more than the one in place (decision 2026-12-10-plugin-use-hosts): the
+ * update's second question, then `send` accepting exactly that. Asked again if the set changed meanwhile.
  */
-function askHosts(anchor: HTMLElement, body: Use, hosts: string[], send: (yes: Use, msg: HTMLElement) => void): void {
-  const lines = hostsLines(body.id, body.version, hosts, t("admin.packages.use_hosts_hint"));
+function askAdded(anchor: HTMLElement, body: Use, added: Added, send: (yes: Use, msg: HTMLElement) => void): void {
+  const lines = addedLines(body.id, body.version, added, "use");
   // A fresh question: one already open at the same button would otherwise just close.
   closePop(false);
-  askLines(anchor, lines, t("admin.packages.use_hosts_yes"), (msg) => send({ id: body.id, version: body.version, accept_hosts: hosts }, msg));
+  askLines(anchor, lines, t("admin.packages.use_hosts_yes"), (msg) => send({ id: body.id, version: body.version, ...accepting(added) }, msg));
 }
 
 /** A write's end, however it ended: a rejection that is not a Result still frees the block (`done`), and is logged. */
@@ -209,6 +209,39 @@ function uploadZip(c: UploadContext): void {
     c.add(r);
     note.replaceChildren(installed(kind, r, (b) => c.use(r, b)));
   }, end.caught).finally(end.done);
+}
+
+interface RowContext {
+  kind: PackageKind;
+  updates: Parameters<typeof updateButton<Row>>[2];
+  use: (r: Row, b: HTMLButtonElement) => void;
+  stop: (r: Row, b: HTMLButtonElement) => void;
+  remove: (r: Row, b: HTMLButtonElement) => void;
+  auto: (r: Row) => HTMLElement | null;
+}
+
+/** One version's row. */
+function packageRow(r: Row, i: number, c: RowContext): HTMLElement {
+  const { kind, updates } = c;
+  const meta = stateOf(kind, r);
+  const act = (label: string, run: (b: HTMLButtonElement) => void, cls = "btn"): HTMLButtonElement => actionButton(label, `pkg-${i}`, run, cls);
+  // One short action per row, so a long id keeps its room on a phone; the state is on the line below.
+  const end =
+    r.status === "active"
+      ? act(t("admin.packages.stop"), (b) => c.stop(r, b))
+      : act(r.status === "previous" ? t("admin.packages.rollback") : r.stopped ? t("admin.packages.plugin_use_again") : t("admin.packages.use"), (b) => c.use(r, b));
+  // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px.
+  // Not the stopped plugin version: the server keeps it for Use again (409).
+  const removeRow = r.status === "installed" && !r.stopped ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => c.remove(r, b), "btn quiet flush")) : null;
+  // Update to X sits there too: the row keeps one primary action at 375 px.
+  const upd = updateButton<Row>(r, `pkg-${i}`, updates);
+  const about = r.server ? serverBlock(r.server, r.hosts ?? []) : null;
+  // Where a change that needs the Cloudflare token asks for it, and says it is deploying.
+  const slot = kind === "plugin" ? h("div", { class: "pk-token" }) : null;
+  const more = [about, slot, upd, removeRow, c.auto(r)].filter((e): e is HTMLElement => e !== null);
+  const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra: more.length ? h("div", {}, ...more) : null, end });
+  row.dataset.pkg = `${r.id}@${r.version}`;
+  return row;
 }
 
 /** Draws the list into `box`: loading rows, then the section, or nothing for a role without the permission, or the failure with Try again. */
@@ -323,28 +356,9 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   const draw = (next?: Row[]): void => {
     const mine = (next ? (rows = next) : rows).filter((r) => r.kind === kind);
-    fill(list, mine.map(rowOf), () => h("p", { class: "hint" }, say(kind, "none")));
+    const c: RowContext = { kind, updates, use, stop, remove, auto: (r) => autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (now: Row[]) => ((rows = now), draw()) }) };
+    fill(list, mine.map((r, i) => packageRow(r, i, c)), () => h("p", { class: "hint" }, say(kind, "none")));
   };
-
-  function rowOf(r: Row, i: number): HTMLElement {
-    const meta = stateOf(kind, r);
-    const act = (label: string, run: (b: HTMLButtonElement) => void, cls = "btn"): HTMLButtonElement => actionButton(label, `pkg-${i}`, run, cls);
-    // One short action per row, so a long id keeps its room on a phone; the state is on the line below.
-    const end =
-      r.status === "active"
-        ? act(t("admin.packages.stop"), (b) => stop(r, b))
-        : act(r.status === "previous" ? t("admin.packages.rollback") : r.stopped ? t("admin.packages.plugin_use_again") : t("admin.packages.use"), (b) => use(r, b));
-    // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px.
-    // Not the stopped plugin version: the server keeps it for Use again (409).
-    const removeRow = r.status === "installed" && !r.stopped ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => remove(r, b), "btn quiet flush")) : null;
-    // Update to X sits there too: the row keeps one primary action at 375 px.
-    const upd = updateButton<Row>(r, `pkg-${i}`, updates);
-    const about = r.server ? serverBlock(r.server, r.hosts ?? []) : null;
-    const more = [about, upd, removeRow, autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (list: Row[]) => ((rows = list), draw()) })].filter((e): e is HTMLElement => e !== null);
-    const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra: more.length ? h("div", {}, ...more) : null, end });
-    row.dataset.pkg = `${r.id}@${r.version}`;
-    return row;
-  }
 
   /**
    * Switches the site to `body` (a version, the default theme, or one plugin off); `done` says what happened; `focus` is the
@@ -352,19 +366,27 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
    * in it), its buttons are off while the write is in flight: Escape and Cancel cannot close it, so the answer lands
    * where it is read (ui.ts onKey).
    */
-  function activate(body: Use | { id: string; off: true } | { default: true }, done: string, focus: string, msg?: HTMLElement): void {
+  function activate(body: Use | { id: string; off: true } | { default: true }, done: string, focus: string, msg?: HTMLElement, token?: string): void {
     if (busy) return;
     if (o.offline()) return void (msg ? (msg.textContent = explain(kind, { code: "network", status: 0 }, true)) : toast(t("admin.state.network_title")));
     const asked = msg?.closest(".confirm")?.querySelectorAll<HTMLButtonElement>("button") ?? [];
     for (const b of asked) b.disabled = true;
     setBusy(true);
+    // A plugin with a background part is redeployed by the switch, which takes a while.
+    const slot = (): HTMLElement | null | undefined => box.querySelector(`[data-pkg="${focus}"] .pk-token`);
+    const deploys = "id" in body && rows.some((r) => r.id === body.id && r.server);
+    if (deploys) slot()?.replaceChildren(h("p", { class: "hint", role: "status" }, busyText()));
     const end = release(`switching ${kind}`, () => asked.forEach((b) => (b.disabled = false)));
-    void api.call<{ packages: Row[]; reverted?: PackageUseReverted | null }>("PUT", ACTIVE, body).then((x) => {
+    void api.call<{ packages: Row[]; reverted?: PackageUseReverted | null }>("PUT", ACTIVE, token ? { ...body, token } : body).then((x) => {
+      if (deploys) slot()?.replaceChildren();
       if (!x.ok) {
         console.error(`admin packages: switching ${kind} failed: ${x.error.code} (${x.error.status})`);
         if (x.error.code === "package.revert_failed" && "version" in body) return stuck(api, note, body, draw, focusOn);
-        const added = (x.error.hosts ?? []).filter((v): v is string => typeof v === "string");
-        if (x.error.code === "package.hosts_added" && added.length && "version" in body) return askHosts(actionOf(focus), body, added, (yes, m) => activate(yes, done, focus, m));
+        const into = slot();
+        const inRow = into && answerInRow(into, api, x.error.code, o.offline, (pasted) => activate(body, done, focus, undefined, pasted), token);
+        if (inRow) return (closePop(false), inRow);
+        const added = addedIn(x.error);
+        if (added && "version" in body) return askAdded(actionOf(focus), body, added, (yes, m) => activate(yes, done, focus, m));
         return void (msg?.isConnected ? (msg.textContent = explain(kind, x.error, o.offline())) : toast(explain(kind, x.error, o.offline())));
       }
       closePop(false);
@@ -399,7 +421,9 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   function remove(r: Row, anchor: HTMLElement): void {
     const id = { id: r.id, version: r.version };
-    ask(anchor, t("admin.packages.remove_q", id), t("admin.packages.remove_hint"), t("admin.packages.remove_yes"), (msg) => erase(r, msg), true);
+    // A background part saves data of its own, which goes with it.
+    const q = r.server ? t("admin.packages.remove_data_q", { name: r.id }) : t("admin.packages.remove_q", id);
+    ask(anchor, q, t("admin.packages.remove_hint"), t("admin.packages.remove_yes"), (msg) => erase(r, msg), true);
   }
 
   /** Deletes one version; the answer is the list, drawn again, and focus goes to the heading as the row is gone. */

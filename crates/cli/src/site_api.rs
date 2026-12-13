@@ -29,9 +29,12 @@ pub enum SiteError {
     PackageInvalid { field: Option<String> },
     /// 409 `package.incomplete`: files the theme lists are not on the site yet (their SHA-256s).
     PackageIncomplete { missing: Vec<String> },
-    /// 409 `package.hosts_added`: the outside hosts a plugin version adds, sorted; sent back as
-    /// `accept_hosts` once the owner says yes.
-    HostsAdded { hosts: Vec<String> },
+    /// 409 `package.hosts_added`: the outside hosts and permissions a plugin version adds,
+    /// sorted; sent back as `accept_hosts` and `accept_permissions` once the owner says yes.
+    HostsAdded {
+        hosts: Vec<String>,
+        permissions: Vec<String>,
+    },
     /// 404 `api.not_found`: the site has no such route. A blog older than this `blog` answers so
     /// for an API it does not have yet; the owner's fix is to deploy, not to retry.
     RouteMissing,
@@ -53,8 +56,9 @@ impl fmt::Display for SiteError {
             Self::PackageIncomplete { missing } => {
                 write!(f, "409 package.incomplete ({} missing)", missing.len())
             }
-            Self::HostsAdded { hosts } => {
-                write!(f, "409 package.hosts_added ({})", hosts.join(", "))
+            Self::HostsAdded { hosts, permissions } => {
+                let added = [hosts.as_slice(), permissions].concat();
+                write!(f, "409 package.hosts_added ({})", added.join(", "))
             }
             Self::RouteMissing => write!(f, "404 api.not_found"),
             Self::Refused { status, code } => write!(f, "{status} {code}"),
@@ -112,6 +116,7 @@ pub fn parse_error(status: u16, body: &str) -> SiteError {
         },
         Some(ErrorCode::PackageHostsAdded) => SiteError::HostsAdded {
             hosts: strings(&v, "hosts"),
+            permissions: strings(&v, "permissions_added"),
         },
         Some(ErrorCode::RouteNotFound) => SiteError::RouteMissing,
         _ => SiteError::Refused {

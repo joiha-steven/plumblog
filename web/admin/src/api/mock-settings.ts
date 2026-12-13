@@ -2,7 +2,7 @@
 
 import settingsFixture from "../../fixtures/settings.json";
 import { menuRefused, seedMenu } from "./mock-menu";
-import { type JsonBody, type Method, type Result, fail } from "./client";
+import { type ApiError, type JsonBody, type Method, type Result, fail } from "./client";
 import { type PluginInfo, type ThemeInfo } from "./model.gen";
 import { mockServer } from "./mock-server";
 
@@ -208,6 +208,9 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
     if (!p || (!p.available && body?.["enabled"] === true)) return fail("store.not_found", 404);
     if (flag === "plugin-error") return fail("internal", 500);
     if (part === "fail" && p.server) return fail("update.cloudflare_error", 502);
+    // Cast until the model has the code (it comes with the jobs deploy).
+    if (part === "partial" && p.server) return fail("update.partial" as ApiError["code"], 502);
+    if (part === "token" && p.server && !body?.["token"]) return fail("update.token_missing", 409);
     p.enabled = body?.["enabled"] === true;
     p.disabled_reason = null;
     return { ok: true, value: undefined as T };

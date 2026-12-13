@@ -59,8 +59,9 @@ export interface ApiError {
   served_by?: string;
   /** Which rule a refused package broke (400 `package.invalid`: `hash`, `size`, a zip rule) or why a download failed. */
   reason?: string;
-  /** 409 `package.hosts_added`: the outside hosts a plugin update adds, as sent (packages/update.ts checks them). */
+  /** 409 `package.hosts_added`: the outside hosts and permissions a plugin version adds, as sent (packages/update.ts checks them). */
   hosts?: unknown[];
+  permissions_added?: unknown[];
 }
 type Extra = Omit<ApiError, "code" | "status">;
 

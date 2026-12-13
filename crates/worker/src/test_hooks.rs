@@ -78,6 +78,24 @@ pub(crate) async fn fail_at(ctx: &Ctx, point: &str, code: ErrorCode) -> Result<(
     Ok(())
 }
 
+/// [`fail_at`] for code with no API context.
+#[cfg(feature = "contract-tests")]
+pub(crate) async fn fail_env(env: &worker::Env, point: &str, code: ErrorCode) -> Result<()> {
+    let sql = "SELECT 1 AS held FROM test_fail WHERE point = ?1 AND ?2 = ''";
+    if env_row(env, "", sql, point).await {
+        return Err(Error::new(
+            code,
+            format!("test: a failure injected at {point}"),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "contract-tests"))]
+pub(crate) fn fail_env(_: &worker::Env, _: &str, _: ErrorCode) -> std::future::Ready<Result<()>> {
+    std::future::ready(Ok(()))
+}
+
 #[cfg(not(feature = "contract-tests"))]
 pub(crate) fn pause(_: &Ctx, _: &str) -> std::future::Ready<()> {
     std::future::ready(())

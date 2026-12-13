@@ -40,30 +40,40 @@ export function offerFor(entry, version) {
 /**
  * List rows with `update: {version, size, changelog}` on the row an update was found for: the
  * id's active row, or, when none of the id is active, the row of the version the check read.
+ * `held: true` on one the automatic run left for the owner's yes ([`readHeld`]).
  */
-export function withUpdates(rows, cache) {
+export function withUpdates(rows, cache, held = new Set()) {
   const active = new Set(rows.filter((r) => r.status === "active").map((r) => `${r.kind} ${r.id}`));
   return rows.map((r) => {
     if (r.status !== "active" && active.has(`${r.kind} ${r.id}`)) return r;
     const o = offerFor(cache[cacheKey(r.kind, r.id)], r.version);
-    return o ? { ...r, update: { version: o.version, size: o.size, changelog: o.changelog, url: o.url, sha256: o.sha256 } } : r;
+    if (!o) return r;
+    const update = { version: o.version, size: o.size, changelog: o.changelog, url: o.url, sha256: o.sha256 };
+    if (held.has(`${r.kind}:${r.id}@${o.version}`)) update.held = true;
+    return { ...r, update };
   });
+}
+
+/** A settings row holding a JSON list of strings; empty when unset or unreadable, since a list never fails on it. */
+async function readSet(DB, key) {
+  try {
+    const row = await DB.prepare("SELECT value_json FROM settings WHERE key = ?1").bind(key).first();
+    const list = row ? JSON.parse(row.value_json) : [];
+    return new Set(Array.isArray(list) ? list.filter((e) => typeof e === "string") : []);
+  } catch (e) {
+    console.warn(`package.setting_unreadable key=${key} detail=${e?.message ?? e}`);
+    return new Set();
+  }
 }
 
 /**
  * The packages the owner switched automatic patch updates on for (crates/model/src/package_auto.rs
- * `SETTING`): `kind:id` entries; empty when unset or unreadable, since a list never fails on it.
+ * `SETTING`): `kind:id` entries.
  */
-export async function readAuto(DB) {
-  try {
-    const row = await DB.prepare("SELECT value_json FROM settings WHERE key = 'package_auto_update'").first();
-    const list = row ? JSON.parse(row.value_json) : [];
-    return new Set(Array.isArray(list) ? list.filter((e) => typeof e === "string") : []);
-  } catch (e) {
-    console.warn(`package.auto_update_unreadable detail=${e?.message ?? e}`);
-    return new Set();
-  }
-}
+export const readAuto = (DB) => readSet(DB, "package_auto_update");
+
+/** The automatic updates waiting for the owner's yes (package_auto.rs `HELD_SETTING`): `kind:id@version`. */
+export const readHeld = (DB) => readSet(DB, "package_update_held");
 
 /**
  * Whether anonymity mode is on (crates/store anonymity `is_on`: only `true`). A stored update
@@ -114,19 +124,23 @@ export async function updatePlan({ json: j }, { DB, MEDIA }) {
   return { rows: rows.map((r) => ({ version: r.version, hash: r.hash, status: r.status })), from, update, signed: row.signed === 1, pinned };
 }
 
-// crates/render/src/plugin/hosts.rs MAX_HOSTS: a list the owner accepts is never longer.
-const MAX_HOSTS = 16;
-export const hostList = (v) => Array.isArray(v) && v.length <= MAX_HOSTS && v.every((h) => typeof h === "string" && h.length > 0 && h.length <= 253);
+// crates/render/src/plugin/hosts.rs MAX_HOSTS, once for readers' browsers and once for the
+// background part: a list the owner accepts is never longer.
+const MAX_HOSTS = 2 * 16;
+const MAX_PERMISSIONS = 16;
+const listOf = (v, max) => Array.isArray(v) && v.length <= max && v.every((h) => typeof h === "string" && h.length > 0 && h.length <= 253);
+export const hostList = (v) => listOf(v, MAX_HOSTS);
+export const permissionList = (v) => listOf(v, MAX_PERMISSIONS);
 
 /**
  * zip_open's `expect` as the wasm hands it, or null for a plain upload: the offer, `from` (the
- * version the update replaces) and, for a plugin, `accept_hosts` (null, or the added hosts the
- * owner said yes to).
+ * version the update replaces) and, for a plugin, `accept_hosts` and `accept_permissions`
+ * (null, or what the version adds that the owner said yes to).
  */
 export function expectIn(v) {
   if (v == null) return null;
   const offer = plainObject(v) && (v.kind === "theme" || v.kind === "plugin") && packageId(v.id) && isVersion(v.version) && isSha256(v.sha256) && Number.isSafeInteger(v.size) && v.size > 0;
-  const ok = offer && isVersion(v.from) && (v.accept_hosts == null || hostList(v.accept_hosts));
+  const ok = offer && isVersion(v.from) && (v.accept_hosts == null || hostList(v.accept_hosts)) && (v.accept_permissions == null || permissionList(v.accept_permissions));
   if (!ok) throw new Fail("internal", `packages: bad expect ${JSON.stringify(v)}`);
   return v;
 }
@@ -139,37 +153,47 @@ export function documentFactsIn(text) {
   return { hosts: declaredHosts(m), server: serverFacts(m) };
 }
 
-/** The hosts `next` declares that `old` did not, sorted and once each. */
-export const addedHosts = (next, old) => [...new Set(next.filter((h) => !old.includes(h)))].sort();
+/**
+ * What the owner says yes to in a plugin's facts: every outside host it may talk to, from
+ * readers' browsers or the background part, and what the background part may read. `null` (an
+ * unreadable document) grants nothing, so all of the next version's counts as new.
+ */
+export const grantsOf = (facts) => ({ hosts: [...(facts?.hosts ?? []), ...(facts?.server?.hosts ?? [])], permissions: facts?.server?.permissions ?? [] });
+
+const added = (next, old) => [...new Set(next.filter((v) => !old.includes(v)))].sort();
 
 /**
- * A plugin update never talks to a new outside host without the owner's yes (issue #456 item
- * 4): the hosts the update declares that the replaced version (`old`, its declared hosts; `[]`
- * when it cannot be read, so every host counts as new) did not must be exactly the
- * `accept_hosts` the owner confirmed, else 409 `package.hosts_added` with them. Removed hosts
- * need no question; with none added, `accept_hosts` is not looked at.
+ * A plugin update never talks to a new outside host or reads something new without the owner's
+ * yes (issue #456 item 4): see [`requireAccepted`]. `old`: the replaced version's grants.
  */
-export function checkHosts(document, old, expect) {
+export function checkGrants(document, old, expect) {
   let next;
   try {
-    next = documentFactsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(document)).hosts;
+    next = grantsOf(documentFactsIn(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(document)));
   } catch (e) {
     throw offerInvalid("document", `the update's plugin document cannot be read: ${e?.message ?? e}`);
   }
-  requireAccepted(addedHosts(next, old), expect.accept_hosts, `${expect.id}@${expect.version}`, "installed");
+  requireAccepted(next, old, { hosts: expect.accept_hosts, permissions: expect.accept_permissions }, `${expect.id}@${expect.version}`, "installed");
 }
 
 /**
- * The one answer to hosts a plugin version adds (an update's install, an activation by hand):
- * none added, or `accept` (null, or the owner's list) naming exactly `added`, else 409
- * `package.hosts_added` with them in `hosts`.
+ * The one answer to what a plugin version adds over `old` (an update's install, an activation by
+ * hand): nothing added, or `accept` (the owner's lists, either null) naming exactly the added
+ * hosts and permissions, else 409 `package.hosts_added` with them in `hosts` and
+ * `permissions_added`. Removed ones need no question; with none added, `accept` is not looked at.
  */
-export function requireAccepted(added, accept, what, done) {
-  if (added.length === 0) return;
-  const accepted = accept == null ? null : [...new Set(accept)].sort();
-  if (accepted && accepted.length === added.length && accepted.every((h, i) => h === added[i])) return;
-  const asked = accepted ? `; the hosts accepted (${accepted.join(", ") || "none"}) are not those` : "";
-  throw new Fail("package.hosts_added", `${what} adds outside hosts ${added.join(", ")}${asked}; nothing was ${done}`, undefined, { hosts: added });
+export function requireAccepted(next, old, accept, what, done) {
+  const hosts = added(next.hosts, old.hosts);
+  const permissions = added(next.permissions, old.permissions);
+  if (hosts.length === 0 && permissions.length === 0) return;
+  const same = (got, want) => {
+    const set = [...new Set(got ?? [])].sort();
+    return set.length === want.length && set.every((v, i) => v === want[i]);
+  };
+  if (same(accept.hosts, hosts) && same(accept.permissions, permissions)) return;
+  const said = [hosts.length ? `outside hosts ${hosts.join(", ")}` : "", permissions.length ? `permissions ${permissions.join(", ")}` : ""].filter(Boolean).join(" and ");
+  const asked = accept.hosts || accept.permissions ? "; what was accepted is not that" : "";
+  throw new Fail("package.hosts_added", `${what} adds ${said}${asked}; nothing was ${done}`, undefined, { hosts, permissions_added: permissions });
 }
 
 const offerInvalid = (reason, detail) => new Fail("package.invalid", `${detail}; nothing was stored`, undefined, { reason });

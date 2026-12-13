@@ -1,6 +1,6 @@
 // A plugin with a background part in Settings > Plugins (web/admin/src/options/plugins.ts and packages/index.ts) in
 // happy-dom against a fake Api: the label, what it does, reads and connects to, the Paid lock, and a switch whose rebuild
-// failed or must be finished by hand. The owner never reads the word "Worker".
+// failed or needs the Cloudflare token. The owner never reads the word "Worker".
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -52,17 +52,22 @@ const settle = async () => {
   for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0));
 };
 const LONG = "events.collector.very-long-subdomain-name.example.org";
-const part = (over = {}) => ({ events: ["daily", "post.published"], hosts: [LONG], permissions: ["posts.read"], plan: "free", browser_hosts: ["cdn.acme.example"], locked: null, problem: null, manual: false, ...over });
+const part = (over = {}) => ({ events: ["daily", "post.published"], hosts: [LONG], permissions: ["posts.read"], plan: "free", browser_hosts: ["cdn.acme.example"], locked: null, problem: null, first: false, ...over });
 const plugin = (server, enabled = false) => ({ name: "mailer", title: "Mailer", version: "1.0.0", description: "Sends letters.", author: null, enabled, disabled_reason: null, updated_at: null, available: true, missing: [], server });
 
 const start = () => m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
 
-async function mount(row, put) {
+async function mount(row, put, status = { remember_token: false }) {
+  const sent = [];
   start();
   document.body.replaceChildren();
   const api = {
-    call: async (method, path) => {
-      if (method === "PUT") return typeof put === "function" ? put() : (put ?? { ok: true });
+    call: async (method, path, body) => {
+      if (method === "PUT") {
+        sent.push(body);
+        return typeof put === "function" ? put(body) : (put ?? { ok: true });
+      }
+      if (path === "/api/v1/update") return { ok: true, value: status };
       return { ok: true, value: path.startsWith("/api/v1/packages") ? { packages: [] } : { plugins: [structuredClone(row)] } };
     },
   };
@@ -75,7 +80,7 @@ async function mount(row, put) {
     sw.dispatchEvent(new win.Event("change"));
     await settle();
   };
-  return { box, sw, flip, state: () => box.querySelector("#pks-mailer"), block: () => box.querySelector(".pk-server") };
+  return { sent, box, sw, flip, state: () => box.querySelector("#pks-mailer"), block: () => box.querySelector(".pk-server") };
 }
 
 test("a plugin with a background part says so, with what it does, reads and connects to", async () => {
@@ -117,25 +122,62 @@ test("a part that cannot run says why", async () => {
   assert.match(invalid.state().textContent, /has a mistake/);
 });
 
-test("while the rebuild runs the row says it is not working yet", async () => {
+test("while the deploy runs the row says so", async () => {
   let answer;
   const { flip, state } = await mount(plugin(part()), () => new Promise((r) => (answer = r)));
   await flip();
-  assert.match(state().textContent, /Not working yet: setting up/);
+  assert.equal(state().textContent, en["admin.options.server_setting_up"]);
   answer({ ok: true });
   await settle();
   assert.equal(state().hidden, true);
 });
 
-test("when the blog cannot deploy it, the switch saves and the row names the command", async () => {
-  const { sw, flip, state } = await mount(plugin(part({ manual: true })));
+test("before the blog runs any background part, the row says when it starts, and no command", async () => {
+  const { box, flip, state } = await mount(plugin(part({ first: true })));
+  assert.equal(state().textContent, en["admin.options.server_after_on"]);
+  await flip();
   assert.equal(state().hidden, true);
+  assert.doesNotMatch(box.textContent, /blog deploy.*computer|Worker/);
+});
+
+const noToken = (code) => (body) => (body.token ? { ok: true } : { ok: false, error: { code, status: 409 } });
+const until = async (find) => {
+  for (let i = 0; i < 50 && !find(); i++) await new Promise((r) => setTimeout(r, 10));
+  return find();
+};
+
+test("a switch that needs the Cloudflare token asks for it in the row and sends the switch again with it", async () => {
+  const { box, sw, flip, sent } = await mount(plugin(part()), noToken("update.token_missing"));
   await flip();
+  const field = await until(() => box.querySelector(".pk-token #upd-token"));
+  assert.equal(sw.checked, false, "the server undid it");
+  assert.match(box.querySelector(".pk-token").textContent, /No Cloudflare token was sent/);
+  const go = [...box.querySelectorAll(".pk-token button")].find((b) => b.textContent === en["admin.options.server_continue"]);
+  go.click();
+  await settle();
+  assert.equal(sent.length, 1, "nothing typed: nothing sent");
+  field.value = " cf-test-token ";
+  go.click();
+  await settle();
+  assert.deepEqual(sent[1], { enabled: true, token: "cf-test-token" });
   assert.equal(sw.checked, true);
-  assert.match(state().textContent, /Not working yet: run blog deploy on your computer\./);
-  assert.equal(state().querySelector("code").textContent, "blog deploy");
+  assert.equal(box.querySelector(".pk-token").textContent, "");
+});
+
+test("a remembered token that is refused is said so, with Forget beside it", async () => {
+  const refused = { ok: false, error: { code: "update.token_rejected", status: 401 } };
+  const { box, flip } = await mount(plugin(part()), refused, { remember_token: true });
   await flip();
-  assert.match(state().textContent, /to remove its background part/);
+  await until(() => box.querySelector(".pk-token button"));
+  const slot = box.querySelector(".pk-token");
+  assert.match(slot.querySelector("[role=alert]").textContent, /didn't accept the token/);
+  assert.ok([...slot.querySelectorAll("button")].some((b) => b.textContent === en["admin.update.forget"]));
+});
+
+test("another update running is said as that", async () => {
+  const { box, flip } = await mount(plugin(part()), { ok: false, error: { code: "update.run_busy", status: 409 } });
+  await flip();
+  assert.ok(box.querySelector("[role=alert]").textContent.includes(en["admin.options.server_busy"]));
 });
 
 test("a failed rebuild leaves the switch as it was and says nothing changed", async () => {
@@ -161,4 +203,77 @@ test("an uploaded plugin's row shows its background part before it is used", asy
   assert.ok(text.includes(LONG) && text.includes("cdn.acme.example"), text);
   // Said once, by the block: no second hosts line above it.
   assert.equal(box.querySelector("[data-pkg] .ext-desc"), null);
+});
+
+test("Use and Update of an uploaded plugin ask for the token in its row and send the same change with it", async () => {
+  start();
+  const server = { events: ["daily"], hosts: [], permissions: [], plan: "free" };
+  const row = (version, status, update) => ({ kind: "plugin", id: "acme/mailer", version, hash: "a".repeat(64), status, installed_at: 1, signed: true, hosts: [], server, update });
+  const rows = [row("1.1.0", "active", { version: "1.2.0", size: 2048, changelog: "" }), row("1.0.0", "previous")];
+  for (const change of [
+    { open: ["1.0.0", en["admin.packages.rollback"]], sent: { id: "acme/mailer", version: "1.0.0" } },
+    { open: ["1.1.0", en["admin.packages.update_to"].replace("{version}", "1.2.0")], then: en["admin.packages.update_yes"], sent: { kind: "plugin", id: "acme/mailer" } },
+  ]) {
+    document.body.replaceChildren();
+    const sent = [];
+    const api = {
+      call: async (method, path, body) => {
+        if (path === "/api/v1/update") return { ok: true, value: { remember_token: false } };
+        if (method === "GET") return { ok: true, value: { packages: structuredClone(rows) } };
+        sent.push(body);
+        return body.token ? { ok: true, value: { packages: structuredClone(rows) } } : { ok: false, error: { code: "update.token_missing", status: 409 } };
+      },
+    };
+    const box = document.body.appendChild(document.createElement("div"));
+    m.mountPackages(box, api, { kind: "plugin", offline: () => false, changed: () => {} });
+    await settle();
+    const press = async (root, label) => {
+      const b = [...root.querySelectorAll("button")].find((x) => x.textContent === label);
+      assert.ok(b, `${label} in: ${root.textContent}`);
+      b.click();
+      await settle();
+    };
+    await press(box.querySelector(`[data-pkg="acme/mailer@${change.open[0]}"]`), change.open[1]);
+    if (change.then) await press(box.querySelector(".confirm"), change.then);
+    const field = await until(() => box.querySelector(".pk-token #upd-token"));
+    field.value = "cf-test-token";
+    await press(field.closest(".pk-token"), en["admin.options.server_continue"]);
+    assert.deepEqual(sent, [change.sent, { ...change.sent, token: "cf-test-token" }]);
+  }
+});
+
+test("a redeploy that stopped partway says so and Try again makes the same switch again", async () => {
+  let calls = 0;
+  const put = () => (++calls === 1 ? { ok: false, error: { code: "update.partial", status: 502 } } : { ok: true });
+  const { box, sw, flip, sent } = await mount(plugin(part()), put);
+  await flip();
+  const slot = box.querySelector(".pk-token");
+  assert.equal(slot.querySelector("[role=alert]").textContent, en["admin.options.server_partial"]);
+  assert.equal(sw.checked, false);
+  [...slot.querySelectorAll("button")].find((b) => b.textContent === en["admin.state.retry"]).click();
+  await settle();
+  assert.deepEqual(sent[1], sent[0]);
+  assert.equal(sw.checked, true);
+  assert.equal(slot.textContent, "");
+});
+
+test("removing a plugin with a background part says its saved data goes, and Cancel changes nothing", async () => {
+  start();
+  const server = { events: ["daily"], hosts: [], permissions: [], plan: "free" };
+  const row = { kind: "plugin", id: "acme/mailer", version: "1.0.0", hash: "a".repeat(64), status: "installed", installed_at: 1, signed: true, hosts: [], server };
+  const calls = [];
+  const api = { call: async (method) => (calls.push(method), { ok: true, value: { packages: [structuredClone(row)] } }) };
+  document.body.replaceChildren();
+  const box = document.body.appendChild(document.createElement("div"));
+  m.mountPackages(box, api, { kind: "plugin", offline: () => false, changed: () => {} });
+  await settle();
+  const press = async (label) => {
+    [...document.querySelectorAll("button")].find((b) => b.textContent === label).click();
+    await settle();
+  };
+  await press(en["admin.packages.remove"]);
+  assert.match(document.querySelector(".confirm-q").textContent, /Removing acme\/mailer deletes what it saved\./);
+  await press(en["admin.common.cancel"]);
+  assert.deepEqual(calls, ["GET"]);
+  assert.ok(box.querySelector('[data-pkg="acme/mailer@1.0.0"]'));
 });

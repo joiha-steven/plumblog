@@ -83,12 +83,16 @@ test("a server part installs, is listed before and after use, and a failed rebui
   // In use but switched off: nothing of it runs, so nothing is rebuilt.
   failDeploy();
   assert.equal((await use("mailer", "1.0.0")).status, 200);
-  assert.deepEqual((await row("mailer")).server, { ...facts, browser_hosts: ["cdn.example.com"], locked: null, problem: null, manual: true });
+  assert.deepEqual((await row("mailer")).server, { ...facts, browser_hosts: ["cdn.example.com"], locked: null, problem: null, first: false });
 
   r = await enable("mailer", true);
   assert.equal(r.json?.error, "update.cloudflare_error", r.text);
   assert.equal(enabledInD1("mailer"), 0, "a failed enable is undone");
   deployWorks();
+  // A pasted Cloudflare token goes with the switch; only a signed-in session may send one.
+  r = await call("PUT", "/plugins/mailer", { body: { enabled: true, token: "cf-test-token" } });
+  assert.equal(r.status, 403, r.text);
+  assert.equal(enabledInD1("mailer"), 0);
   assert.equal((await enable("mailer", true)).status, 204);
 
   failDeploy();

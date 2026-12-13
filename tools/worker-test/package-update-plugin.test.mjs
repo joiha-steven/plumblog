@@ -142,7 +142,7 @@ test("a writer may not update a plugin: 403, nothing written", async () => {
 
 test("accept_hosts that is not a list of hostnames is refused before anything is fetched", async () => {
   const seen = hits.length;
-  for (const bad of ["c.example.com", [1], Array(17).fill("x.example.com")]) await refused(400, "input.invalid", { accept_hosts: bad });
+  for (const bad of ["c.example.com", [1], Array(33).fill("x.example.com")]) await refused(400, "input.invalid", { accept_hosts: bad });
   assert.equal(hits.length, seen);
 });
 

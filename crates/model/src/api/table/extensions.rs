@@ -2,7 +2,7 @@
 
 use super::super::{
     ACTIVE_THEME_NOTE, Access, DECLARATIONS, LIST_LANG, MAX_CODE_OPTION_BODY, Method, OWNER,
-    OWNER_VALUE, PLUGINS, Route, RouteId, THEMES, Type, path_name, req, route,
+    OWNER_VALUE, PLUGINS, Route, RouteId, THEMES, Type, opt, path_name, req, route,
 };
 
 pub(super) const ROUTES: &[Route] = &[
@@ -72,7 +72,11 @@ pub(super) const ROUTES: &[Route] = &[
         Method::Put,
         "/api/v1/plugins/{name}",
         PLUGINS,
-        &[path_name("name"), req("enabled", Type::Bool)],
+        &[
+            path_name("name"),
+            req("enabled", Type::Bool),
+            opt("token", Type::Str),
+        ],
         204,
         "none",
     ),

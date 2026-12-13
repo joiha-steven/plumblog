@@ -5,6 +5,7 @@
 //! bundled plugin, and its options carry over between versions (they are kept by name).
 
 use super::install::{Env, failure, finish, open, say, send_zip};
+use super::update::Accepted;
 use crate::help::leak;
 use crate::setup::Failure;
 use crate::site_api::{SiteApi, SiteError};
@@ -33,6 +34,13 @@ pub struct InstallArgs {
         conflicts_with = "no_activate"
     )]
     pub accept_hosts: Vec<String>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "PERMISSIONS",
+        conflicts_with = "no_activate"
+    )]
+    pub accept_permissions: Vec<String>,
 }
 
 // `blog plugin use <id>@<version>` or `--off <id>`.
@@ -49,6 +57,13 @@ pub struct UseArgs {
         conflicts_with = "off"
     )]
     pub accept_hosts: Vec<String>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "PERMISSIONS",
+        conflicts_with = "off"
+    )]
+    pub accept_permissions: Vec<String>,
 }
 
 // `blog plugin install | use | installed`, flattened into `blog plugin`.
@@ -67,7 +82,11 @@ impl PluginInstall {
     /// The failure's code and plain message.
     pub fn run(&self, text: &Text) -> std::result::Result<String, (Code, String)> {
         if let Self::Update(a) = self {
-            return super::update::run(text, PackageKind::Plugin, &a.base, &a.accept_hosts);
+            let accepted = Accepted {
+                hosts: &a.accept_hosts,
+                permissions: &a.accept_permissions,
+            };
+            return super::update::run(text, PackageKind::Plugin, &a.base, accepted);
         }
         let (site, env) = (Path::new("."), Env::from_process());
         finish(|out| match self {
@@ -92,6 +111,9 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
             .mut_arg("accept_hosts", |a| {
                 a.help(t(key!("cli.plugin.use.accept_hosts_help")))
             })
+            .mut_arg("accept_permissions", |a| {
+                a.help(t(key!("cli.plugin.use.accept_permissions_help")))
+            })
     })
     .mut_subcommand("use", |c| {
         c.about(t(key!("cli.plugin.use.about")))
@@ -106,14 +128,21 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
             .mut_arg("accept_hosts", |a| {
                 a.help(t(key!("cli.plugin.use.accept_hosts_help")))
             })
+            .mut_arg("accept_permissions", |a| {
+                a.help(t(key!("cli.plugin.use.accept_permissions_help")))
+            })
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.plugin.installed.about")))
     })
     .mut_subcommand("update", |c| {
-        super::update::help(c, text, key!("cli.plugin.update.about")).mut_arg("accept_hosts", |a| {
-            a.help(t(key!("cli.plugin.use.accept_hosts_help")))
-        })
+        super::update::help(c, text, key!("cli.plugin.update.about"))
+            .mut_arg("accept_hosts", |a| {
+                a.help(t(key!("cli.plugin.use.accept_hosts_help")))
+            })
+            .mut_arg("accept_permissions", |a| {
+                a.help(t(key!("cli.plugin.use.accept_permissions_help")))
+            })
     })
 }
 
@@ -166,7 +195,14 @@ pub fn install_to(
     activate(
         &api,
         text,
-        &use_body(&name[0].1, &name[1].1, &a.accept_hosts),
+        &use_body(
+            &name[0].1,
+            &name[1].1,
+            Accepted {
+                hosts: &a.accept_hosts,
+                permissions: &a.accept_permissions,
+            },
+        ),
     )?;
     say(out, text, key!("cli.plugin.install.active"), &[]);
     Ok(())
@@ -192,7 +228,14 @@ pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Wr
             vec![("id", crate::setup::printable(id))],
         ),
         (None, Some(Some((id, version)))) if !id.is_empty() && !version.is_empty() => (
-            use_body(id, version, &a.accept_hosts),
+            use_body(
+                id,
+                version,
+                Accepted {
+                    hosts: &a.accept_hosts,
+                    permissions: &a.accept_permissions,
+                },
+            ),
             key!("cli.plugin.install.active"),
             vec![],
         ),
@@ -211,38 +254,54 @@ pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Wr
     Ok(())
 }
 
-/// `{id, version}`, with `accept_hosts` when the owner named the outside hosts it may add.
-fn use_body(id: &str, version: &str, accept: &[String]) -> Value {
+/// `{id, version}`, with what the owner said the version may add.
+fn use_body(id: &str, version: &str, accepted: Accepted) -> Value {
     let mut body = json!({"id": id, "version": version});
-    if !accept.is_empty() {
-        body["accept_hosts"] = json!(accept);
-    }
+    accepted.put_into(&mut body);
     body
+}
+
+/// The refusal of a version that adds hosts or permissions, naming them and the flags.
+fn asks(text: &Text, body: &Value, hosts: &[String], permissions: &[String]) -> Failure {
+    let (mut asks, mut flags) = (Vec::new(), Vec::new());
+    for (list, key, flag) in [
+        (hosts, key!("cli.plugin.use.asks_hosts"), "--accept-hosts"),
+        (
+            permissions,
+            key!("cli.plugin.use.asks_permissions"),
+            "--accept-permissions",
+        ),
+    ] {
+        if list.is_empty() {
+            continue;
+        }
+        let list: Vec<String> = list.iter().map(|h| crate::setup::printable(h)).collect();
+        asks.push(text.t(key, &[("list", list.join(", "))]));
+        flags.push(format!("{flag} {}", list.join(",")));
+    }
+    let at = format!(
+        "{}@{}",
+        body["id"].as_str().unwrap_or_default(),
+        body["version"].as_str().unwrap_or_default()
+    );
+    Failure::new(
+        Code::SiteApi,
+        text,
+        key!("cli.plugin.use.err_hosts"),
+        &[
+            ("target", crate::setup::printable(&at)),
+            ("asks", asks.join("; ")),
+            ("flags", flags.join(" ")),
+        ],
+    )
 }
 
 pub(super) fn activate(api: &SiteApi, text: &Text, body: &Value) -> Result<()> {
     let plain = |k: Key| Failure::new(Code::SiteApi, text, k, &[]);
     api.put(ACTIVE, Some(body)).map(drop).map_err(|e| match e {
-        // The version declares outside hosts the one in place did not (decision
-        // 2026-12-10-plugin-use-hosts): said with the exact command that accepts them.
-        SiteError::HostsAdded { hosts } => {
-            let hosts: Vec<String> = hosts.iter().map(|h| crate::setup::printable(h)).collect();
-            let at = format!(
-                "{}@{}",
-                body["id"].as_str().unwrap_or_default(),
-                body["version"].as_str().unwrap_or_default()
-            );
-            Failure::new(
-                Code::SiteApi,
-                text,
-                key!("cli.plugin.use.err_hosts"),
-                &[
-                    ("target", crate::setup::printable(&at)),
-                    ("hosts", hosts.join(", ")),
-                    ("list", hosts.join(",")),
-                ],
-            )
-        }
+        // The version asks for more than the one in place (decision
+        // 2026-12-10-plugin-use-hosts): said with the exact command that accepts it.
+        SiteError::HostsAdded { hosts, permissions } => asks(text, body, &hosts, &permissions),
         SiteError::Refused { status: 404, .. } => plain(key!("cli.plugin.use.err_not_installed")),
         SiteError::Refused { status: 409, .. } => plain(key!("cli.plugin.use.err_conflict")),
         SiteError::Refused {

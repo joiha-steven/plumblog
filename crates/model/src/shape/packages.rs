@@ -31,6 +31,7 @@ const UPDATE_PROPS: &[Prop] = &[
     p("changelog", Ty::Str),
     p("url", Ty::Str),
     p("sha256", Ty::Str),
+    nullable("held", Ty::Bool),
 ];
 
 const LIST_PROPS: &[Prop] = &[list("packages", Ty::Shape("package"))];
