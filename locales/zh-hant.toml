@@ -3496,6 +3496,7 @@ update_cannot_rollback = "沒有可回復的內容：新版本從未部署"
 update_probe_refused = "健康檢查沒有連到這次更新的新版本"
 update_rollback_first = "請先回復失敗的更新"
 update_admin_disabled = "某一步被拒絕：設定 > 更新 中已關閉從後台更新"
+update_partial = "背景外掛的設定中途停止了。你的網誌沒有遺失任何內容；請重試以完成。"
 setup_secret_weak = "設定金鑰強度不足，無法建立擁有者"
 
 [admin.langs]

@@ -3459,6 +3459,7 @@ update_cannot_rollback = "Không có gì để quay lui: bản mới chưa từn
 update_probe_refused = "Lần kiểm tra sức khoẻ không tới được bản mới của lần cập nhật này"
 update_rollback_first = "Hãy quay lui lần cập nhật bị lỗi trước"
 update_admin_disabled = "Một bước bị từ chối: cập nhật từ trang quản trị đang tắt trong Cài đặt > Cập nhật"
+update_partial = "Việc thiết lập các plugin chạy nền đã dừng giữa chừng. Blog của bạn không mất gì; hãy thử lại để hoàn tất."
 setup_secret_weak = "Mật mã thiết lập quá yếu để tạo chủ blog"
 
 [admin.langs]

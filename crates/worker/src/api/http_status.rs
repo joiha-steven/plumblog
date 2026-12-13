@@ -3,6 +3,10 @@
 use plumblog_model::ErrorCode;
 
 /// HTTP status for each stable code. Exhaustive, so a new code must pick one.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one flat match, an arm per error code"
+)]
 pub(super) fn status(code: ErrorCode) -> u16 {
     match code {
         ErrorCode::InvalidInput
@@ -101,6 +105,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         ErrorCode::WebhookDeliveryFailed
         | ErrorCode::PackageDownloadFailed
         | ErrorCode::UpdateCloudflareError
+        | ErrorCode::UpdatePartial
         | ErrorCode::UpdateGithubUnreachable
         | ErrorCode::UpdateSignatureInvalid
         | ErrorCode::UpdateHashMismatch

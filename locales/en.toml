@@ -3498,6 +3498,7 @@ update_cannot_rollback = "There's nothing to roll back: the new version was neve
 update_probe_refused = "The health check didn't reach the new version of this update"
 update_rollback_first = "Roll back the failed update first"
 update_admin_disabled = "A step was refused: updates from the admin are switched off in Settings > Update"
+update_partial = "Setting up background plugins stopped partway. Nothing on your blog was lost; try again to finish."
 setup_secret_weak = "The setup secret is too weak to create the owner"
 
 [admin.langs]

@@ -3496,6 +3496,7 @@ update_cannot_rollback = "롤백할 것이 없어요: 새 버전이 배포된 �
 update_probe_refused = "이 업데이트의 상태 점검이 새 버전에 닿지 않았어요"
 update_rollback_first = "먼저 실패한 업데이트를 롤백하세요"
 update_admin_disabled = "단계가 거부되었어요: 관리자 화면에서의 업데이트가 설정 > 업데이트에서 꺼져 있어요"
+update_partial = "백그라운드 플러그인 설정이 중간에 멈췄어요. 블로그에서 사라진 것은 없어요. 다시 시도해서 마무리하세요."
 setup_secret_weak = "설정 시크릿이 너무 약해서 소유자를 만들 수 없어요"
 
 [admin.langs]

@@ -3496,6 +3496,7 @@ update_cannot_rollback = "No hay nada que revertir: la nueva versión nunca se d
 update_probe_refused = "La comprobación de estado no llegó a la nueva versión de esta actualización"
 update_rollback_first = "Revierte primero la actualización fallida"
 update_admin_disabled = "Se rechazó un paso: las actualizaciones desde el panel están desactivadas en Ajustes > Actualización"
+update_partial = "La configuración de los plugins en segundo plano se detuvo a medias. No se perdió nada de tu blog; inténtalo de nuevo para terminar."
 setup_secret_weak = "El secreto de configuración es demasiado débil para crear al propietario"
 
 [admin.langs]
