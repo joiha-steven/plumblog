@@ -296,6 +296,8 @@ async function due(t, env, c) {
   // plugin and missing days itself (one D1 query). The gate still makes its one query then, so
   // the wasm knows whether a comment notice is due and spends nothing of the rollup's share on it.
   const stats = m >= 20 && m < 90 && env.STATS_READ_TOKEN;
+  // Plugin server parts (plugin_events::cron) run only with a JOBS binding, never in the auto slot.
+  const plugins = !!env.JOBS && !(m >= 200 && m < 210);
   const id = env.CF_VERSION_METADATA?.id;
   if (typeof id !== "string") throw new Error("no version id");
   c.n++;
@@ -326,9 +328,8 @@ async function due(t, env, c) {
       "(SELECT enabled FROM plugins WHERE id = 'weekly-backup') be, (SELECT json_extract(value_json, '$.phase') || ' ' || " +
       "ifnull(json_extract(value_json, '$.last_ok_at'), '') || ' ' || ifnull(json_extract(value_json, '$.last_error.at'), '') " +
       "FROM settings WHERE key = 'weekly_backup') bs, " +
-      // Plugin server parts (plugin_events::cron): only with a JOBS binding, never in the auto slot.
-      (env.JOBS && !(m >= 200 && m < 210) ? PLUGINS_DUE : "0") + " pl FROM site WHERE id = 1",
-  ).bind(Date.now(), Date.now() - (Date.now() % 36e5)).first();
+      (plugins ? PLUGINS_DUE : "0") + " pl FROM site WHERE id = 1",
+  ).bind(...(plugins ? [Date.now(), Date.now() - (Date.now() % 36e5)] : [Date.now()])).first();
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
   c.comments = !!r.n; // the wasm skips its notice job on "no" (webhooks::gate_says_none)
   c.backup = backupDue(t, m, r.be === 1, r.bs);

@@ -36,8 +36,8 @@ function hashOf(files) {
 }
 
 /** A plugin with a server part wanting `events` and holding `permissions`. */
-function serverPlugin(name, { events = ["hourly", "daily", "post.published", "post.updated", "comment.approved"], permissions = ["posts.read"] } = {}) {
-  const server = { entry: "index.mjs", api: { min: 1, max: 1 }, events, permissions };
+function serverPlugin(name, { events = ["hourly", "daily", "post.published", "post.updated", "comment.approved"], permissions = ["comments.read"] } = {}) {
+  const server = { entry: "server/index.mjs", api: { min: 1, max: 1 }, events, permissions };
   const m = { name, id: `test/${name}`, version: "1.0.0", api: { min: 1, max: 1 }, slots: [], server };
   const files = { "plugin.toml.json": JSON.stringify(m), "server/index.mjs": "export default {};\n" };
   return { kind: "plugin", id: m.id, api: 2, name, version: m.version, hash: hashOf(files), files };
@@ -121,21 +121,29 @@ test("install first, once; then hourly and daily, each once per hour and day", a
   assert.match(e.site.url, /^https?:\/\//);
   assert.equal(slot("pulse").install_failures, 0);
   await hourRun();
-  const second = await events(2);
-  assert.deepEqual(second.events.map((x) => x.kind).sort(), ["daily", "hourly"]);
+  assert.deepEqual((await events(1)).events.map((x) => x.kind), ["hourly"], "the install run counted as today's daily");
   await cron(w, NORMAL + clock);
   assert.deepEqual((await events(1, 1_000)).events, [], "the same hour sends nothing again");
+  await shift(23 * HOUR);
   await hourRun();
-  assert.deepEqual((await events(1)).events.map((x) => x.kind), ["hourly"], "daily waits for the next day");
+  assert.deepEqual((await events(2)).events.map((x) => x.kind).sort(), ["daily", "hourly"], "a new day: both");
 });
 
 test("the API over RPC: reads, results, logs and each refusal code", async () => {
+  // Two runs of four calls: a Free plan's cron run leaves an event only a few calls.
   await configure({
     calls: [
       { op: "posts.list", limit: 2 },
       { op: "nope" },
-      { op: "posts.list", limit: 0 },
-      { op: "comments.list", post_id: 1 },
+      { op: "comments.list", post_id: 1, limit: 0 },
+      { op: "comments.list", post_id: 999999 },
+    ],
+  });
+  await hourRun();
+  const refused = (await events(1)).answers[0];
+  assert.deepEqual(refused.map((a) => a.code), ["plugin.permission_denied", "plugin.unsupported", "plugin.bad_request", "plugin.not_found"], "posts.list needs posts.read, which it lacks");
+  await configure({
+    calls: [
       { op: "results.put", key: "site", value: { n: 1 } },
       { op: "results.put", key: "site", value: "x".repeat(17_000) },
       { op: "log", level: "warn", code: "feed.down", detail: "the feed answered 500" },
@@ -143,27 +151,22 @@ test("the API over RPC: reads, results, logs and each refusal code", async () =>
     ],
   });
   await hourRun();
-  const { answers } = await events(1);
-  const got = answers[0];
-  assert.equal(got[0].result, "posts");
-  assert.deepEqual(got.slice(1, 4).map((a) => a.code), ["plugin.unsupported", "plugin.bad_request", "plugin.permission_denied"]);
-  assert.equal(got[4].result, "done");
-  assert.equal(got[5].code, "plugin.too_large");
-  assert.equal(got[6].result, "done");
-  assert.equal(got[7].code, "plugin.bad_request");
+  const got = (await events(1)).answers[0];
+  assert.deepEqual(got.map((a) => a.result === "done" ? "done" : a.code), ["done", "plugin.too_large", "done", "plugin.bad_request"]);
   assert.deepEqual(w.query("SELECT plugin, key, value_json FROM plugin_results").map((r) => ({ ...r })), [{ plugin: "pulse", key: "site", value_json: '{"n":1}' }]);
   const line = logs("plugin.log").at(-1);
   assert.match(line, /feed\.down/);
   assert.match(line, /the feed answered 500/);
 });
 
-test("the call allowance: past 20 calls each answers over_budget", async () => {
+test("the call allowance: at most 20 calls, fewer when the cron run has less left; then over_budget", async () => {
   await configure({ calls: Array.from({ length: 22 }, () => ({ op: "results.delete", key: "post:1" })) });
   await hourRun();
   const got = (await events(1)).answers[0];
   assert.equal(got.length, 22);
-  assert.deepEqual(got.slice(20).map((a) => a.code), ["plugin.over_budget", "plugin.over_budget"]);
-  assert.ok(got.slice(0, 20).every((a) => a.result === "done"));
+  const done = got.findIndex((a) => a.result !== "done");
+  assert.ok(done >= 1 && done <= 20, `${done} calls answered`);
+  assert.ok(got.slice(done).every((a) => a.code === "plugin.over_budget"));
 });
 
 test("a post saved published sends post.published with public fields only; an edit sends post.updated", async () => {
@@ -185,9 +188,10 @@ test("a pending comment sends nothing; approving it sends ids and time only", as
   w.exec(`INSERT INTO comments (post_id, author_name, body, status, created_at) VALUES (${post}, 'Mia', 'Nice.', 'pending', ${T});`);
   const id = w.query("SELECT max(id) id FROM comments")[0].id;
   assert.deepEqual((await events(1, 1_500)).events, []);
-  // The part lacks comments.read: even approved, nothing goes to it.
   assert.equal((await call("PUT", `/api/v1/comments/${id}/status`, { status: "approved" })).status, 204);
-  assert.deepEqual((await events(1, 1_500)).events, [], "comment.approved needs comments.read");
+  const e = (await events(1)).events[0];
+  assert.equal(e?.kind, "comment.approved");
+  assert.deepEqual(e.data, { comment: { id, post_id: post, created_at: T } }, "ids and time, no name or text");
 });
 
 test("the plugin Worker down or silent: pages and saves answer, one plugin.unavailable line each", async () => {
@@ -222,14 +226,15 @@ test("failed outcomes: plugin.event_failed and plugin.over_budget lines", async 
 });
 
 test("anonymity mode drops a plugin.log line's detail", async () => {
-  assert.equal((await call("PUT", "/api/v1/settings/anonymity", { value: true })).status, 204);
+  // The switch's route needs a signed-in owner; the setting row is what the log write reads.
+  w.exec("INSERT INTO settings (key, value_json, updated_at) VALUES ('anonymity', 'true', 0) ON CONFLICT (key) DO UPDATE SET value_json = 'true';");
   await configure({ calls: [{ op: "log", level: "info", code: "anon.check", detail: "secret words" }] });
   await hourRun();
   await events(1);
   const line = logs("plugin.log").at(-1);
   assert.match(line, /anon\.check/);
   assert.doesNotMatch(line, /secret words/);
-  assert.equal((await call("PUT", "/api/v1/settings/anonymity", { value: false })).status, 204);
+  w.exec("DELETE FROM settings WHERE key = 'anonymity';");
 });
 
 test("a failing install backs off 1 h, then 6 h, with one plugin.install_failed line per streak", async () => {

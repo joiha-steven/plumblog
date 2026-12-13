@@ -40,9 +40,9 @@ async fn step(
     now: i64,
     left: u32,
 ) -> plumblog_model::Result<u32> {
-    let (parts, version) = parts::switched_on(env, store).await?;
+    let (parts, version, read) = parts::switched_on(env, store).await?;
     let slots = store::slots(store).await?;
-    let mut used = 3;
+    let mut used = read + 1;
     if parts.is_empty() {
         store::save_slots(store, &[], version).await?;
         return Ok(used + 1);

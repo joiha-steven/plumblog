@@ -55,9 +55,9 @@ async fn packages(env: &Env, value: Option<&str>) -> Vec<Found> {
         .collect()
 }
 
-/// The switched-on server parts and the content version they were read at. 2 queries (the site
-/// row, the plugin switches) plus one R2 read per installed plugin.
-pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, i64)> {
+/// The switched-on server parts, the content version they were read at, and the calls the
+/// read made: 2 queries (the site row, the plugin switches) plus one R2 read per installed plugin.
+pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, i64, u32)> {
     let head = store.site_head().await?;
     let on: Vec<String> = store
         .list_plugins()
@@ -66,6 +66,9 @@ pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, i64)>
         .filter(|p| p.enabled)
         .map(|p| p.id)
         .collect();
+    let reads = head.plugin_packages.as_deref().map_or(0, |v| {
+        u32::try_from(v.split(',').count()).unwrap_or(u32::MAX)
+    });
     let mut all: Vec<Found> = bundled().to_vec();
     all.extend(packages(env, head.plugin_packages.as_deref()).await);
     let parts = all
@@ -77,5 +80,5 @@ pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, i64)>
             manifest,
         })
         .collect();
-    Ok((parts, head.content_version))
+    Ok((parts, head.content_version, 2 + reads))
 }

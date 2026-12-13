@@ -59,7 +59,7 @@ async fn send_all(env: &Env, scope: &Scope, saved: Saved, now: i64) -> plumblog_
         plumblog_model::Error::new(plumblog_model::ErrorCode::Internal, e.to_string())
     })?;
     let store = D1Store::new(db);
-    let (parts, _) = parts::switched_on(env, &store).await?;
+    let (parts, _, _) = parts::switched_on(env, &store).await?;
     let kind = match saved {
         Saved::Post { first: true, .. } => EventKind::PostPublished,
         Saved::Post { .. } => EventKind::PostUpdated,
