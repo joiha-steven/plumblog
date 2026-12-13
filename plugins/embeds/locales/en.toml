@@ -1,0 +1,38 @@
+[meta]
+name = "Embeds"
+description = "A YouTube, Vimeo, X, Instagram, TikTok, Facebook or Spotify link alone on a line shows the provider's own player."
+
+[groups]
+providers = "Providers"
+providers_help = "Turn a provider off and its links stay plain links; the page then never contacts that provider."
+
+[options]
+load = "When players load"
+load_help = "Players come from the provider's site, which can see the reader's address and set cookies. Until a player loads, the reader sees a link."
+load_near = "When the reader scrolls near"
+load_click = "When the reader clicks"
+load_now = "Right away"
+youtube = "YouTube"
+youtube_help = "Show the player, loaded from www.youtube-nocookie.com. Off: the link stays a plain link."
+vimeo = "Vimeo"
+vimeo_help = "Show the player, loaded from player.vimeo.com. Off: the link stays a plain link."
+x = "X"
+x_help = "Show the player, loaded from platform.twitter.com. Off: the link stays a plain link."
+instagram = "Instagram"
+instagram_help = "Show the player, loaded from www.instagram.com. Off: the link stays a plain link."
+tiktok = "TikTok"
+tiktok_help = "Show the player, loaded from www.tiktok.com. Off: the link stays a plain link."
+facebook = "Facebook"
+facebook_help = "Show the player, loaded from www.facebook.com. Off: the link stays a plain link."
+spotify = "Spotify"
+spotify_help = "Show the player, loaded from open.spotify.com. Off: the link stays a plain link."
+
+[embeds]
+title_youtube = "YouTube video"
+title_vimeo = "Vimeo video"
+title_x = "Post on X"
+title_instagram = "Instagram post"
+title_tiktok = "TikTok video"
+title_facebook = "Facebook post"
+title_spotify = "Spotify player"
+load = "Click to load the player"

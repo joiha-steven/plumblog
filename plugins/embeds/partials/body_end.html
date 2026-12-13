@@ -1,0 +1,9 @@
+{#- What assets/embeds.js needs: the load mode, the providers left on and the players' titles
+    and button text in the page language. -#}
+{%- set o = plugin.options -%}
+<div hidden data-embeds data-load="{{ o.load }}"
+  data-on="{% for p in ["youtube", "vimeo", "x", "instagram", "tiktok", "facebook", "spotify"] %}{% if o[p] %}{{ p }} {% endif %}{% endfor %}"
+  data-t-youtube="{{ t("embeds.title_youtube") }}" data-t-vimeo="{{ t("embeds.title_vimeo") }}"
+  data-t-x="{{ t("embeds.title_x") }}" data-t-instagram="{{ t("embeds.title_instagram") }}"
+  data-t-tiktok="{{ t("embeds.title_tiktok") }}" data-t-facebook="{{ t("embeds.title_facebook") }}"
+  data-t-spotify="{{ t("embeds.title_spotify") }}" data-t-load="{{ t("embeds.load") }}"></div>

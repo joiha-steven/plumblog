@@ -1,0 +1,4 @@
+# why: blog plugin check refuses [server] problems; the shared render crate (also in the Worker wasm) gains the table checks, problem codes and fault reading, and the plugin guides gain the server rules; measured by CI run 49113530628
+wasm-gzip 1634
+wasm-raw 3302
+guides-js 372

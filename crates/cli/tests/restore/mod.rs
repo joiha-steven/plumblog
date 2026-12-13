@@ -1472,7 +1472,8 @@ fn a_restore_reconciles_the_plugin_markers_from_the_restored_table() {
         crate::backup::put_object(&fake, &format!("plugins/on/{live}"), "", None);
     }
     ok(&restore_with(&fake, &dir, &opts(&bundle, true)));
-    assert_eq!(crate::deploy::plugin_markers(&fake), ["stats"]);
+    // `embeds` is on from migration 0051.
+    assert_eq!(crate::deploy::plugin_markers(&fake), ["embeds", "stats"]);
 }
 
 /// A restore whose marker put fails still deletes the live site's marker for a plugin the
@@ -1490,7 +1491,8 @@ fn a_restore_with_a_failed_marker_put_still_deletes_the_stray_marker() {
     fake.fail_on("/objects/plugins/on/reading-time", Failure::Status(500));
     let r = restore_with(&fake, &dir, &opts(&bundle, true));
     ok(&r);
-    assert_eq!(crate::deploy::plugin_markers(&fake), Vec::<String>::new());
+    // `embeds` is on from migration 0051.
+    assert_eq!(crate::deploy::plugin_markers(&fake), ["embeds"]);
     assert!(
         r.out
             .contains("Could not update which plugins the site marks as on"),
