@@ -1,6 +1,6 @@
 // The upload of the plugin Worker `<name>-jobs`: the runtime, a generated index and each server
-// part's `server/` files, as plain ES modules (no bundler). The admin's updater (deploy_jobs) and
-// the CLI (`blog deploy`) build the same list; fixtures/modules.json pins it for both.
+// part's `server/` files, as plain ES modules (no bundler). The blog Worker's deploy_jobs is the one
+// assembler of parts; the CLI only makes the zero-part upload, pinned with this list by fixtures/modules.json.
 
 /** The module the upload's `main_module` names. */
 export const INDEX = "index.mjs";

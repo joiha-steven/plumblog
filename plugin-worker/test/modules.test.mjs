@@ -13,6 +13,10 @@ test("the module list matches the shared fixture", () => {
   assert.deepEqual(moduleList("<runtime.mjs>", fixture.parts), fixture.modules);
 });
 
+test("no part gives the index and the runtime, as the CLI's runtime-only upload", () => {
+  assert.deepEqual(moduleList("<runtime.mjs>", []), fixture.empty_modules);
+});
+
 test("the list does not depend on the order parts and files come in", () => {
   const shuffled = [...fixture.parts].reverse().map((p) => ({ ...p, files: [...p.files].reverse() }));
   assert.deepEqual(moduleList("<runtime.mjs>", shuffled), fixture.modules);

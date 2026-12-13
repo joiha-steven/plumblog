@@ -572,6 +572,9 @@ listing_written = "Reader listings corrected: {count} rows"
 excerpt_auto_written = "Post excerpts marked as written or automatic: {count}"
 worker_created = "Worker {name}: created (a placeholder that answers 503 until `blog deploy`)"
 worker_reused = "Worker {name}: already there"
+jobs_worker_created = "Background Worker {name}: created (runs plugins' server parts; it has no address of its own)."
+jobs_worker_kept = "Background Worker {name}: already there, left as it is (the site keeps its plugins up to date)."
+jobs_worker_no_address = "Background Worker {name}: its workers.dev address is off."
 marker_pending = "This Worker has no {binding} marker yet (made by an older blog setup); the next blog deploy adds it."
 turnstile_removed = "Turnstile turned off: the site setting and the Worker secret {secret} are deleted. The widget {name} is kept: delete it in the Cloudflare dashboard (Turnstile), or keep it to turn Turnstile on again later."
 workers_dev = "workers.dev address: {status}"
@@ -636,6 +639,7 @@ seen_ids = "Subscriptions seen but not recognised (rate plan ids): {ids}"
 store_failed = "Warning: could not save the Cloudflare plan ({error}). The site keeps its current plan: {plan}."
 
 [cli.deploy]
+tag_failed = "Could not tag Worker {name} with {tag}; the blog works without it, and the next deploy tries again. Cloudflare said: {error}"
 about = "Deploy this folder's blog: back up the database, apply new migrations, upload the Worker and static files, switch to the new version, check the site, and roll back by itself if the check fails"
 export_help = "Also export the database to backups/ (always done when migrations are pending)"
 bundle_help = "Deploy this release bundle folder (worker/, assets/, migrations/) instead of the one this blog downloads"
@@ -3494,6 +3498,7 @@ update_cannot_rollback = "There's nothing to roll back: the new version was neve
 update_probe_refused = "The health check didn't reach the new version of this update"
 update_rollback_first = "Roll back the failed update first"
 update_admin_disabled = "A step was refused: updates from the admin are switched off in Settings > Update"
+update_partial = "Setting up background plugins stopped partway. Nothing on your blog was lost; try again to finish."
 setup_secret_weak = "The setup secret is too weak to create the owner"
 
 [admin.langs]

@@ -27,7 +27,8 @@ mod turnstile;
 pub(crate) use self::migrate::{apply_migrations, apply_migrations_undoing_to};
 use self::resources::{bucket, check_existing, database, existing_script, resolve_origin, worker};
 pub(crate) use self::resources::{
-    migration_error, put_secret, script_bindings, script_secrets, secret_line, workers_subdomain,
+    jobs_database, migration_error, put_secret, script_bindings, script_secrets, secret_line,
+    workers_dev_enabled, workers_subdomain,
 };
 use self::settings::{rotate_limit_key, setup_code, write_settings};
 use self::turnstile::{turnstile, turnstile_off};
@@ -671,6 +672,15 @@ pub fn run(
     check_existing(&run, &database, &origin, may_change)?;
     run.update(|s| s.origin = Some(origin.clone()))?;
     run.line(key!("cli.setup.origin"), &[("origin", origin.clone())]);
+    // 2b. The plugin Worker's own D1, where the blog's is.
+    let names = crate::names::Names::of(&name);
+    let blog_db = run.state.d1.clone().filter(|_| !db_created);
+    let (jobs_db, jobs_created) = jobs_database(&mut run, &names, opts, blog_db.as_ref())?;
+    let s = run.status(jobs_created);
+    run.line(
+        key!("cli.setup.d1"),
+        &[("name", names.jobs_d1.clone()), ("status", s)],
+    );
 
     // 3. R2, 4. migrations.
     let bucket_created = bucket(&mut run, &name, opts, !db_created)?;
@@ -679,7 +689,9 @@ pub fn run(
     }
     apply_migrations(&mut run, &database, opts.clear_failed_migration)?;
 
-    // 5. Placeholder Worker and its workers.dev address.
+    // 5. The plugin Worker first (the blog's `JOBS` binding names it), then the placeholder
+    // Worker and its workers.dev address.
+    crate::deploy::jobs::ensure_worker(&mut run, &names, &jobs_db)?;
     let secrets = worker(
         &mut run,
         &database,

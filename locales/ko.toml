@@ -571,6 +571,9 @@ listing_written = "독자용 목록을 바로잡았어요: {count}행"
 excerpt_auto_written = "직접 쓴 요약과 자동 요약으로 표시한 글: {count}개"
 worker_created = "Worker {name}: 만들었어요(`blog deploy` 전까지 503으로 응답하는 임시 Worker)"
 worker_reused = "Worker {name}: 이미 있어요"
+jobs_worker_created = "백그라운드 Worker {name}: 만들었어요(플러그인의 서버 쪽 기능을 실행해요. 자체 주소는 없어요)."
+jobs_worker_kept = "백그라운드 Worker {name}: 이미 있어서 그대로 두었어요(플러그인은 사이트가 최신으로 유지해요)."
+jobs_worker_no_address = "백그라운드 Worker {name}: workers.dev 주소가 꺼져 있어요."
 marker_pending = "이 Worker에는 아직 {binding} 마커가 없어요(이전 버전 blog 설정으로 만들어졌어요). 다음 blog deploy에서 추가해요."
 turnstile_removed = "Turnstile을 껐어요. 사이트 설정과 Worker {secret} 시크릿을 삭제했어요. {name} 위젯은 남겨 뒀어요. Cloudflare 대시보드(Turnstile)에서 삭제하거나, 나중에 다시 켜려면 그대로 두세요."
 workers_dev = "workers.dev 주소: {status}"
@@ -635,6 +638,7 @@ seen_ids = "확인했지만 인식하지 못한 구독(요금제 ID): {ids}"
 store_failed = "경고: Cloudflare 요금제를 저장하지 못했어요({error}). 사이트는 현재 요금제({plan})를 유지해요."
 
 [cli.deploy]
+tag_failed = "Worker {name}에 {tag} 태그를 달지 못했어요. 태그가 없어도 블로그는 잘 동작하고, 다음 배포 때 다시 시도해요. Cloudflare 응답: {error}"
 about = "이 폴더의 블로그를 배포해요: 데이터베이스 백업, 새 마이그레이션 적용, Worker와 정적 파일 업로드, 새 버전으로 전환, 사이트 확인까지 하고, 확인에 실패하면 스스로 롤백해요"
 export_help = "데이터베이스를 backups/에도 내보내요(보류 중인 마이그레이션이 있으면 항상 해요)"
 bundle_help = "이 블로그가 내려받은 번들 대신 이 릴리스 번들 폴더(worker/, assets/, migrations/)를 배포해요"
@@ -3492,6 +3496,7 @@ update_cannot_rollback = "롤백할 것이 없어요: 새 버전이 배포된 �
 update_probe_refused = "이 업데이트의 상태 점검이 새 버전에 닿지 않았어요"
 update_rollback_first = "먼저 실패한 업데이트를 롤백하세요"
 update_admin_disabled = "단계가 거부되었어요: 관리자 화면에서의 업데이트가 설정 > 업데이트에서 꺼져 있어요"
+update_partial = "백그라운드 플러그인 설정이 중간에 멈췄어요. 블로그에서 사라진 것은 없어요. 다시 시도해서 마무리하세요."
 setup_secret_weak = "설정 시크릿이 너무 약해서 소유자를 만들 수 없어요"
 
 [admin.langs]
