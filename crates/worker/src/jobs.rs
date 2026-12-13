@@ -386,28 +386,73 @@ mod tests {
         THIS_YEAR_JOB,
     ];
 
-    /// Each job this file times with `subrequests::lap` is in [`JOB_NAMES`], once.
+    /// The `.rs` files under `dir`, walked at test time so a job timed in any file counts.
+    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            panic!("cannot read {}", dir.display());
+        };
+        for e in entries.flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                rust_files(&path, out);
+            } else if path.extension().is_some_and(|x| x == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// The names `subrequests::lap(...)` is called with in `src`, as (line, last path segment).
+    fn lapped(src: &str) -> Vec<(usize, String)> {
+        let mut out = Vec::new();
+        // Split so this test's own source does not match.
+        let call = concat!("subrequests::", "lap(");
+        for (i, line) in src.lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            for part in line.split(call).skip(1) {
+                let arg = part.split([',', ')']).next().unwrap_or("").trim();
+                out.push((i + 1, arg.rsplit("::").next().unwrap_or("").to_owned()));
+            }
+        }
+        out
+    }
+
+    /// Each job timed with `subrequests::lap` anywhere in the Worker is a `*_JOB` const in
+    /// [`JOB_NAMES`]; a literal, an unknown name or a duplicate in the list fails with where it is.
     #[test]
     fn every_lapped_job_is_named() {
-        let src = include_str!("jobs.rs");
-        let names = JOB_NAMES;
-        for (i, n) in names.iter().enumerate() {
-            assert!(!names[..i].contains(n), "{n} twice in JOB_NAMES");
+        for (i, n) in JOB_NAMES.iter().enumerate() {
+            assert!(!JOB_NAMES[..i].contains(n), "{n} twice in JOB_NAMES");
         }
-        let list = &src[src.find("const JOB_NAMES").unwrap_or(0)..];
+        let jobs_rs = include_str!("jobs.rs");
+        let start = jobs_rs.find("const JOB_NAMES").unwrap_or(0);
+        let list = &jobs_rs[start..];
         let list = &list[..list.find("];").unwrap_or(0)];
-        for part in src.split("subrequests::lap(").skip(1) {
-            let ident: String = part
-                .chars()
-                .take_while(|c| c.is_ascii_uppercase() || *c == '_')
-                .collect();
-            if ident.ends_with("_JOB") {
+        let listed = |id: &str| {
+            list.lines()
+                .any(|l| l.trim().trim_end_matches(',').rsplit("::").next() == Some(id))
+        };
+        let mut files = Vec::new();
+        rust_files(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut seen = 0;
+        for f in &files {
+            let src = std::fs::read_to_string(f).unwrap_or_default();
+            for (line, id) in lapped(&src) {
+                seen += 1;
+                let upper =
+                    !id.is_empty() && id.chars().all(|c| c.is_ascii_uppercase() || c == '_');
                 assert!(
-                    list.contains(&ident),
-                    "{ident} is timed but not in JOB_NAMES"
+                    upper && id.ends_with("_JOB") && listed(&id),
+                    "{}:{line}: timed as {id:?}, not a *_JOB const in JOB_NAMES",
+                    f.display()
                 );
             }
         }
+        assert!(seen >= JOB_NAMES.len() - 2, "found only {seen} lap calls");
     }
 
     use super::is_daily;
