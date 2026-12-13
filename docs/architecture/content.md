@@ -41,6 +41,7 @@ right after the opener, chosen over `==green:text==` or a trailing tag because b
 delimiters cost no rescans (`tests/perf.rs`). Comments do not get it: like strikethrough and tables, it is a post feature and the comment renderer stays minimal.
 
 Ring (decision `2026-12-13-ring-mark-and-pens`): `@@text@@` circles words, as with a pen on paper; `@@{red}text@@` uses a red pen, any other name the ink pen. It pairs by the same rules as `==` and `++` and writes `<mark data-form="ring">` (`data-color="red"` only for red), so a theme that knows nothing of rings still draws a highlight.
+A ring that wraps may reach beyond the text column, never past the screen: Spring keeps its ring side padding under the room beside the column (on a phone, the page gutter); print, which has no gutter, gets its own.
 `@@` is rare in prose; a pair needs both ends and text between them. Every highlight, underline and ring also carries `data-pen`, a number 0 to 7 that is a hash (FNV-1a) of the marked text: the same words always get the same pen, so a page never changes between renders, and neighbours differ.
 It is a hook for a theme's small variations, never content, and no theme has to read it.
 

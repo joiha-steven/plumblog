@@ -1177,7 +1177,7 @@ reply_malformed = "Cloudflare gửi về phản hồi mà blog không đọc đ�
 base_refused = "{var} chỉ được trỏ tới máy chủ thử nghiệm trên chính máy này (http://127.0.0.1:<port> hoặc http://[::1]:<port>); không dùng \"{value}\". Hãy bỏ biến này để dùng API của Cloudflare."
 internal = "Lỗi bên trong blog: {detail}. Hãy báo lỗi kèm thông báo này."
 no_turnstile_unconfirmed = "--no-turnstile sẽ tắt lớp bảo vệ chống gửi dồn dập: không có Turnstile, kẻ xấu gửi dồn dập mật khẩu sai có thể làm mọi người không đăng nhập được, mỗi lần 15 phút, và phần bình luận cũng tắt. Nếu bạn thật sự muốn vậy, hãy thêm --yes-i-understand."
-name_invalid = "Không dùng được tên \"{name}\": chỉ dùng từ 1 tới {max} chữ thường, chữ số và dấu gạch ngang, không bắt đầu hay kết thúc bằng dấu gạch ngang, và không kết thúc bằng \"-jobs\" (tên đó dành cho Worker plugin của một blog)."
+name_invalid = "Không dùng được tên \"{name}\": chỉ dùng từ 1 tới {max} chữ thường, chữ số và dấu gạch ngang, không bắt đầu hay kết thúc bằng dấu gạch ngang, và không kết thúc bằng \"-jobs\"."
 domain_invalid = "\"{domain}\" không phải tên miền. Chỉ ghi tên miền, ví dụ blog.example.com (không có https://, đường dẫn hay cổng)."
 region_invalid = "Không có vùng \"{region}\". Dùng một trong: {names}. Chưa tạo gì cả."
 region_saved_invalid = "{path} ghi region = \"{region}\", không phải một vùng. Sửa dòng \"region\" thành một trong: {names}, hoặc xoá dòng đó. Chưa tạo gì theo nó."
@@ -1405,8 +1405,8 @@ host_no_dot = 'Tên miền "{host}" cần ít nhất một dấu chấm, như ap
 host_bad_label = 'Tên miền "{host}" có một đoạn trống, hoặc một đoạn bắt đầu hay kết thúc bằng dấu -.'
 host_looks_like_ip = 'Tên miền "{host}" trông như địa chỉ IP; hãy dùng tên miền.'
 host_twice = 'Tên miền "{host}" được liệt kê hai lần.'
-hosts_too_many = "capabilities.hosts liệt kê {count} tên miền; tối đa {max}."
-needs_bindings = "Plugin cần các liên kết Worker ({bindings}), tức là cần mã chạy trên máy chủ; hãy đưa nó vào bản dựng sẵn."
+hosts_too_many = "Có {count} tên miền ngoài được liệt kê; tối đa {max}."
+needs_bindings = "Plugin cần các liên kết Worker ({bindings}), mà gói không thể thêm; hãy đưa nó vào bản dựng sẵn."
 host_undeclared = "{path}: nhắc đến tên miền {host}, nhưng tên miền này không có trong [capabilities] hosts của plugin.toml."
 inline_scripts_undeclared = "{path}: có {count} script nội tuyến; cả gói có {total} và khai báo {declared} trong [capabilities] inline_scripts."
 inline_scripts_invalid = "[capabilities] inline_scripts phải là một số nguyên, ví dụ 1."
@@ -1425,13 +1425,23 @@ plugin_name_invalid = "Tên plugin chỉ gồm chữ thường, chữ số và d
 plugin_name_mismatch = 'plugin.toml: tên "{name}" phải trùng với tên thư mục.'
 requires_invalid = 'plugin.toml: requires "{name}" không phải tên liên kết Worker (A-Z, 0-9, _, bắt đầu bằng một chữ cái).'
 requires_twice = 'plugin.toml: requires "{name}" được liệt kê hai lần.'
-file_foreign = "{path}: không thuộc về plugin (chỉ có plugin.toml, README.md, partials/, assets/, locales/)."
+file_foreign = "{path}: không thuộc về plugin (chỉ có plugin.toml, README.md, partials/, assets/, locales/, và server/ khi có bảng [server])."
 partial_no_slot = "{path}: plugin.toml không có vị trí nào tên như vậy."
 tag_forbidden = "{path}: không được dùng {tag}; một partial chỉ điền vào vị trí của nó."
 filter_unsafe = "{path}: không được dùng bộ lọc {filter}; nội dung của partial luôn được thoát ký tự."
 path_outside = 'plugin.toml: "{path}" phải là đường dẫn nằm trong thư mục.'
 asset_not_in_assets = 'plugin.toml: "{path}" phải nằm trong assets/.'
 detail = "{detail}"
+server_entry = "plugin.toml [server]: entry \"{entry}\" phải là đường dẫn .mjs chữ thường nằm trong server/."
+server_api_range = "plugin.toml [server]: api min {min} và max {max} phải từ 1 trở lên, min không lớn hơn max."
+server_api_unsupported = "plugin.toml [server]: phần này chạy với server API {min} đến {max}; blog này hỗ trợ {low} đến {high}."
+server_event_needs_permission = "plugin.toml [server]: sự kiện \"{event}\" cần quyền \"{permission}\"."
+server_unknown_key = "plugin.toml [server]: khoá \"{key}\" không được biết."
+server_unknown_event = "plugin.toml [server]: sự kiện \"{event}\" không được biết."
+server_unknown_permission = "plugin.toml [server]: quyền \"{permission}\" không được biết."
+server_event_always_sent = "plugin.toml [server]: \"{event}\" luôn được gửi; hãy bỏ khỏi events."
+server_event_twice = "plugin.toml [server]: sự kiện \"{event}\" bị ghi hai lần."
+server_permission_twice = "plugin.toml [server]: quyền \"{permission}\" bị ghi hai lần."
 
 [cli.reason]
 # Lý do một file phát hành hay chữ ký bị từ chối: phần {reason} của release.archive_invalid,
@@ -1943,11 +1953,27 @@ fix = "Thêm nó vào [capabilities] hosts trong plugin.toml (hosts = [\"{host}\
 
 [cli.finding.package_requires]
 what = "Plugin này không thể cài dưới dạng gói: nó cần Worker binding."
-fix = "`requires` nghĩa là có mã chạy trên máy chủ, mà gói thì không bao giờ mang mã đó. Plugin vẫn có thể được đóng sẵn cùng blog."
+fix = "`requires` đòi các liên kết Worker, mà gói không thể thêm. Plugin vẫn có thể được đóng sẵn cùng blog."
 
 [cli.finding.package_inline_script]
 what = "{file} in {count} đoạn script nội tuyến; cả gói in {total} đoạn và khai báo {declared}."
 fix = "Trang đọc cho phép mọi script nội tuyến mà gói in ra, nên hãy khai báo số lượng: `[capabilities] inline_scripts = {total}` trong tệp khai báo. Hoặc chuyển mã sang một tệp trong `assets/`, không cần khai báo."
+
+[cli.finding.plugin_server_file]
+what = "{file} không được nằm trong server/: thư mục này chỉ chứa module .mjs có tên viết thường."
+fix = "Đổi tên (ví dụ server/feed.mjs), hoặc đưa file ra khỏi server/."
+
+[cli.finding.plugin_server_import]
+what = '{file} import "{path}", thứ mà Worker của plugin sẽ không có.'
+fix = 'Import một file .mjs có trong server/ bằng đường dẫn tương đối, hoặc một module `node:` hay `cloudflare:`.'
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} gọi import() với đường dẫn không phải một chuỗi cố định nên không kiểm được."
+fix = 'Viết đường dẫn thành một chuỗi trong ngoặc kép, ví dụ import("./part.mjs").'
+
+[cli.finding.plugin_server]
+what = "Phần chạy nền chưa đúng: {detail}"
+fix = "Sửa bảng `[server]` trong plugin.toml. Blog bỏ qua phần không chạy được; phần trên trình duyệt vẫn tải."
 
 [cli.finding.package]
 id_missing = "Thiếu `id`."
