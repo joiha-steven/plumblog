@@ -23,6 +23,11 @@ mod package_smoke;
 pub(crate) mod package_update;
 mod package_use;
 mod packages;
+#[expect(
+    dead_code,
+    reason = "the admin route that calls deploy_jobs lands next (part A3b)"
+)]
+mod plugin_deploy;
 pub(crate) mod post_body;
 mod posts;
 mod redirects;

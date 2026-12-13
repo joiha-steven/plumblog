@@ -17,6 +17,22 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 - The row says "not working yet" only while that deploy runs, or when the updater is not set up; then it names the one command to run, `blog deploy`. Loading plugin code without a redeploy (measurement 3) is a later improvement, not a precondition.
 - Reader pages never call the plugin Worker. Server parts write results ahead of time into the blog's D1; pages read them like any other row.
 
+## Deploying `<name>-jobs`
+
+`deploy_jobs` (`crates/worker/src/api/v1/plugin_deploy.rs`, the lazy JS module `jobs`: `jobs-api.mjs`, `update-jobs.mjs`, Cloudflare calls in `update-jobs-cf.mjs`) uploads every switched-on server part, bundled or installed. In order:
+
+1. The token: pasted now, else the remembered `UPDATE_TOKEN`, as the one-click updater keeps it; never logged, scrubbed from every detail. None: `update.token_missing`.
+2. The parts: the switched-on plugins' `[server]` parts with their `server/` files. A part whose `api` this core does not speak, or that `plugin-worker/modules.mjs` refuses, is left out with a reason (`skipped`) and keeps its tables. An installed plugin whose document did not read refuses the whole deploy: an upload without it would drop its part.
+3. The updater's lease; held, or an update running or holding its rollback: `update.run_busy`. Then the token is checked against this script.
+4. The blog's `compatibility_date` (`GET /scripts/<blog>/settings`), the D1 `<name>-jobs` found by exact name or made.
+5. With `JOBS`: `info()`, then `uninstall` (15 s each, its handle answers `log` only) for each part carried or installed there that is no longer switched on. A failure is logged and the deploy goes on.
+6. `PUT /scripts/<name>-jobs`: `plugin-worker/modules.mjs`'s module list, binding `DB`, the tag.
+7. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`).
+
+Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.cloudflare_error`).
+A failure midway on a blog without `JOBS` may leave the new D1 and Worker behind: harmless, as nothing calls them, and the next deploy finds and reuses both.
+Step 7's `PATCH` has not run on a real Cloudflare account yet; a drill on a throwaway site proves it before the admin route ships.
+
 ## Manifest: `[server]`
 
 ```toml

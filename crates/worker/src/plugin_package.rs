@@ -55,6 +55,24 @@ impl Set {
             .collect()
     }
 
+    /// Each plugin with its document's text files under `dir` (`(path, text)`, path order):
+    /// the plugin Worker's assembler takes the `server/` ones.
+    pub fn plugins_with_files(&self, dir: &str) -> Vec<(Plugin, Vec<(String, String)>)> {
+        self.docs
+            .iter()
+            .filter_map(|(r, d)| {
+                let plugin = Plugin::load(&r.id.name, d, &r.assets_url()).ok()?;
+                let files = d
+                    .files
+                    .iter()
+                    .filter(|(path, _)| path.starts_with(dir))
+                    .map(|(path, text)| (path.clone(), text.clone()))
+                    .collect();
+                Some((plugin, files))
+            })
+            .collect()
+    }
+
     /// The reference of the plugin at `i`, for its log line.
     pub fn ref_at(&self, i: usize) -> String {
         self.docs.get(i).map(|(r, _)| r.value()).unwrap_or_default()

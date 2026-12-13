@@ -1,0 +1,40 @@
+// The lazy JS module `jobs` (docs/ARCHITECTURE.md, Lazy JS modules): the plugin Worker's
+// deploy, import()ed by entry.mjs only when the wasm's `deploy_jobs`
+// (crates/worker/src/api/v1/plugin_deploy.rs) hands it the switched-on server parts. It gets
+// only the bindings crates/worker/src/lazy_js.rs lists for it; anything else is refused.
+// Answer: `{ body }` or `{ error, detail }` (an `update.*` code; detail token-free).
+
+import { scrub } from "./update-cloudflare.mjs";
+import { bases } from "./update-fetch.mjs";
+import { deployJobs } from "./update-jobs.mjs";
+
+const INPUT = ["request_id", "fields", "parts", "runtime", "site", "test"];
+const BINDINGS = ["MEDIA", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME", "JOBS"];
+
+/** The deploy's context: the pasted token, else the remembered one ("" when neither). */
+export function context(input, env) {
+  const pasted = typeof input.fields?.token === "string" ? input.fields.token.trim() : "";
+  return {
+    now: Date.now(),
+    log: `[${input.request_id}]`,
+    requestId: String(input.request_id),
+    token: pasted || String(env.UPDATE_TOKEN ?? "").trim(),
+    env,
+    bases: bases(input.test),
+    parts: Array.isArray(input.parts) ? input.parts : [],
+    runtime: String(input.runtime ?? ""),
+    site: { url: String(input.site?.url ?? ""), lang: String(input.site?.lang ?? "") },
+  };
+}
+
+/** Runs one deploy. Never throws: a bug is `internal`, its text scrubbed of the token. */
+export async function handle(input, env) {
+  const extra = [...Object.keys(input).filter((k) => !INPUT.includes(k)), ...Object.keys(env).filter((k) => !BINDINGS.includes(k))];
+  if (extra.length) return { error: "internal", detail: `jobs: refused input ${extra.join(",")}` };
+  const c = context(input, env);
+  try {
+    return await deployJobs(c);
+  } catch (e) {
+    return { error: "internal", detail: scrub(String(e?.stack ?? e), c.token) };
+  }
+}

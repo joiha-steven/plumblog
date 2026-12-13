@@ -309,7 +309,7 @@ fn load_parsed(r: &ThemeRef, doc: &PushedTheme, plugins: Vec<Plugin>) -> Result<
 }
 
 /// The document's text: `Ok(None)` when absent; an error when unreadable or too large.
-async fn fetch(env: &Env, r: &PackageRef) -> Result<Option<String>, String> {
+pub(crate) async fn fetch(env: &Env, r: &PackageRef) -> Result<Option<String>, String> {
     let bucket = env
         .bucket(BUCKET)
         .map_err(|e| format!("{BUCKET} binding: {e}"))?;
