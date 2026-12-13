@@ -111,7 +111,7 @@
 | PUT | `/api/v1/themes/{name}/options/{key}` | token or session, `theme.manage` | write counter |
 | DELETE | `/api/v1/themes/{name}/options` | token or session, `theme.manage` | write counter |
 | PUT | `/api/v1/plugins/{name}` | token or session, `plugin.manage` | write counter |
-| POST | `/api/v1/plugins/{name}/uninstall` | token or session, `plugin.manage` (owner) | write counter |
+| POST | `/api/v1/plugins/{name}/uninstall` | token or session, `plugin.manage` | write counter |
 | PUT | `/api/v1/plugins/{name}/options/{key}` | token or session, `plugin.manage` | write counter |
 | DELETE | `/api/v1/plugins/{name}/options` | token or session, `plugin.manage` | write counter |
 | PUT | `/api/v1/update/token` | session, `settings.manage` | write counter |
