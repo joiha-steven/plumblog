@@ -3359,6 +3359,11 @@ package_file_missing = "Theme or plugin file missing"
 theme_engine_output_missing = "Theme fonts missing: push the theme again with a current blog"
 theme_update_reverted = "Theme update undone: it could not render the site"
 theme_use_reverted = "Theme switch undone: it could not render the site"
+plugin_event_failed = "Plugin event failed"
+plugin_over_budget = "Plugin over its allowance"
+plugin_unavailable = "Background plugin unavailable"
+plugin_log = "Plugin message"
+plugin_install_failed = "Plugin setup failed"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

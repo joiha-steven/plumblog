@@ -266,6 +266,11 @@ export const LOG_KINDS = [
   "theme.engine_output_missing",
   "theme.update_reverted",
   "theme.use_reverted",
+  "plugin.event_failed",
+  "plugin.over_budget",
+  "plugin.unavailable",
+  "plugin.log",
+  "plugin.install_failed",
 ] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
 

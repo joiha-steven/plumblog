@@ -88,6 +88,7 @@ cases! {
     accounts::unused_invites_listed,
     anonymity::anonymity_off_keeps_everything,
     anonymity::anonymity_on_stores_nothing_forbidden,
+    anonymity::anonymity_drops_plugin_log_detail,
     anonymity::anonymity_sweep_clears_and_off_keeps_it_cleared,
     accounts::accept_invite_conflict_is_atomic,
     signin::login_failures_count_and_restart,

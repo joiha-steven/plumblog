@@ -3357,6 +3357,11 @@ package_file_missing = "테마 또는 플러그인 파일 없음"
 theme_engine_output_missing = "테마 글꼴 없음: 최신 blog로 테마를 다시 푸시하세요"
 theme_update_reverted = "테마 업데이트 취소됨: 사이트를 표시할 수 없었어요"
 theme_use_reverted = "테마 전환 취소됨: 사이트를 표시할 수 없었어요"
+plugin_event_failed = "플러그인 이벤트 실패"
+plugin_over_budget = "플러그인 허용량 초과"
+plugin_unavailable = "백그라운드 플러그인을 사용할 수 없음"
+plugin_log = "플러그인 메시지"
+plugin_install_failed = "플러그인 설정 실패"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

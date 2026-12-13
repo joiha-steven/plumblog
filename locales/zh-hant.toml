@@ -3357,6 +3357,11 @@ package_file_missing = "佈景主題或外掛程式檔案遺失"
 theme_engine_output_missing = "佈景主題字型遺失：請用最新的 blog 重新推送佈景主題"
 theme_update_reverted = "佈景主題更新已撤銷：它無法顯示網站"
 theme_use_reverted = "佈景主題切換已撤銷：它無法顯示網站"
+plugin_event_failed = "外掛事件失敗"
+plugin_over_budget = "外掛超出限額"
+plugin_unavailable = "背景外掛無法使用"
+plugin_log = "外掛訊息"
+plugin_install_failed = "外掛安裝失敗"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

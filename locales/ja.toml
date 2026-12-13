@@ -3357,6 +3357,11 @@ package_file_missing = "テーマまたはプラグインのファイルがあ�
 theme_engine_output_missing = "テーマのフォントがありません。最新の blog でテーマをもう一度プッシュしてください"
 theme_update_reverted = "テーマの更新を取り消しました：サイトを表示できませんでした"
 theme_use_reverted = "テーマの切り替えを取り消しました：サイトを表示できませんでした"
+plugin_event_failed = "プラグインのイベントが失敗しました"
+plugin_over_budget = "プラグインが上限を超えました"
+plugin_unavailable = "バックグラウンドのプラグインが応答しません"
+plugin_log = "プラグインからのメッセージ"
+plugin_install_failed = "プラグインのセットアップに失敗しました"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.

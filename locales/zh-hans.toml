@@ -3357,6 +3357,11 @@ package_file_missing = "主题或插件文件缺失"
 theme_engine_output_missing = "主题字体缺失：请用最新的 blog 重新推送主题"
 theme_update_reverted = "主题更新已撤销：它无法显示网站"
 theme_use_reverted = "主题切换已撤销：它无法显示网站"
+plugin_event_failed = "插件事件失败"
+plugin_over_budget = "插件超出限额"
+plugin_unavailable = "后台插件不可用"
+plugin_log = "插件消息"
+plugin_install_failed = "插件安装失败"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
