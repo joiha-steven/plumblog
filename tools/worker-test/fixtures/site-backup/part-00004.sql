@@ -1428,11 +1428,28 @@ BEGIN
   INSERT INTO comment_events (comment_id, created_at)
     VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 END;
--- sequence "d1_migrations" 48
+CREATE TRIGGER version_plugin_results_insert AFTER INSERT ON plugin_results
+BEGIN
+  UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
+    WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
+END;
+CREATE TRIGGER version_plugin_results_update AFTER UPDATE OF plugin, key, value_json
+  ON plugin_results
+  WHEN (OLD.plugin IS NOT NEW.plugin OR OLD.key IS NOT NEW.key OR OLD.value_json IS NOT NEW.value_json)
+BEGIN
+  UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
+    WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
+END;
+CREATE TRIGGER version_plugin_results_delete BEFORE DELETE ON plugin_results
+BEGIN
+  UPDATE site SET content_version = content_version + 1, version_mark = ((total_changes() + 1) || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'))
+    WHERE id = 1 AND version_mark IS NOT (total_changes() || ' ' || strftime('%Y-%m-%d %H:%M:%f', 'now'));
+END;
+-- sequence "d1_migrations" 49
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 48
+-- rows "d1_migrations" 49
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0
@@ -1482,5 +1499,8 @@ END;
 -- rows "comment_subscriptions" 0
 -- rows "comment_reply_mail" 0
 -- rows "comment_events_seen" 0
+-- rows "plugin_results" 0
+-- rows "plugin_dispatch" 0
+-- rows "plugin_dispatch_seen" 0
 -- rows "posts_fts" 10
 -- end of plumblog dump

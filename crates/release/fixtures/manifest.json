@@ -4366,6 +4366,17 @@
     },
     {
       "expect": {
+        "count": 6,
+        "sha256": "9c947255872d712db7b699c64a77499c4d03cd2537a061861b70a12bac79a6ff"
+      },
+      "input": {
+        "migration": "0050_plugin_server.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0050_plugin_server.sql"
+    },
+    {
+      "expect": {
         "count": 1,
         "sha256": "bc0b98528bc892a9d655958478246d9567fe65472d5e8460a3b2515b39288beb"
       },

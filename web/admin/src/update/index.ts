@@ -14,7 +14,7 @@ import { confirmDismiss } from "./dismiss";
 import { type AllowPanel, allowPanel } from "./allow";
 import { canCancel, canRollback, openRun } from "./logic";
 import { type End, RUN_PATH, drive, firstBody } from "./run";
-import { type Screen, idleView, runView } from "./screens";
+import { type Screen, checkFailedView, idleView, runView } from "./screens";
 import { type TokenPanel, tokenPanel } from "./token";
 import type { Run, UpdateInfo } from "./types";
 import { callText, progressView } from "./view";
@@ -33,6 +33,7 @@ const INFO_PATH = "/api/v1/update";
 export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void {
   let info: UpdateInfo | null = null;
   let loadError: ApiError | null = null;
+  let checking = false; // the last load asked for a check, so "Try again" asks again
   /** The run on screen: one found open when the page loaded, or the one this page started. */
   let run: Run | null = null;
   let heldToken = "";
@@ -64,7 +65,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
       void load();
     }),
   );
-  const checkBtn = btn("btn", t("admin.update.check_again"), () => void load());
+  const checkBtn = btn("btn", t("admin.update.check_again"), () => void load(false, info?.manual_check));
   const reloadBtn = btn("btn primary", t("admin.update.reload"), () => (o.reload ?? (() => location.reload()))());
 
   const alive = (): boolean => {
@@ -86,10 +87,11 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
   }
 
   /** `quiet`: read the run again behind the message on screen (no loading rows, a failure ignored). */
-  async function load(quiet = false): Promise<void> {
+  async function load(quiet = false, check = false): Promise<void> {
     if (!quiet) body.replaceChildren(loadingRows(3));
+    checking = check;
     // The first read may already be on its way (main.ts starts it beside `me`); later ones ask again.
-    const r = await getOnce<UpdateInfo>(api, INFO_PATH);
+    const r = await getOnce<UpdateInfo>(api, check ? `${INFO_PATH}?refresh=true` : INFO_PATH);
     if (!alive() || (quiet && (!r.ok || driving))) return;
     if (!r.ok) {
       console.error(`admin update: loading failed: ${r.error.code} (${r.error.status})`);
@@ -167,7 +169,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
 
   function render(): void {
     sync();
-    if (loadError) return body.replaceChildren(failed(loadError, () => void load()));
+    if (loadError) return body.replaceChildren(...(checking ? checkFailedView(() => void load(false, true)) : [failed(loadError, () => void load())]));
     if (!info || !panel || !allow) return;
     const c: Screen = { lost, refused, driving, heldToken, progress, startBtn, tryBtn, continueBtn, rollbackBtn, cancelBtn, abandonBtn, dismissBtn, checkBtn, reloadBtn };
     body.replaceChildren(allow.el, ...(run ? runView(c, run, info, panel) : idleView(c, info, panel)));

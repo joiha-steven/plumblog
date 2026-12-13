@@ -35,6 +35,17 @@ impl LogStore for D1Store {
     async fn append(&self, e: Event) -> Result<i64> {
         // A missing actor fails the FK: InvalidInput. A sign-in kind is inserted only while
         // anonymity mode is off, decided inside the insert so it costs no read.
+        // A `plugin.log` stores its anonymous form while anonymity mode is on, decided the
+        // same way.
+        let anon = e.anonymous_detail();
+        let detail_sql = if anon.is_some() {
+            format!(
+                "CASE WHEN {} THEN ? ELSE ? END",
+                plumblog_store::anonymity::ON_SQL
+            )
+        } else {
+            "?".to_owned()
+        };
         let sql = if e.kind().is_sign_in() {
             format!(
                 "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
@@ -42,22 +53,23 @@ impl LogStore for D1Store {
                 plumblog_store::anonymity::ON_SQL
             )
         } else {
-            "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
-             VALUES (?, ?, ?, ?, ?, ?)"
-                .to_owned()
+            format!(
+                "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
+                 VALUES (?, ?, ?, ?, ?, {detail_sql})"
+            )
         };
-        let s = self.stmt(
-            "log_append",
-            &sql,
-            &[
-                uint(e.at_ms())?,
-                text(e.request_id().as_str()),
-                text(e.kind().as_str()),
-                opt_int(e.actor_id().map(|a| a.0))?,
-                opt_text(e.error_code().map(ErrorCode::as_str)),
-                text(&e.detail()),
-            ],
-        )?;
+        let mut binds = vec![
+            uint(e.at_ms())?,
+            text(e.request_id().as_str()),
+            text(e.kind().as_str()),
+            opt_int(e.actor_id().map(|a| a.0))?,
+            opt_text(e.error_code().map(ErrorCode::as_str)),
+        ];
+        if let Some(anon) = &anon {
+            binds.push(text(anon));
+        }
+        binds.push(text(&e.detail()));
+        let s = self.stmt("log_append", &sql, &binds)?;
         let r = self.exec(s).await?;
         if Self::changes("log_append", &r)? == 0 {
             return Ok(0);
