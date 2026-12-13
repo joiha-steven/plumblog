@@ -1192,7 +1192,7 @@ reply_malformed = "{what}際に、Cloudflareからblogが読み取れない応�
 base_refused = "{var}が指せるのはローカルのテストサーバー（http://127.0.0.1:<port>、http://[::1]:<port>）だけです。「{value}」は受け付けません。Cloudflare APIを使うには、設定を解除してください。"
 internal = "blogの内部エラー：{detail}。このメッセージを添えて報告してください。"
 no_turnstile_unconfirmed = "--no-turnstileを付けると、ログインの連続試行への対策がオフになります。Turnstileがないと、誤ったログインが大量に送られたときに、15分単位で全員のログインが止まることがあり、コメントもオフのままです。それで構わない場合は、--yes-i-understandを追加してください。"
-name_invalid = "名前「{name}」は使えません。小文字の英字、数字、ハイフンを1〜{max}文字で指定してください。先頭と末尾にハイフンは使えません。"
+name_invalid = "名前「{name}」は使えません。小文字の英字、数字、ハイフンを1〜{max}文字で指定してください。先頭と末尾にハイフンは使えません。「-jobs」で終わる名前も使えません。"
 domain_invalid = "「{domain}」はドメイン名ではありません。blog.example.comのように、ホスト名だけを指定してください（https://、パス、ポートは不要です）。"
 region_invalid = "不明なリージョン「{region}」です。次のいずれかを指定してください：{names}。何も作成していません。"
 region_saved_invalid = "{path}のregion =「{region}」はリージョンではありません。「region」の行を次のいずれかに直すか、削除してください：{names}。この設定からは何も作成していません。"
@@ -1978,6 +1978,18 @@ fix = "`requires` は Worker バインディングを要求しますが、パッ
 what = "{file} はインラインスクリプトを {count} 個出力します。パッケージ全体では {total} 個で、宣言は {declared} 個です。"
 fix = "閲覧ページはパッケージが出力するインラインスクリプトをすべて許可するため、数を宣言してください。マニフェストに `[capabilities] inline_scripts = {total}` と書きます。コードを `assets/` のファイルに移せば宣言は不要です。"
 
+[cli.finding.plugin_server_file]
+what = "{file} は server/ に置けません。置けるのは小文字の名前の .mjs モジュールだけです。"
+fix = "名前を変える（例: server/feed.mjs）か、server/ の外へ移してください。"
+
+[cli.finding.plugin_server_import]
+what = '{file} が読み込んでいる "{path}" は、プラグイン Worker にはありません。'
+fix = 'server/ にある .mjs ファイルを相対パスで読み込むか、`node:` または `cloudflare:` のモジュールを読み込んでください。'
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} の import() のパスが固定の文字列ではないため、確認できません。"
+fix = 'パスは import("./part.mjs") のように、引用符で囲んだ1つの文字列で書いてください。'
+
 [cli.finding.plugin_server]
 what = "サーバー部分に問題があります: {detail}"
 fix = "plugin.toml の `[server]` テーブルを直してください。実行できない部分はスキップされますが、ブラウザー部分は読み込まれます。"
@@ -2088,7 +2100,7 @@ timezone_anon_hint = "匿名モードがオンの間、サイトはUTCで動作�
 section_privacy = "プライバシー"
 anonymity = "匿名モード"
 anonymity_hint = "あなたの痕跡をできるだけ残しません。"
-help_anonymity = "ログインの履歴は保存されず、システムログには直近7日分だけが残ります。パスキーはデバイス名や最終使用日時なしで保存されます。無効にしたトークンと使用済みの招待は削除されます。サイトはUTCで動作し、公開される日付は日だけが表示されます。アップロードした画像からは、位置情報などの隠れたデータが取り除かれ、ファイル名はランダムになります。このモードがオンの間に追加できるのは、画像とプレーンテキストのファイル（TXT、CSV）だけです。PDF、Officeファイル、動画、圧縮ファイル、SVGには名前や位置情報が含まれることがあり、取り除けません。"
+help_anonymity = "ログインの履歴は保存されず、システムログには直近7日分だけが残ります。パスキーはデバイス名や最終使用日時なしで保存されます。無効にしたトークンと使用済みの招待は削除されます。サイトはUTCで動作し、公開される日付は日だけが表示されます。アップロードした画像からは、位置情報などの隠れたデータが取り除かれ、ファイル名はランダムになります。このモードがオンの間に追加できるのは、画像とプレーンテキストのファイル（TXT、CSV）だけです。PDF、Officeファイル、動画、圧縮ファイル、SVGには名前や位置情報が含まれることがあり、取り除けません。また、plumblog の新しいバージョンを毎日確認する処理も止まります。"
 anonymity_clean = { other = "以前にアップロードした画像のうち{count}件に、隠れたデータが残っています。`blog media clean`を実行すると取り除けます。" }
 anonymity_title = "匿名モードをオンにしますか？"
 anonymity_text = "次のデータが完全に削除されます：ログインの履歴、7日より古いログ、無効にしたトークン、使用済みの招待、パスキーの名前と最終使用日時、サイトのタイムゾーン。大きなログは、1日以内にすべて消去されます。すでにアップロードした画像には、隠れたデータが残ります。取り除くには、画像を削除してからアップロードし直してください。"
@@ -3405,6 +3417,11 @@ package_file_missing = "テーマまたはプラグインのファイルがあ�
 theme_engine_output_missing = "テーマのフォントがありません。最新の blog でテーマをもう一度プッシュしてください"
 theme_update_reverted = "テーマの更新を取り消しました：サイトを表示できませんでした"
 theme_use_reverted = "テーマの切り替えを取り消しました：サイトを表示できませんでした"
+plugin_event_failed = "プラグインのイベントが失敗しました"
+plugin_over_budget = "プラグインが上限を超えました"
+plugin_unavailable = "バックグラウンドのプラグインが応答しません"
+plugin_log = "プラグインからのメッセージ"
+plugin_install_failed = "プラグインのセットアップに失敗しました"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3587,6 +3604,10 @@ blocked_deploy = "このブログは、ワンクリックアップデートが�
 blocked_how = "blogコマンドでアップデートする方法"
 blocked_github = "今は新しいバージョンを確認できませんでした。しばらくしてからもう一度お試しください。"
 check_again = "再確認"
+check_now = "今すぐ確認"
+check_failed_title = "更新を確認できませんでした"
+check_failed = "更新サーバーから応答がありません。ブログに問題はありません。少し待ってからもう一度お試しください。"
+manual_hint = "匿名モードがオンのため、ブログは新しいバージョンを自動では確認しません。「今すぐ確認」を押すと plumblog の更新サーバーと GitHub に問い合わせ、相手にはブログのドメイン名が見えます。"
 checking = "確認中…"
 token_label = "Cloudflare APIトークン"
 token_hint = "Cloudflareアカウントで作成したトークンを貼り付けてください。"

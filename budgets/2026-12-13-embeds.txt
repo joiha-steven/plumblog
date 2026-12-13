@@ -1,0 +1,11 @@
+# why: embeds. wasm: the provider recognition table, the generic manifest frames/frame-src
+# code, and the bundled plugin's files (7 locales, partials, script, styles), which every bundled
+# plugin carries inside the wasm; measured 1789766 gzip and 4619254 raw by CI on a merge with main.
+# theme-css: .embed joins the figure spacing rule. packages-check: consent names new frame hosts.
+# update-js and guides-js: the capability text for frames, frames_any and embed_pages.
+theme-css 10
+wasm-gzip 10410
+wasm-raw 29154
+packages-check 62
+update-js 67
+guides-js 185

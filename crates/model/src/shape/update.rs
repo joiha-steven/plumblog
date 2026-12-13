@@ -18,6 +18,7 @@ const STATUS_PROPS: &[Prop] = &[
     nullable("run", Ty::Json),
     // The owner's switch (`api::ADMIN_UPDATES_SETTING`), added by the wasm after the module's answer.
     p("admin_updates", Ty::Bool),
+    p("manual_check", Ty::Bool),
 ];
 const RUNNING_PROPS: &[Prop] = &[p("version", Ty::Str), nullable("version_id", Ty::Str)];
 /// `notes_html`: the release notes rendered by the blog's own Markdown renderer.

@@ -70,6 +70,22 @@ stable_codes! {
         // Subject: the used package's reference; fields `version` and `id` (the one that failed),
         // `back_id` and `back_version` (in use again, empty for the bundled theme), `path`, `detail`.
         ThemeUseReverted => "theme.use_reverted",
+        // A plugin's server part answered an event `failed` (docs/architecture/plugin-server.md).
+        // Subject: the plugin's name; fields `event` and `reason`, the code the plugin or the
+        // runtime gave (a field named `code` would be redacted).
+        PluginEventFailed => "plugin.event_failed",
+        // A server part went past one of its per-event allowances. Fields `event`, `allowance`.
+        PluginOverBudget => "plugin.over_budget",
+        // The plugin Worker could not be asked: fields `event` and `reason` (`no_binding`,
+        // `timeout`, `cut`, `down`). Pages, saves and cron runs went on without it.
+        PluginUnavailable => "plugin.unavailable",
+        // A line a server part wrote through the API (`log`): fields `level`, `entry` (its
+        // code) and `detail`.
+        // Anonymity mode drops `detail`, since plugin text could hold anything.
+        PluginLog => "plugin.log",
+        // A server part's `install` failed; written once when a failing streak starts, not per
+        // retry. Fields `version`, `reason`, `failures`.
+        PluginInstallFailed => "plugin.install_failed",
     }
 }
 
@@ -128,7 +144,8 @@ impl EventKind {
             | Self::WebhookDelivery
             | Self::CommentCreated
             | Self::CommentModerated
-            | Self::CommenterModerated => Severity::Info,
+            | Self::CommenterModerated
+            | Self::PluginLog => Severity::Info,
             Self::SignInFailed
             | Self::SignInLocked
             | Self::GlobalCap
@@ -139,6 +156,10 @@ impl EventKind {
             | Self::ThemeEngineOutputMissing
             | Self::ThemeUpdateReverted
             | Self::ThemeUseReverted
+            | Self::PluginEventFailed
+            | Self::PluginOverBudget
+            | Self::PluginUnavailable
+            | Self::PluginInstallFailed
             | Self::LimitRefused => Severity::Warning,
             Self::Error => Severity::Error,
         }
@@ -243,6 +264,19 @@ impl Event {
             out.push_str(&escape(v));
         }
         out
+    }
+
+    /// The `detail` column anonymity mode stores, or `None` when it stores [`Self::detail`] as
+    /// is. A `plugin.log` keeps its level and code but drops the plugin's own `detail` text,
+    /// which could hold anything (docs/architecture/plugin-server.md, the System log).
+    #[must_use]
+    pub fn anonymous_detail(&self) -> Option<String> {
+        if self.kind != EventKind::PluginLog {
+            return None;
+        }
+        let mut kept = self.clone();
+        kept.fields.retain(|(k, _)| k != "detail");
+        Some(kept.detail())
     }
 
     /// Rebuilds a stored event from its columns. `detail` goes through the same redacting
@@ -362,6 +396,23 @@ mod tests {
         assert!(Severity::ALL.is_sorted(), "lowest first");
     }
 
+    #[test]
+    fn anonymity_drops_only_plugin_log_detail() {
+        let id = RequestId::parse("8f2a1c3b9d-SIN").unwrap();
+        let log = Event::new(EventKind::PluginLog, id.clone(), 1)
+            .subject("social")
+            .field("level", "warn")
+            .field("entry", "feed_down")
+            .field("detail", "any text a plugin wrote");
+        let kept = log
+            .anonymous_detail()
+            .expect("plugin.log has an anonymous form");
+        assert!(kept.contains("feed_down") && kept.contains("warn"));
+        assert!(!kept.contains("any text"));
+        let other = Event::new(EventKind::PluginEventFailed, id, 1).field("detail", "x");
+        assert_eq!(other.anonymous_detail(), None);
+    }
+
     /// Pins every stored code: renaming one orphans existing D1 rows.
     #[test]
     fn event_kind_codes_are_pinned() {
@@ -405,6 +456,11 @@ mod tests {
                 ),
                 (EventKind::ThemeUpdateReverted, "theme.update_reverted"),
                 (EventKind::ThemeUseReverted, "theme.use_reverted"),
+                (EventKind::PluginEventFailed, "plugin.event_failed"),
+                (EventKind::PluginOverBudget, "plugin.over_budget"),
+                (EventKind::PluginUnavailable, "plugin.unavailable"),
+                (EventKind::PluginLog, "plugin.log"),
+                (EventKind::PluginInstallFailed, "plugin.install_failed"),
             ]
         );
         for k in EventKind::ALL {

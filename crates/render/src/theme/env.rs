@@ -129,6 +129,9 @@ pub(super) fn partial_env(
             requires: p.requires,
             hosts: p.hosts,
             server: p.server,
+            frames: p.frames,
+            frames_any: p.frames_any,
+            embed_pages: p.embed_pages,
         });
         plugin_catalogs.insert(p.name, catalogs);
     }
@@ -364,6 +367,68 @@ fn type_css(shared: &Shared, key: Option<&str>) -> (String, String) {
     )
 }
 
+/// What the enabled plugins add to a look.
+struct Plugged {
+    active: Vec<ActivePlugin>,
+    css: String,
+    /// The theme's scripts and then the plugins'.
+    js: Vec<String>,
+    embed_js: Vec<String>,
+}
+
+fn plug_in(
+    shared: &Shared,
+    plugins: &[(String, Vec<(String, String)>)],
+    problems: &mut Vec<String>,
+) -> Plugged {
+    let mut active = Vec::new();
+    let mut plugin_css = String::new();
+    let mut js = shared.js.clone();
+    let mut embed_js = Vec::new();
+    for (name, stored) in plugins {
+        let Some(p) = shared.plugins.iter().find(|p| &p.name == name) else {
+            problems.push(format!(
+                "plugin.unknown name={name}: enabled but not bundled"
+            ));
+            continue;
+        };
+        for slot in &p.slots {
+            if !shared.slots.contains(slot) {
+                problems.push(format!(
+                    "plugin.slot_missing name={name} slot={slot}: theme {} has no such slot",
+                    shared.name
+                ));
+            }
+        }
+        let (values, more) = p.schema.resolve(&format!("plugin:{name}"), stored);
+        problems.extend(more);
+        let raw = raw_values(&p.schema, &values);
+        active.push(ActivePlugin {
+            name: name.clone(),
+            options: options::template_values(&p.schema, &values),
+            slots: p.slots.clone(),
+            raw,
+            preview_hidden: false,
+            embed_pages: p.embed_pages,
+        });
+        plugin_css.push_str(&p.css);
+        let list = if p.embed_pages {
+            &mut embed_js
+        } else {
+            &mut js
+        };
+        list.extend(p.js.iter().cloned());
+    }
+    // Plugin-name order, whatever order the store listed them in.
+    active.sort_by(|a, b| a.name.cmp(&b.name));
+    Plugged {
+        active,
+        css: plugin_css,
+        js,
+        embed_js,
+    }
+}
+
 /// Applies stored values: options, color tokens, the chosen style, enabled plugins.
 pub(super) fn look(
     shared: &Shared,
@@ -414,39 +479,12 @@ pub(super) fn look(
     }
     let fonts = toggled_fonts(shared, fonts, &values);
 
-    let mut active = Vec::new();
-    let mut plugin_css = String::new();
-    let mut js = shared.js.clone();
-    for (name, stored) in plugins {
-        let Some(p) = shared.plugins.iter().find(|p| &p.name == name) else {
-            problems.push(format!(
-                "plugin.unknown name={name}: enabled but not bundled"
-            ));
-            continue;
-        };
-        for slot in &p.slots {
-            if !shared.slots.contains(slot) {
-                problems.push(format!(
-                    "plugin.slot_missing name={name} slot={slot}: theme {} has no such slot",
-                    shared.name
-                ));
-            }
-        }
-        let (values, more) = p.schema.resolve(&format!("plugin:{name}"), stored);
-        problems.extend(more);
-        let raw = raw_values(&p.schema, &values);
-        active.push(ActivePlugin {
-            name: name.clone(),
-            options: options::template_values(&p.schema, &values),
-            slots: p.slots.clone(),
-            raw,
-            preview_hidden: false,
-        });
-        plugin_css.push_str(&p.css);
-        js.extend(p.js.iter().cloned());
-    }
-    // Plugin-name order, whatever order the store listed them in.
-    active.sort_by(|a, b| a.name.cmp(&b.name));
+    let Plugged {
+        active,
+        css: plugin_css,
+        js,
+        embed_js,
+    } = plug_in(shared, plugins, &mut problems);
 
     // Same order as ever: fonts, one block of tokens (`light-dark()` lets `color-scheme`
     // switch the palette; docs/ARCHITECTURE.md, renderer contract), the theme, its style,
@@ -479,6 +517,7 @@ pub(super) fn look(
             options: options::template_values(&shared.schema, &values),
             values,
             js,
+            embed_js,
             plugins: active,
             fonts,
         },

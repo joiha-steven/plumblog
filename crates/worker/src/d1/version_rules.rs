@@ -203,6 +203,24 @@ pub const TABLES: &[(&str, Class)] = &[
     ),
     ("passkeys", Class::Hidden(SIGN_IN)),
     (
+        "plugin_dispatch",
+        Class::Hidden("when plugin events were last sent and install retries; never on a page"),
+    ),
+    (
+        "plugin_dispatch_seen",
+        Class::Hidden("the content version the plugin events last planned for; never on a page"),
+    ),
+    (
+        "plugin_results",
+        Class::Reader(Rule {
+            watched: &["plugin", "key", "value_json"],
+            ignored: &["updated_at"],
+            insert: Some("1"),
+            update: Some("1"),
+            delete: Some("1"),
+        }),
+    ),
+    (
         "plugins",
         Class::Reader(Rule {
             watched: &["id", "enabled"],

@@ -1,0 +1,5 @@
+# why: #850 and #852 were each green alone; together app.js is 2 B over (measured 21553 by CI on main 527377584)
+appjs 5
+# why: #852 and #853 were each green alone; together the worker wasm grows (measured 1780568 gzip / 4594299 raw by CI on main 527377584)
+wasm-gzip 1209
+wasm-raw 4196

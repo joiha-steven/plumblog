@@ -1174,7 +1174,7 @@ reply_malformed = "Cloudflare gửi về phản hồi mà blog không đọc đ�
 base_refused = "{var} chỉ được trỏ tới máy chủ thử nghiệm trên chính máy này (http://127.0.0.1:<port> hoặc http://[::1]:<port>); không dùng \"{value}\". Hãy bỏ biến này để dùng API của Cloudflare."
 internal = "Lỗi bên trong blog: {detail}. Hãy báo lỗi kèm thông báo này."
 no_turnstile_unconfirmed = "--no-turnstile sẽ tắt lớp bảo vệ chống gửi dồn dập: không có Turnstile, kẻ xấu gửi dồn dập mật khẩu sai có thể làm mọi người không đăng nhập được, mỗi lần 15 phút, và phần bình luận cũng tắt. Nếu bạn thật sự muốn vậy, hãy thêm --yes-i-understand."
-name_invalid = "Không dùng được tên \"{name}\": chỉ dùng từ 1 tới {max} chữ thường, chữ số và dấu gạch ngang, không bắt đầu hay kết thúc bằng dấu gạch ngang."
+name_invalid = "Không dùng được tên \"{name}\": chỉ dùng từ 1 tới {max} chữ thường, chữ số và dấu gạch ngang, không bắt đầu hay kết thúc bằng dấu gạch ngang, và không kết thúc bằng \"-jobs\"."
 domain_invalid = "\"{domain}\" không phải tên miền. Chỉ ghi tên miền, ví dụ blog.example.com (không có https://, đường dẫn hay cổng)."
 region_invalid = "Không có vùng \"{region}\". Dùng một trong: {names}. Chưa tạo gì cả."
 region_saved_invalid = "{path} ghi region = \"{region}\", không phải một vùng. Sửa dòng \"region\" thành một trong: {names}, hoặc xoá dòng đó. Chưa tạo gì theo nó."
@@ -1959,6 +1959,18 @@ fix = "`requires` đòi các liên kết Worker, mà gói không thể thêm. Pl
 what = "{file} in {count} đoạn script nội tuyến; cả gói in {total} đoạn và khai báo {declared}."
 fix = "Trang đọc cho phép mọi script nội tuyến mà gói in ra, nên hãy khai báo số lượng: `[capabilities] inline_scripts = {total}` trong tệp khai báo. Hoặc chuyển mã sang một tệp trong `assets/`, không cần khai báo."
 
+[cli.finding.plugin_server_file]
+what = "{file} không được nằm trong server/: thư mục này chỉ chứa module .mjs có tên viết thường."
+fix = "Đổi tên (ví dụ server/feed.mjs), hoặc đưa file ra khỏi server/."
+
+[cli.finding.plugin_server_import]
+what = '{file} import "{path}", thứ mà Worker của plugin sẽ không có.'
+fix = 'Import một file .mjs có trong server/ bằng đường dẫn tương đối, hoặc một module `node:` hay `cloudflare:`.'
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} gọi import() với đường dẫn không phải một chuỗi cố định nên không kiểm được."
+fix = 'Viết đường dẫn thành một chuỗi trong ngoặc kép, ví dụ import("./part.mjs").'
+
 [cli.finding.plugin_server]
 what = "Phần chạy nền chưa đúng: {detail}"
 fix = "Sửa bảng `[server]` trong plugin.toml. Blog bỏ qua phần không chạy được; phần trên trình duyệt vẫn tải."
@@ -2067,7 +2079,7 @@ timezone_anon_hint = "Khi bật chế độ ẩn danh, blog chạy theo giờ UT
 section_privacy = "Riêng tư"
 anonymity = "Chế độ ẩn danh"
 anonymity_hint = "Để lại ít dấu vết nhất về bạn."
-help_anonymity = "Không ghi lịch sử đăng nhập, nhật ký hệ thống chỉ giữ 7 ngày gần nhất. Khoá truy cập được lưu mà không có tên thiết bị hay lần dùng cuối. Mã truy cập đã thu hồi và lời mời đã dùng bị xoá. Blog chạy theo giờ UTC, ngày công khai chỉ ghi ngày. Ảnh tải lên bị gỡ thông tin ẩn như vị trí và được đặt tên ngẫu nhiên. Khi chế độ này bật, chỉ thêm được ảnh và tệp văn bản thường (TXT, CSV): PDF, tệp Office, video, tệp nén và SVG có thể chứa tên hay vị trí của bạn mà không gỡ được."
+help_anonymity = "Không ghi lịch sử đăng nhập, nhật ký hệ thống chỉ giữ 7 ngày gần nhất. Khoá truy cập được lưu mà không có tên thiết bị hay lần dùng cuối. Mã truy cập đã thu hồi và lời mời đã dùng bị xoá. Blog chạy theo giờ UTC, ngày công khai chỉ ghi ngày. Ảnh tải lên bị gỡ thông tin ẩn như vị trí và được đặt tên ngẫu nhiên. Khi chế độ này bật, chỉ thêm được ảnh và tệp văn bản thường (TXT, CSV): PDF, tệp Office, video, tệp nén và SVG có thể chứa tên hay vị trí của bạn mà không gỡ được. Chế độ này cũng tắt việc kiểm tra phiên bản plumblog mới hằng ngày."
 anonymity_clean = { other = "{count} ảnh bạn tải lên trước đó vẫn còn giữ thông tin ẩn. Chạy `blog media clean` để dọn sạch." }
 anonymity_title = "Bật chế độ ẩn danh?"
 anonymity_text = "Những thứ sau bị xoá vĩnh viễn: lịch sử đăng nhập, nhật ký cũ hơn 7 ngày, mã truy cập đã thu hồi, lời mời đã dùng, tên và lần dùng cuối của khoá truy cập, múi giờ của blog. Nhật ký lớn sẽ được dọn xong trong vòng một ngày. Ảnh đã tải lên vẫn giữ thông tin ẩn. Muốn làm sạch ảnh nào, hãy xoá rồi tải lại ảnh đó."
@@ -3368,6 +3380,11 @@ package_file_missing = "Thiếu tệp của giao diện hoặc tiện ích"
 theme_engine_output_missing = "Thiếu phông của giao diện: hãy tải lại giao diện lên bằng blog bản mới"
 theme_update_reverted = "Đã hoàn tác bản cập nhật giao diện: nó không hiển thị được trang"
 theme_use_reverted = "Đã hoàn tác việc chuyển giao diện: nó không hiển thị được trang"
+plugin_event_failed = "Sự kiện plugin bị lỗi"
+plugin_over_budget = "Plugin vượt hạn mức"
+plugin_unavailable = "Plugin chạy nền không phản hồi"
+plugin_log = "Tin nhắn từ plugin"
+plugin_install_failed = "Plugin cài đặt không thành công"
 
 [admin.syslog.err]
 # One per error code: what went wrong, in plain words.
@@ -3550,6 +3567,10 @@ blocked_deploy = "Blog của bạn được triển khai trước khi có cập 
 blocked_how = "Cách cập nhật bằng công cụ blog"
 blocked_github = "Lúc này chưa kiểm tra được phiên bản mới. Hãy thử lại sau ít phút."
 check_again = "Kiểm tra lại"
+check_now = "Kiểm tra ngay"
+check_failed_title = "Chưa kiểm tra được bản mới"
+check_failed = "Máy chủ cập nhật không trả lời. Blog của bạn vẫn ổn. Thử lại sau ít phút."
+manual_hint = "Chế độ ẩn danh đang bật nên blog không tự tìm phiên bản mới. Bấm Kiểm tra ngay thì blog sẽ hỏi máy chủ cập nhật của plumblog và GitHub, và họ thấy được tên miền blog của bạn."
 checking = "Đang kiểm tra…"
 token_label = "Mã API của Cloudflare"
 token_hint = "Dán một mã lấy từ tài khoản Cloudflare của bạn."

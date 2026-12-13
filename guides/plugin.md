@@ -4,9 +4,9 @@ Turn plugins on and off and set their options through the API.
 
 Plugins are HTML partials for theme slots, browser CSS/JS and locale files; some also have a
 background part (`server` in the list: events, hosts, permissions, `locked` on Free, `manual`:
-only `blog deploy` builds it). They come from `plugins/` or a package zip the owner installs
-(`blog guide plugin-install`); a disabled plugin costs nothing. Needs an owner token
-(`plugin.manage`); `blog guide write` has the request conventions, `blog guide api` every field.
+only `blog deploy` builds it; `blog guide plugin-writing`). They come from `plugins/` or a package
+zip the owner installs (`blog guide plugin-install`); a disabled plugin costs nothing. Needs an
+owner token (`plugin.manage`); `blog guide write` has the request conventions, `blog guide api` every field.
 
 ```sh
 blog guide api
@@ -44,9 +44,9 @@ owner or writer included, with their access: write only code the owner gave or a
 what it does. If the site breaks, the admin still works; without it, switch the plugin off with
 `PUT /api/v1/plugins/custom-html` `{"enabled": false}` and an owner token, then reload a page.
 
-Before switching on a plugin with a background part, tell the owner what `server` says. For other
-work, run your own service on the API with an outgoing webhook (`POST /api/v1/webhooks`, owner
-only, at most 15; or Settings → Webhooks) to hear about published, updated and deleted posts.
+Before switching on a plugin with a background part, tell the owner what `server` says. For work
+it cannot do, run your own service on the API with an outgoing webhook (`POST /api/v1/webhooks`,
+owner only, at most 15; or Settings → Webhooks) to hear about published, updated and deleted posts.
 
 To replace a webhook's secret (say it leaked), call `POST /api/v1/webhooks/{id}/secret` (owner
 only; Settings → Webhooks → New secret does the same). The answer holds the new `whsec_` secret,

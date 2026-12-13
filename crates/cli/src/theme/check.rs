@@ -740,12 +740,7 @@ pub fn check_plugin(files: &DirFiles, name: &str) -> Vec<Finding> {
             out.extend(hard_text(path, text, Level::Error));
         }
     }
-    // The Worker runs a part with harmless problems and drops a broken one; the author fixes all.
-    out.extend(
-        plugin.server_problems().into_iter().map(|p| {
-            Finding::new(Level::Error, Kind::PluginServer, "plugin.toml", None).problem(p)
-        }),
-    );
+    out.extend(super::server::findings(files, &plugin));
     // Enabled on the default theme: the page must render with its partials, within budget.
     let default = Embedded::default_theme();
     let theme = match Theme::load(&default, None, vec![plugin], ASSETS_URL) {

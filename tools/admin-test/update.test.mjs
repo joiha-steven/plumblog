@@ -50,6 +50,37 @@ test("nothing newer reads as one calm line, also when the release is older or th
   }
 });
 
+test("anonymity mode: nothing is claimed until Check now, which asks with refresh", async () => {
+  const s = await ready({ i: info({ manual_check: true, available: false, latest: null }) });
+  assert.ok(s.box.textContent.includes(T("manual_hint")));
+  assert.equal(s.box.textContent.includes(T("up_to_date")), false);
+  const check = [...s.box.querySelectorAll("button")].find((b) => b.textContent === T("check_now"));
+  assert.ok(check);
+  check.click();
+  await settle();
+  assert.equal(s.calls.at(-1).path, "/api/v1/update?refresh=true");
+});
+
+test("anonymity mode: Try again after a failed Check now checks again", async () => {
+  const s = await ready({ i: info({ manual_check: true, available: false, latest: null }), failCheck: true });
+  const press = async (text) => {
+    [...s.box.querySelectorAll("button")].find((b) => b.textContent === text).click();
+    await settle();
+  };
+  await press(T("check_now"));
+  assert.equal($(s.box, '[role="alert"] h3').textContent, T("check_failed_title"));
+  assert.equal($(s.box, '[role="alert"] p').textContent, T("check_failed"));
+  await press(T("start_again"));
+  assert.equal(s.calls.filter((c) => c.path.endsWith("?refresh=true")).length, 2);
+});
+
+test("anonymity mode: the hint sits above the button, also when the check could not reach anyone", async () => {
+  const s = await ready({ i: info({ manual_check: true, available: false, latest: null, blocked: "github_unreachable" }) });
+  const hint = [...s.box.querySelectorAll("p")].find((p) => p.textContent === T("manual_hint"));
+  const next = hint.nextElementSibling;
+  assert.equal(next.querySelector("button").textContent, T("check_now"));
+});
+
 test("a blog deployed before the updater says to run blog deploy once", async () => {
   const s = await ready({ i: info({ available: true, blocked: "needs_deploy" }) });
   assert.match(s.box.textContent, /Run blog deploy once from your computer/);

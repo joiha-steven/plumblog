@@ -2,7 +2,7 @@
 // Long files and long functions, run by scripts/check.
 // Why: every line of plumblog is written and maintained by an AI, and an AI edits a long file or a
 // long function worse: it reads less of it, and a change in one place breaks another it never saw.
-// Limits: production files (Rust under crates/, TS/JS under web/, themes/, plugins/, crates/*/js/)
+// Limits: production files (Rust under crates/, TS/JS under web/, themes/, plugins/, plugin-worker/, crates/*/js/)
 // at most MAX_FILE lines, tests and generated files excluded; TS/JS functions at most MAX_FN lines
 // (Rust functions have clippy's too_many_lines). What was over a limit when it came in is listed
 // with its size in the list file: an entry may shrink, none may grow past its number, and nothing
@@ -66,7 +66,7 @@ function sourceKind(path, readFile = () => null) {
     return "rust";
   }
   if (!/\.(ts|mjs|js)$/.test(base) || base.endsWith(".d.ts") || base.includes(".gen.") || /\.test\./.test(base)) return null;
-  const inScope = ["web", "themes", "plugins"].includes(parts[0]) || (parts[0] === "crates" && ["js", "core-js"].includes(parts[2]));
+  const inScope = ["web", "themes", "plugins", "plugin-worker"].includes(parts[0]) || (parts[0] === "crates" && ["js", "core-js"].includes(parts[2]));
   return inScope ? "script" : null;
 }
 

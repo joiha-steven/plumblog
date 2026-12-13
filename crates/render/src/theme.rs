@@ -75,8 +75,7 @@ pub(crate) struct Manifest {
     typography: Option<EngineAsked>,
     #[serde(default)]
     js: Js,
-    /// Plugin slots this theme's templates fill with `slot()`; a plugin partial for any
-    /// other slot is not shown.
+    /// Plugin slots templates fill with `slot()`; a plugin partial for another slot is not shown.
     #[serde(default)]
     slots: Vec<String>,
     /// The `sizes` attribute of body images: how wide the theme draws them.
@@ -124,8 +123,7 @@ pub(crate) struct Shared {
     pub(crate) engine_output_missing: bool,
     image_sizes: String,
     colors: Colors,
-    /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
-    /// theme's core sheets in front of it.
+    /// Minified `faces.css` (font URLs filled in) and `style.css` with the core sheets in front.
     faces_css: String,
     /// The type the admin editor takes from this theme ([`Theme::editor_css`]).
     pub(crate) editor_css: String,
@@ -141,8 +139,7 @@ pub(crate) struct Shared {
     plugins: Vec<PluginInfo>,
 }
 
-/// What rendering needs of a loaded plugin (its templates and locales live in `env` and the
-/// `t` function).
+/// What rendering needs of a loaded plugin; its templates and locales live in `env` and `t`.
 struct PluginInfo {
     name: String,
     version: String,
@@ -155,9 +152,13 @@ struct PluginInfo {
     css: String,
     js: Vec<String>,
     requires: Vec<String>,
-    /// `[capabilities] hosts`: where its scripts may load from at run time (`SCRIPT_HOSTS_MARK`).
+    /// `[capabilities] hosts` (`SCRIPT_HOSTS_MARK`), `frames`, `frames_any`: what its scripts
+    /// may load from at run time and may frame.
     hosts: Vec<String>,
     server: crate::plugin::Server,
+    frames: Vec<crate::plugin::Frame>,
+    frames_any: bool,
+    embed_pages: bool,
 }
 
 /// One site's option values applied to the theme.
@@ -172,6 +173,8 @@ pub(crate) struct Look {
     /// Option values as stored or defaulted, for Rust lookups.
     values: BTreeMap<String, Json>,
     js: Vec<String>,
+    /// Scripts of the `embed_pages` plugins, added on a page whose post holds embed markup.
+    embed_js: Vec<String>,
     plugins: Vec<ActivePlugin>,
     /// The picked style choice's key in `Shared::style_fonts`, when it has its own type.
     pub(crate) fonts: Option<String>,
@@ -188,6 +191,8 @@ struct ActivePlugin {
     raw: BTreeMap<String, String>,
     /// `plugin.preview_hidden`: the draft preview left out non-empty `html` options.
     preview_hidden: bool,
+    /// Left out of pages without embed markup (`PluginInfo::embed_pages`).
+    embed_pages: bool,
 }
 
 /// A loaded theme with one set of option values. [`Theme::load`] applies the defaults;
@@ -755,6 +760,11 @@ impl Theme {
         );
         let languages = self.language_links(site, lang, body, home_alternates);
         let language_name = self.language_name(lang, lang);
+        let embeds = matches!(body, Body::Post { post, .. } if post.body.has_embed);
+        let mut js = std::borrow::Cow::Borrowed(self.look.js.as_slice());
+        if embeds && !self.look.embed_js.is_empty() {
+            js.to_mut().extend_from_slice(&self.look.embed_js);
+        }
         let ctx = Context {
             site,
             page: PageData {
@@ -769,14 +779,14 @@ impl Theme {
             },
             theme: ThemeData {
                 css: &self.look.css,
-                js: &self.look.js,
+                js: &js,
                 preload,
                 colors: &self.look.colors,
                 options: &self.look.options,
                 image_sizes: self.image_sizes(),
             },
         };
-        self.run(kind, ser(&ctx), data)
+        self.run(kind, ser(&ctx), data, embeds)
     }
 }
 

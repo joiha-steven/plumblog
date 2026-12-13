@@ -1,5 +1,5 @@
 //! `blog plugin check` on a plugin with a server part: one finding for each thing wrong in its
-//! `[server]` table, and none for a sound one.
+//! `[server]` table or `server/` folder, and none for a sound one.
 
 use plumblog_cli::text::Text;
 use plumblog_cli::theme::check::check_plugin;
@@ -51,18 +51,25 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// The server findings of `table`, as an English author reads them.
-fn said(table: &str) -> Vec<String> {
-    let dir = plugin(table);
-    let files = DirFiles::read(&dir).unwrap();
+/// The error findings of the folder `dir`, which is removed.
+fn errors(dir: &Path) -> Vec<(Kind, String)> {
+    let files = DirFiles::read(dir).unwrap();
     let findings = check_plugin(&files, "hello");
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     findings
         .into_iter()
         .filter(|f| f.level == Level::Error)
-        .map(|f| {
-            assert_eq!(f.kind, Kind::PluginServer, "{f:?}");
-            f.render(&Text::new("en"))
+        .map(|f| (f.kind, f.render(&Text::new("en"))))
+        .collect()
+}
+
+/// The server findings of `table`, as an English author reads them.
+fn said(table: &str) -> Vec<String> {
+    errors(&plugin(table))
+        .into_iter()
+        .map(|(kind, said)| {
+            assert_eq!(kind, Kind::PluginServer, "{said}");
+            said
         })
         .collect()
 }
@@ -147,4 +154,79 @@ fn each_server_problem_is_a_finding() {
             "{to}: wanted {sentence:?}, got {got:?}"
         );
     }
+}
+
+/// The sound plugin with `name` written under its folder.
+fn with_file(name: &str, source: &str) -> Vec<(Kind, String)> {
+    let dir = plugin(SOUND);
+    let path = dir.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, source).unwrap();
+    errors(&dir)
+}
+
+#[test]
+fn modules_that_stay_under_server_have_no_findings() {
+    let source = r#"import { a } from "../jobs.mjs";
+export * from "./b.mjs";
+const c = () => import("cloudflare:workers");
+"#;
+    let dir = plugin(SOUND);
+    std::fs::create_dir_all(dir.join("server/lib")).unwrap();
+    std::fs::write(dir.join("server/lib/a.mjs"), source).unwrap();
+    std::fs::write(dir.join("server/lib/b.mjs"), "import \"node:buffer\";\n").unwrap();
+    assert_eq!(errors(&dir), Vec::new());
+}
+
+#[test]
+fn an_import_the_plugin_worker_will_not_have_is_refused() {
+    for spec in [
+        "https://example.com/x.mjs",
+        "data:text/javascript,export default 1",
+        "./nope.mjs",
+    ] {
+        let got = with_file("server/b.mjs", &format!("import \"{spec}\";\n"));
+        assert_eq!(got.len(), 1, "{spec}: {got:?}");
+        assert_eq!(got[0].0, Kind::PluginServerImport, "{spec}");
+        assert!(got[0].1.contains(spec), "{got:?}");
+    }
+}
+
+#[test]
+fn a_module_too_big_for_the_loader_still_has_its_imports_read() {
+    let filler = "//\n".repeat(2 * 1024 * 1024);
+    let got = with_file("server/b.mjs", &format!("import \"../x.mjs\";\n{filler}"));
+    assert!(
+        got.iter().any(|(k, _)| *k == Kind::PluginServerImport),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn a_file_that_is_not_a_lowercase_module_is_refused() {
+    for name in ["server/helper.js", "server/Feed.mjs", "server/README.md"] {
+        let got = with_file(name, "export default {};\n");
+        assert_eq!(got.len(), 1, "{name}: {got:?}");
+        assert_eq!(got[0].0, Kind::PluginServerFile, "{name}");
+        let sentence = format!("{name} cannot be in server/");
+        assert!(got[0].1.contains(&sentence), "{got:?}");
+    }
+}
+
+#[test]
+fn an_import_leaving_server_is_refused() {
+    for source in [
+        "import a from \"../assets/a.mjs\";\n",
+        "export * from '../../x.mjs';\n",
+        "await import(\"./lib/../../partials/x.mjs\");\n",
+    ] {
+        let got = with_file("server/b.mjs", source);
+        assert_eq!(got.len(), 1, "{source}: {got:?}");
+        assert_eq!(got[0].0, Kind::PluginServerImport, "{source}");
+        assert!(got[0].1.contains("server/b.mjs:1:"), "{got:?}");
+        assert!(got[0].1.contains("will not have"), "{got:?}");
+    }
+    let got = with_file("server/b.mjs", "const m = (n) => import(n);\n");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, Kind::PluginServerImportComputed);
 }

@@ -15,6 +15,11 @@ per day and version, so we know roughly how many blogs run plumblog. The counter
 address, domain, header or anything else about who asked. If that address doesn't
 answer within five seconds, your blog asks GitHub directly, and updates work the same.
 
+In anonymity mode there is no daily check, and opening Settings > Update asks nobody: it shows the
+last answer, if there is one. Only **Check now** there asks the update server and GitHub, and it
+carries the same `CF-Worker` header. Pressing Update then downloads the release from GitHub without
+telling the update server.
+
 The counter's code is in `tools/update-counter/`. Its answer is checked like any other: a release
 is installed only if its signed checksum list and files verify, whoever relayed the news of it.
 
@@ -59,3 +64,13 @@ you create one, and only to the addresses you entered.
 No visitor data, post content or settings go to the plumblog project. Reader pages load no
 outside fonts, scripts or trackers from the blog itself; a theme or plugin you install, or HTML
 you paste in, can add its own, and that is on whoever wrote it.
+
+One bundled plugin does reach outside, and it is on by default: Embeds. When a post has a
+YouTube, Vimeo, X, Instagram, TikTok, Facebook or Spotify link alone on a line, the reader's
+browser loads that provider's player in a frame (from `www.youtube-nocookie.com`,
+`player.vimeo.com`, `platform.twitter.com`, `www.instagram.com`, `www.tiktok.com`,
+`www.facebook.com` or `open.spotify.com`) when the reader scrolls near it. The provider then sees
+the reader's IP address and your site's address (not the post's), and may set cookies. Only
+providers you leave on in Settings > Plugins > Embeds load; the page's security policy blocks
+frames from the others. Choose "When the reader clicks" to load nothing until the reader asks,
+or turn the plugin off to keep plain links. No provider script runs in your pages.
