@@ -111,6 +111,8 @@
 .cm-hl, .cm-hl .cm-mk, .cm-hl .cm-link, .cm-hl .cm-url, .cm-hl .cm-fnref { color: var(--ink-text) !important; }
 .cm-hl-green { background: var(--hl-green); }
 .cm-hl-pink { background: var(--hl-pink); }
+.cm-hl-orange { background: var(--hl-orange); }
+.cm-hl-blue { background: var(--hl-blue); }
 /* Ring: a loop drawn around the words, ink by default; the preview draws the theme's. */
 .cm-ring { outline: 1.5px solid var(--ink-text); outline-offset: 0; border-radius: var(--r-pill); }
 .cm-ring-red { outline-color: var(--ring-red); }

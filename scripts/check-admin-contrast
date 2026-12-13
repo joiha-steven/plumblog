@@ -91,7 +91,7 @@ for (const [name, t] of Object.entries(themes)) {
 }
 // Highlights and find matches (editor.css) carry ink text, also on a line focus mode fades.
 for (const [name, t] of Object.entries(themes)) {
-  for (const bg of ["--hl-yellow", "--hl-green", "--hl-pink"]) {
+  for (const bg of Object.keys(t).filter((k) => k.startsWith("--hl-"))) {
     const r = t["--ink-text"] && t[bg] ? ratio(t["--ink-text"], t[bg]) : 0;
     if (r < MIN) {
       console.log(`  ${name}: --ink-text ${t["--ink-text"]} on ${bg} ${t[bg]} is ${r.toFixed(2)}:1, below ${MIN}`);

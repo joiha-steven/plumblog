@@ -2955,6 +2955,8 @@ divider = "구분선"
 highlight = "형광펜"
 highlight_green = "초록 형광펜"
 highlight_pink = "분홍 형광펜"
+highlight_orange = "주황 형광펜"
+highlight_blue = "파란 형광펜"
 underline = "밑줄"
 ring = "동그라미"
 ring_red = "빨간 동그라미"
@@ -2964,6 +2966,8 @@ ring_red = "빨간 동그라미"
 yellow = "노랑"
 green = "초록"
 pink = "분홍"
+orange = "주황"
+blue = "파랑"
 
 # The shortcut sheet (Mod-/) and the names of its rows
 [admin.editor.keys]
