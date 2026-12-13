@@ -2957,6 +2957,8 @@ divider = "Divider"
 highlight = "Highlight"
 highlight_green = "Green highlight"
 highlight_pink = "Pink highlight"
+highlight_orange = "Orange highlight"
+highlight_blue = "Blue highlight"
 underline = "Underline"
 ring = "Circle"
 ring_red = "Red circle"
@@ -2966,6 +2968,8 @@ ring_red = "Red circle"
 yellow = "Yellow"
 green = "Green"
 pink = "Pink"
+orange = "Orange"
+blue = "Blue"
 
 # The shortcut sheet (Mod-/) and the names of its rows
 [admin.editor.keys]

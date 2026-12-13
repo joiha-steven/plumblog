@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { ringFiles } from './pens/ring.mjs'
 import { fillFiles } from './pens/fill.mjs'
-import { RING_ROWS, RING_CAPS, HL_ROWS, HL_CAPS, HL_TILES, ringRow, hlRow, ulRow, rowPos } from './pens/common.mjs'
+import { RING_ROWS, RING_CAPS, HL_ROWS, HL_CAPS, HL_TILES, ringRow, hlRow, ulRow, rowPos, INKS } from './pens/common.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** Light is bare; dark sits under the OS preference (unless the reader chose light) or the saved choice. */
@@ -25,7 +25,7 @@ const SCHEMES = [
 /** What a rule does: pick the sprite row of its pen, per layer. */
 function rules(dark) {
   const out = []
-  for (const c of ['yellow', 'green', 'pink']) {
+  for (const c of INKS) {
     for (let p = 0; p < 4; p++) {
       const i = hlRow(dark, c, p), [l, r, m] = [rowPos(i, HL_CAPS), rowPos(i + HL_ROWS, HL_CAPS), rowPos(i, HL_TILES)]
       out.push({ sels: [p, p + 4].map((q) => `mark[data-color="${c}"][data-pen="${q}"]:not([data-form])`), body: `background-position:left ${l}%,right ${r}%,0 ${m}%` })
@@ -55,9 +55,9 @@ const render = (rs, prefix) => rs.map((r) => `${r.sels.map((s) => prefix + s).jo
 // Ring height: the font box (1.4em) + 2 x (.405em pad + .07em border) = 2.35em, so the oval overflows the line (1.65em) like a pen circling on paper; vertical padding moves no line.
 const RING_PAD = '.405em'
 const BASE = [
-  'mark:not([data-form]){background:none;border-radius:0;padding:.1em .2em .08em;margin:0 -.2em;background-repeat:no-repeat,no-repeat,repeat-x;background-size:.2em 4800%,.2em 4800%,4em 3200%;background-clip:padding-box,padding-box,content-box;background-origin:padding-box,padding-box,content-box;-webkit-box-decoration-break:clone;box-decoration-break:clone}',
+  `mark:not([data-form]){background:none;border-radius:0;padding:.1em .2em .08em;margin:0 -.2em;background-repeat:no-repeat,no-repeat,repeat-x;background-size:.2em ${HL_CAPS * 100}%,.2em ${HL_CAPS * 100}%,4em ${HL_TILES * 100}%;background-clip:padding-box,padding-box,content-box;background-origin:padding-box,padding-box,content-box;-webkit-box-decoration-break:clone;box-decoration-break:clone}`,
   'mark[data-form="ring"]{background:none;border:0 solid transparent;border-block-width:.07em;border-radius:0;padding:RINGPAD 1em;margin:0 -.08em;background-origin:border-box;background-repeat:no-repeat;background-size:min(1.3em,calc(50% + .04em)) 6400%,min(1.3em,calc(50% + .04em)) 6400%,clamp(0px,calc((5em - (100% - 2.46em)) * 1000),calc(100% - 2.46em)) 6400%,clamp(0px,calc(((100% - 2.46em) - 5em) * 1000),calc(100% - 2.46em)) 6400%;-webkit-box-decoration-break:clone;box-decoration-break:clone}',
-  'u{text-decoration-color:transparent;padding-bottom:.2em;background-repeat:repeat-x;background-size:4em 3200%;-webkit-box-decoration-break:clone;box-decoration-break:clone}',
+  `u{text-decoration-color:transparent;padding-bottom:.2em;background-repeat:repeat-x;background-size:4em ${HL_TILES * 100}%;-webkit-box-decoration-break:clone;box-decoration-break:clone}`,
 ]
 
 /** Relative url()s: they resolve from the sheet's own folder, bundled or pushed. */
