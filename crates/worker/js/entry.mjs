@@ -271,12 +271,16 @@ async function stored(req, env, ctx, key, cacheKey) {
 
 /**
  * A plugin server part is due (plugin_events::cron, its twin): a slot not run this hour (`?2`,
- * the hour's start), an install retry past its backoff, or the plugin set changed since the
- * last plan (a blog with no server part stores the version it saw, so it never wakes for this).
+ * the hour's start), an install retry past its backoff, a scheduled post's `post.published`
+ * waiting, or the plugin set changed since the last plan (a blog with no server part stores
+ * the set it saw, so it never wakes for this; a post or comment write leaves the set alone).
  */
 const PLUGINS_DUE =
   "(EXISTS (SELECT 1 FROM plugin_dispatch WHERE hourly_at < ?2 OR (install_next_at > 0 AND install_next_at <= ?1)) " +
-  "OR (SELECT content_version FROM plugin_dispatch_seen WHERE id = 1) IS NOT content_version)";
+  "OR EXISTS (SELECT 1 FROM plugin_pending) " +
+  // The plugin set as parts::key builds it; plugins is WITHOUT ROWID, so the scan is in id order.
+  "OR (SELECT plugins FROM plugin_dispatch_key WHERE id = 1) IS NOT " +
+  "(coalesce(plugin_packages, '') || '|' || coalesce((SELECT group_concat(id || ':' || enabled) FROM plugins), '')))";
 
 /**
  * Why the cron run at `t` must load wasm ([] when nothing is due), mirroring crates/worker:

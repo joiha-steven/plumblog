@@ -34,8 +34,8 @@ pub async fn slots(store: &D1Store) -> Result<BTreeMap<String, Slot>> {
 }
 
 /// Writes the rows of `parts` and drops the rows of parts no longer switched on, then records
-/// `version` as planned for; one batch.
-pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], version: i64) -> Result<()> {
+/// `key` (the plugin set, `parts::key`) as planned for; one batch.
+pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], key: &str) -> Result<()> {
     let mut stmts = Vec::with_capacity(rows.len() + 2);
     for (name, s) in rows {
         stmts.push(store.stmt(
@@ -62,13 +62,44 @@ pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], version: i64) 
         "DELETE FROM plugin_dispatch WHERE plugin NOT IN (SELECT value FROM json_each(?))",
         &[text(&keep)],
     )?);
+    if rows.is_empty() {
+        // No server part left: no one waits for a scheduled post's event.
+        stmts.push(store.stmt("plugin_pending_clear", "DELETE FROM plugin_pending", &[])?);
+    }
     stmts.push(store.stmt(
         "plugin_seen",
-        "INSERT INTO plugin_dispatch_seen (id, content_version) VALUES (1, ?) \
-         ON CONFLICT (id) DO UPDATE SET content_version = excluded.content_version",
-        &[int(version)?],
+        "INSERT INTO plugin_dispatch_key (id, plugins) VALUES (1, ?) \
+         ON CONFLICT (id) DO UPDATE SET plugins = excluded.plugins",
+        &[text(key)],
     )?);
     store.batch("plugin_slots_save", stmts).await.map(drop)
+}
+
+/// The scheduled posts waiting for their `post.published`, oldest first, at most `limit`. 1 query.
+pub async fn pending(store: &D1Store, limit: u32) -> Result<Vec<i64>> {
+    let s = store.stmt(
+        "plugin_pending",
+        "SELECT post_id FROM plugin_pending ORDER BY at, post_id LIMIT ?",
+        &[bound(i64::from(limit))],
+    )?;
+    let mut out = Vec::new();
+    for mut r in store.rows(s).await? {
+        out.push(r.int()?);
+    }
+    Ok(out)
+}
+
+/// Drops the waiting posts `sent` and any queued more than `stale_ms` ago, by D1's own clock (the
+/// one the trigger of migration 0052 stamped `at` with). 1 query.
+pub async fn drop_pending(store: &D1Store, sent: &[i64], stale_ms: i64) -> Result<()> {
+    let ids = serde_json::to_string(sent).unwrap_or_else(|_| "[]".to_owned());
+    let s = store.stmt(
+        "plugin_pending_drop",
+        "DELETE FROM plugin_pending WHERE post_id IN (SELECT value FROM json_each(?)) \
+         OR at < CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) - ?",
+        &[text(&ids), int(stale_ms)?],
+    )?;
+    store.exec(s).await.map(drop)
 }
 
 /// What `results.put` did.

@@ -65,7 +65,8 @@ fn needs_install(part: &Part, installed: Option<&str>) -> bool {
     installed != Some(part.version.as_str())
 }
 
-/// This run's events, oldest slot first, at most [`MAX_DISPATCHES_PER_RUN`] of them and
+/// This run's events, oldest slot first, at most [`MAX_DISPATCHES_PER_RUN`] less the `taken`
+/// already sent this run (scheduled posts' `post.published`, `pending`) and
 /// [`MAX_INSTALL_RETRIES_PER_RUN`] install retries. A part not yet installed gets `install` (when
 /// its backoff allows) and nothing else. A part cut by the cap keeps its old slot, so it goes
 /// first next run; missed hours are not replayed.
@@ -75,6 +76,7 @@ pub fn cron(
     installed: &BTreeMap<String, String>,
     slots: &BTreeMap<String, Slot>,
     now: i64,
+    taken: usize,
 ) -> CronPlan {
     let (hour, day) = hour_and_day(now);
     let slot = |p: &Part| slots.get(&p.name).copied().unwrap_or_default();
@@ -105,7 +107,7 @@ pub fn cron(
                 events.push(EventBody::Hourly);
             }
         }
-        let room = MAX_DISPATCHES_PER_RUN as usize - plan.send.len();
+        let room = (MAX_DISPATCHES_PER_RUN as usize).saturating_sub(taken + plan.send.len());
         if events.len() > room || (retry && retries >= MAX_INSTALL_RETRIES_PER_RUN) {
             continue;
         }

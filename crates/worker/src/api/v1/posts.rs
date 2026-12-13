@@ -171,7 +171,7 @@ async fn save(ctx: &Ctx, mut post: SavePost, before: Option<&Post>) -> Result<Sa
                     id: saved.id.0,
                     first,
                 };
-                crate::plugin_events::after(&ctx.env, &scope, what, ctx.now);
+                crate::plugin_events::after(&ctx.env, &scope, what, ctx.now, ctx.store.calls());
             }
             Ok(saved)
         }

@@ -37,21 +37,32 @@ pub(crate) fn take() -> Vec<Work> {
     PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()))
 }
 
-/// Queues the event for `saved`, unless the blog has no plugin Worker bound.
-pub fn after(env: &Env, scope: &Scope, saved: Saved, now: i64) {
+/// What a request may still do after queueing an event, besides its D1 calls so far: the reads
+/// of its answer, a Turnstile or mail fetch, a System log line.
+const REQUEST_RESERVE: u32 = 8;
+
+/// Queues the event for `saved`, unless the blog has no plugin Worker bound. `used`: the D1 calls
+/// the request made so far (`D1Store::calls`); the parts share what its limit leaves.
+pub fn after(env: &Env, scope: &Scope, saved: Saved, now: i64, used: u32) {
     if rpc::binding(env).is_none() {
         return;
     }
     let (env, scope) = (env.clone(), scope.clone());
     let work = async move {
-        if let Err(e) = send_all(&env, &scope, saved, now).await {
+        if let Err(e) = send_all(&env, &scope, saved, now, used).await {
             console_error!("{} plugin.after_save {saved:?}: {e}", scope.log_prefix());
         }
     };
     PENDING.with(|p| p.borrow_mut().push(Box::pin(work)));
 }
 
-async fn send_all(env: &Env, scope: &Scope, saved: Saved, now: i64) -> plumblog_model::Result<()> {
+async fn send_all(
+    env: &Env,
+    scope: &Scope,
+    saved: Saved,
+    now: i64,
+    used: u32,
+) -> plumblog_model::Result<()> {
     let Some(jobs) = rpc::binding(env) else {
         return Ok(());
     };
@@ -109,9 +120,10 @@ async fn send_all(env: &Env, scope: &Scope, saved: Saved, now: i64) -> plumblog_
     };
     // Every part at once, each with its own timeout: one slow part never holds up another.
     let all = Array::new();
-    // A request's own budget (Free: 50), split between the parts; the reads above took a few.
+    // The request's limit (Free: 50) less what it used and the reads above, split between parts.
     let parts_n = u32::try_from(to.len()).unwrap_or(u32::MAX).max(1);
-    let share = crate::webhooks::SUBREQUESTS.saturating_sub(8) / parts_n;
+    let spent = used + REQUEST_RESERVE + store.calls();
+    let share = crate::webhooks::SUBREQUESTS.saturating_sub(spent) / parts_n;
     for part in to {
         let (env, scope, jobs) = (env.clone(), scope.clone(), jobs.clone());
         let (urls, site, body, part) = (urls.clone(), site.clone(), body.clone(), part.clone());

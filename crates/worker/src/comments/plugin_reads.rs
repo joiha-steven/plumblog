@@ -56,7 +56,7 @@ pub async fn approved_comment(store: &D1Store, id: i64) -> Result<Option<Comment
     let s = store.stmt(
         "plugin_comment_approved",
         "SELECT c.id, c.post_id, c.created_at FROM comments c JOIN posts p ON p.id = c.post_id \
-         WHERE c.id = ? AND c.status = 'approved' AND p.status = 'published'",
+         WHERE c.id = ? AND c.status = 'approved' AND p.kind = 'post' AND p.status = 'published'",
         &[bound(id)],
     )?;
     let Some(mut r) = store.rows(s).await?.pop() else {

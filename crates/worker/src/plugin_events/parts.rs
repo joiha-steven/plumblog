@@ -55,13 +55,17 @@ async fn packages(env: &Env, value: Option<&str>) -> Vec<Found> {
         .collect()
 }
 
-/// The switched-on server parts, the content version they were read at, and the calls the
-/// read made: 2 queries (the site row, the plugin switches) plus one R2 read per installed plugin.
-pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, i64, u32)> {
+/// The switched-on server parts, the plugin set's key they were read at ([`key`]), and the calls
+/// the read made: 2 queries (the site row, the plugin switches) plus one R2 read per installed
+/// plugin.
+pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, String, u32)> {
     let head = store.site_head().await?;
-    let on: Vec<String> = store
-        .list_plugins()
-        .await?
+    let rows = store.list_plugins().await?;
+    let set = key(
+        head.plugin_packages.as_deref(),
+        rows.iter().map(|p| (p.id.as_str(), p.enabled)),
+    );
+    let on: Vec<String> = rows
         .into_iter()
         .filter(|p| p.enabled)
         .map(|p| p.id)
@@ -80,5 +84,18 @@ pub async fn switched_on(env: &Env, store: &D1Store) -> Result<(Vec<Part>, i64, 
             manifest,
         })
         .collect();
-    Ok((parts, head.content_version, 2 + reads))
+    Ok((parts, set, 2 + reads))
+}
+
+/// The plugin set as the cron gate (entry.mjs `PLUGINS_DUE`) builds it in SQL:
+/// `<plugin_packages>|<id>:<0|1>,...` over the `plugins` rows in id order. It changes when a
+/// plugin is installed, updated or switched, never on a post or comment write.
+pub fn key<'a>(packages: Option<&str>, plugins: impl Iterator<Item = (&'a str, bool)>) -> String {
+    let mut rows: Vec<(&str, bool)> = plugins.collect();
+    rows.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    let list: Vec<String> = rows
+        .iter()
+        .map(|(id, on)| format!("{id}:{}", u8::from(*on)))
+        .collect();
+    format!("{}|{}", packages.unwrap_or_default(), list.join(","))
 }

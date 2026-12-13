@@ -39,7 +39,7 @@ fn kinds(parts: &[Part], plan: &super::CronPlan) -> Vec<(String, &'static str)> 
 #[test]
 fn a_new_part_gets_install_and_nothing_else() {
     let parts = [part("a", &["hourly", "daily"], &[])];
-    let plan = cron(&parts, &BTreeMap::new(), &BTreeMap::new(), NOW);
+    let plan = cron(&parts, &BTreeMap::new(), &BTreeMap::new(), NOW, 0);
     assert_eq!(kinds(&parts, &plan), [("a".to_owned(), "install")]);
 }
 
@@ -47,7 +47,7 @@ fn a_new_part_gets_install_and_nothing_else() {
 fn an_installed_part_gets_its_hour_and_day_once() {
     let parts = [part("a", &["hourly", "daily"], &[])];
     let done = installed(&parts);
-    let plan = cron(&parts, &done, &BTreeMap::new(), NOW);
+    let plan = cron(&parts, &done, &BTreeMap::new(), NOW, 0);
     assert_eq!(
         kinds(&parts, &plan),
         [("a".to_owned(), "daily"), ("a".to_owned(), "hourly")]
@@ -61,7 +61,7 @@ fn an_installed_part_gets_its_hour_and_day_once() {
             ..Slot::default()
         },
     )]);
-    assert!(cron(&parts, &done, &slots, NOW + 60_000).send.is_empty());
+    assert!(cron(&parts, &done, &slots, NOW + 60_000, 0).send.is_empty());
 }
 
 #[test]
@@ -70,9 +70,11 @@ fn the_cap_cuts_whole_parts_and_they_go_first_next_run() {
         .map(|i| part(&format!("p{i}"), &["hourly", "daily"], &[]))
         .collect();
     let done = installed(&parts);
-    let plan = cron(&parts, &done, &BTreeMap::new(), NOW);
+    let plan = cron(&parts, &done, &BTreeMap::new(), NOW, 0);
     assert_eq!(plan.send.len(), MAX_DISPATCHES_PER_RUN as usize);
     assert_eq!(plan.advanced.len(), 4, "two events each, eight in all");
+    // Scheduled posts' events sent first this run take their share of the cap.
+    assert_eq!(cron(&parts, &done, &BTreeMap::new(), NOW, 3).send.len(), 4);
     let (hour, day) = hour_and_day(NOW);
     let slots: BTreeMap<String, Slot> = plan
         .advanced
@@ -86,7 +88,7 @@ fn the_cap_cuts_whole_parts_and_they_go_first_next_run() {
             (parts[i].name.clone(), s)
         })
         .collect();
-    let next = cron(&parts, &done, &slots, NOW + 600_000);
+    let next = cron(&parts, &done, &slots, NOW + 600_000, 0);
     let names: Vec<_> = next
         .send
         .iter()
@@ -104,9 +106,9 @@ fn install_retries_wait_their_backoff_and_are_capped() {
         ..Slot::default()
     };
     let slots: BTreeMap<String, Slot> = parts.iter().map(|p| (p.name.clone(), failing)).collect();
-    assert_eq!(cron(&parts, &BTreeMap::new(), &slots, NOW).send.len(), 2);
+    assert_eq!(cron(&parts, &BTreeMap::new(), &slots, NOW, 0).send.len(), 2);
     assert!(
-        cron(&parts, &BTreeMap::new(), &slots, NOW - 1)
+        cron(&parts, &BTreeMap::new(), &slots, NOW - 1, 0)
             .send
             .is_empty()
     );

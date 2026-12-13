@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { startWorker } from "./harness.mjs";
 import { wrapperSource } from "./jobs-fake.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
-import { NORMAL, cron, gate, gateRuns } from "./subreq.mjs";
+import { NORMAL, createHook, cron, duePosts, gate, gateRuns, receiver } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
@@ -261,4 +261,70 @@ test("a failing install backs off 1 h, then 6 h, with one plugin.install_failed 
   assert.deepEqual((await events(2)).events.filter((e) => e.plugin === "echo").map((e) => e.kind), ["install"]);
   assert.equal(slot("echo").install_failures, 0);
   assert.match(w.query("SELECT detail FROM system_log WHERE kind = 'plugin.changed' ORDER BY id DESC LIMIT 1")[0].detail, /installed/);
+});
+
+/** Installs and switches on a server part, then lets one cron run send its `install`. */
+async function addPart(doc) {
+  assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
+  assert.equal((await call("PUT", `/api/v1/plugins/${doc.name}`, { enabled: true })).status, 204);
+  await hourRun();
+  await events(1);
+}
+
+test("scheduled posts: post.published once each from the cron, the rest of the cap next run", async () => {
+  await configure();
+  await cron(w, NORMAL + clock);
+  await seen();
+  duePosts(w, 9, "timed");
+  const got = [];
+  for (let run = 0; run < 6 && got.length < 9; run++) {
+    await cron(w, NORMAL + clock);
+    const sent = (await events(1, 1_500)).events.filter((e) => e.kind === "post.published");
+    if (run === 0) assert.ok(sent.length >= 1 && sent.length <= 8, `${sent.length} in the first run`);
+    got.push(...sent.map((e) => e.data.post.slug));
+  }
+  assert.deepEqual(got.sort(), Array.from({ length: 9 }, (_, i) => `timed-${i}`), "each post once, none lost");
+  assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0);
+  await cron(w, NORMAL + clock);
+  assert.deepEqual((await events(1, 1_000)).events, [], "nothing sent twice");
+});
+
+test("a save between two crons leaves the gate shut for plugins", async () => {
+  await configure();
+  await cron(w, NORMAL + clock);
+  await seen();
+  const n = gateRuns(w).length;
+  const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "between-runs", title: "Between", markdown: "B.", status: "published" });
+  assert.equal(made.status, 201, made.text);
+  assert.equal((await events(1)).events[0]?.kind, "post.published", "a hand publish goes from the save");
+  await cron(w, NORMAL + clock);
+  assert.doesNotMatch((await gate(w, n + 1)).why, /plugins/, "a save moves content_version, not the plugin set");
+  assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0, "a save queues nothing");
+});
+
+test("comment.approved goes only to parts with comments.read; a save with 2 webhooks and 2 parts stays under 50 calls", async () => {
+  await configure();
+  await addPart(serverPlugin("quiet", { events: ["hourly", "post.published"], permissions: [] }));
+  const post = w.query("SELECT id FROM posts WHERE slug = 'hello-pulse'")[0].id;
+  w.exec(`INSERT INTO comments (post_id, author_name, body, status, created_at) VALUES (${post}, 'Ivo', 'Hi.', 'pending', ${T});`);
+  const id = w.query("SELECT max(id) id FROM comments")[0].id;
+  assert.equal((await call("PUT", `/api/v1/comments/${id}/status`, { status: "approved" })).status, 204);
+  const approved = (await events(2, 2_000)).events;
+  assert.deepEqual(approved.map((e) => [e.kind, e.plugin]), [["comment.approved", "pulse"]], "quiet has no comments.read");
+  const recv = [await receiver(), await receiver()];
+  for (const r of recv) await createHook(w, r);
+  await configure({ calls: Array.from({ length: 20 }, () => ({ op: "results.delete", key: "post:1" })) });
+  const lines = () => [...w.log().matchAll(/request\.subrequests counted=(\d+)/g)].map((m) => Number(m[1]));
+  const before = lines().length;
+  const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "two-parts", title: "Two", markdown: "Two.", status: "published" });
+  assert.equal(made.status, 201, made.text);
+  assert.deepEqual((await events(2)).events.map((e) => e.plugin).sort(), ["pulse", "quiet"]);
+  for (let i = 0; i < 50 && lines().length === before; i++) await new Promise((ok) => setTimeout(ok, 100));
+  const counted = lines()[before];
+  assert.ok(counted > 10 && counted < 50, `the save made ${counted} calls`);
+  assert.equal((await call("PUT", "/api/v1/plugins/quiet", { enabled: false })).status, 204);
+  w.exec("DELETE FROM webhook_deliveries; DELETE FROM webhooks;");
+  await Promise.all(recv.map((r) => r.close()));
+  await configure();
 });

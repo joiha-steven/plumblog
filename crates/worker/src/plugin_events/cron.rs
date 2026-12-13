@@ -2,7 +2,9 @@
 //! their own (never the daily upkeep's or the automatic updates' slot), at most
 //! `MAX_DISPATCHES_PER_RUN` events a run. The JS gate (`entry.mjs` `due`) wakes the wasm for
 //! this only when a part's slot is due, an install retry is due, or the plugin set changed since
-//! the last plan (`plugin_dispatch_seen`): a blog without server parts loads no wasm for it.
+//! the last plan (`plugin_dispatch_key`, never moved by a post or comment write), or a scheduled
+//! post's `post.published` waits (`plugin_pending`): a blog without server parts loads no wasm
+//! for it.
 
 use std::collections::BTreeMap;
 
@@ -11,7 +13,7 @@ use worker::{Env, console_error};
 
 use super::plan::{self, Slot};
 use super::send::{self, Sender};
-use super::{log, parts, rpc, store};
+use super::{log, parts, pending, rpc, store};
 use crate::d1::D1Store;
 
 /// The job name in logs and `crate::subrequests`.
@@ -40,11 +42,11 @@ async fn step(
     now: i64,
     left: u32,
 ) -> plumblog_model::Result<u32> {
-    let (parts, version, read) = parts::switched_on(env, store).await?;
+    let (parts, key, read) = parts::switched_on(env, store).await?;
     let slots = store::slots(store).await?;
     let mut used = read + 1;
     if parts.is_empty() {
-        store::save_slots(store, &[], version).await?;
+        store::save_slots(store, &[], &key).await?;
         return Ok(used + 1);
     }
     let (hour, day) = plan::hour_and_day(now);
@@ -60,12 +62,14 @@ async fn step(
         Err(why) => {
             // Missed hours are not replayed: every slot moves on, and one line says why.
             send::info_failed(store, scope, why).await;
+            // Waiting posts stay for a later run, up to a day.
+            store::drop_pending(store, &[], pending::STALE_MS).await?;
             let rows: Vec<_> = parts
                 .iter()
                 .map(|p| (p.name.clone(), advance(slot(&p.name))))
                 .collect();
-            store::save_slots(store, &rows, version).await?;
-            return Ok(used + 2);
+            store::save_slots(store, &rows, &key).await?;
+            return Ok(used + 3);
         }
     };
     let installed: BTreeMap<String, String> = info
@@ -73,7 +77,6 @@ async fn step(
         .into_iter()
         .filter_map(|p| p.installed.map(|v| (p.name, v)))
         .collect();
-    let planned = plan::cron(&parts, &installed, &slots, now);
     let urls = crate::pages::post_urls(store).await;
     used += 1;
     let Some(site) = send::site(&urls) else {
@@ -89,6 +92,10 @@ async fn step(
         // The slots' save at the end keeps one.
         left: std::cell::Cell::new(left.saturating_sub(used + 1)),
     };
+    // Scheduled posts first: they are news, and they take their share of the cap.
+    let (taken, spent) = pending::send(&sender, &parts, &installed, now).await?;
+    used += spent;
+    let planned = plan::cron(&parts, &installed, &slots, now, taken);
     let mut rows: BTreeMap<String, Slot> = parts
         .iter()
         .map(|p| (p.name.clone(), slot(&p.name)))
@@ -126,6 +133,6 @@ async fn step(
         }
     }
     let rows: Vec<(String, Slot)> = rows.into_iter().collect();
-    store::save_slots(store, &rows, version).await?;
+    store::save_slots(store, &rows, &key).await?;
     Ok(used + 1)
 }

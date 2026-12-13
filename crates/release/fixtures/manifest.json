@@ -4366,6 +4366,28 @@
     },
     {
       "expect": {
+        "count": 6,
+        "sha256": "9c947255872d712db7b699c64a77499c4d03cd2537a061861b70a12bac79a6ff"
+      },
+      "input": {
+        "migration": "0050_plugin_server.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0050_plugin_server.sql"
+    },
+    {
+      "expect": {
+        "count": 3,
+        "sha256": "d6c621c3f7a90c5f566fdb3d48ff66bd20e13813f9e4ac4d0cbf28c2a58fc963"
+      },
+      "input": {
+        "migration": "0052_plugin_pending.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0052_plugin_pending.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

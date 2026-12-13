@@ -76,8 +76,8 @@ stable_codes! {
         PluginEventFailed => "plugin.event_failed",
         // A server part went past one of its per-event allowances. Fields `event`, `allowance`.
         PluginOverBudget => "plugin.over_budget",
-        // The plugin Worker could not be asked: fields `event` and `reason` (`no_binding`,
-        // `timeout`, `cut`, `down`). Pages, saves and cron runs went on without it.
+        // The plugin Worker could not be asked: fields `event` and `reason` (`timeout`, `down`).
+        // Pages, saves and cron runs went on without it. No binding: nothing sent, nothing logged.
         PluginUnavailable => "plugin.unavailable",
         // A line a server part wrote through the API (`log`): fields `level`, `entry` (its
         // code) and `detail`.
