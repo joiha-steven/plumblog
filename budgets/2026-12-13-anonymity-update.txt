@@ -1,0 +1,2 @@
+# why: anonymity mode: the updater skips the daily check and its install counter; measured 33945 by CI on a merge with main e2ec60cb
+update-js 64
