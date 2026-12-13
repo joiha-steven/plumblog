@@ -1,0 +1,4 @@
+# why: the headline-ring pen CSS is embedded in the Worker; line printed by CI run 49118109501 (measured 1780589 gzip)
+wasm-gzip 21
+# why: same CSS, raw size; line printed by the same run (measured 4594411)
+wasm-raw 112
