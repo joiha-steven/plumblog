@@ -6,9 +6,9 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 
 ## Shape
 
-- Every blog has two Workers: the blog Worker `<name>` and the plugin Worker `<name>-plugins`, with its own D1 `<name>-plugins`. Both carry the Cloudflare tag `plumblog:<name>`; the plugin Worker's description names its blog.
+- Every blog has two Workers: the blog Worker `<name>` and the plugin Worker `<name>-jobs`, with its own D1 `<name>-jobs`. Both carry the Cloudflare tag `plumblog:<name>`; the plugin Worker's description names its blog.
 - The plugin Worker has no route and no `workers.dev` address, no cron, and one binding: `DB`, its own D1. It never sees the blog's D1 or R2.
-- The blog Worker binds it as the service `PLUGINS`. Without that binding (a blog not yet upgraded) the blog works as before and no server part runs.
+- The blog Worker binds it as the service `JOBS`. Without that binding (a blog not yet upgraded) the blog works as before and no server part runs.
 - One plugin, two optional parts: a browser part (today's plugin) and a server part (the `[server]` table). A plugin may have either or both; one Plugins screen, one Install.
 - The plugin Worker bundles the runtime (`plugin-worker/`) and the server entry of every server part that is switched on. A change to that set takes a deploy of the plugin Worker; until then the plugin's row says it is not working yet, as a missing `requires` binding does.
 - Reader pages never call the plugin Worker. Server parts write results ahead of time into the blog's D1; pages read them like any other row.

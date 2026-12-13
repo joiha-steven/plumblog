@@ -194,7 +194,7 @@ fn entry_ok(entry: &str) -> bool {
 }
 
 /// The prefix every table of plugin `name` carries in the plugin Worker's own D1
-/// (`<blog>-plugins`): `p_` plus the name with `-` written `_`, plus `_`. Plugin names are
+/// (`<blog>-jobs`): `p_` plus the name with `-` written `_`, plus `_`. Plugin names are
 /// lowercase letters, digits and `-`, and two active plugins never share a name, so no two
 /// plugins share a prefix.
 #[must_use]

@@ -4,6 +4,24 @@ Status: Accepted
 
 Owner decisions of 2026-12-13 on issue #723; contract v1 written the same day.
 
+## Where a feature goes
+
+Every future feature is sorted by this one table (owner, 2026-12-13: truly simple for the owner, a clear split, no choices made afresh each time). `docs/architecture/plugins.md` repeats it; everything else links here.
+
+| A feature that... | Goes in |
+|---|---|
+| every working blog needs (posts, pages, media, tags, feeds, sitemap, redirects, users/auth, backup/restore, updates, the plugin runtime itself) | core |
+| only changes how pages look | theme |
+| only adds something in the reader's browser (script, CSS, slot, option) | plugin, browser part |
+| needs a schedule, outside fetches, its own data, or reacts to events | plugin, server part (the `<name>-jobs` Worker) |
+
+Fixed rules, the same for every feature:
+
+- Every blog has exactly two Workers: `<name>` and `<name>-jobs`.
+- One Plugins screen and one Install button; the owner never sees the word "Worker". The only label for a server part is "runs in the background".
+- Names are always Worker `<name>` and `<name>-jobs`, D1 `<name>` and `<name>-jobs`, R2 `<name>-media`, tag `plumblog:<name>`.
+- A feature that does not fit the table is a question for the owner, not a new category.
+
 ## Decision
 
 Every blog gets two Workers, on new installs and on updates alike: the blog Worker and one plugin Worker.
@@ -21,9 +39,9 @@ Plugin: every feature on top. The first is Bluesky and Mastodon responses (#622)
 
 ## Naming
 
-Everything one blog owns on Cloudflare starts with the blog's name `<name>` (default `plumblog`): Worker `<name>`, D1 `<name>`, R2 `<name>-media` (today), and now Worker `<name>-plugins` and D1 `<name>-plugins`.
+Everything one blog owns on Cloudflare starts with the blog's name `<name>` (default `plumblog`): Worker `<name>`, D1 `<name>`, R2 `<name>-media` (today), and now Worker `<name>-jobs` and D1 `<name>-jobs`.
 The plugin Worker has no binding to the blog's D1; it reaches blog data only through the API. Both Workers carry the tag `plumblog:<name>`, and the plugin Worker's description names its blog.
-One function in `crates/cli` derives every resource name from `<name>`, with a test. `MAX_NAME` (50) keeps `<name>-plugins` at 58 characters at most, a valid Worker and D1 name (E confirms on a real account).
+One function in `crates/cli` derives every resource name from `<name>`, with a test. `MAX_NAME` (50) keeps `<name>-jobs` at 55 characters at most, a valid Worker and D1 name (E confirms on a real account).
 
 ## Why this shape for v1
 
@@ -44,8 +62,8 @@ Owns: `plugin-worker/` (new: `runtime.mjs`, its tests, the bundling script), `cr
 
 - Runtime: default export a `WorkerEntrypoint` with `dispatch(event, api)` and `info()`, per `plugin-server.md` (ctx `call`/`fetch`/`db`/`prefix`, counted allowances, global `fetch` refused, `DispatchReport`, uninstall drops `p_<name>_*` tables).
 - Bundle: the runtime plus the `[server]` entry of every server part switched on (bundled plugins and active packages), out-of-range `api` left out with a reason.
-- `blog setup` creates D1 `<name>-plugins` and Worker `<name>-plugins` (no route, no workers.dev, binding `DB`), tags both Workers, and adds the `PLUGINS` service binding to the blog Worker. Deploy order: plugin Worker first.
-- `blog update` and `blog deploy` on a one-Worker blog create what is missing, then deploy both. The Deploy button deploys both. The admin's one-click update keeps the second Worker in step, and on a one-Worker blog either creates it (when the pasted token allows) or keeps the blog working without `PLUGINS` and says to run `blog deploy`.
+- `blog setup` creates D1 `<name>-jobs` and Worker `<name>-jobs` (no route, no workers.dev, binding `DB`), tags both Workers, and adds the `JOBS` service binding to the blog Worker. Deploy order: plugin Worker first.
+- `blog update` and `blog deploy` on a one-Worker blog create what is missing, then deploy both. The Deploy button deploys both. The admin's one-click update keeps the second Worker in step, and on a one-Worker blog either creates it (when the pasted token allows) or keeps the blog working without `JOBS` and says to run `blog deploy`.
 - Accept: a names test (every resource from `<name>`, 50 characters still valid); runtime tests in Node for dispatch, `not_bundled`, each allowance, refused global fetch and undeclared host; a deploy on a fresh local wrangler pair; `blog deploy` on a one-Worker blog leaves two.
 - Must not touch: `crates/worker/src/`, `crates/worker/js/entry.mjs`, `crates/render/`, `web/admin/`, `migrations/`.
 
@@ -56,7 +74,7 @@ Owns: `crates/worker/src/plugin_events/` (new: dispatch, the RPC handle and its 
 - Send events from cron slots of their own and after saves (`waitUntil`), honouring `MAX_DISPATCHES_PER_RUN`; `install` again each run until it succeeds.
 - Answer API calls with permission, size and allowance checks; results invalidate pages as the contract says.
 - Page data `plugins.<name>.site|post`; plugin partials get `plugin.results`.
-- Accept: Worker tests (`tools/worker-test/`) with a fake plugin Worker bound as `PLUGINS`: each event's payload, each refusal code, results on a page, a page with the binding absent or the plugin Worker failing still 200, a cron run with no server parts loads no wasm (crongate test), System log lines; `scripts/perf` unchanged for a page without plugins; `migration-drill` for the new migration.
+- Accept: Worker tests (`tools/worker-test/`) with a fake plugin Worker bound as `JOBS`: each event's payload, each refusal code, results on a page, a page with the binding absent or the plugin Worker failing still 200, a cron run with no server parts loads no wasm (crongate test), System log lines; `scripts/perf` unchanged for a page without plugins; `migration-drill` for the new migration.
 - Must not touch: `plugin-worker/`, `crates/cli/`, `web/admin/`, `crates/worker/js/update-*`, `crates/render/src/plugin*`.
 
 ### C: manifest checks and the admin

@@ -1,5 +1,16 @@
 # Plugins, options and packages
 
+## Where a feature goes
+
+The one placement table (decision `2026-12-13-plugin-worker`, which also holds the fixed rules: two Workers, one Install, names). A feature that fits no row is a question for the owner.
+
+| A feature that... | Goes in |
+|---|---|
+| every working blog needs (posts, pages, media, tags, feeds, sitemap, redirects, users/auth, backup/restore, updates, the plugin runtime itself) | core |
+| only changes how pages look | theme |
+| only adds something in the reader's browser (script, CSS, slot, option) | plugin, browser part |
+| needs a schedule, outside fetches, its own data, or reacts to events | plugin, server part (the `<name>-jobs` Worker) |
+
 ## Plugins and options
 
 - Themes and plugins declare options; they never ship admin UI. A declaration lists fields from a fixed set of types owned by the admin (short text, long text, number, toggle, single choice, color, image, list), with labels and help as locale keys, grouping, and icons by name from the admin icon set. The admin renders every field with its own components, so every theme and plugin tab follows the
@@ -55,7 +66,7 @@
 
 ## Server part
 
-A plugin may also have a server part: the `[server]` table of `plugin.toml` (entry, events, permissions, hosts, `plan`, `api`), run in the blog's second Worker, `<name>-plugins`, never inside the blog Worker and never while a page renders.
+A plugin may also have a server part: the `[server]` table of `plugin.toml` (entry, events, permissions, hosts, `plan`, `api`), run in the blog's second Worker, `<name>-jobs`, never inside the blog Worker and never while a page renders.
 It reaches blog data only through a permissioned API and writes results that pages show as `plugins.<name>.*`. The contract (manifest, events, API, page data, budgets, failure, versioning) is `plugin-server.md`; decision `2026-12-13-plugin-worker`.
 
 ## Theme and plugin packages
