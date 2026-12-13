@@ -23,6 +23,7 @@ mod media;
 mod media_upload;
 pub mod memory;
 mod pending;
+mod plugin_results;
 mod posts;
 mod reader;
 mod redirects;
@@ -63,6 +64,7 @@ pub use log::{
 };
 pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
 pub use media_upload::{MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, sizes_ok};
+pub use plugin_results::{PluginResultRow, PluginResultStore};
 pub use posts::{
     GroupLang, MAX_WORD_GOAL, NewRevision, Post, PostCounts, PostCursor, PostKind, PostOrder,
     PostQuery, PostStatus, PostStore, PostSummary, Revision, SavePost, Saved, ordered_tag_ids,

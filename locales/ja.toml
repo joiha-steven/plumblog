@@ -44,6 +44,8 @@ daily_quota = "このサイトで1日にアップロードできるのは最大{
 marker_failed = "プラグインのオン・オフをすべての場所に反映できませんでした。しばらくしてからもう一度お試しください。"
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "設定ではプラグインがオフですが、しばらく動き続ける可能性があります。データベース外のスイッチをまだ削除できていません。後でもう一度オフにするか、blog deployを実行してください。"
+uninstall_unanswered = "プラグインのバックグラウンド部分が応答しなかったため、削除されませんでした。少し待ってからもう一度お試しください。"
+removal_interrupted = "プラグインの保存データは削除されましたが、削除が終わる前にプラグインが再びオンになりました。オフにしてからもう一度削除してください。"
 
 [mail.comments]
 # The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
@@ -3450,6 +3452,8 @@ media_daily_quota = "1日のアップロード上限に達しました"
 api_daily_write_limit = "トークンまたはアカウントが、1日の書き込み上限に達しました"
 plugin_marker_failed = "プラグインのオン・オフが完全には反映されませんでした。もう一度お試しください"
 plugin_cleanup_pending = "設定ではプラグインがオフですが、そのマーカーがまだ削除されていません"
+plugin_uninstall_unanswered = "削除中にプラグインのバックグラウンド部分が応答しませんでした"
+plugin_removal_interrupted = "削除中にプラグインが再びオンになりました。データはすでに削除されています"
 package_invalid = "テーマまたはプラグインのアップロードが拒否されました：ファイルがチェックサムと一致しないか、テーマを読み込めませんでした"
 package_incomplete = "テーマのアップロードが拒否されました：まだアップロードされていないファイルがあります"
 package_key_changed = "テーマのアップロードが拒否されました：以前のバージョンは別の鍵で署名されていたか、このバージョンが署名されていません"

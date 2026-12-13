@@ -122,6 +122,8 @@ pub async fn handle(
         }
         _ => ("list", 200),
     };
+    let forgot = id == RouteId::PackagePluginRemove
+        && crate::plugin_events::before_remove(ctx, p, input).await?;
     if route == "theme_post" {
         checked(ctx, &body, PackageKind::Theme).await?;
     }
@@ -171,7 +173,17 @@ pub async fn handle(
     {
         return super::package_use::tried(ctx, p, &out, &reference).await;
     }
-    let reply = lazy_js::answer(ctx, p, &out, ok, &[]).await?;
+    let reply = lazy_js::answer(ctx, p, &out, ok, &[]).await;
+    let reply = super::package_remove::interrupted(
+        reply,
+        forgot,
+        &format!(
+            "{}/{}",
+            input.str("author").unwrap_or_default(),
+            input.str("name").unwrap_or_default()
+        ),
+        input.str("version").unwrap_or_default(),
+    )?;
     Ok(if ok == 204 { Reply::empty() } else { reply })
 }
 

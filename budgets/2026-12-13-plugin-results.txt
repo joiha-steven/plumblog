@@ -1,0 +1,15 @@
+# why: plugin results as page data (one query per page with a server part on), the one-call removal route and the uninstall clean-up; measured by CI (growth block, land-pr 6b) on a merge with main de2cec4af6
+wasm-gzip 14863
+# why: as above; measured by CI (growth block) on a merge with main de2cec4af6
+wasm-raw 34160
+# why: the packages module's per-plugin removal rule (switched off, only version); measured by CI on a merge with main de2cec4af6
+# why: packages-api.mjs, the per-version delete keeps the active version (the one-call removal's internal whole flag); CI run 49150212848 on a merge with current main
+packages 331
+# why: the guide line for the uninstall clean-up route; measured by CI on a merge with main de2cec4af6
+guides-js 120
+# why: the two plugin removal error codes in the admin's generated model; measured by CI on a merge with main de2cec4af6
+appjs 18
+# why: admin text for plugin.removal_interrupted (labels, locales); measured by CI (growth block) on a merge with main 8a1ddea09b
+shell 31
+frame 2
+editor-load 35

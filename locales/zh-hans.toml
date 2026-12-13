@@ -44,6 +44,8 @@ daily_quota = "本站每天最多上传 {limit}，今天还剩 {left}。限额�
 marker_failed = "无法在所有位置切换这个插件，请稍后再试。"
 # Switched off in settings, but the R2 marker could not be removed yet (HTTP 503).
 cleanup_pending = "这个插件在设置中已关闭，但可能还会运行一段时间：它在数据库之外的开关暂时无法移除。请稍后再关闭一次，或运行 blog deploy。"
+uninstall_unanswered = "插件的后台部分没有响应，所以未能移除。请稍后再试。"
+removal_interrupted = "插件保存的数据已删除，但在移除完成前插件又被开启了。请关闭后再移除一次。"
 
 [mail.comments]
 # The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
@@ -3450,6 +3452,8 @@ media_daily_quota = "已达每日上传限额"
 api_daily_write_limit = "某个令牌或账号已达每日写入上限"
 plugin_marker_failed = "插件开关没有完全生效，请重试"
 plugin_cleanup_pending = "插件已在设置中关闭，但它的标记还没有移除"
+plugin_uninstall_unanswered = "移除插件时，它的后台部分没有响应"
+plugin_removal_interrupted = "移除插件时它又被开启了；它的数据已删除"
 package_invalid = "主题或插件的上传被拒绝：有文件与校验和不符，或主题无法加载"
 package_incomplete = "主题上传被拒绝：它的部分文件还没有上传"
 package_key_changed = "主题上传被拒绝：之前的版本用另一个密钥签名，或者这个版本没有签名"
