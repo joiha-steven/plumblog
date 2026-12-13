@@ -203,6 +203,7 @@ pub const UNSET_ORIGIN: &str = plumblog_render::UNSET_ORIGIN;
 /// Posts' public URLs for webhook payloads, by the same origin and language rules as reader
 /// pages. What [`PostUrls::url`] needs: the origin and default language, or `None` when the
 /// settings could not be read (logged once, by [`post_urls`]).
+#[derive(Clone)]
 pub struct PostUrls(Option<(String, String)>);
 
 /// Reads the settings post URLs need, once: a cron run publishing many posts makes one
@@ -241,6 +242,12 @@ pub async fn try_post_urls(store: &D1Store) -> plumblog_model::Result<PostUrls> 
 }
 
 impl PostUrls {
+    /// The public origin and the site's default language, or `None` when unread.
+    #[must_use]
+    pub fn site(&self) -> Option<(&str, &str)> {
+        self.0.as_ref().map(|(o, l)| (o.as_str(), l.as_str()))
+    }
+
     /// The public URL of the post `slug` in `lang`.
     #[must_use]
     pub fn url(&self, lang: &str, slug: &str) -> String {

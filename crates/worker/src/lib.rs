@@ -17,6 +17,7 @@ mod mark;
 mod media;
 mod package_updates;
 mod pages;
+mod plugin_events;
 mod plugin_package;
 mod reader_locales;
 mod stats;
@@ -34,10 +35,29 @@ use worker::{Context, Env, Request, Response, Result, ScheduleContext, Scheduled
 
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
+    #[cfg(feature = "contract-tests")]
+    let start = subrequests::total();
     let res = handle(req, env, &ctx).await;
     // Log rows queued while answering finish after the answer, whoever's request ends first.
     for write in theme_log::take() {
         ctx.wait_until(write);
+    }
+    // Plugin events a write caused (`plugin_events::after`): after the answer, never before it.
+    let sends = plugin_events::take();
+    // Test builds: the request's calls in all, its events included, against the plan's limit.
+    #[cfg(feature = "contract-tests")]
+    if !sends.is_empty() {
+        ctx.wait_until(async move {
+            for send in sends {
+                send.await;
+            }
+            let n = subrequests::total().wrapping_sub(start);
+            worker::console_log!("request.subrequests counted={n}");
+        });
+        return res;
+    }
+    for send in sends {
+        ctx.wait_until(send);
     }
     res
 }

@@ -460,7 +460,7 @@ impl D1Store {
     /// in that order by number (the map sorts its keys as text: `c10` before `c2`).
     async fn read_counted(&self, s: Stmt) -> Result<(Vec<Vec<Value>>, u64)> {
         self.faked(s.name, false)?;
-        crate::subrequests::count();
+        self.called();
         let r = s.inner.all().await.map_err(|e| map_error(s.name, &e))?;
         let read = r
             .meta()
