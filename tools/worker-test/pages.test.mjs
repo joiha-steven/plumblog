@@ -114,11 +114,12 @@ test("404 is friendly, uncached and never stored", async () => {
   assert.notEqual((await get("/no-such-post")).headers.get("x-plumblog-cache"), "hit");
 });
 
-test("theme fonts and script are served as static assets", async () => {
+test("theme fonts and theme and plugin scripts are served as static assets", async () => {
   const html = await (await get("/")).text();
   const font = html.match(/<link rel="preload" href="(\/theme\/spring\/[0-9a-f]{16}\/[^"]+\.woff2)"/)[1];
   const js = html.match(/<script src="(\/theme\/spring\/[0-9a-f]{16}\/[^"]+\.js)" defer>/)[1];
-  for (const path of [font, js]) {
+  const plugin = `/plugin/back-to-top/${js.split("/")[3]}/back-to-top.js`;
+  for (const path of [font, js, plugin]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     // The stamp, a hash of the bundled assets (build.rs), is in the path, so a year of caching
