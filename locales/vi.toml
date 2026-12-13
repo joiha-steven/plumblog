@@ -1173,7 +1173,7 @@ reply_malformed = "Cloudflare gửi về phản hồi mà blog không đọc đ�
 base_refused = "{var} chỉ được trỏ tới máy chủ thử nghiệm trên chính máy này (http://127.0.0.1:<port> hoặc http://[::1]:<port>); không dùng \"{value}\". Hãy bỏ biến này để dùng API của Cloudflare."
 internal = "Lỗi bên trong blog: {detail}. Hãy báo lỗi kèm thông báo này."
 no_turnstile_unconfirmed = "--no-turnstile sẽ tắt lớp bảo vệ chống gửi dồn dập: không có Turnstile, kẻ xấu gửi dồn dập mật khẩu sai có thể làm mọi người không đăng nhập được, mỗi lần 15 phút, và phần bình luận cũng tắt. Nếu bạn thật sự muốn vậy, hãy thêm --yes-i-understand."
-name_invalid = "Không dùng được tên \"{name}\": chỉ dùng từ 1 tới {max} chữ thường, chữ số và dấu gạch ngang, không bắt đầu hay kết thúc bằng dấu gạch ngang, và không kết thúc bằng \"-jobs\" (tên đó dành cho Worker plugin của một blog)."
+name_invalid = "Không dùng được tên \"{name}\": chỉ dùng từ 1 tới {max} chữ thường, chữ số và dấu gạch ngang, không bắt đầu hay kết thúc bằng dấu gạch ngang, và không kết thúc bằng \"-jobs\"."
 domain_invalid = "\"{domain}\" không phải tên miền. Chỉ ghi tên miền, ví dụ blog.example.com (không có https://, đường dẫn hay cổng)."
 region_invalid = "Không có vùng \"{region}\". Dùng một trong: {names}. Chưa tạo gì cả."
 region_saved_invalid = "{path} ghi region = \"{region}\", không phải một vùng. Sửa dòng \"region\" thành một trong: {names}, hoặc xoá dòng đó. Chưa tạo gì theo nó."
