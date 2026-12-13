@@ -1,0 +1,1 @@
+- `blog setup` and `blog deploy` now also make a second, background Worker and a small database for plugins, named after your blog with `-jobs` on the end. It has no address of its own and only your blog can call it.

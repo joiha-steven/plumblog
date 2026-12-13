@@ -24,6 +24,7 @@ use std::process::Command;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+pub(crate) mod jobs;
 mod rollback;
 mod smoke;
 mod stages;

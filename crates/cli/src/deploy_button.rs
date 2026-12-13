@@ -129,6 +129,17 @@ mod tests {
         assert_eq!(limits[1]["simple"], json!({"limit": 300, "period": 60}));
     }
 
+    /// Cloudflare's button deploys one Worker, so a button-made blog has no plugin Worker to
+    /// bind; the admin adds `<name>-jobs` and `JOBS` later (decision 2026-12-13-plugin-worker).
+    #[test]
+    fn binds_no_plugin_worker() {
+        let c = wrangler_config("entry.mjs");
+        assert!(c.get("services").is_none(), "{c}");
+        let text = wrangler_jsonc("entry.mjs");
+        assert!(!text.contains(crate::names::JOBS_BINDING), "{text}");
+        assert!(!text.contains("-jobs"), "{text}");
+    }
+
     /// No id or site-specific value: the button provisions and names them.
     #[test]
     fn carries_no_ids_or_site_values() {

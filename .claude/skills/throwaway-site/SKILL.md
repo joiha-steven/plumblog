@@ -38,7 +38,7 @@ No `--domain`: the site lives at `https://plumblog-drill-<topic>.<subdomain>.wor
 (printed as "Site address"). Setup creates:
 - D1 `plumblog-drill-<topic>`;
 - R2 `plumblog-drill-<topic>-media`;
-- the Worker (workers.dev on) and its secrets;
+- the Worker (workers.dev on) and its secrets, and the plugin Worker and D1 `<name>-jobs`;
 - the Turnstile widget `plumblog-plumblog-drill-<topic>`.
 
 ## 3. Run the drill

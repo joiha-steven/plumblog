@@ -134,6 +134,7 @@ pub(super) fn ship(
     stats: bool,
     plan: plumblog_model::plan::Plan,
 ) -> Result<(String, String), Failure> {
+    super::jobs::before_version(run, site)?;
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
     let (version, refusal) =

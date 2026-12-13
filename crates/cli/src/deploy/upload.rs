@@ -147,6 +147,9 @@ pub(super) fn upload_version(
             {"type": "assets", "name": "ASSETS"},
             {"type": "version_metadata", "name": VERSION_BINDING},
             {"type": "plain_text", "name": setup::MARKER_BINDING, "text": marker},
+            // The plugin Worker, made before this upload (`jobs::before_version`).
+            {"type": "service", "name": crate::names::JOBS_BINDING,
+             "service": crate::names::Names::of(&site.worker).jobs_worker},
         ],
         "keep_bindings": KEEP_BINDINGS,
         "assets": assets,

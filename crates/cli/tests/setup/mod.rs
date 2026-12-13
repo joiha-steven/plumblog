@@ -144,6 +144,49 @@ fn assert_not_in_files(dir: &TempDir, values: &[&str]) {
     }
 }
 
+/// The plugin Worker as setup makes it: runtime only, its own D1 (`db-2`) as `DB`, tagged,
+/// no workers.dev; the blog's placeholder carries the same tag. `off`: the switch-off body.
+fn check_jobs_worker(fake: &Fake, off: &Value) {
+    assert_eq!(off, &json!({"enabled": false}));
+    let st = fake.state();
+    let jobs = &st.scripts["plumblog-jobs"];
+    assert_eq!(jobs.tags, ["plumblog:plumblog"]);
+    assert_eq!(st.scripts["plumblog"].tags, ["plumblog:plumblog"]);
+    assert!(!jobs.workers_dev);
+    assert_eq!(jobs.uploads, 1);
+    let v = st
+        .versions
+        .iter()
+        .find(|v| v.id == jobs.versions[0])
+        .unwrap();
+    assert_eq!(v.modules, ["index.mjs", "runtime.mjs"]);
+    assert_eq!(v.metadata["main_module"], "index.mjs");
+    assert_eq!(
+        v.metadata["compatibility_date"],
+        plumblog_cli::deploy::COMPATIBILITY_DATE
+    );
+    assert_eq!(
+        v.metadata["bindings"],
+        json!([{"type": "d1", "name": "DB", "id": "db-2"}])
+    );
+}
+
+/// What setup says and saves about the plugin Worker's D1 and Worker on a fresh run.
+fn check_jobs_output(dir: &TempDir, out: &str) {
+    let saved = state::load(&dir.0).unwrap().unwrap().jobs_d1.unwrap();
+    for line in [
+        "D1 database plumblog-jobs: created",
+        "Background Worker plumblog-jobs: created (runs plugins' server parts",
+        "Background Worker plumblog-jobs: its workers.dev address is off.",
+    ] {
+        assert!(out.contains(line), "{line}\n{out}");
+    }
+    assert_eq!(
+        (saved.name.as_str(), saved.id.as_str()),
+        ("plumblog-jobs", "db-2")
+    );
+}
+
 fn fresh() -> (Fake, TempDir, Ran) {
     let fake = Fake::start(site(ALL));
     let dir = TempDir::new();
@@ -154,7 +197,8 @@ fn fresh() -> (Fake, TempDir, Ran) {
 
 #[test]
 fn fresh_setup_creates_everything_with_the_expected_requests() {
-    let (fake, _dir, r) = fresh();
+    let (fake, dir, r) = fresh();
+    check_jobs_output(&dir, &r.out);
     let reqs = fake.requests();
     let w: Vec<String> = writes(&reqs)
         .into_iter()
@@ -164,7 +208,11 @@ fn fresh_setup_creates_everything_with_the_expected_requests() {
         w,
         [
             "POST /accounts/acc1/d1/database",
+            // The plugin Worker's own D1, then the plugin Worker before the blog's.
+            "POST /accounts/acc1/d1/database",
             "POST /accounts/acc1/r2/buckets",
+            "PUT /accounts/acc1/workers/scripts/plumblog-jobs",
+            "POST /accounts/acc1/workers/scripts/plumblog-jobs/subdomain",
             "PUT /accounts/acc1/workers/scripts/plumblog",
             "POST /accounts/acc1/workers/scripts/plumblog/subdomain",
             "PUT /accounts/acc1/workers/scripts/plumblog/secrets",
@@ -180,9 +228,21 @@ fn fresh_setup_creates_everything_with_the_expected_requests() {
             .unwrap();
         serde_json::from_str(&r.body).unwrap()
     };
+    let d1: Vec<Value> = reqs
+        .iter()
+        .filter(|r| r.path == "/accounts/acc1/d1/database" && r.method == "POST")
+        .map(|r| serde_json::from_str(&r.body).unwrap())
+        .collect();
     assert_eq!(
-        body("/accounts/acc1/d1/database"),
-        json!({"name": "plumblog"})
+        d1,
+        [
+            json!({"name": "plumblog"}),
+            json!({"name": "plumblog-jobs"})
+        ]
+    );
+    check_jobs_worker(
+        &fake,
+        &body("/accounts/acc1/workers/scripts/plumblog-jobs/subdomain"),
     );
     assert_eq!(
         body("/accounts/acc1/r2/buckets"),
@@ -365,6 +425,8 @@ fn rerun_is_a_noop_and_users_get_no_code() {
     );
     for line in [
         "D1 database plumblog: already there",
+        "D1 database plumblog-jobs: already there",
+        "Worker plumblog-jobs: already there",
         "Worker plumblog: already there",
         "Worker secret WEBHOOK_KEY: already set",
         "Worker secret LIMIT_KEY: already set",
@@ -379,8 +441,9 @@ fn rerun_is_a_noop_and_users_get_no_code() {
         state_before
     );
     let st = fake.state();
-    assert_eq!((st.d1.len(), st.r2.len(), st.widgets.len()), (1, 1, 1));
+    assert_eq!((st.d1.len(), st.r2.len(), st.widgets.len()), (2, 1, 1));
     assert_eq!(st.scripts["plumblog"].uploads, 1);
+    assert_eq!(st.scripts["plumblog-jobs"].uploads, 1);
 }
 
 #[test]
@@ -397,47 +460,63 @@ fn a_rerun_without_users_replaces_the_code() {
     );
 }
 
+/// Each request setup makes that may fail, and how. A pattern ending in `$` is the whole
+/// request line (the blog's `PUT .../plumblog`, not the plugin Worker's `.../plumblog-jobs`).
+const FAILURE_CASES: &[(&str, Failure)] = &[
+    ("GET /user/tokens/verify", Failure::Status(400)),
+    ("GET /zones", Failure::Status(400)),
+    ("POST /accounts/acc1/d1/database", Failure::Status(400)),
+    ("POST /accounts/acc1/d1/database", Failure::DropAfter),
+    ("POST /accounts/acc1/r2/buckets", Failure::Status(400)),
+    ("POST /accounts/acc1/r2/buckets", Failure::DropAfter),
+    ("/time_travel/bookmark", Failure::Status(400)),
+    ("/query", Failure::Status(400)),
+    (
+        "PUT /accounts/acc1/workers/scripts/plumblog-jobs",
+        Failure::Status(400),
+    ),
+    (
+        "PUT /accounts/acc1/workers/scripts/plumblog-jobs",
+        Failure::DropAfter,
+    ),
+    (
+        "POST /accounts/acc1/workers/scripts/plumblog-jobs/subdomain",
+        Failure::Status(400),
+    ),
+    (
+        "PUT /accounts/acc1/workers/scripts/plumblog$",
+        Failure::Status(400),
+    ),
+    (
+        "PUT /accounts/acc1/workers/scripts/plumblog$",
+        Failure::DropAfter,
+    ),
+    (
+        "POST /accounts/acc1/workers/scripts/plumblog/subdomain",
+        Failure::Status(400),
+    ),
+    (
+        "PUT /accounts/acc1/workers/scripts/plumblog/secrets",
+        Failure::Status(400),
+    ),
+    (
+        "PUT /accounts/acc1/workers/scripts/plumblog/secrets",
+        Failure::DropAfter,
+    ),
+    (
+        "POST /accounts/acc1/challenges/widgets",
+        Failure::Status(400),
+    ),
+    ("POST /accounts/acc1/challenges/widgets", Failure::DropAfter),
+    ("PUT /accounts/acc1/workers/domains", Failure::Status(400)),
+    ("PUT /accounts/acc1/workers/domains", Failure::DropAfter),
+];
+
 /// A failure at each step stops setup; the next run completes with nothing duplicated, and
 /// the secrets are never rotated. `DropAfter`: Cloudflare did it, the reply was lost.
 #[test]
 fn a_failure_at_any_step_then_a_rerun_completes_without_duplicates() {
-    let cases: &[(&str, Failure)] = &[
-        ("GET /user/tokens/verify", Failure::Status(400)),
-        ("GET /zones", Failure::Status(400)),
-        ("POST /accounts/acc1/d1/database", Failure::Status(400)),
-        ("POST /accounts/acc1/d1/database", Failure::DropAfter),
-        ("POST /accounts/acc1/r2/buckets", Failure::Status(400)),
-        ("POST /accounts/acc1/r2/buckets", Failure::DropAfter),
-        ("/time_travel/bookmark", Failure::Status(400)),
-        ("/query", Failure::Status(400)),
-        (
-            "PUT /accounts/acc1/workers/scripts/plumblog",
-            Failure::Status(400),
-        ),
-        (
-            "PUT /accounts/acc1/workers/scripts/plumblog",
-            Failure::DropAfter,
-        ),
-        (
-            "POST /accounts/acc1/workers/scripts/plumblog/subdomain",
-            Failure::Status(400),
-        ),
-        (
-            "PUT /accounts/acc1/workers/scripts/plumblog/secrets",
-            Failure::Status(400),
-        ),
-        (
-            "PUT /accounts/acc1/workers/scripts/plumblog/secrets",
-            Failure::DropAfter,
-        ),
-        (
-            "POST /accounts/acc1/challenges/widgets",
-            Failure::Status(400),
-        ),
-        ("POST /accounts/acc1/challenges/widgets", Failure::DropAfter),
-        ("PUT /accounts/acc1/workers/domains", Failure::Status(400)),
-        ("PUT /accounts/acc1/workers/domains", Failure::DropAfter),
-    ];
+    let cases = FAILURE_CASES;
     let opts = Options {
         domain: Some("blog.example.com".into()),
         ..Options::default()
@@ -461,12 +540,15 @@ fn a_failure_at_any_step_then_a_rerun_completes_without_duplicates() {
         ok(&second);
         let ctx = format!("{pattern} {failure:?}");
         let st = fake.state();
-        assert_eq!(st.d1.len(), 1, "{ctx}");
+        assert_eq!(st.d1.len(), 2, "{ctx}");
         assert_eq!(st.r2.len(), 1, "{ctx}");
         assert_eq!(st.widgets.len(), 1, "{ctx}");
         assert_eq!(st.domains.len(), 1, "{ctx}");
-        assert_eq!(st.scripts.len(), 1, "{ctx}");
+        assert_eq!(st.scripts.len(), 2, "{ctx}");
         assert_eq!(st.scripts["plumblog"].uploads, 1, "{ctx}");
+        // Never uploaded twice, and its address is off even after a lost reply.
+        assert_eq!(st.scripts["plumblog-jobs"].uploads, 1, "{ctx}");
+        assert!(!st.scripts["plumblog-jobs"].workers_dev, "{ctx}");
         if key.is_some() {
             assert_eq!(
                 st.scripts["plumblog"].secrets.get("WEBHOOK_KEY"),
@@ -1036,14 +1118,24 @@ fn the_database_is_found_on_a_later_page() {
     let fake = Fake::start(st);
     let dir = TempDir::new();
     ok(&run(&fake, &dir, &Options::default()));
-    assert_eq!(fake.state().d1.len(), 151);
+    // The plugin Worker's D1 is the one added.
+    assert_eq!(fake.state().d1.len(), 152);
     let pages: Vec<String> = fake
         .requests()
         .iter()
         .filter(|q| q.path == "/accounts/acc1/d1/database" && q.method == "GET")
         .map(|q| q.query.clone())
         .collect();
-    assert_eq!(pages, ["per_page=100&page=1", "per_page=100&page=2"]);
+    // Every page once for the blog's D1, then once for the plugin Worker's.
+    assert_eq!(
+        pages,
+        [
+            "per_page=100&page=1",
+            "per_page=100&page=2",
+            "per_page=100&page=1",
+            "per_page=100&page=2"
+        ]
+    );
     assert_eq!(state::load(&dir.0).unwrap().unwrap().d1.unwrap().id, "db-1");
 }
 
@@ -1926,9 +2018,18 @@ fn a_region_goes_into_both_create_calls_is_saved_and_read_back() {
     let dir = TempDir::new();
     let r = run(&fake, &dir, &in_region("asia"));
     ok(&r);
+    let d1: Vec<Value> = fake
+        .requests()
+        .iter()
+        .filter(|r| r.method == "POST" && r.path == D1_PATH)
+        .map(|r| serde_json::from_str(&r.body).unwrap())
+        .collect();
     assert_eq!(
-        created_with(&fake, D1_PATH),
-        json!({"name": "plumblog", "primary_location_hint": "apac"})
+        d1,
+        [
+            json!({"name": "plumblog", "primary_location_hint": "apac"}),
+            json!({"name": "plumblog-jobs", "primary_location_hint": "apac"}),
+        ]
     );
     assert_eq!(
         created_with(&fake, R2_PATH),
