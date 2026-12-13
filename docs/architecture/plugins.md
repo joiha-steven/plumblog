@@ -21,8 +21,10 @@ The one placement table (decision `2026-12-13-plugin-worker`, which also holds t
   One form engine (`web/admin/src/options/`) draws both: a control per field type, groups as sections, Save sends only changed keys, per-field reset writes the declared default (no per-key DELETE), reset all is one DELETE after a confirm. A color is a light and a dark code, each a row of swatches (the theme's own color, then "+" for any color) beside its code, still typeable; an `image` is a media
   id typed by hand until the admin has a picture picker of its own. A choice the server offers alone is shown as text, numbers and media ids get a short field, and a field's "Default: x / Reset" line shows only while its value differs from the default.
 - A plugin's browser part is declarative: settings, HTML partials for named slots that themes must expose (head, body end, before/after post, footer...), browser JS/CSS, locale files. No plugin code runs inside the blog Worker (a server part runs in the plugin Worker: Server part, below). A disabled plugin costs zero bytes.
-  Two bundled plugins switch on server code that lives in core, because a plugin cannot carry it: `stats` (Analytics) and `weekly-backup` (no slots; its option `keep`; the cron job `crates/worker/js/backup-*.mjs` copies the database into `_plumblog/backups/` once a week; Scheduled jobs; decision `2026-12-10-weekly-backup`).
-- Plugin folder `plugins/<name>/` (name: lowercase letters, digits and `-`, equal to the folder): `plugin.toml` (`name`, `version`, `author`, `slots`, `css`, `js`, `requires`, `[groups.*]`, `[options.*]` in the theme schema), `partials/<slot>.html` for each declared slot, `assets/` (served at `/plugin/<name>/`), `locales/<lang>.toml`. A theme's or plugin's human name and one-line description are
+  Two bundled plugins switch on server code that lives in core, because it must run inside the blog Worker: `stats` (Analytics) and `weekly-backup` (no slots; its option `keep`; the cron job `crates/worker/js/backup-*.mjs` copies the database into `_plumblog/backups/` once a week; Scheduled jobs; decision `2026-12-10-weekly-backup`).
+- Plugin folder `plugins/<name>/` (name: lowercase letters, digits and `-`, equal to the folder): `plugin.toml` (`name`, `version`, `author`, `slots`, `css`, `js`, `requires`, `[server]`, `[groups.*]`, `[options.*]` in the theme schema), `partials/<slot>.html` for each declared slot, `assets/` (served at `/plugin/<name>/`), `locales/<lang>.toml`, `server/` (only with `[server]`;
+  Server part, below).
+  A theme's or plugin's human name and one-line description are
   the optional locale keys `meta.name` and `meta.description` of its own locale files, not manifest fields (so they are translated; the folder name stays the id); `GET /api/v1/themes` and `/plugins` list them as `title` and `description`, with author. `disabled_reason` is for logs and tools: the admin never shows its text, only a translated line that the plugin was switched off automatically. Any
   other file, an asset path outside `assets/`, or an undeclared partial fails the load.
 - Raw owner code (`custom-css`, `custom-html`; decision `2026-12-01-custom-css-html`): a plugin `long_text` may declare `format = "css"` or `"html"` (themes may not; `max_len` defaults to and is capped at 65,536 characters). That value reaches the partial in `plugin.options` already marked safe, so the partial prints it with no `| safe` (still refused, so page or writer text never goes out raw):
@@ -40,8 +42,7 @@ The one placement table (decision `2026-12-13-plugin-worker`, which also holds t
   theme over it.
 - Plugins come only from `plugins/`, embedded at build (`stats` is Analytics;
   `weekly-backup` the site's own weekly copy of its database; `custom-css` and `custom-html` hold
-  the owner's own code; `embeds` shows the provider players for core's embed markup and is the one
-  bundled plugin on by default (migration 0051);
+  the owner's own code; `embeds` shows players for core's embed markup, on by default (0051);
   `reading-progress`, `back-to-top` and `external-links` ship as samples of the contract; a root
   `README.md` is allowed and never embedded); their enabled state is the `plugins` table, disabled
   by default. Uploading plugins comes later.
@@ -90,12 +91,13 @@ Decision `2026-12-07-theme-plugin-packages` (issue #456). Goal: install from a z
     `blog theme check` and a new install or theme push refuse a package with more (`package.inline_script`,
     `plumblog_render::inline_scripts`); a theme or plugin already installed still loads, whatever it says, because the reader
     script policy allows every inline script by hash. An update is a new install: one that lacks the declaration is refused and the old version keeps running. A value that is not a whole number is refused the same way.
-    `[capabilities] frames = [{ host, when }]` and `frames_any` set what a page's `frame-src` allows
-    (decision `2026-12-13-embeds-plugin`); frame hosts count as declared hosts, never as script ones.
+    `[capabilities] frames = [{ host, when }]` and `frames_any` set `frame-src`
+    (decision `2026-12-13-embeds-plugin`); frame hosts are declared hosts, never script ones.
     `embed_pages = true` puts the plugin's scripts, partials and frame hosts only on a post whose
-    body holds embed markup; its CSS is inlined as any plugin's.
+    body holds embed markup, not its CSS.
     Plugins also: `[capabilities] hosts = [...]`, the outside hosts the plugin loads from or sends to (lowercase DNS names, each once, at most 16; `plumblog_render::check_hosts`). `plumblog_render::undeclared_hosts` scans partials, assets and locales for absolute and protocol-relative URLs, and `package_problems` is what install calls: a plugin with `requires` (Worker
-    bindings, so server code), an undeclared host, or the name of a bundled plugin is refused as a package; `check` reports the same as `package.host` (error) and `package.requires` (warning). Each problem is a typed `plumblog_render::Problem` (a stable code plus its values; decision `2026-12-09-package-problems-typed`): `blog` says it from `[cli.problem]` in the owner's language, and the Worker's
+    bindings, which a package cannot add), an undeclared host, or the name of a bundled plugin is refused as a package; `check` reports the same as `package.host` (error) and `package.requires` (warning).
+  Each problem is a typed `plumblog_render::Problem` (a stable code plus its values; decision `2026-12-09-package-problems-typed`): `blog` says it from `[cli.problem]` in the owner's language, and the Worker's
     log and error `detail` carry the code and values. It is a declaration verified by reading the files, not a runtime sandbox: reader pages get no per-plugin CSP and a plugin can still build a URL at run time, so install only plugins whose signer you trust.
 - The Worker stays lenient: it loads a manifest without these fields (themes pushed before the contract keep working); only `check` and install refuse them.
 - Installed themes (decision `2026-12-07-packages-in-r2`, `plumblog_model::package_store`, Worker `theme_package.rs`; the API is the lazy JS module `packages`, `js/packages-api.mjs`, after the wasm loads an install's document as the site would in `api/v1/packages.rs`): files are R2 blobs `packages/blobs/<sha256>` (`PUT /api/v1/packages/blobs/<sha256>`, refused unless the body hashes to the key, up

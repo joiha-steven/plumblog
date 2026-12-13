@@ -37,7 +37,7 @@ pub const DEFAULT_NAME: &str = "plumblog";
 /// How to restore the database to a bookmark (`blog rollback --db`).
 pub const ROLLBACK_COMMAND: &str = "blog rollback --db {bookmark} --yes";
 /// Longest worker name: `<name>-media` must stay a valid R2 bucket name (63).
-const MAX_NAME: usize = 50;
+pub(crate) const MAX_NAME: usize = 50;
 /// Setup code lifetime, as the Worker checks it (`setup_code_expires_at`, ms).
 const SETUP_CODE_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 /// Same size as `SITE_ID_BYTES` in crates/worker/src/api/auth.rs.
@@ -173,7 +173,8 @@ pub(crate) fn printable(s: &str) -> String {
 }
 
 /// 1-50 of `a-z 0-9 -`, not starting or ending with `-`: valid as a Worker, D1, R2 and
-/// workers.dev label.
+/// workers.dev label. Never ending in `-jobs`: blog `foo-jobs` would take blog `foo`'s plugin
+/// Worker and its D1 in the same account.
 #[must_use]
 pub fn valid_name(name: &str) -> bool {
     (1..=MAX_NAME).contains(&name.len())
@@ -182,6 +183,7 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !name.starts_with('-')
         && !name.ends_with('-')
+        && !name.ends_with(crate::names::PLUGIN_WORKER_SUFFIX)
 }
 
 /// A host name as the `origin` setting needs it: lowercase ASCII labels, at least two, no
@@ -720,10 +722,20 @@ mod tests {
 
     #[test]
     fn names_and_domains() {
-        for ok in ["blog", "my-blog-2", "a"] {
+        for ok in ["blog", "my-blog-2", "a", "jobs", "jobs-blog", "foojobs"] {
             assert!(valid_name(ok), "{ok}");
         }
-        for bad in ["", "-x", "x-", "My", "a_b", "a.b", &"x".repeat(51)] {
+        for bad in [
+            "",
+            "-x",
+            "x-",
+            "My",
+            "a_b",
+            "a.b",
+            &"x".repeat(51),
+            "foo-jobs",
+            "jobs-jobs",
+        ] {
             assert!(!valid_name(bad), "{bad}");
         }
         assert_eq!(

@@ -237,7 +237,7 @@ impl Plugin {
             frames_any,
             embed_pages,
             catalogs: catalogs(strings),
-            server: server::Server::read(m.server),
+            server: server::Server::read(m.server, files),
         })
     }
 
@@ -291,6 +291,12 @@ impl Plugin {
     #[must_use]
     pub fn server_fault(&self) -> Option<&Problem> {
         self.server.fault()
+    }
+
+    /// Everything wrong with the `[server]` table; empty without one.
+    #[must_use]
+    pub fn server_problems(&self) -> Vec<Problem> {
+        self.server.problems()
     }
 
     #[must_use]
