@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{PostRef, ResultKey, ServerPermission};
 
-/// `{"op": "posts.list", ...}`.
+/// `{"op": "posts.list", ...}`. Unknown fields are ignored; an unknown `op` is answered
+/// `plugin.unsupported`, so a plugin written for a newer core can tell and carry on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", deny_unknown_fields)]
+#[serde(tag = "op")]
 pub enum ApiRequest {
     /// Published posts, newest update first. Needs `posts.read`.
     #[serde(rename = "posts.list")]
@@ -146,6 +147,9 @@ pub enum ApiErrorCode {
     /// The blog could not answer now (storage failed); worth trying on a later event.
     #[serde(rename = "plugin.unavailable")]
     Unavailable,
+    /// An `op` this blog does not know (written for a newer core).
+    #[serde(rename = "plugin.unsupported")]
+    Unsupported,
 }
 
 impl ApiErrorCode {
@@ -159,6 +163,7 @@ impl ApiErrorCode {
             Self::TooLarge => "plugin.too_large",
             Self::OverBudget => "plugin.over_budget",
             Self::Unavailable => "plugin.unavailable",
+            Self::Unsupported => "plugin.unsupported",
         }
     }
 }

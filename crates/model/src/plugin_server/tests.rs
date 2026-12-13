@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::manifest::entry_ok;
 use super::*;
 
 /// `value` reads as `want` and `want` writes back as `value`.
@@ -30,32 +31,37 @@ const FULL: &str = r#"
 entry = "server/index.mjs"
 api = { min = 1, max = 1 }
 plan = "paid"
-events = ["daily", "post.published", "comment.created"]
+events = ["daily", "post.published", "comment.approved"]
 permissions = ["posts.read", "comments.read"]
 hosts = ["bsky.social", "mastodon.social"]
 "#;
 
+const BASE: &str = "[server]\nentry = \"server/a.mjs\"\napi = { min = 1, max = 1 }\n";
+
 #[test]
 fn full_server_table_reads_and_is_sound() {
     let m = manifest(FULL).unwrap();
+    assert_eq!(m.entry, "server/index.mjs");
+    assert_eq!(m.api, ServerApi { min: 1, max: 1 });
+    assert_eq!(m.plan, PluginPlan::Paid);
     assert_eq!(
-        m,
-        ServerManifest {
-            entry: "server/index.mjs".into(),
-            api: ServerApi { min: 1, max: 1 },
-            plan: PluginPlan::Paid,
-            events: vec![
-                EventKind::Daily,
-                EventKind::PostPublished,
-                EventKind::CommentCreated
-            ],
-            permissions: vec![ServerPermission::PostsRead, ServerPermission::CommentsRead],
-            hosts: vec!["bsky.social".into(), "mastodon.social".into()],
-        }
+        m.events(),
+        [
+            EventKind::Daily,
+            EventKind::PostPublished,
+            EventKind::CommentApproved
+        ]
     );
+    assert_eq!(
+        m.permissions(),
+        [ServerPermission::PostsRead, ServerPermission::CommentsRead]
+    );
+    assert_eq!(m.hosts, ["bsky.social", "mastodon.social"]);
     assert_eq!(m.problems(), []);
+    assert_eq!(m.speaks(), Some(SERVER_API));
     assert!(m.wants(EventKind::Install) && m.wants(EventKind::Uninstall));
-    assert!(m.wants(EventKind::Daily) && !m.wants(EventKind::Hourly));
+    assert!(m.wants(EventKind::Daily) && m.wants(EventKind::CommentApproved));
+    assert!(!m.wants(EventKind::Hourly));
     // The admin and the plugin Worker read the manifest as JSON (the Worker loads no TOML).
     let back: ServerManifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
     assert_eq!(back, m);
@@ -63,51 +69,86 @@ fn full_server_table_reads_and_is_sound() {
 
 #[test]
 fn smallest_server_table_defaults_to_free_and_nothing_granted() {
-    let m = manifest("[server]\nentry = \"server/a.mjs\"\napi = { min = 1, max = 1 }\n").unwrap();
+    let m = manifest(BASE).unwrap();
     assert_eq!(m.plan, PluginPlan::Free);
-    assert!(m.events.is_empty() && m.permissions.is_empty() && m.hosts.is_empty());
+    assert!(m.events().is_empty() && m.permissions().is_empty() && m.hosts.is_empty());
     assert_eq!(m.problems(), []);
 }
 
 #[test]
-fn unknown_fields_events_and_permissions_are_refused() {
-    let base = "[server]\nentry = \"server/a.mjs\"\napi = { min = 1, max = 1 }\n";
-    for extra in [
-        "cron = \"* * * * *\"",
-        "events = [\"post.deleted\"]",
-        "permissions = [\"settings.write\"]",
-        "plan = \"enterprise\"",
-    ] {
-        assert!(manifest(&format!("{base}{extra}\n")).is_err(), "{extra}");
-    }
-    assert!(
-        manifest("[server]\nentry = \"server/a.mjs\"\napi = { min = 1, max = 1, at = 2 }\n")
-            .is_err()
+fn names_from_a_newer_core_are_reported_never_a_read_error() {
+    let m = manifest(&format!(
+        "{BASE}events = [\"daily\", \"post.deleted\"]\npermissions = [\"media.read\"]\nqueue = true\n"
+    ))
+    .unwrap();
+    assert_eq!(m.events(), [EventKind::Daily]);
+    assert!(m.permissions().is_empty());
+    let problems = m.problems();
+    assert_eq!(
+        problems,
+        [
+            ServerProblem::UnknownEvent("post.deleted".into()),
+            ServerProblem::UnknownPermission("media.read".into()),
+            ServerProblem::UnknownKey("queue".into()),
+        ]
     );
+    // The part still runs: none of these is fatal.
+    assert!(problems.iter().all(|p| !p.fatal()));
+    // A key kept as unknown survives the JSON copy the Worker loads.
+    let back: ServerManifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+    assert_eq!(back, m);
 }
 
 #[test]
-fn problems_name_each_fault() {
+fn what_cannot_be_read_safely_fails_the_server_table() {
+    // An unknown plan could need more than the account has; a missing api or entry has no meaning.
+    assert!(manifest(&format!("{BASE}plan = \"enterprise\"\n")).is_err());
+    assert!(manifest("[server]\nentry = \"server/a.mjs\"\n").is_err());
+    assert!(manifest("[server]\napi = { min = 1, max = 1 }\n").is_err());
+}
+
+#[test]
+fn problems_name_each_fault_and_which_stop_the_part() {
     let mut m = manifest(FULL).unwrap();
     m.entry = "server/../x.mjs".into();
     m.api = ServerApi { min: 2, max: 1 };
-    m.events = vec![EventKind::Install, EventKind::Daily, EventKind::Daily];
-    m.permissions = vec![ServerPermission::PostsRead, ServerPermission::PostsRead];
     m.hosts = (0..17).map(|i| format!("h{i}.example")).collect();
+    m.events = ["install", "daily", "daily", "comment.approved"]
+        .map(String::from)
+        .to_vec();
+    m.permissions = ["posts.read", "posts.read"].map(String::from).to_vec();
+    let problems = m.problems();
     assert_eq!(
-        m.problems(),
+        problems,
         [
             ServerProblem::Entry,
             ServerProblem::ApiRange,
+            ServerProblem::HostsTooMany,
             ServerProblem::EventAlwaysSent(EventKind::Install),
             ServerProblem::EventTwice(EventKind::Daily),
+            ServerProblem::EventNeedsPermission(EventKind::CommentApproved),
             ServerProblem::PermissionTwice(ServerPermission::PostsRead),
-            ServerProblem::HostsTooMany,
         ]
     );
-    m = manifest(FULL).unwrap();
-    m.api = ServerApi { min: 2, max: 3 };
-    assert_eq!(m.problems(), [ServerProblem::ApiUnsupported]);
+    let fatal: Vec<bool> = problems.iter().map(ServerProblem::fatal).collect();
+    assert_eq!(fatal, [true, true, true, false, false, true, false]);
+    // Without the permission the event is never sent, whatever the list says.
+    assert!(!m.wants(EventKind::CommentApproved));
+}
+
+#[test]
+fn the_blog_speaks_the_highest_number_both_know() {
+    let speaks = |min, max| {
+        let mut m = manifest(BASE).unwrap();
+        m.api = ServerApi { min, max };
+        (m.speaks(), m.problems())
+    };
+    assert_eq!(speaks(1, 1), (Some(1), vec![]));
+    // A part written for a later contract that still accepts this one is spoken to in this one.
+    assert_eq!(speaks(1, 3), (Some(SERVER_API), vec![]));
+    assert_eq!(speaks(2, 3), (None, vec![ServerProblem::ApiUnsupported]));
+    assert_eq!(speaks(0, 1), (None, vec![ServerProblem::ApiRange]));
+    const { assert!(SERVER_API_MIN >= 1 && SERVER_API_MIN <= SERVER_API) };
 }
 
 #[test]
@@ -132,9 +173,23 @@ fn entry_stays_a_module_under_server() {
 }
 
 #[test]
-fn table_prefix_is_per_plugin_name() {
-    assert_eq!(table_prefix("social-responses"), "p_social_responses_");
-    assert_eq!(table_prefix("stats"), "p_stats_");
+fn table_prefixes_never_start_one_another() {
+    assert_eq!(table_prefix("a"), "p1_a_");
+    assert_eq!(table_prefix("a-b"), "p3_a_b_");
+    assert_eq!(table_prefix("social-responses"), "p16_social_responses_");
+    // Pairs whose naive `p_<name>_` prefixes nest or collide.
+    let names = [
+        "a", "a-b", "a--b", "a-b-c", "ab", "a1", "a-1", "a-b1", "b", "a-bc",
+    ];
+    for x in names {
+        for y in names {
+            if x != y {
+                let (px, py) = (table_prefix(x), table_prefix(y));
+                assert!(!py.starts_with(&px), "{x} would drop {y}'s tables");
+                assert!(!format!("{py}posts").starts_with(&px), "{x} / {y}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -173,6 +228,14 @@ fn post() -> (Value, PostRef) {
             tags: vec!["notes".into()],
         },
     )
+}
+
+fn comment() -> CommentRef {
+    CommentRef {
+        id: 3,
+        post_id: 7,
+        created_at: 5,
+    }
 }
 
 fn event(body: EventBody) -> Event {
@@ -221,25 +284,17 @@ fn every_event_kind_has_its_pinned_shape() {
         ),
         (
             envelope(
-                "comment.created",
-                Some(
-                    json!({"comment": {"id": 3, "post_id": 7, "approved": false, "created_at": 5}}),
-                ),
+                "comment.approved",
+                Some(json!({"comment": {"id": 3, "post_id": 7, "created_at": 5}})),
             ),
-            EventBody::CommentCreated {
-                comment: CommentRef {
-                    id: 3,
-                    post_id: 7,
-                    approved: false,
-                    created_at: 5,
-                },
-            },
+            EventBody::CommentApproved { comment: comment() },
         ),
     ];
     for (value, body) in cases {
         let kind = body.kind();
         round_trip(&value, &event(body));
         assert_eq!(serde_json::to_value(kind).unwrap(), value["kind"]);
+        assert_eq!(EventKind::parse(kind.as_str()), Some(kind));
     }
 }
 
@@ -254,21 +309,29 @@ fn events_ignore_fields_a_later_core_adds() {
 }
 
 #[test]
-fn no_event_names_a_reader() {
-    // The payload types hold no field that could identify a reader or commenter.
-    let (pj, _) = post();
-    let all = [
-        pj,
-        json!({"id": 3, "post_id": 7, "approved": true, "created_at": 5}),
-    ];
-    for v in all {
-        for key in v.as_object().unwrap().keys() {
-            assert!(
-                !["ip", "email", "author", "user_agent", "country", "name"].contains(&key.as_str()),
-                "{key}"
-            );
-        }
-    }
+fn no_event_payload_names_a_reader() {
+    // Every field the real payload types write: none could name, reach or locate a person.
+    let fields = |v: Value| -> Vec<String> { v.as_object().unwrap().keys().cloned().collect() };
+    assert_eq!(
+        fields(serde_json::to_value(post().1).unwrap()),
+        [
+            "id",
+            "published_at",
+            "slug",
+            "tags",
+            "title",
+            "updated_at",
+            "url"
+        ]
+    );
+    assert_eq!(
+        fields(serde_json::to_value(comment()).unwrap()),
+        ["created_at", "id", "post_id"]
+    );
+    assert_eq!(
+        fields(serde_json::to_value(event(EventBody::Daily).site).unwrap()),
+        ["lang", "url"]
+    );
 }
 
 #[test]
@@ -327,11 +390,16 @@ fn api_requests_have_their_pinned_shape() {
     for (value, req) in cases {
         round_trip(&value, &req);
     }
-    assert!(
-        serde_json::from_value::<ApiRequest>(json!({"op": "posts.list", "status": "draft"}))
-            .is_err()
-    );
-    assert!(serde_json::from_value::<ApiRequest>(json!({"op": "settings.get"})).is_err());
+}
+
+#[test]
+fn api_requests_from_a_newer_plugin_ignore_new_fields_and_name_new_ops() {
+    let read: ApiRequest =
+        serde_json::from_value(json!({"op": "posts.get", "id": 7, "with": "toc"})).unwrap();
+    assert_eq!(read, ApiRequest::PostsGet { id: 7 });
+    // The blog answers an op it cannot read with this code.
+    assert!(serde_json::from_value::<ApiRequest>(json!({"op": "media.list"})).is_err());
+    assert_eq!(ApiErrorCode::Unsupported.as_str(), "plugin.unsupported");
 }
 
 #[test]
@@ -426,6 +494,7 @@ fn error_codes_write_as_their_names() {
         ApiErrorCode::TooLarge,
         ApiErrorCode::OverBudget,
         ApiErrorCode::Unavailable,
+        ApiErrorCode::Unsupported,
     ] {
         assert_eq!(serde_json::to_value(code).unwrap(), json!(code.as_str()));
     }
@@ -451,14 +520,23 @@ fn dispatch_reports_and_runtime_info_have_their_pinned_shape() {
             code: Some("plugin.not_bundled".into()),
         },
     );
+    let bundled = |installed: Option<&str>| BundledPlugin {
+        name: "social-responses".into(),
+        version: "0.1.0".into(),
+        installed: installed.map(String::from),
+    };
     round_trip(
-        &json!({"api": 1, "plugins": [{"name": "social-responses", "version": "0.1.0"}]}),
+        &json!({"api": 1, "plugins": [{"name": "social-responses", "version": "0.1.0", "installed": "0.1.0"},
+                                      {"name": "social-responses", "version": "0.1.0"}]}),
         &RuntimeInfo {
             api: 1,
-            plugins: vec![BundledPlugin {
-                name: "social-responses".into(),
-                version: "0.1.0".into(),
-            }],
+            plugins: vec![bundled(Some("0.1.0")), bundled(None)],
         },
     );
+}
+
+#[test]
+fn install_retries_are_bounded() {
+    const { assert!(MAX_INSTALL_RETRIES_PER_RUN < MAX_DISPATCHES_PER_RUN) };
+    assert!(INSTALL_BACKOFF_MS.windows(2).all(|w| w[0] < w[1]));
 }

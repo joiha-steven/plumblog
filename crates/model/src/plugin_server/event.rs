@@ -8,7 +8,7 @@ use super::EventKind;
 /// One event for one plugin. Unknown fields are ignored on read, so a later core may add some.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event {
-    /// The [`super::SERVER_API`] the blog speaks.
+    /// The contract number the blog speaks to this plugin (`ServerManifest::speaks`).
     pub v: u32,
     /// Stable per event: a resent event has the same id, so a plugin can skip a repeat.
     pub id: String,
@@ -50,8 +50,10 @@ pub enum EventBody {
     PostPublished { post: PostRef },
     #[serde(rename = "post.updated")]
     PostUpdated { post: PostRef },
-    #[serde(rename = "comment.created")]
-    CommentCreated { comment: CommentRef },
+    /// A comment became visible on its page (approved on arrival or by moderation). Sent only
+    /// to parts holding `comments.read`.
+    #[serde(rename = "comment.approved")]
+    CommentApproved { comment: CommentRef },
 }
 
 impl EventBody {
@@ -64,7 +66,7 @@ impl EventBody {
             Self::Daily => EventKind::Daily,
             Self::PostPublished { .. } => EventKind::PostPublished,
             Self::PostUpdated { .. } => EventKind::PostUpdated,
-            Self::CommentCreated { .. } => EventKind::CommentCreated,
+            Self::CommentApproved { .. } => EventKind::CommentApproved,
         }
     }
 }
@@ -85,14 +87,12 @@ pub struct PostRef {
     pub tags: Vec<String>,
 }
 
-/// A new comment: ids and state only. Its text and author are read with `comments.list` once it
-/// is approved; nothing that names or locates the commenter is ever sent.
+/// A newly visible comment: ids and time only. Its text and shown name are read with
+/// `comments.list`; nothing that names or locates the commenter is ever sent in an event.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommentRef {
     pub id: i64,
     pub post_id: i64,
-    /// False while it waits for moderation.
-    pub approved: bool,
     pub created_at: i64,
 }
 
@@ -124,7 +124,7 @@ pub enum DispatchOutcome {
 /// What the deployed plugin Worker carries, for the admin's "not deployed yet" line.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeInfo {
-    /// The [`super::SERVER_API`] its runtime speaks.
+    /// The newest contract number its runtime speaks.
     pub api: u32,
     pub plugins: Vec<BundledPlugin>,
 }
@@ -133,4 +133,8 @@ pub struct RuntimeInfo {
 pub struct BundledPlugin {
     pub name: String,
     pub version: String,
+    /// The version whose `install` succeeded in this plugin Worker's D1, if any. Kept in that
+    /// D1, so a restored or emptied one asks for `install` again on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed: Option<String>,
 }

@@ -56,34 +56,42 @@ One function in `crates/cli` derives every resource name from `<name>`, with a t
 
 Each part is its own PR off main, landing with `land-pr`. A, B and C run in parallel: no file is owned by two of them. Shared types are only read from `plumblog_model::plugin_server`; a part that needs a change there says so to the PM instead of editing it.
 
+Shared files, decided once:
+- `locales/*.toml`: B adds only the System log texts of its `plugin.*` kinds and lands first; C adds the Plugins screen keys and merges main before its last push. Nobody else edits locales before D.
+- `MAP.md`: this PR already lists `plugin-worker/` and `crates/worker/src/plugin_events/`; no part edits MAP.md.
+- `README.md`: D only (one line once the first plugin works). Each part that changes what an owner sees adds its own `changes/` file (one file each, so they never conflict): A (two Workers on setup and update), C (the Plugins screen), F (backups cover plugin data).
+
 ### A: the plugin Worker, its build and deploy
 
-Owns: `plugin-worker/` (new: `runtime.mjs`, its tests, the bundling script), `crates/cli/src/names.rs` (new), `crates/cli/src/setup.rs`, `setup/`, `deploy.rs`, `deploy/`, `deploy_button.rs`, the admin updater's Worker upload (`crates/worker/js/update-cloudflare.mjs`, `update-steps-deploy.mjs`, `update-jobs.mjs` (new)), `release/deploy-branch/`, `scripts/build-deploy-branch`, `docs/install.md`, MAP.md's row for `plugin-worker/`.
+Owns: `plugin-worker/` (new: `runtime.mjs`, its tests, the module-list script), `crates/cli/src/names.rs` (new), `crates/cli/src/setup.rs`, `setup/`, `deploy.rs`, `deploy/`, `deploy_button.rs`, the admin updater's Worker upload (`crates/worker/js/update-cloudflare.mjs`, `update-steps-deploy.mjs`, `update-jobs.mjs` (new)), `release/deploy-branch/`, `scripts/build-deploy-branch`, `docs/install.md`.
 
-- Runtime: default export a `WorkerEntrypoint` with `dispatch(event, api)` and `info()`, per `plugin-server.md` (ctx `call`/`fetch`/`db`/`prefix`, counted allowances, global `fetch` refused, `DispatchReport`, uninstall drops `p_<name>_*` tables).
+- Runtime: default export a `WorkerEntrypoint` with `dispatch(event, api)`, `info()`, `uninstall(name)` and `dump()`, per `plugin-server.md`: ctx `call`/`fetch`/`db`/`prefix`, counted allowances, global `fetch` refused, `DispatchReport`; install state in its own table `_runtime_installed` (outside every plugin prefix); after `uninstall` it drops the tables whose names start with `table_prefix(name)`, compared as strings, never `LIKE`.
+- Removal order: on switch-off or remove, `deploy_jobs` first calls `uninstall(name)` on the running plugin Worker (its `ctx.call` answers only `log`), then uploads the Worker without that part. A failed `uninstall` is logged and does not block the removal.
 - Bundle: the runtime plus the `[server]` entry of every server part switched on (bundled plugins and active packages), out-of-range `api` left out with a reason.
 - `blog setup` creates D1 `<name>-jobs` and Worker `<name>-jobs` (no route, no workers.dev, binding `DB`), tags both Workers, and adds the `JOBS` service binding to the blog Worker. Deploy order: plugin Worker first.
 - One Install: installing, updating, switching on or off, or removing a plugin with a server part redeploys `<name>-jobs` in the same admin action through the one-click updater's path (the owner's remembered or pasted token), with progress and a plain error; on failure the change is undone. A exposes this as one call the admin route uses (`deploy_jobs`, in `crates/worker/js/update-jobs.mjs`, new) and the CLI twin in `blog deploy`; both assemble the same module list (shared fixtures). Without the updater set up, the action still saves and the row names `blog deploy`.
 - `blog update` and `blog deploy` on a one-Worker blog create what is missing, then deploy both. The Deploy button deploys both. The admin's one-click update keeps the second Worker in step, and on a one-Worker blog either creates it (when the pasted token allows) or keeps the blog working without `JOBS` and says to run `blog deploy`.
-- Accept: a names test (every resource from `<name>`, 50 characters still valid); `deploy_jobs` tests with a fake Cloudflare API (progress, a refused token, a failed upload undoes the change, no token gives the `blog deploy` line); runtime tests in Node for dispatch, `not_bundled`, each allowance, refused global fetch and undeclared host; a deploy on a fresh local wrangler pair; `blog deploy` on a one-Worker blog leaves two.
+- Accept: a names test (every resource from `<name>`, 50 characters still valid); a runtime test that uninstalling `a` leaves every table of `a-b`; `deploy_jobs` tests with a fake Cloudflare API (progress, a refused token, a failed upload undoes the change, no token gives the `blog deploy` line); runtime tests in Node for dispatch, `not_bundled`, each allowance, refused global fetch and undeclared host; a deploy on a fresh local wrangler pair; `blog deploy` on a one-Worker blog leaves two.
 - Must not touch: `crates/worker/src/`, `crates/worker/js/entry.mjs`, `crates/render/`, `web/admin/`, `migrations/`.
 
 ### B: the blog Worker side
 
-Owns: `crates/worker/src/plugin_events/` (new: dispatch, the RPC handle and its checks, results store), one call each in `jobs.rs`, the post save path and the comment save path, the cron gate in `crates/worker/js/entry.mjs`, a new file in `migrations/` (results and per-part install state), `plugins` in the page data (`crates/render/src/data.rs`, the partial context in `crates/render/src/theme/env.rs`, and the Worker's page assembly), new `plugin.*` kinds in `crates/syslog/`, `docs/privacy.md` and `docs/threat-model.md` rows for the new boundary.
+Owns: `crates/worker/src/plugin_events/` (new: dispatch, the RPC handle and its checks, results store), one call each in `jobs.rs`, the post save path and the comment approval path (on arrival and on moderation), the cron gate in `crates/worker/js/entry.mjs`, a new file in `migrations/` (results, and each part's install backoff: failures and next try), `plugins` in the page data (`crates/render/src/data.rs`, the partial context in `crates/render/src/theme/env.rs`, and the Worker's page assembly), new `plugin.*` kinds in `crates/syslog/`, `docs/privacy.md` and `docs/threat-model.md` rows for the new boundary.
 
-- Send events from cron slots of their own and after saves (`waitUntil`), honouring `MAX_DISPATCHES_PER_RUN`; `install` again each run until it succeeds.
+- Send events from cron slots of their own (at most `MAX_DISPATCHES_PER_RUN`, of which `MAX_INSTALL_RETRIES_PER_RUN` retry installs, with `INSTALL_BACKOFF_MS`) and after saves (`waitUntil`, every part at once, not counted in the cron cap, a cut part logged). `install` goes to each part `info()` shows without its current version installed.
+- `comment.approved` only to parts holding `comments.read`; `v` from `ServerManifest::speaks`.
+- Anonymity mode: `plugin.log` keeps level and code and drops `detail` (`crates/syslog/src/event.rs` records why).
 - Answer API calls with permission, size and allowance checks; results invalidate pages as the contract says.
 - Page data `plugins.<name>.site|post`; plugin partials get `plugin.results`.
-- Accept: Worker tests (`tools/worker-test/`) with a fake plugin Worker bound as `JOBS`: each event's payload, each refusal code, results on a page, a page with the binding absent or the plugin Worker failing still 200, a cron run with no server parts loads no wasm (crongate test), System log lines; `scripts/perf` unchanged for a page without plugins; `migration-drill` for the new migration.
+- Accept: Worker tests (`tools/worker-test/`) with a fake plugin Worker bound as `JOBS`: each event's payload, each refusal code (an unknown `op` is `plugin.unsupported`), install backoff and the retry cap, a pending comment sends nothing, results on a page, a page with the binding absent or the plugin Worker failing still 200, a cron run with no server parts loads no wasm (crongate test), System log lines; `scripts/perf` unchanged for a page without plugins; `migration-drill` for the new migration.
 - Must not touch: `plugin-worker/`, `crates/cli/`, `web/admin/`, `crates/worker/js/update-*`, `crates/render/src/plugin*`.
 
 ### C: manifest checks and the admin
 
-Owns: `crates/render/src/plugin.rs` and `plugin/` (read `[server]` into `ServerManifest`; today `deny_unknown_fields` refuses it), `crates/render/src/problem.rs` codes for it, `crates/cli/src/theme/plugin.rs` and `check.rs` (`blog plugin check`), the package install checks (`crates/worker/src/plugin_package*`, `package_problems`: a server part installs as a package; `plan = "paid"` refused on Free), `crates/worker/src/api/v1/settings/plugins.rs` (each plugin's `server` facts, and the switch's call to `deploy_jobs`), the same call in the plugin install, use, update and remove routes (`crates/worker/src/api/v1/{packages,package_use,package_update}.rs`), `web/admin/src/options/plugins.ts`, `web/admin/src/packages/`, `locales/*.toml` keys for all of this, `guides/plugin.md`.
+Owns: `crates/render/src/plugin.rs` and `plugin/` (read `[server]` apart from the rest into `ServerManifest`, so a table that fails to read, or a fatal problem, stops only the server part; today `deny_unknown_fields` refuses the whole file), `crates/render/src/problem.rs` codes for it, `crates/cli/src/theme/plugin.rs` and `check.rs` (`blog plugin check`), the package install checks (`crates/worker/src/plugin_package*`, `package_problems`: a server part installs as a package; `plan = "paid"` refused on Free), `crates/worker/src/api/v1/settings/plugins.rs` (each plugin's `server` facts, and the switch's call to `deploy_jobs`), the same call in the plugin install, use, update and remove routes (`crates/worker/src/api/v1/{packages,package_use,package_update}.rs`), `web/admin/src/options/plugins.ts`, `web/admin/src/packages/`, `locales/*.toml` keys for all of this, `guides/plugin.md`.
 
 - The Plugins screen shows, before install and on the row: "runs in the background", what it does on a schedule (its events), the outside hosts (server and browser), its permissions, and a locked install with the reason for a Paid-only part on Free. Install, Update, the switch and Remove call A's `deploy_jobs` in the same action and show its progress and errors (C owns the screen and the route's call, A the deploy). The row says "not working yet" only while that deploy runs or when the updater is not set up (then: run `blog deploy`); B's `info()` read tells which parts the deployed Worker carries (until B lands, the field is absent and nothing is shown).
-- Accept: `blog plugin check` findings for each `ServerProblem` and bad host, with tests; a manifest with `[server]` loads in the Worker; admin tests for the label, permissions, hosts and the Paid lock; `ui-review` shots (375/768/1440, light/dark, en/vi).
+- Accept: `blog plugin check` findings for each `ServerProblem` and bad host, with tests; a manifest with `[server]` loads in the Worker; a `[server]` naming an unknown event or key still loads, with its browser part, and logs the problem once; admin tests for the label, permissions, hosts and the Paid lock; `ui-review` shots (375/768/1440, light/dark, en/vi).
 - Must not touch: `plugin-worker/`, `crates/worker/src/plugin_events/`, `jobs.rs`, `entry.mjs`, `crates/cli/src/deploy*`, `setup*`.
 
 ### D: the first plugin (#622), after A, B and C
@@ -91,7 +99,18 @@ Owns: `crates/render/src/plugin.rs` and `plugin/` (read `[server]` into `ServerM
 Owns: `plugins/social-responses/` only, its locales, its line in `guides/plugin.md` and `docs/privacy.md` (hosts it fetches). Browser part (a partial for after-post) and server part (`hourly`, `post.published`; `posts.read`; hosts for Bluesky and Mastodon). Off by default.
 Accept: runtime tests with recorded answers (no live network), a demo deploy showing responses under a post, offline and empty cases.
 
-### E: real Cloudflare drills, after A and B
+### F: backup, restore, rollback, removal and anonymity for the second Worker, after A
+
+Owns: `crates/cli/src/{backup,backup_cli,backup_cmd,dump,restore,restore_drop,anonymity}.rs` and `backup/`, `dump/`, `restore/`, `crates/cli/src/deploy/rollback.rs` (A's until A merges), the weekly backup's `crates/worker/js/backup-*.mjs`, `.claude/skills/throwaway-site/`, `scripts/drill-teardown`.
+
+- `blog backup` and `blog restore` copy and put back the `<name>-jobs` D1 beside the blog's (same file layout, a `jobs/` part); the weekly backup adds the plugin Worker's `dump()` to its run.
+- A restore of either D1 alone converges (install state lives in the jobs D1, results are rewritten by later events); `blog rollback` rolls back both Workers.
+- Anonymity mode switches the plugin Worker's Cloudflare logs off with the blog's.
+- Deleting a blog in `throwaway-site` and `drill-teardown` deletes `<name>-jobs` and its D1, and checks both are gone.
+- Accept: backup then restore onto an empty jobs D1 brings back plugin tables and `install` is not needed; restore onto the blog alone sends `install` again; a rollback test with both Workers; teardown test lists no `-jobs` leftovers.
+- Must not touch: `plugin-worker/`, `crates/worker/src/`, `web/admin/`, `migrations/`.
+
+### E: real Cloudflare drills, after A, B and F
 
 Owns: nothing in code but `plan.rs` numbers and the measured facts in `plugin-server.md` and this file's follow-up decision. Uses `throwaway-site` on the Free and the Paid test accounts.
 Accept: a fresh `blog setup` makes both Workers and both D1s; a one-Worker blog upgrades; events, API and results work end to end; the measurements below, each with its number and date.
