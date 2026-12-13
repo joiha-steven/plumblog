@@ -70,6 +70,9 @@ pub use icons::ICON_HASH_META;
 use icons::icon_answer;
 pub use icons::icon_png_key;
 pub use icons::icon_status;
+// The jobs list (`jobs.rs` tests) names the cleanup job too.
+#[cfg(test)]
+pub(crate) use prerender::CLEANUP_JOB;
 pub(crate) use prerender::{PRERENDER_JOB, cron as store_cron};
 use routing::Choice;
 use routing::HTML;

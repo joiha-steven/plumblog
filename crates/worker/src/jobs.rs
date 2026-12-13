@@ -359,6 +359,57 @@ async fn anonymity_job(store: &D1Store, scope: &Scope, now: u64) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    /// Every job the Worker logs as `job.run`: the one list of them. The admin's System log test
+    /// (tools/admin-test/syslog.test.mjs) reads it to make each job's retry message known; a const
+    /// elsewhere with JOB in its name is not a job unless it is here.
+    const JOB_NAMES: &[&str] = &[
+        NOTICE_JOB,
+        MAIL_JOB,
+        SUBSCRIBE_JOB,
+        REPLY_JOB,
+        EVENTS_JOB,
+        AUTO_JOB,
+        PUBLISH_JOB,
+        PACKAGE_UPDATES_JOB,
+        SALT_JOB,
+        ROLLUP_JOB,
+        PLUGIN_JOB,
+        DELIVERY_JOB,
+        PRERENDER_JOB,
+        crate::pages::CLEANUP_JOB,
+        UPLOADS_JOB,
+        RETENTION_JOB,
+        PRUNE_JOB,
+        SESSIONS_JOB,
+        SWEEP_JOB,
+        THIS_YEAR_JOB,
+    ];
+
+    /// Each job this file times with `subrequests::lap` is in [`JOB_NAMES`], once.
+    #[test]
+    fn every_lapped_job_is_named() {
+        let src = include_str!("jobs.rs");
+        let names = JOB_NAMES;
+        for (i, n) in names.iter().enumerate() {
+            assert!(!names[..i].contains(n), "{n} twice in JOB_NAMES");
+        }
+        let list = &src[src.find("const JOB_NAMES").unwrap_or(0)..];
+        let list = &list[..list.find("];").unwrap_or(0)];
+        for part in src.split("subrequests::lap(").skip(1) {
+            let ident: String = part
+                .chars()
+                .take_while(|c| c.is_ascii_uppercase() || *c == '_')
+                .collect();
+            if ident.ends_with("_JOB") {
+                assert!(
+                    list.contains(&ident),
+                    "{ident} is timed but not in JOB_NAMES"
+                );
+            }
+        }
+    }
+
     use super::is_daily;
 
     const MIN: f64 = 60_000.0;
