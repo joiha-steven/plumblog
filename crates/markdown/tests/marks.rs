@@ -36,13 +36,19 @@ fn highlight_defaults_to_yellow_and_takes_a_color_tag() {
         p("<mark data-color=\"green\">b</mark>")
     );
     assert_eq!(html("=={pink}b=="), p("<mark data-color=\"pink\">b</mark>"));
+    for c in ["orange", "blue"] {
+        assert_eq!(
+            html(&format!("=={{{c}}}b==")),
+            p(&format!("<mark data-color=\"{c}\">b</mark>"))
+        );
+    }
     assert_eq!(
         html("=={yellow}b=="),
         p("<mark data-color=\"yellow\">b</mark>")
     );
     // An unknown name falls back to the default and is not shown.
     assert_eq!(
-        html("=={blue}b=="),
+        html("=={purple}b=="),
         p("<mark data-color=\"yellow\">b</mark>")
     );
 }
@@ -55,7 +61,7 @@ fn color_names_ignore_case() {
     );
     assert_eq!(html("=={PINK}b=="), p("<mark data-color=\"pink\">b</mark>"));
     assert_eq!(
-        html("=={Blue}b=="),
+        html("=={Purple}b=="),
         p("<mark data-color=\"yellow\">b</mark>")
     );
 }

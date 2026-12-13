@@ -6,7 +6,7 @@
 import type { EditorView } from "@codemirror/view";
 import type { IconName } from "../icons";
 import { t } from "../i18n";
-import { insertBlock } from "./commands";
+import { HIGHLIGHTS, insertBlock } from "./commands";
 import { formatTable } from "./table";
 
 export interface Block {
@@ -81,8 +81,7 @@ export const BLOCKS: readonly Block[] = [
   },
   { id: "divider", icon: "hr", run: snippet(() => "---\n\n", 5) },
   { id: "highlight", icon: "highlight", run: inline("==", "==") },
-  { id: "highlight_green", icon: "highlight", run: inline("=={green}", "==") },
-  { id: "highlight_pink", icon: "highlight", run: inline("=={pink}", "==") },
+  ...HIGHLIGHTS.slice(1).map((c) => ({ id: `highlight_${c}`, icon: "highlight" as const, run: inline(`=={${c}}`, "==") })),
   { id: "underline", icon: "underline", run: inline("++", "++") },
   { id: "ring", icon: "ring", run: inline("@@", "@@") },
   { id: "ring_red", icon: "ring", run: inline("@@{red}", "@@") },
@@ -90,7 +89,7 @@ export const BLOCKS: readonly Block[] = [
 
 /** The block's name in the UI language. */
 export const blockName = (b: Block): string =>
-  // i18n: admin.editor.block.h2 admin.editor.block.h3 admin.editor.block.list admin.editor.block.numbered admin.editor.block.task admin.editor.block.quote admin.editor.block.picture admin.editor.block.callout admin.editor.block.code admin.editor.block.math admin.editor.block.table admin.editor.block.footnote admin.editor.block.divider admin.editor.block.highlight admin.editor.block.highlight_green admin.editor.block.highlight_pink admin.editor.block.underline admin.editor.block.ring admin.editor.block.ring_red
+  // i18n: admin.editor.block.h2 admin.editor.block.h3 admin.editor.block.list admin.editor.block.numbered admin.editor.block.task admin.editor.block.quote admin.editor.block.picture admin.editor.block.callout admin.editor.block.code admin.editor.block.math admin.editor.block.table admin.editor.block.footnote admin.editor.block.divider admin.editor.block.highlight admin.editor.block.highlight_green admin.editor.block.highlight_pink admin.editor.block.highlight_orange admin.editor.block.highlight_blue admin.editor.block.underline admin.editor.block.ring admin.editor.block.ring_red
   t(`admin.editor.block.${b.id}`);
 
 /** Lowercase without marks, so "/bang" finds the Vietnamese "table" item and "/table" finds it too. */
