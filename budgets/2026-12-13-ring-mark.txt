@@ -1,6 +1,6 @@
-# why: the core sheet draws the ring mark and per-pen variation of highlight, underline and ring; measured locally, CI to confirm on a merge with main
-typography-sheet-text 2083
-# why: the inlined core text sheet grows with the ring mark and per-pen variation; largest inline set measured 62856 (spring + demo-bar, cloud, frame, full date) on a merge with main 5694ca530 (cap 61488)
-theme-css 1371
+# why: the core sheet draws the ring mark and per-pen variation of highlight, underline and ring; measured 11194 by CI on a merge with main e30fa3d6b
+typography-sheet-text 2294
+# why: the inlined core text sheet grows with the ring mark and per-pen variation; largest inline set measured 61892 by CI on a merge with main e30fa3d6b
+theme-css 1377
 # why: the frame word count skips ring marks (@@{red}) like highlight ones; measured 4027 locally on main e30fa3d6b, CI to confirm on a merge
 frame 10
