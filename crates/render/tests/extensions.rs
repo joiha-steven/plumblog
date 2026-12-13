@@ -310,9 +310,9 @@ fn bad_plugin_cases() -> Vec<(Vec<(String, String)>, &'static str)> {
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
-                t.replace("version = ", "server = \"x\"\nversion = ")
+                t.replace("version = ", "mailer = \"x\"\nversion = ")
             }),
-            "unknown field `server`",
+            "unknown field `mailer`",
         ),
         (
             edit(&hello(), "plugin.toml", |t| {
