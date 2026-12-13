@@ -131,13 +131,14 @@ pub(super) fn ship(
     site: &Site,
     b: &Bundle,
     rec: &mut DeployRecord,
-    stats: bool,
+    mut optional: super::upload::Optional,
     plan: plumblog_model::plan::Plan,
 ) -> Result<(String, String), Failure> {
+    optional.jobs = super::jobs::before_version(run, site, optional.jobs)?;
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
     let (version, refusal) =
-        upload_version(run, site, b, &assets_jwt, theme.as_ref(), stats, plan)?;
+        upload_version(run, site, b, &assets_jwt, theme.as_ref(), optional, plan)?;
     rec.version = Some(version.clone());
     rec.rate_limits_off = refusal.is_some();
     rec.rate_limits_refusal = refusal;

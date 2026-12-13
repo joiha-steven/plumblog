@@ -3,7 +3,6 @@
 //! to `ctx.wait_until` ([`take`]). Without a `JOBS` binding nothing is queued or read.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
 
 use plumblog_model::plugin_server::{EventBody, EventKind};
 use plumblog_syslog::Scope;
@@ -86,11 +85,7 @@ async fn send_all(
             return Ok(());
         }
     };
-    let installed: BTreeMap<String, String> = info
-        .plugins
-        .into_iter()
-        .filter_map(|p| p.installed.map(|v| (p.name, v)))
-        .collect();
+    let installed = plan::installed(info.plugins);
     let to = plan::on_save(&parts, &installed, kind);
     if to.is_empty() {
         return Ok(());

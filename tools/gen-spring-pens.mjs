@@ -2,7 +2,7 @@
 // Draws the hand-made text marks of the spring theme's Book ("pencil") and Magazine ("marker and
 // editor's pen") styles: a few sprite SVGs in themes/spring/assets/pens/<style>/ and the sheet
 // assets/pens/<style>.css (layout of the marks + which sprite row each pen uses), which post.html
-// links only on a post with marks. The core only emits <mark data-color data-form data-pen> and
+// links only on a post with marks (Writer's sheet only holds the headline rules). The core only emits <mark data-color data-form data-pen> and
 // <u data-pen>. Files are few on purpose: each theme file costs the push document ~100 bytes.
 // Every shape comes from a seeded generator, so a rerun changes nothing.
 // Usage: node tools/gen-spring-pens.mjs [--check]   (--check fails when anything is out of date)
@@ -54,11 +54,47 @@ const render = (rs, prefix) => rs.map((r) => `${r.sels.map((s) => prefix + s).jo
 // little at each join so no hairline shows between them.
 // Ring height: the font box (1.4em) + 2 x (.405em pad + .07em border) = 2.35em, so the oval overflows the line (1.65em) like a pen circling on paper; vertical padding moves no line.
 const RING_PAD = '.405em'
+// Ring side padding: Chrome reserves no end padding for a cloned fragment when it breaks a line, so a
+// wrapped ring runs past the column by that much. It stays under the room beside the column: the
+// gutter on a phone, much more on a desktop (vw, not %: an inline box's % is its own block's width;
+// 1rem spare for a scrollbar). Print has no gutter, only the page margin: 2rem of room there.
+const RING_ROOM = 'max(var(--gutter,1rem),(100vw - var(--measure,100vw)) / 2 - 1rem)'
+const RING_PRINT = '@media print{mark[data-form="ring"]{--room:2rem}}'
+const RING_SIDE = 'min(1em,calc(var(--room) * .9))'
+// End cap width (1.3em, its stroke about a quarter of that in from the box edge): narrower once the
+// room limits large text (headings on a phone), so the stroke stays clear of the letters.
+const RING_CAP = 'min(1.3em,calc(var(--room) * 1.2))'
 const BASE = [
   `mark:not([data-form]){background:none;border-radius:0;padding:.1em .2em .08em;margin:0 -.2em;background-repeat:no-repeat,no-repeat,repeat-x;background-size:.2em ${HL_CAPS * 100}%,.2em ${HL_CAPS * 100}%,4em ${HL_TILES * 100}%;background-clip:padding-box,padding-box,content-box;background-origin:padding-box,padding-box,content-box;-webkit-box-decoration-break:clone;box-decoration-break:clone}`,
-  'mark[data-form="ring"]{background:none;border:0 solid transparent;border-block-width:.07em;border-radius:0;padding:RINGPAD 1em;margin:0 -.08em;background-origin:border-box;background-repeat:no-repeat;background-size:min(1.3em,calc(50% + .04em)) 6400%,min(1.3em,calc(50% + .04em)) 6400%,clamp(0px,calc((5em - (100% - 2.46em)) * 1000),calc(100% - 2.46em)) 6400%,clamp(0px,calc(((100% - 2.46em) - 5em) * 1000),calc(100% - 2.46em)) 6400%;-webkit-box-decoration-break:clone;box-decoration-break:clone}',
+  'mark[data-form="ring"]{--room:RINGROOM;--cap:RINGCAP;--caps:calc(var(--cap) * 2 - .14em);background:none;border:0 solid transparent;border-block-width:.07em;border-radius:0;padding:RINGPAD RINGSIDE;margin:0 -.08em;background-origin:border-box;background-repeat:no-repeat;background-size:min(var(--cap),calc(50% + .04em)) 6400%,min(var(--cap),calc(50% + .04em)) 6400%,clamp(0px,calc((5em - (100% - var(--caps))) * 1000),calc(100% - var(--caps))) 6400%,clamp(0px,calc(((100% - var(--caps)) - 5em) * 1000),calc(100% - var(--caps))) 6400%;-webkit-box-decoration-break:clone;box-decoration-break:clone}',
+  RING_PRINT,
   `u{text-decoration-color:transparent;padding-bottom:.2em;background-repeat:repeat-x;background-size:4em ${HL_TILES * 100}%;-webkit-box-decoration-break:clone;box-decoration-break:clone}`,
 ]
+
+// A ringed headline: the ring is taller than a headline's line, so a wrapped one struck through the
+// line above. It takes about the pitch of body text instead, and two empty boxes give the extra half
+// leading back, so a one-line headline does not move. The half leading is a whole number of pixels, or
+// the text would round to another place. That needs each headline's own line height: h1 from
+// styles/<style>.css, the others from the text sheet. Book's h2 has its numeral as the first box (its
+// em is .6 of the heading's). Writer keeps the core ring, so its sheet holds only this. All of it sits
+// behind @supports: without round() (Chrome 105-124 has :has but not it) a rule with var() is not
+// dropped but falls back to the inherited line height, so the old look would be lost.
+const PITCH = 1.7
+const H1_LINE = { writer: 1.18, book: 1.1, magazine: 1 }
+function headline(style) {
+  const has = ':has(mark[data-form="ring"])'
+  const rule = (sel, line, more) => {
+    const half = `round(up,${more},1px)`
+    return `${sel}${has}{line-height:calc(${line} + 2 * ${half})}:where(${sel}${has})::before{content:"";display:table;margin-bottom:calc(-1 * ${half})}:where(${sel}${has})::after{content:"";display:table;margin-top:calc(-1 * ${half})}`
+  }
+  const h1 = H1_LINE[style]
+  const out = [
+    rule('.prose h1', `${h1}em`, `${+((PITCH - h1) / 2).toFixed(3)}em`),
+    rule('.prose :is(h2,h3,h4)', 'var(--ty-line)', `(${PITCH}em - var(--ty-line)) / 2`),
+  ]
+  if (style === 'book') out.push(`.prose h2${has}::before{margin-bottom:calc(var(--u) * .5 - round(up,(${PITCH}em / .6 - var(--ty-line)) / 2,1px))}`)
+  return `@supports (line-height:round(up,1px,1px)){\n${out.join('\n')}\n}`
+}
 
 /** Relative url()s: they resolve from the sheet's own folder, bundled or pushed. */
 function picker(style) {
@@ -72,7 +108,7 @@ function picker(style) {
     const r = render(rules(s.dark), s.prefix)
     parts.push(s.media ? `@media ${s.media}{\n${r}\n}` : r)
   }
-  return `/* Generated by tools/gen-spring-pens.mjs, do not edit. */\n${BASE.join('\n').replace('RINGPAD', RING_PAD)}\n${parts.join('\n')}\n`
+  return `/* Generated by tools/gen-spring-pens.mjs, do not edit. */\n${BASE.join('\n').replace('RINGPAD', RING_PAD).replaceAll('RINGSIDE', RING_SIDE).replace('RINGROOM', RING_ROOM).replace('RINGCAP', RING_CAP)}\n${headline(style)}\n${parts.join('\n')}\n`
 }
 
 function files(style) {
@@ -81,6 +117,13 @@ function files(style) {
 
 const check = process.argv.includes('--check')
 let stale = false
+/** Compare or write one generated sheet. */
+function single(file, css) {
+  if (!check) writeFileSync(file, css)
+  else if (!existsSync(file) || readFileSync(file, 'utf8') !== css) stale = true
+}
+
+single(join(root, 'themes/spring/assets/pens/writer.css'), `/* Generated by tools/gen-spring-pens.mjs, do not edit. */\n${headline('writer')}\n`)
 for (const style of ['book', 'magazine']) {
   const sheet = picker(style)
   const sheetFile = join(root, `themes/spring/assets/pens/${style}.css`)

@@ -53,6 +53,11 @@ impl Theme {
         );
         let languages = self.language_links(site, lang, body, home_alternates);
         let language_name = self.language_name(lang, lang);
+        let embeds = matches!(body, Body::Post { post, .. } if post.body.has_embed);
+        let mut js = std::borrow::Cow::Borrowed(self.look.js.as_slice());
+        if embeds && !self.look.embed_js.is_empty() {
+            js.to_mut().extend_from_slice(&self.look.embed_js);
+        }
         let ctx = Context {
             site,
             page: PageData {
@@ -67,13 +72,13 @@ impl Theme {
             },
             theme: ThemeData {
                 css: &self.look.css,
-                js: &self.look.js,
+                js: &js,
                 preload,
                 colors: &self.look.colors,
                 options: &self.look.options,
                 image_sizes: self.image_sizes(),
             },
         };
-        self.run(kind, ser(&ctx), data, results)
+        self.run(kind, ser(&ctx), data, results, embeds)
     }
 }

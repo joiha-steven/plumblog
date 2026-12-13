@@ -24,6 +24,7 @@ use crate::mail::{MAIL_JOB, REPLY_JOB, SUBSCRIBE_JOB};
 use crate::package_updates::PACKAGE_UPDATES_JOB;
 use crate::package_updates::auto::AUTO_JOB;
 use crate::pages::PRERENDER_JOB;
+use crate::plugin_events::cron::PLUGIN_JOB;
 use crate::stats::rollup::{self, ROLLUP_JOB, SALT_JOB};
 use crate::webhooks::{self, EVENTS_JOB, NOTICE_JOB, PUBLISH_JOB};
 
@@ -207,7 +208,7 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         // Half of what is left: deliveries and the pre-render after it keep the rest.
         let left = webhooks::SUBREQUESTS.saturating_sub(used) / 2;
         let sent = crate::plugin_events::cron::run(env, &store, &scope, now, left).await;
-        crate::subrequests::lap(crate::plugin_events::cron::PLUGIN_JOB, sent);
+        crate::subrequests::lap(PLUGIN_JOB, sent);
         used += sent;
     }
     let delivered = webhooks::deliver_job(

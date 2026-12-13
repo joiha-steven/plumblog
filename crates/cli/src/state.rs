@@ -202,6 +202,9 @@ pub struct SiteState {
     pub domain_smoke_passed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub d1: Option<D1State>,
+    /// The plugin Worker's own D1 `<name>-jobs`; `None` for a blog made before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jobs_d1: Option<D1State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r2: Option<R2State>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -372,6 +375,19 @@ mod tests {
             Err(StateError::Unwritable(..))
         ));
         assert!(!path(&d).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A folder set up before the plugin Worker existed reads, and its jobs D1 is just missing.
+    #[test]
+    fn a_file_from_before_the_plugin_worker_reads() {
+        let d = dir("old");
+        let old =
+            "account_id = \"acc1\"\nworker = \"blog\"\n\n[d1]\nname = \"blog\"\nid = \"db-1\"\n";
+        fs::write(path(&d), old).unwrap();
+        let s = load(&d).unwrap().unwrap();
+        assert_eq!(s.d1.unwrap().id, "db-1");
+        assert_eq!(s.jobs_d1, None);
         let _ = fs::remove_dir_all(&d);
     }
 

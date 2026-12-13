@@ -571,6 +571,9 @@ listing_written = "修正した閲覧用の一覧：{count}行"
 excerpt_auto_written = "手書きか自動かを記録した投稿の抜粋：{count}件"
 worker_created = "Worker {name}：作成しました（`blog deploy`までは503を返すプレースホルダーです）"
 worker_reused = "Worker {name}：すでにあります"
+jobs_worker_created = "バックグラウンド Worker {name}：作成しました（プラグインのサーバー側を動かします。専用のアドレスはありません）。"
+jobs_worker_kept = "バックグラウンド Worker {name}：すでにあるので、そのままにしました（プラグインはサイトが最新に保ちます）。"
+jobs_worker_no_address = "バックグラウンド Worker {name}：workers.dev のアドレスはオフです。"
 marker_pending = "このWorkerには、{binding}のマーカーがまだありません（古いblogのセットアップで作成されました）。次のblog deployで追加されます。"
 turnstile_removed = "Turnstileをオフにしました。サイトの設定とWorkerのシークレット{secret}は削除済みです。ウィジェット{name}は残っています。Cloudflareのダッシュボード（Turnstile）で削除するか、後でTurnstileを再びオンにするために残しておいてください。"
 workers_dev = "workers.devのアドレス：{status}"
@@ -635,6 +638,7 @@ seen_ids = "認識できなかったサブスクリプション（料金プラ�
 store_failed = "警告：Cloudflareのプランを保存できませんでした（{error}）。サイトは現在のプラン{plan}のままです。"
 
 [cli.deploy]
+tag_failed = "Worker {name} に {tag} のタグを付けられませんでした。タグがなくてもブログは動きます。次のデプロイでもう一度試します。Cloudflare の応答：{error}"
 about = "このフォルダーのブログをデプロイします。データベースをバックアップし、新しいマイグレーションを適用して、Workerと静的ファイルをアップロードし、新しいバージョンに切り替えて、サイトを確認します。確認に失敗した場合は、自動でロールバックします"
 export_help = "データベースをbackups/にもエクスポートします（保留中のマイグレーションがあるときは、常に実行されます）"
 bundle_help = "このブログがダウンロードしたものの代わりに、このリリースバンドルのフォルダー（worker/、assets/、migrations/）をデプロイします"
@@ -1191,7 +1195,7 @@ reply_malformed = "{what}際に、Cloudflareからblogが読み取れない応�
 base_refused = "{var}が指せるのはローカルのテストサーバー（http://127.0.0.1:<port>、http://[::1]:<port>）だけです。「{value}」は受け付けません。Cloudflare APIを使うには、設定を解除してください。"
 internal = "blogの内部エラー：{detail}。このメッセージを添えて報告してください。"
 no_turnstile_unconfirmed = "--no-turnstileを付けると、ログインの連続試行への対策がオフになります。Turnstileがないと、誤ったログインが大量に送られたときに、15分単位で全員のログインが止まることがあり、コメントもオフのままです。それで構わない場合は、--yes-i-understandを追加してください。"
-name_invalid = "名前「{name}」は使えません。小文字の英字、数字、ハイフンを1〜{max}文字で指定してください。先頭と末尾にハイフンは使えません。"
+name_invalid = "名前「{name}」は使えません。小文字の英字、数字、ハイフンを1〜{max}文字で指定してください。先頭と末尾にハイフンは使えません。「-jobs」で終わる名前も使えません。"
 domain_invalid = "「{domain}」はドメイン名ではありません。blog.example.comのように、ホスト名だけを指定してください（https://、パス、ポートは不要です）。"
 region_invalid = "不明なリージョン「{region}」です。次のいずれかを指定してください：{names}。何も作成していません。"
 region_saved_invalid = "{path}のregion =「{region}」はリージョンではありません。「region」の行を次のいずれかに直すか、削除してください：{names}。この設定からは何も作成していません。"
@@ -1420,8 +1424,8 @@ host_no_dot = 'ホスト "{host}" には api.example.com のようにドット�
 host_bad_label = 'ホスト "{host}" に空の部分、または - で始まる・終わる部分があります。'
 host_looks_like_ip = 'ホスト "{host}" はIPアドレスのように見えます。ドメイン名を使ってください。'
 host_twice = 'ホスト "{host}" が2回書かれています。'
-hosts_too_many = "capabilities.hosts に {count} 件のホストがあります。上限は {max} 件です。"
-needs_bindings = "Worker バインディング（{bindings}）が必要です。これはサーバー側のコードを意味するため、同梱の形で提供してください。"
+hosts_too_many = "外部ホストが {count} 件あります。上限は {max} 件です。"
+needs_bindings = "Worker バインディング（{bindings}）が必要ですが、パッケージでは追加できません。同梱の形で提供してください。"
 host_undeclared = "{path}：ホスト {host} が出てきますが、plugin.toml の [capabilities] hosts にありません。"
 inline_scripts_undeclared = "{path}: インラインスクリプトが {count} 個あります。パッケージ全体では {total} 個で、[capabilities] inline_scripts の宣言は {declared} 個です。"
 inline_scripts_invalid = "[capabilities] inline_scripts は 1 のような整数にしてください。"
@@ -1440,13 +1444,23 @@ plugin_name_invalid = "プラグイン名は小文字の英字・数字・- で�
 plugin_name_mismatch = 'plugin.toml：名前 "{name}" はフォルダ名と一致させてください。'
 requires_invalid = 'plugin.toml：requires "{name}" は Worker バインディング名ではありません（A-Z、0-9、_ で、英字から始まる名前）。'
 requires_twice = 'plugin.toml：requires "{name}" が2回書かれています。'
-file_foreign = "{path}：プラグインの一部ではありません（plugin.toml、README.md、partials/、assets/、locales/ のみ）。"
+file_foreign = "{path}：プラグインの一部ではありません（plugin.toml、README.md、partials/、assets/、locales/、[server] テーブルがある場合の server/ のみ）。"
 partial_no_slot = "{path}：plugin.toml にその名前のスロットがありません。"
 tag_forbidden = "{path}：{tag} は使えません。partial は自分のスロットを埋めるだけです。"
 filter_unsafe = "{path}：{filter} フィルターは使えません。partial の出力は常にエスケープされます。"
 path_outside = 'plugin.toml："{path}" はフォルダ内のパスにしてください。'
 asset_not_in_assets = 'plugin.toml："{path}" は assets/ の中に置いてください。'
 detail = "{detail}"
+server_entry = "plugin.toml [server]：entry \"{entry}\" は server/ 内の小文字の .mjs パスにしてください。"
+server_api_range = "plugin.toml [server]：api の min {min} と max {max} は 1 以上で、min は max 以下にしてください。"
+server_api_unsupported = "plugin.toml [server]：サーバー API {min}〜{max} 向けですが、このブログは {low}〜{high} に対応しています。"
+server_event_needs_permission = "plugin.toml [server]：イベント \"{event}\" には権限 \"{permission}\" が必要です。"
+server_unknown_key = "plugin.toml [server]：不明なキー \"{key}\" です。"
+server_unknown_event = "plugin.toml [server]：不明なイベント \"{event}\" です。"
+server_unknown_permission = "plugin.toml [server]：不明な権限 \"{permission}\" です。"
+server_event_always_sent = "plugin.toml [server]：\"{event}\" は常に送られます。events から削除してください。"
+server_event_twice = "plugin.toml [server]：イベント \"{event}\" が2回書かれています。"
+server_permission_twice = "plugin.toml [server]：権限 \"{permission}\" が2回書かれています。"
 
 [cli.reason]
 # Why a release file or signature was refused: the {reason} of release.archive_invalid,
@@ -1958,11 +1972,27 @@ fix = "plugin.toml の [capabilities] hosts に追加するか（hosts = [\"{hos
 
 [cli.finding.package_requires]
 what = "このプラグインはパッケージとしてインストールできません：Worker バインディングが必要です。"
-fix = "`requires` はサーバーコードを意味し、パッケージには含められません。ブログに同梱する形なら引き続き使えます。"
+fix = "`requires` は Worker バインディングを要求しますが、パッケージでは追加できません。ブログに同梱する形なら引き続き使えます。"
 
 [cli.finding.package_inline_script]
 what = "{file} はインラインスクリプトを {count} 個出力します。パッケージ全体では {total} 個で、宣言は {declared} 個です。"
 fix = "閲覧ページはパッケージが出力するインラインスクリプトをすべて許可するため、数を宣言してください。マニフェストに `[capabilities] inline_scripts = {total}` と書きます。コードを `assets/` のファイルに移せば宣言は不要です。"
+
+[cli.finding.plugin_server_file]
+what = "{file} は server/ に置けません。置けるのは小文字の名前の .mjs モジュールだけです。"
+fix = "名前を変える（例: server/feed.mjs）か、server/ の外へ移してください。"
+
+[cli.finding.plugin_server_import]
+what = '{file} が読み込んでいる "{path}" は、プラグイン Worker にはありません。'
+fix = 'server/ にある .mjs ファイルを相対パスで読み込むか、`node:` または `cloudflare:` のモジュールを読み込んでください。'
+
+[cli.finding.plugin_server_import_computed]
+what = "{file} の import() のパスが固定の文字列ではないため、確認できません。"
+fix = 'パスは import("./part.mjs") のように、引用符で囲んだ1つの文字列で書いてください。'
+
+[cli.finding.plugin_server]
+what = "サーバー部分に問題があります: {detail}"
+fix = "plugin.toml の `[server]` テーブルを直してください。実行できない部分はスキップされますが、ブラウザー部分は読み込まれます。"
 
 [cli.finding.package]
 id_missing = "`id`がありません。"
@@ -3466,6 +3496,7 @@ update_cannot_rollback = "ロールバックするものがありません：新
 update_probe_refused = "ヘルスチェックがこのアップデートの新しいバージョンに届きませんでした"
 update_rollback_first = "先に、失敗したアップデートをロールバックしてください"
 update_admin_disabled = "操作が拒否されました：管理画面からのアップデートは 設定 > アップデート でオフになっています"
+update_partial = "バックグラウンドプラグインの設定が途中で止まりました。ブログのデータは失われていません。もう一度試して完了してください。"
 setup_secret_weak = "セットアップシークレットが弱すぎるため、オーナーを作成できませんでした"
 
 [admin.langs]

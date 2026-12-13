@@ -265,14 +265,21 @@ impl Theme {
         ctx: Value,
         data: Value,
         results: &crate::PluginResults,
+        embeds: bool,
     ) -> Result<Report, ThemeError> {
         let missing = Arc::new(RenderMissing::default());
         let problems = Arc::new(RenderProblems::default());
+        let plugins: Vec<_> = self
+            .look
+            .plugins
+            .iter()
+            .filter(|p| embeds || !p.embed_pages)
+            .collect();
         let ctx = minijinja::context! {
             ..minijinja::context! {
                 __i18n_missing => Value::from_dyn_object(Arc::clone(&missing)),
                 __render_problems => Value::from_dyn_object(Arc::clone(&problems)),
-                __plugins => ser(&self.look.plugins),
+                __plugins => ser(&plugins),
                 plugins => ser(results),
             },
             ..ctx,
@@ -286,7 +293,7 @@ impl Theme {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         Ok(Report {
-            html: self.with_script_hosts(html),
+            html: self.with_script_hosts(html, embeds),
             missing: missing.0.take(),
             problems,
         })
@@ -294,19 +301,38 @@ impl Theme {
 
     /// `html` with, at its very end, the hosts the enabled plugins declare, as a comment the
     /// Worker reads and removes before serving: the reader script policy lets scripts load
-    /// from them.
-    fn with_script_hosts(&self, mut html: String) -> String {
+    /// from the first list and frames from the second (only the frame hosts whose toggle is
+    /// on; `*` when a plugin holding the owner's code has some).
+    fn with_script_hosts(&self, mut html: String, embeds: bool) -> String {
         let mut hosts: Vec<&str> = Vec::new();
-        for active in &self.look.plugins {
+        let mut frames: Vec<&str> = Vec::new();
+        let mut any = false;
+        for active in self
+            .look
+            .plugins
+            .iter()
+            .filter(|p| embeds || !p.embed_pages)
+        {
             if let Some(info) = self.shared.plugins.iter().find(|i| i.name == active.name) {
                 hosts.extend(info.hosts.iter().map(String::as_str));
+                // Owner code frames what it likes, but only once there is some on the page.
+                any |= info.frames_any && active.raw.values().any(|v| !v.trim().is_empty());
+                frames.extend(crate::plugin::frames_on(&info.frames, &active.options));
             }
         }
         hosts.sort_unstable();
         hosts.dedup();
-        if !hosts.is_empty() {
+        frames.sort_unstable();
+        frames.dedup();
+        if !hosts.is_empty() || !frames.is_empty() || any {
             html.push_str(super::SCRIPT_HOSTS_MARK);
             html.push_str(&hosts.join(","));
+            html.push('|');
+            html.push_str(&if any {
+                "*".to_owned()
+            } else {
+                frames.join(",")
+            });
             html.push_str("-->");
         }
         html

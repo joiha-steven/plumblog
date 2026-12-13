@@ -525,7 +525,7 @@ pub(crate) struct PostData<'a> {
     pub has_code: bool,
     /// Math is rendered to `MathML` on save; a theme may still want a math stylesheet.
     pub has_math: bool,
-    /// Click-to-load embed facades are in the post.
+    /// The post holds embed markup (`div.embed`).
     pub has_embed: bool,
     /// Headings of levels 2 and 3 as a nested list (a 3 under a 2); ids match the body's.
     pub toc: Vec<TocNode<'a>>,

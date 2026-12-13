@@ -159,6 +159,10 @@ struct PluginInfo {
     hosts: Vec<String>,
     /// Whether it has a usable server part (`[server]`), whose results pages read.
     server: bool,
+    /// `[capabilities] frames` and `frames_any`: what its scripts may frame.
+    frames: Vec<crate::plugin::Frame>,
+    frames_any: bool,
+    embed_pages: bool,
 }
 
 /// One site's option values applied to the theme.
@@ -173,6 +177,8 @@ pub(crate) struct Look {
     /// Option values as stored or defaulted, for Rust lookups.
     values: BTreeMap<String, Json>,
     js: Vec<String>,
+    /// Scripts of the `embed_pages` plugins, added on a page whose post holds embed markup.
+    embed_js: Vec<String>,
     plugins: Vec<ActivePlugin>,
     /// The picked style choice's key in `Shared::style_fonts`, when it has its own type.
     pub(crate) fonts: Option<String>,
@@ -189,6 +195,8 @@ struct ActivePlugin {
     raw: BTreeMap<String, String>,
     /// `plugin.preview_hidden`: the draft preview left out non-empty `html` options.
     preview_hidden: bool,
+    /// Left out of pages without embed markup (`PluginInfo::embed_pages`).
+    embed_pages: bool,
 }
 
 /// A loaded theme with one set of option values. [`Theme::load`] applies the defaults;

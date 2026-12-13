@@ -1,0 +1,1 @@
+- `blog plugin check` and `blog plugin pack` now refuse every mistake in a plugin's `[server]` table, and accept its `server/` files (#856).

@@ -19,14 +19,21 @@
 
 ### Markdown
 
-CommonMark + GFM (tables, task lists, strikethrough, autolinks), footnotes, callouts, math (rendered to MathML), code blocks, image captions, galleries, embeds (click-to-load facade, no third-party load until clicked).
+CommonMark + GFM (tables, task lists, strikethrough, autolinks), footnotes, callouts, math (rendered to MathML), code blocks, image captions, galleries, embeds (core only recognises the link and writes neutral markup with a plain link; the bundled `embeds` plugin shows the player, see below).
 
 **Raw HTML in Markdown is not allowed**: tags, comments and HTML blocks are dropped, while text between inline tags stays (`<b>word</b>` reads "word"); escaping tags into visible text would litter posts pasted from the web. Revisit later only with a safe-tag allowlist. Link URLs allow only relative, `#`, `http(s)`, `mailto`, `tel`; image URLs only relative and `http(s)`.
 
 List items (footnote items too) and table cells carry `dir="auto"`, always that value: one written in another script than the page's takes its own direction and its list marker follows it, which no stylesheet can do (#746). Stored posts keep their HTML until saved or `blog posts rerender`; deploy and restore name it (2026-12-11-rerender-hint).
 
 Authoring syntax, chosen because AI agents already write it: callouts are GitHub alerts (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`); an image alone in a paragraph is a figure and its title (`![alt](src "caption")`) is the caption, and `#wide` or `#full` ending the address (`![alt](src#wide "caption")`) asks the figure for room beyond the text column (class `wide` or `full`, hint
-removed from the address); a YouTube or Vimeo URL alone on a line is an embed; highlight is `==text==` or `=={color}text==`, and underline `++text++` (see below); math is `$...$`, `$$...$$` or a `math` code block, rendered to MathML at save time by pulldown-latex (+~70 KB gzip wasm), so readers need no math script.
+removed from the address); a YouTube, Vimeo, X, Instagram, TikTok, Facebook or Spotify URL alone on
+a line is an embed: `crates/markdown/src/embed.rs` holds one row per provider (hosts, URL forms, a
+strict id rule, the canonical URL) and writes `<div class="embed" data-provider data-id><a
+href=canonical>`, which works as a link with no JS or with the plugin off; the `embeds` plugin (on
+by default, migration 0051) turns it into the provider's iframe player
+(docs/decisions/2026-12-13-embeds-plugin.md); highlight is `==text==` (yellow) or `=={color}text==`, and underline `++text++` (see below); math is `$...$`, `$$...$$` or a `math`
+code block, rendered to MathML at save time by pulldown-latex (+~70 KB gzip wasm), so readers need
+no math script.
 So that prices stay text, `$...$` is not math when its opening `$` follows a digit (`300$ and 400$`) or its content holds `**` (`**$5** or **$9**`); `$$` is unaffected. Invalid LaTeX shows its source as `code.math-error` and
 returns a `markdown.math_invalid` warning to the editor. Author `<`/`>` become `\lt`/`\gt` before parsing and the MathML is rebuilt through a MathML Core allowlist; no `style` attribute is ever emitted, so `\color` is ignored. The output is then compacted (`mathml::compact`, issue #160): a run of two or more upright ASCII letters becomes one `<mi>` (`\mathrm{PbCO_3}` gives `<mi>PbC</mi>` and an
 `msub`; an `mi` of two or more characters is upright by default) but never inside an element that counts its children (`msub`, `mfrac`...), and an `<mrow>` with no attributes that is the only child of `<math>` is dropped; TeX's `{,}` (a comma with no operator spacing, the decimal comma in `0{,}5`) joins the plain `<mn>` on each side into one (`<mn>0,5</mn>`, as `1,5` already is) and elsewhere
@@ -41,6 +48,8 @@ right after the opener, chosen over `==green:text==` or a trailing tag because b
 delimiters cost no rescans (`tests/perf.rs`). Comments do not get it: like strikethrough and tables, it is a post feature and the comment renderer stays minimal.
 
 Ring (decision `2026-12-13-ring-mark-and-pens`): `@@text@@` circles words, as with a pen on paper; `@@{red}text@@` uses a red pen, any other name the ink pen. It pairs by the same rules as `==` and `++` and writes `<mark data-form="ring">` (`data-color="red"` only for red), so a theme that knows nothing of rings still draws a highlight.
+A ring that wraps may reach beyond the text column, never past the screen: Spring keeps its ring side padding under the room beside the column (on a phone, the page gutter); print, which has no gutter, gets its own.
+A ring is also taller than a headline's line, so Spring sets an `h1`-`h4` with a ring at about body pitch (a wrapped ring stays on its own line), giving the extra half leading back so a one-line headline does not move (`pens/*.css`; Writer's holds only this).
 `@@` is rare in prose; a pair needs both ends and text between them. Every highlight, underline and ring also carries `data-pen`, a number 0 to 7 that is a hash (FNV-1a) of the marked text: the same words always get the same pen, so a page never changes between renders, and neighbours differ.
 It is a hook for a theme's small variations, never content, and no theme has to read it.
 

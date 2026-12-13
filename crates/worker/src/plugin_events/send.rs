@@ -146,8 +146,11 @@ impl Sender<'_> {
 }
 
 impl Sender<'_> {
+    /// Charges `n` calls, at most what is left: a report can claim more calls than its grant
+    /// allowed (`over_budget` counts the refused one), and the run's claim must stay a real bound.
     fn spend(&self, n: u32) -> u32 {
-        self.left.set(self.left.get().saturating_sub(n));
+        let n = n.min(self.left.get());
+        self.left.set(self.left.get() - n);
         n
     }
 }

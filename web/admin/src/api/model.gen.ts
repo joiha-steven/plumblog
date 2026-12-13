@@ -94,6 +94,7 @@ export const ERROR_CODES = [
   "update.probe_refused",
   "update.rollback_first",
   "update.admin_disabled",
+  "update.partial",
   "setup.secret_weak",
   "section.limit_reached",
   "backup.failed",

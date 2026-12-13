@@ -1,0 +1,6 @@
+# why: plugin events (#723 part B): the plugin API answer, the cron step, dispatch, after-save, package reads; sort copies and the tagged-enum API decoding cut (157 -> 106 KB raw, twiggy in PR #860); measured 1828320 by CI on a merge with main 95a8fc14f
+wasm-gzip 35623
+# why: as above; measured 4719026 by CI on a merge with main 95a8fc14f
+wasm-raw 92246
+# why: the cron gate PLUGINS_DUE (slots due, queued posts, plugin-set key); measured 6074 by CI on a merge with main 95a8fc14f
+entry 191

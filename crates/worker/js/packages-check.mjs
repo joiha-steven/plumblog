@@ -70,9 +70,15 @@ function stringMap(v, what, doc) {
 }
 
 // A plugin's declared outside hosts and the slots its partials fill, which install answers so
-// the CLI and the admin can show them (crates/render/src/plugin: `capabilities.hosts`,
-// `partials/<slot>.html`).
-export const declaredHosts = (m) => (plainObject(m.capabilities) && Array.isArray(m.capabilities.hosts) ? m.capabilities.hosts.filter((h) => typeof h === "string") : []);
+// the CLI and the admin can show them (crates/render/src/plugin: `capabilities.hosts` and the
+// `host` of each `capabilities.frames` entry, `partials/<slot>.html`). Frame hosts count, so an
+// update that frames a new host asks for consent like one that loads from it.
+export const declaredHosts = (m) => {
+  const c = plainObject(m.capabilities) ? m.capabilities : {};
+  const hosts = Array.isArray(c.hosts) ? c.hosts.filter((h) => typeof h === "string") : [];
+  const frames = Array.isArray(c.frames) ? c.frames.map((f) => (plainObject(f) ? f.host : null)).filter((h) => typeof h === "string") : [];
+  return [...new Set([...hosts, ...frames])];
+};
 
 function declared(m, files) {
   const hosts = declaredHosts(m);

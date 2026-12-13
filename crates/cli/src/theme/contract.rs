@@ -95,7 +95,8 @@ pub fn reference(text: &Text) -> String {
     o.push_str(
         "\n## What a plugin may do\n\n\
          - Declare options, fill theme slots with HTML partials, and ship CSS and JavaScript from \
-         its own `assets/`. Nothing else: no server code.\n\
+         its own `assets/`. It may also have a server part: a `[server]` table and `.mjs` files \
+         in `server/`, run in the background by the blog's plugin Worker.\n\
          - Partials are templates in the same sandbox as theme templates (output is escaped), \
          one `partials/<slot>.html` per declared slot, and every page must still render with \
          the plugin on.\n\

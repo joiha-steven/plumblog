@@ -3,6 +3,7 @@
 
 mod anonymity;
 mod interrupted;
+mod jobs;
 mod keys;
 mod package;
 mod release;
@@ -276,6 +277,7 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
         json!({"type": "assets", "name": "ASSETS"}),
         json!({"type": "version_metadata", "name": "CF_VERSION_METADATA"}),
         json!({"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": marker}),
+        json!({"type": "service", "name": "JOBS", "service": "plumblog-jobs"}),
         json!({"type": "plain_text", "name": "CF_ACCOUNT_ID", "text": "acc1"}),
         json!({"type": "plain_text", "name": "CF_SCRIPT_NAME", "text": "plumblog"}),
     ];
@@ -384,8 +386,16 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             format!("GET {w}/versions/{P}"),
             // The key secrets the upload inherits exist (a button install may lack them).
             format!("GET {w}/secrets"),
-            // Plugin markers reconciled from D1 (no plugin is on, none to delete).
+            // Plugin markers reconciled from D1: only `embeds` is on (migration 0051), none to
+            // delete.
             "GET /accounts/acc1/r2/buckets/plumblog-media/objects".into(),
+            "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/plugins/on/embeds".into(),
+            // The plugin Worker and its D1 exist (setup made them) and are left as they are;
+            // the blog Worker already has its tag.
+            "GET /accounts/acc1/d1/database".into(),
+            format!("GET {w}-jobs/secrets"),
+            format!("GET {w}-jobs/subdomain"),
+            format!("GET {w}/settings"),
             format!("POST {w}/assets-upload-session"),
             "POST /accounts/acc1/workers/assets/upload".into(),
             "POST /accounts/acc1/workers/assets/upload".into(),
@@ -2155,7 +2165,8 @@ fn deploy_reconciles_the_plugin_markers_from_d1() {
     }
     crate::backup::put_object(&fake, "media/aaa/one.png", "ONE", None);
     ok(&deploy(&fake, &dir, &bundle));
-    assert_eq!(plugin_markers(&fake), ["stats"]);
+    // `embeds` is on from migration 0051.
+    assert_eq!(plugin_markers(&fake), ["embeds", "stats"]);
     assert!(
         fake.state()
             .objects
@@ -2198,8 +2209,8 @@ fn a_failed_marker_put_still_deletes_a_stray_marker() {
     ok(&r);
     assert_eq!(
         plugin_markers(&fake),
-        Vec::<String>::new(),
-        "the stray is gone"
+        ["embeds"],
+        "the stray is gone (embeds is on from migration 0051)"
     );
     assert!(
         r.out
@@ -2229,7 +2240,8 @@ fn deploy_reconciles_markers_over_more_than_one_list_page() {
         "{}",
         r.out
     );
-    assert_eq!(plugin_markers(&fake), ["stats"]);
+    // `embeds` is on from migration 0051.
+    assert_eq!(plugin_markers(&fake), ["embeds", "stats"]);
     let lists = fake
         .requests()
         .iter()

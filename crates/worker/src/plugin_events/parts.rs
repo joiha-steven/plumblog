@@ -115,13 +115,11 @@ pub async fn of_package(env: &Env, value: &str) -> Option<Part> {
 
 /// The plugin set as the cron gate (entry.mjs `PLUGINS_DUE`) builds it in SQL:
 /// `<plugin_packages>|<id>:<0|1>,...` over the `plugins` rows in id order. It changes when a
-/// plugin is installed, updated or switched, never on a post or comment write.
+/// plugin is installed, updated or switched, never on a post or comment write. `plugins` comes
+/// in id order, as `list_plugins` reads them (`ORDER BY id`, SQLite's byte order, as here).
 pub fn key<'a>(packages: Option<&str>, plugins: impl Iterator<Item = (&'a str, bool)>) -> String {
-    let mut rows: Vec<(&str, bool)> = plugins.collect();
-    rows.sort_unstable_by(|a, b| a.0.cmp(b.0));
-    let list: Vec<String> = rows
-        .iter()
-        .map(|(id, on)| format!("{id}:{}", u8::from(*on)))
+    let list: Vec<String> = plugins
+        .map(|(id, on)| format!("{id}:{}", u8::from(on)))
         .collect();
     format!("{}|{}", packages.unwrap_or_default(), list.join(","))
 }
