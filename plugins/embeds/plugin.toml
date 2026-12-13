@@ -1,0 +1,89 @@
+name = "embeds"
+version = "0.1.0"
+id = "plumblog/embeds"
+api = { min = 1, max = 1 }
+author = "plumblog"
+slots = ["head", "body_end"]
+css = ["assets/embeds.css"]
+js = ["assets/embeds.js"]
+
+# Each provider's player is an iframe on its own host, built by assets/embeds.js; no provider
+# script runs in the page. A host opens in the reader page's frame-src only while its toggle is
+# on (crates/render/src/plugin/frames.rs).
+[capabilities]
+# Script, partials and frame hosts only on a page that has an embed.
+embed_pages = true
+frames = [
+  { host = "www.youtube-nocookie.com", when = "youtube" },
+  { host = "player.vimeo.com", when = "vimeo" },
+  { host = "platform.twitter.com", when = "x" },
+  { host = "www.instagram.com", when = "instagram" },
+  { host = "www.tiktok.com", when = "tiktok" },
+  { host = "www.facebook.com", when = "facebook" },
+  { host = "open.spotify.com", when = "spotify" },
+]
+
+[groups.providers]
+label = "groups.providers"
+help = "groups.providers_help"
+icon = "code"
+
+[options.load]
+type = "choice"
+label = "options.load"
+help = "options.load_help"
+default = "near"
+choices = [
+  { value = "near", label = "options.load_near" },
+  { value = "click", label = "options.load_click" },
+  { value = "now", label = "options.load_now" },
+]
+
+[options.youtube]
+type = "toggle"
+group = "providers"
+label = "options.youtube"
+help = "options.youtube_help"
+default = true
+
+[options.vimeo]
+type = "toggle"
+group = "providers"
+label = "options.vimeo"
+help = "options.vimeo_help"
+default = true
+
+[options.x]
+type = "toggle"
+group = "providers"
+label = "options.x"
+help = "options.x_help"
+default = true
+
+[options.instagram]
+type = "toggle"
+group = "providers"
+label = "options.instagram"
+help = "options.instagram_help"
+default = true
+
+[options.tiktok]
+type = "toggle"
+group = "providers"
+label = "options.tiktok"
+help = "options.tiktok_help"
+default = true
+
+[options.facebook]
+type = "toggle"
+group = "providers"
+label = "options.facebook"
+help = "options.facebook_help"
+default = true
+
+[options.spotify]
+type = "toggle"
+group = "providers"
+label = "options.spotify"
+help = "options.spotify_help"
+default = true

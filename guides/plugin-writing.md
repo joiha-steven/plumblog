@@ -24,7 +24,7 @@ in `assets/`. Unknown keys are refused. Options follow `blog guide options` and 
 missing one, the plugin renders nothing and its Settings row says so. A package cannot add bindings, so such a plugin ships
 bundled only (`check` warns). `[capabilities] hosts = ["api.example.com"]` (optional; lowercase names, at most 16) lists the
 outside hosts the plugin loads from or sends to; `check` and install refuse any other host its files name. A static check,
-not a sandbox (a script can build a URL at run time): install only plugins whose signer you trust.
+not a sandbox (a script can build a URL at run time): install only plugins whose signer you trust. Iframes a script creates: `frames`, see `blog guide contract`.
 
 **Server part** (for schedules, fetches, own data, events; never runs for a page view): `[server]` takes `entry = "server/index.mjs"`,
 `api = { min = 1, max = 1 }`, `plan`, `events`, `permissions`, `hosts`. `server/` holds lowercase `.mjs` files that import nothing outside it.

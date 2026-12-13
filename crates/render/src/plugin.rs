@@ -24,8 +24,10 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use std::collections::BTreeMap;
 
+mod frames;
 mod hosts;
 mod server;
+pub(crate) use frames::{Frame, frames_on};
 pub use hosts::{MAX_HOSTS, check_host, check_hosts, package_problems, undeclared_hosts};
 
 /// The manifest as the loader reads it (`plugin.toml` converted to JSON).
@@ -76,6 +78,14 @@ pub(crate) struct Manifest {
 struct Capabilities {
     #[serde(default)]
     hosts: Vec<String>,
+    /// Hosts its scripts frame (see `frames`).
+    #[serde(default)]
+    frames: Vec<Frame>,
+    #[serde(default)]
+    frames_any: bool,
+    /// Its scripts, partials and frame hosts are only for a page whose post holds embed markup.
+    #[serde(default)]
+    embed_pages: bool,
     /// How many inline scripts its partials write: read by `crate::inline_scripts` at install,
     /// any value here, so a wrong one never stops an installed plugin from loading.
     #[serde(default, rename = "inline_scripts")]
@@ -98,6 +108,9 @@ pub struct Plugin {
     pub(crate) js: Vec<String>,
     pub(crate) requires: Vec<String>,
     pub(crate) hosts: Vec<String>,
+    pub(crate) frames: Vec<Frame>,
+    pub(crate) frames_any: bool,
+    pub(crate) embed_pages: bool,
     pub(crate) catalogs: Catalogs,
     server: server::Server,
 }
@@ -143,9 +156,13 @@ impl Plugin {
                 &[("name", &m.name)],
             )));
         }
-        let hosts = m.capabilities.map(|c| c.hosts).unwrap_or_default();
+        let (hosts, frames, frames_any, embed_pages) = m
+            .capabilities
+            .map(|c| (c.hosts, c.frames, c.frames_any, c.embed_pages))
+            .unwrap_or_default();
         check_slots(&m.slots)
             .and_then(|()| check_hosts(&hosts))
+            .and_then(|()| frames::check_frames(&frames, &m.options))
             .and_then(|()| check_requires(&m.requires))
             .map_err(err)?;
         check_layout(files, &m.slots, m.server.is_some()).map_err(err)?;
@@ -216,6 +233,9 @@ impl Plugin {
             js,
             requires: m.requires,
             hosts,
+            frames,
+            frames_any,
+            embed_pages,
             catalogs: catalogs(strings),
             server: server::Server::read(m.server, files),
         })
@@ -241,6 +261,17 @@ impl Plugin {
     #[must_use]
     pub fn hosts(&self) -> &[String] {
         &self.hosts
+    }
+
+    /// Every outside host it declares: `hosts` and `frames` (the host scan and an update's
+    /// new-host consent read this).
+    #[must_use]
+    pub fn outside_hosts(&self) -> Vec<String> {
+        let mut all = self.hosts.clone();
+        all.extend(self.frames.iter().map(|f| f.host.clone()));
+        all.sort_unstable();
+        all.dedup();
+        all
     }
 
     /// The server part the plugin Worker runs: `None` without a `[server]` table, or when the

@@ -9,7 +9,7 @@ use plumblog_cli::state;
 use plumblog_cli::text::Code;
 use serde_json::{Value, json};
 
-const JOBS: &str = "/accounts/acc1/workers/scripts/plumblog-jobs";
+const PLUGIN_WORKER_PATH: &str = "/accounts/acc1/workers/scripts/plumblog-jobs";
 const D1: &str = "/accounts/acc1/d1/database";
 
 /// A blog as `blog setup` made it before the plugin Worker: no jobs D1 or Worker, no tag on
@@ -46,9 +46,11 @@ fn a_one_worker_blog_gets_the_plugin_worker_first_then_a_version_that_binds_it()
     assert_eq!(
         writes(&fake, skip),
         [
+            // The marker of `embeds`, on by default (migration 0051).
+            "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/plugins/on/embeds".to_string(),
             format!("POST {D1}"),
-            format!("PUT {JOBS}"),
-            format!("POST {JOBS}/subdomain"),
+            format!("PUT {PLUGIN_WORKER_PATH}"),
+            format!("POST {PLUGIN_WORKER_PATH}/subdomain"),
             format!("PATCH {WORKERS}/script-settings"),
             format!("POST {WORKERS}/assets-upload-session"),
             format!("POST {WORKERS}/versions"),
@@ -64,7 +66,7 @@ fn a_one_worker_blog_gets_the_plugin_worker_first_then_a_version_that_binds_it()
         json!({"name": "plumblog-jobs", "primary_location_hint": "wnam"})
     );
     assert_eq!(
-        body_json(find("POST", &format!("{JOBS}/subdomain")).unwrap()),
+        body_json(find("POST", &format!("{PLUGIN_WORKER_PATH}/subdomain")).unwrap()),
         json!({"enabled": false})
     );
     // The owner's tag stays next to the blog's.
@@ -125,7 +127,7 @@ fn a_second_deploy_creates_nothing_and_leaves_the_plugin_worker_alone() {
     let w = writes(&fake, skip);
     assert!(
         !w.iter().any(|c| c.contains("/d1/database")
-            || c.contains(JOBS)
+            || c.contains(PLUGIN_WORKER_PATH)
             || c.contains("script-settings")),
         "{w:?}"
     );
@@ -147,7 +149,7 @@ fn a_second_deploy_creates_nothing_and_leaves_the_plugin_worker_alone() {
 #[test]
 fn a_failed_plugin_worker_upload_stops_before_the_blog_version() {
     let (fake, dir, bundle) = one_worker_blog(&[]);
-    fake.fail_on(&format!("PUT {JOBS}"), Failure::Status(500));
+    fake.fail_on(&format!("PUT {PLUGIN_WORKER_PATH}"), Failure::Status(500));
     let skip = fake.requests().len();
     let r = deploy(&fake, &dir, &bundle);
     assert_eq!(code(&r), Code::HttpFailed, "{}", r.out);
@@ -167,7 +169,10 @@ fn a_failed_plugin_worker_upload_stops_before_the_blog_version() {
 #[test]
 fn a_failed_switch_off_is_finished_by_the_next_deploy_without_a_new_upload() {
     let (fake, dir, bundle) = one_worker_blog(&[]);
-    fake.fail_on(&format!("POST {JOBS}/subdomain"), Failure::Status(500));
+    fake.fail_on(
+        &format!("POST {PLUGIN_WORKER_PATH}/subdomain"),
+        Failure::Status(500),
+    );
     assert_eq!(code(&deploy(&fake, &dir, &bundle)), Code::HttpFailed);
     assert_eq!(active(&fake), P);
     // As Cloudflare may serve a new script on workers.dev until told otherwise.
