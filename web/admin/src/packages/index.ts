@@ -7,7 +7,9 @@
  * marks the stopped version `stopped` and keeps the `previous` one (decision 2026-12-09-plugin-stop-keeps-previous), so the
  * stopped row offers Use again and the previous row Roll back, each one click. Using a plugin does not turn it on: its switch in the list above does.
  * Its own chunk, asked for by options/index.ts and options/plugins.ts once their list is drawn.
- * Remove (a version that is neither in use, previous nor stopped) deletes it from the blog, after a question (a background part's says its saved data goes too); the zip can be uploaded again.
+ * Remove (a version that is neither in use, previous nor stopped) deletes it from the blog, after a question; the zip can be uploaded again.
+ * A background part saves data, which goes with the plugin's last version: only that question says so, and only there may the
+ * stopped version be removed (decision 2026-12-13-plugin-off-keeps-data).
  * Owner only (`theme.manage` / `plugin.manage`): without it the list answers 403 and this draws nothing.
  */
 
@@ -217,6 +219,8 @@ interface RowContext {
   use: (r: Row, b: HTMLButtonElement) => void;
   stop: (r: Row, b: HTMLButtonElement) => void;
   remove: (r: Row, b: HTMLButtonElement) => void;
+  /** No other version of this package is installed. */
+  only: (r: Row) => boolean;
   auto: (r: Row) => HTMLElement | null;
 }
 
@@ -231,8 +235,8 @@ function packageRow(r: Row, i: number, c: RowContext): HTMLElement {
       ? act(t("admin.packages.stop"), (b) => c.stop(r, b))
       : act(r.status === "previous" ? t("admin.packages.rollback") : r.stopped ? t("admin.packages.plugin_use_again") : t("admin.packages.use"), (b) => c.use(r, b));
   // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px.
-  // Not the stopped plugin version: the server keeps it for Use again (409).
-  const removeRow = r.status === "installed" && !r.stopped ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => c.remove(r, b), "btn quiet flush")) : null;
+  // Not the stopped plugin version: the server keeps it for Use again (409), unless it is the last one of a plugin that saved data.
+  const removeRow = r.status === "installed" && (!r.stopped || (Boolean(r.server) && c.only(r))) ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => c.remove(r, b), "btn quiet flush")) : null;
   // Update to X sits there too: the row keeps one primary action at 375 px.
   const upd = updateButton<Row>(r, `pkg-${i}`, updates);
   const about = r.server ? serverBlock(r.server, r.hosts ?? []) : null;
@@ -356,9 +360,11 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   const draw = (next?: Row[]): void => {
     const mine = (next ? (rows = next) : rows).filter((r) => r.kind === kind);
-    const c: RowContext = { kind, updates, use, stop, remove, auto: (r) => autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (now: Row[]) => ((rows = now), draw()) }) };
+    const c: RowContext = { kind, updates, use, stop, remove, only, auto: (r) => autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (now: Row[]) => ((rows = now), draw()) }) };
     fill(list, mine.map((r, i) => packageRow(r, i, c)), () => h("p", { class: "hint" }, say(kind, "none")));
   };
+
+  const only = (r: Row): boolean => !rows.some((y) => y !== r && y.kind === r.kind && y.id === r.id);
 
   /**
    * Switches the site to `body` (a version, the default theme, or one plugin off); `done` says what happened; `focus` is the
@@ -421,8 +427,8 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
 
   function remove(r: Row, anchor: HTMLElement): void {
     const id = { id: r.id, version: r.version };
-    // A background part saves data of its own, which goes with it.
-    const q = r.server ? t("admin.packages.remove_data_q", { name: r.id }) : t("admin.packages.remove_q", id);
+    // A background part's saved data goes with the last version, not with an older one.
+    const q = r.server && only(r) ? t("admin.packages.remove_data_q", { name: r.id }) : t("admin.packages.remove_q", id);
     ask(anchor, q, t("admin.packages.remove_hint"), t("admin.packages.remove_yes"), (msg) => erase(r, msg), true);
   }
 

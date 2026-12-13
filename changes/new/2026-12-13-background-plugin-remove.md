@@ -1,0 +1,1 @@
+- A plugin that runs in the background warns that what it saved is deleted only when you remove its last version, which you can do once you stop using it.

@@ -11,7 +11,7 @@
  * `error` (the list fails), `unsigned` (the previous version is unsigned), `slow` (an upload takes 20 s),
  * `plugins-empty` (no uploaded plugins).
  * DELETE `/packages/{themes|plugins}/<author>/<name>/<version>` removes an installed version, as the server does: 404 when unknown, 409
- * `package.in_use` for one in use or previous, and answers the list.
+ * `package.in_use` for one in use, previous or stopped (a stopped plugin's only version goes), and answers the list.
  * With `active`, ink/paper 1.2.0 has an update to 1.3.0 (a changelog with line breaks and markup that must stay text), and
  * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
  * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
@@ -129,7 +129,8 @@ export function packagesMock(params: URLSearchParams) {
     const [, kind, author, name, version] = m.map((x) => decodeURIComponent(x ?? ""));
     const at = rows.find((r) => r.kind === kind && r.id === `${author}/${name}` && r.version === version);
     if (!at) return fail("store.not_found", 404);
-    if (at.status !== "installed") return fail("package.in_use", 409);
+    const last = !rows.some((r) => r !== at && r.kind === at.kind && r.id === at.id);
+    if (at.status !== "installed" || (at.stopped && !(at.kind === "plugin" && last))) return fail("package.in_use", 409);
     rows = rows.filter((r) => r !== at);
     return list<T>();
   }
