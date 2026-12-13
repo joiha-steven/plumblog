@@ -1,0 +1,85 @@
+# Server plugins: a second Worker per blog
+
+Status: Accepted
+
+Owner decisions of 2026-12-13 on issue #723; contract v1 written the same day.
+
+## Decision
+
+Every blog gets two Workers, on new installs and on updates alike: the blog Worker and one plugin Worker.
+A plugin is one thing to the owner: a browser part (options, slots, JS/CSS, as today), a server part that runs in the plugin Worker, or both. One Plugins screen, one Install.
+Themes stay in the blog Worker: templates and CSS are data, and a page view never crosses to another Worker. Pages read plugin results that were written ahead of time; without the plugin that part is simply absent.
+The blog's existing cron sends `hourly` and `daily`; the plugin Worker has no cron. Plugin data goes in D1 tables prefixed per plugin, not KV (the Free plan allows about 1,000 KV writes a day).
+The owner never sees the word "Worker": `blog setup`, `blog update`, `blog deploy` and the Deploy button handle both.
+
+The contract is `docs/architecture/plugin-server.md`; the types are `plumblog_model::plugin_server`.
+
+## Core and plugin
+
+Core: the plugin Worker's runtime, the events, the permissioned API, results in page data, the System log lines, and creating, deploying and upgrading the second Worker.
+Plugin: every feature on top. The first is Bluesky and Mastodon responses (#622).
+
+## Naming
+
+Everything one blog owns on Cloudflare starts with the blog's name `<name>` (default `plumblog`): Worker `<name>`, D1 `<name>`, R2 `<name>-media` (today), and now Worker `<name>-plugins` and D1 `<name>-plugins`.
+The plugin Worker has no binding to the blog's D1; it reaches blog data only through the API. Both Workers carry the tag `plumblog:<name>`, and the plugin Worker's description names its blog.
+One function in `crates/cli` derives every resource name from `<name>`, with a test. `MAX_NAME` (50) keeps `<name>-plugins` at 58 characters at most, a valid Worker and D1 name (E confirms on a real account).
+
+## Why this shape for v1
+
+- Events go out over RPC with a handle bound to one plugin, so the plugin Worker needs no binding back to the blog: no circular service bindings, the plugin Worker deploys first, and the blog decides per call which plugin is asking.
+- Results live in the blog's D1, not the plugin's, so a page read never leaves the blog Worker and a down plugin Worker costs nothing.
+- Permissions are only two reads. Writing its own results and logging need none. Drafts, users, settings, media and mail are out of v1: each is a long-term promise, added when a plugin needs it.
+- Post and comment events have no queue in v1: sent once after the save answers. A plugin catches up from `hourly`/`daily`. A queue (like the webhook deliveries) is a later, compatible addition.
+- Server parts share one isolate, so per-plugin rules (hosts, prefixes) guard against mistakes and inform the owner; they are not a sandbox. The enforced line is between the two Workers.
+- `SERVER_API` is a number of its own: a template change should not break server parts, nor the reverse.
+
+## Work split
+
+Each part is its own PR off main, landing with `land-pr`. A, B and C run in parallel: no file is owned by two of them. Shared types are only read from `plumblog_model::plugin_server`; a part that needs a change there says so to the PM instead of editing it.
+
+### A: the plugin Worker, its build and deploy
+
+Owns: `plugin-worker/` (new: `runtime.mjs`, its tests, the bundling script), `crates/cli/src/names.rs` (new), `crates/cli/src/setup.rs`, `setup/`, `deploy.rs`, `deploy/`, `deploy_button.rs`, the admin updater's Worker upload (`crates/worker/js/update-cloudflare.mjs`, `update-steps-deploy.mjs`), `release/deploy-branch/`, `scripts/build-deploy-branch`, `docs/install.md`, MAP.md's row for `plugin-worker/`.
+
+- Runtime: default export a `WorkerEntrypoint` with `dispatch(event, api)` and `info()`, per `plugin-server.md` (ctx `call`/`fetch`/`db`/`prefix`, counted allowances, global `fetch` refused, `DispatchReport`, uninstall drops `p_<name>_*` tables).
+- Bundle: the runtime plus the `[server]` entry of every server part switched on (bundled plugins and active packages), out-of-range `api` left out with a reason.
+- `blog setup` creates D1 `<name>-plugins` and Worker `<name>-plugins` (no route, no workers.dev, binding `DB`), tags both Workers, and adds the `PLUGINS` service binding to the blog Worker. Deploy order: plugin Worker first.
+- `blog update` and `blog deploy` on a one-Worker blog create what is missing, then deploy both. The Deploy button deploys both. The admin's one-click update keeps the second Worker in step, and on a one-Worker blog either creates it (when the pasted token allows) or keeps the blog working without `PLUGINS` and says to run `blog deploy`.
+- Accept: a names test (every resource from `<name>`, 50 characters still valid); runtime tests in Node for dispatch, `not_bundled`, each allowance, refused global fetch and undeclared host; a deploy on a fresh local wrangler pair; `blog deploy` on a one-Worker blog leaves two.
+- Must not touch: `crates/worker/src/`, `crates/worker/js/entry.mjs`, `crates/render/`, `web/admin/`, `migrations/`.
+
+### B: the blog Worker side
+
+Owns: `crates/worker/src/plugin_events/` (new: dispatch, the RPC handle and its checks, results store), one call each in `jobs.rs`, the post save path and the comment save path, the cron gate in `crates/worker/js/entry.mjs`, a new file in `migrations/` (results and per-part install state), `plugins` in the page data (`crates/render/src/data.rs`, the partial context in `crates/render/src/theme/env.rs`, and the Worker's page assembly), new `plugin.*` kinds in `crates/syslog/`, `docs/privacy.md` and `docs/threat-model.md` rows for the new boundary.
+
+- Send events from cron slots of their own and after saves (`waitUntil`), honouring `MAX_DISPATCHES_PER_RUN`; `install` again each run until it succeeds.
+- Answer API calls with permission, size and allowance checks; results invalidate pages as the contract says.
+- Page data `plugins.<name>.site|post`; plugin partials get `plugin.results`.
+- Accept: Worker tests (`tools/worker-test/`) with a fake plugin Worker bound as `PLUGINS`: each event's payload, each refusal code, results on a page, a page with the binding absent or the plugin Worker failing still 200, a cron run with no server parts loads no wasm (crongate test), System log lines; `scripts/perf` unchanged for a page without plugins; `migration-drill` for the new migration.
+- Must not touch: `plugin-worker/`, `crates/cli/`, `web/admin/`, `crates/worker/js/update-*`, `crates/render/src/plugin*`.
+
+### C: manifest checks and the admin
+
+Owns: `crates/render/src/plugin.rs` and `plugin/` (read `[server]` into `ServerManifest`; today `deny_unknown_fields` refuses it), `crates/render/src/problem.rs` codes for it, `crates/cli/src/theme/plugin.rs` and `check.rs` (`blog plugin check`), the package install checks (`crates/worker/src/plugin_package*`, `package_problems`: a server part installs as a package; `plan = "paid"` refused on Free), `crates/worker/src/api/v1/settings/plugins.rs` (each plugin's `server` facts), `web/admin/src/options/plugins.ts`, `web/admin/src/packages/`, `locales/*.toml` keys for all of this, `guides/plugin.md`.
+
+- The Plugins screen shows, before install and on the row: "runs in the background", what it does on a schedule (its events), the outside hosts (server and browser), its permissions, and a locked install with the reason for a Paid-only part on Free. The row says when the deployed plugin Worker does not carry it yet (from B's `info()` read; until B lands, the field is absent and nothing is shown).
+- Accept: `blog plugin check` findings for each `ServerProblem` and bad host, with tests; a manifest with `[server]` loads in the Worker; admin tests for the label, permissions, hosts and the Paid lock; `ui-review` shots (375/768/1440, light/dark, en/vi).
+- Must not touch: `plugin-worker/`, `crates/worker/src/plugin_events/`, `jobs.rs`, `entry.mjs`, `crates/cli/src/deploy*`, `setup*`.
+
+### D: the first plugin (#622), after A, B and C
+
+Owns: `plugins/social-responses/` only, its locales, its line in `guides/plugin.md` and `docs/privacy.md` (hosts it fetches). Browser part (a partial for after-post) and server part (`hourly`, `post.published`; `posts.read`; hosts for Bluesky and Mastodon). Off by default.
+Accept: runtime tests with recorded answers (no live network), a demo deploy showing responses under a post, offline and empty cases.
+
+### E: real Cloudflare drills, after A and B
+
+Owns: nothing in code but `plan.rs` numbers and the measured facts in `plugin-server.md` and this file's follow-up decision. Uses `throwaway-site` on the Free and the Paid test accounts.
+Accept: a fresh `blog setup` makes both Workers and both D1s; a one-Worker blog upgrades; events, API and results work end to end; the measurements below, each with its number and date.
+
+Open measurements for E:
+1. Do service-binding (RPC) calls from the blog Worker to the plugin Worker count toward the Free plan's daily request limit (100,000)?
+2. Does each RPC call get its own CPU limit and subrequest count, and does a CPU overrun there fail only that call, not the blog's cron run?
+3. Can a Worker load plugin code without a redeploy on Free (so an install from the admin needs no deploy)?
+4. Free limits on D1 databases and Workers per account: confirm "a blog uses 2 of each" against today's numbers.
+5. Do RPC calls count against the calling Worker's subrequest limit (the cron run's budget)?
