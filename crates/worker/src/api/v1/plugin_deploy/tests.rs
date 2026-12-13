@@ -210,7 +210,8 @@ fn constants_match_the_js() {
     let modules = crate::lazy_js::MODULES.iter().find(|(m, _)| *m == "jobs");
     assert!(
         modules
-            .is_some_and(|(_, b)| b.contains(&PLUGIN_WORKER_BINDING) && b.contains(&TOKEN_SECRET))
+            .is_some_and(|(_, b)| b.contains(&PLUGIN_WORKER_BINDING) && !b.contains(&TOKEN_SECRET)),
+        "the module calls JOBS and never gets the remembered token: Rust hands over the one it chose"
     );
 }
 

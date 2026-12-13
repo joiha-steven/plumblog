@@ -118,7 +118,7 @@ function defaults(key) {
   return [200, {}];
 }
 
-const env = (extra = {}) => ({ MEDIA: fakeBucket(), CF_ACCOUNT_ID: ACCOUNT, CF_SCRIPT_NAME: "blog", UPDATE_TOKEN: TOKEN, ...extra });
+const env = (extra = {}) => ({ MEDIA: fakeBucket(), CF_ACCOUNT_ID: ACCOUNT, CF_SCRIPT_NAME: "blog", ...extra });
 const input = (parts, fields = { token: TOKEN }, known = []) => ({ request_id: "r1", fields, parts, known, runtime: "<runtime.mjs>", site: { url: "https://b.test", lang: "en" }, test: { base: BASE } });
 const keys = () => requests.map((r) => r.key);
 /** The two calls Rust makes: the lease first (its reads of D1 run under it), then the deploy. */
@@ -214,9 +214,10 @@ test("a held lease or a running update refuses with run_busy and calls nothing",
 });
 
 test("token refusals: missing, malformed, rejected; none of them in the detail or a log", async () => {
-  assert.equal((await deploy(input([], {}), env({ UPDATE_TOKEN: "" }))).error, "update.token_missing");
-  // The remembered secret is Rust's to hand over (an admin session only): the module never reads it.
   assert.equal((await deploy(input([], {}), env())).error, "update.token_missing");
+  // The remembered secret is Rust's to hand over (an admin session only): the module is never
+  // given it, and refuses an env that carries it.
+  assert.equal((await handle({ ...input([], {}), op: "deploy" }, env({ UPDATE_TOKEN: TOKEN }))).error, "internal");
   assert.equal((await deploy(input([], { token: "short" }), env())).error, "update.token_invalid");
   answers["GET /workers/scripts/blog/secrets"] = [401, null];
   const out = await deploy(input([part("a")]), env());

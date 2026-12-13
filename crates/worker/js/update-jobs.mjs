@@ -161,7 +161,7 @@ export async function deployJobs(c) {
 async function checked(c, refuse, done) {
   const s = site(c.env);
   if (!s) return refuse("cloudflare_error", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
-  if (!c.token) return refuse("token_missing", "no pasted or remembered token");
+  if (!c.token) return refuse("token_missing", "no token passed");
   if (!tokenShaped(c.token)) return refuse("token_invalid", "not a token's shape");
   if (!Array.isArray(c.known)) return refuse("cloudflare_error", "no list of plugins still present");
   await stillLeased(c, "the deploy");

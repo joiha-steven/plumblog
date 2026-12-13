@@ -12,7 +12,7 @@ import { bases } from "./update-fetch.mjs";
 import { deployJobs, giveBack, leaseFor } from "./update-jobs.mjs";
 
 const INPUT = ["op", "lease", "request_id", "fields", "parts", "known", "runtime", "site", "test"];
-const BINDINGS = ["MEDIA", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME", "JOBS"];
+const BINDINGS = ["MEDIA", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME", "JOBS"];
 
 /** The deploy context. Its token is the one Rust hands over, never the secret read here. */
 export function context(input, env) {
