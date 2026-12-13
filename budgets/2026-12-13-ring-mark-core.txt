@@ -1,2 +1,0 @@
-# why: the core sheet draws the ring mark and per-pen variation of highlight, underline and ring; measured locally, CI to confirm on a merge with main
-typography-sheet-text 2083

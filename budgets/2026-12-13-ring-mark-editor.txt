@@ -1,2 +1,0 @@
-# why: the frame word count skips ring marks (@@{red}) like highlight ones; measured 4027 locally on main e30fa3d6b, CI to confirm on a merge
-frame 10
