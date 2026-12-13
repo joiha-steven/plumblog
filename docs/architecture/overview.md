@@ -77,7 +77,7 @@ Free-plan rules that shape the design:
 One crate per module, each with a small public API, so a module can be fixed, upgraded or replaced without touching the others. Dependencies only point down the list; `scripts/check` enforces the allowed graph.
 
 ```
-crates/model      shared types, ids, errors, permissions table; no I/O
+crates/model      shared types, ids, errors, permissions table, the plugin server contract's serde wire types; no I/O
 crates/strip-wasm the admin's browser copy of the location scrub (`image_strip`) as a tiny wasm module; not linked into the Worker
 crates/markdown   Markdown -> HTML, TOC, excerpt, heading ids (pulldown-cmark + own extensions)
 crates/comments   reader comments: types, limits, status and moderation rules, the pure gate parts, the view model handed to themes; no I/O (docs/decisions/2026-12-09-comments-module.md)

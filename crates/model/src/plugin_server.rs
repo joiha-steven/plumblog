@@ -16,7 +16,7 @@ pub use api::{
 };
 pub use event::{
     BundledPlugin, CommentRef, DispatchOutcome, DispatchReport, Event, EventBody, PostRef,
-    RuntimeInfo, SiteRef,
+    RuntimeInfo, SiteRef, StalePlugin,
 };
 pub use manifest::{
     EventKind, MAX_SERVER_HOSTS, PluginPlan, SERVER_DIR, ServerApi, ServerManifest,

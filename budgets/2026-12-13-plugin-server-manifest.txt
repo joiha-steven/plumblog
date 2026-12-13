@@ -1,0 +1,3 @@
+# why: plugin [server] table read apart and Plugin::server(); measured wasm-gzip 1779028, wasm-raw 4588971 by CI run 49097714472
+wasm-gzip 1233
+wasm-raw 9866
