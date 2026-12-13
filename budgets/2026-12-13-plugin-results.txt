@@ -8,3 +8,7 @@ packages 266
 guides-js 120
 # why: the two plugin removal error codes in the admin's generated model; measured by CI on a merge with main de2cec4af6
 appjs 18
+# why: admin text for plugin.removal_interrupted (labels, locales); measured by CI (growth block) on a merge with main 8a1ddea09b
+shell 31
+frame 2
+editor-load 35

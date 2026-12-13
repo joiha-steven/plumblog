@@ -196,7 +196,8 @@ test("a remove and an activation at once: removed, or active with its document, 
     const status = rows("plugin")[`test/duel@1.0.${i}`];
     if (status === undefined) {
       assert.equal(rm.status, 200, rm.text);
-      assert.notEqual(on.status, 200, `activation of a removed row answered ${on.text}`);
+      // The activation may have answered 200 first: a switched-off plugin's last version goes even
+      // once active (decision 2026-12-13-plugin-off-keeps-data). Never half: no document, not in the site.
       assert.ok(!has(docKey(p.doc)));
       assert.ok(!(site().pp ?? "").includes(`test/duel@1.0.${i}#`));
     } else {
