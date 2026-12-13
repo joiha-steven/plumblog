@@ -1,4 +1,6 @@
-# why: the route makes deploy_jobs reachable (until now no caller, so the build dropped it): lease, reads, parts, partial report; measured 1846312 by CI on a merge with main 9adce6ad
-wasm-gzip 15996
-# why: as above; measured 4759188 by CI on a merge with main 9adce6ad
-wasm-raw 35379
+# why: the route makes deploy_jobs reachable (until now no caller, so the build dropped it): lease, reads, parts, the partial report and the API-token rule; measured 1847153 by CI on a merge with main a957c22e
+wasm-gzip 16837
+# why: as above; measured 4761761 by CI on a merge with main a957c22e
+wasm-raw 37952
+# why: the route's doc line (API token must send its own Cloudflare token; partial names what was done) reaches the generated route guide; measured 48327 by CI on a merge with main a957c22e
+guides-js 26
