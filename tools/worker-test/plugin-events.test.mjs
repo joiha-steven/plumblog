@@ -448,7 +448,8 @@ test("uninstall by name: refused for a plugin still here (installed or bundled),
   assert.equal(silent.json.error, "plugin.uninstall_unanswered");
   assert.equal(rows("plugin_results", "board"), 2);
   await seen();
-  await configure();
+  // As after deploy_jobs dropped its code: the plugin Worker lists it as stale, not carried.
+  await configure({ stale: ["board"] });
   const before = version();
   assert.equal((await call("POST", "/api/v1/plugins/board/uninstall")).status, 204);
   assert.deepEqual((await events(1)).events.map((e) => [e.kind, e.plugin]), [["uninstall", "board"]]);
@@ -498,6 +499,15 @@ test("a plugin's old version goes any time; its last goes once switched off, aft
   assert.equal(silent.json.error, "plugin.uninstall_unanswered");
   assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 1, "nothing deleted");
   await seen();
+  // Switched on again in another tab while uninstall runs: data gone, the version stays, said so.
+  await configure({ onUninstall: "UPDATE plugins SET enabled = 1 WHERE id = 'gone'" });
+  const raced = await call("DELETE", gonePath);
+  assert.equal(raced.status, 409, raced.text);
+  assert.equal(raced.json.error, "plugin.removal_interrupted");
+  assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 1, "the version stays while on");
+  assert.equal(rows(), 0, "its data went with the uninstall");
+  assert.equal((await call("PUT", "/api/v1/plugins/gone", { enabled: false })).status, 204);
+  await seen();
   await configure();
   const del = await call("DELETE", gonePath);
   assert.equal(del.status, 200, del.text);
@@ -545,6 +555,7 @@ test("removing a plugin in one call: owner only, refused while on; older version
   await configure();
   const done = await call("DELETE", path);
   assert.equal(done.status, 200, done.text);
+  assert.ok((await events(1)).events.some((e) => e.kind === "uninstall" && e.plugin === "whole"), "the final delete sends uninstall");
   assert.equal(count(), 0);
   assert.equal(rows("plugin_results", "whole") + rows("plugin_dispatch", "whole"), 0, "results and install state forgotten");
   assert.doesNotMatch(w.query("SELECT coalesce(plugin_packages, '') p FROM site")[0].p, /test\/whole/);

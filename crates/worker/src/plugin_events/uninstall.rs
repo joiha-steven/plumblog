@@ -35,11 +35,7 @@ pub async fn uninstall(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply>
     }
     let (package, state) = store::leftover(&ctx.store, name).await?;
     if package {
-        return Err(Error::new(
-            ErrorCode::Conflict,
-            "this plugin is installed; remove it with DELETE /api/v1/packages/plugins/{author}/{name}",
-        )
-        .at("name"));
+        return Err(installed());
     }
     let scope = Scope::new(ctx.request_id.clone(), Some(p.user()?.id));
     let carried = match rpc::binding(&ctx.env) {
@@ -53,9 +49,15 @@ pub async fn uninstall(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply>
         None => None,
     };
     match carried {
-        Some((jobs, part)) => send_and_forget(ctx, &scope, jobs, &part).await?,
+        Some((jobs, part)) => {
+            // Installed again (another tab) while `info` was read: leave it alone.
+            if store::leftover(&ctx.store, name).await?.0 {
+                return Err(installed());
+            }
+            send_and_forget(ctx, &scope, jobs, &part, true).await?;
+        }
         None if state => {
-            store::forget(&ctx.store, name).await?;
+            store::forget_gone(&ctx.store, name).await?;
             log::changed(&ctx.store, &scope, name, "forgotten", "").await;
         }
         None => {
@@ -69,6 +71,14 @@ pub async fn uninstall(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply>
     Ok(Reply::empty())
 }
 
+fn installed() -> Error {
+    Error::new(
+        ErrorCode::Conflict,
+        "this plugin is installed; remove it with DELETE /api/v1/packages/plugins/{author}/{name}",
+    )
+    .at("name")
+}
+
 fn unanswered() -> Error {
     Error::new(
         ErrorCode::PluginUninstallUnanswered,
@@ -79,22 +89,21 @@ fn unanswered() -> Error {
 /// Before `DELETE /api/v1/packages/plugins/{author}/{name}/{version}`: when that takes away the
 /// plugin's last version and the plugin has a server part, sends `uninstall` while the plugin
 /// Worker still carries its code, and forgets its data. A blog with no `JOBS` binding only
-/// forgets. Refused (and nothing deleted) when the plugin Worker does not answer.
+/// forgets. Refused (and nothing deleted) when the plugin Worker does not answer. `true` when the
+/// part's data was forgotten.
 ///
 /// # Errors
-/// `conflict` when the plugin Worker did not answer, or a store error.
-pub async fn before_remove(ctx: &Ctx, p: &Principal, input: &Input) -> Result<()> {
+/// `plugin.uninstall_unanswered` when the plugin Worker did not answer, or a store error.
+pub async fn before_remove(ctx: &Ctx, p: &Principal, input: &Input) -> Result<bool> {
     let id = format!(
         "{}/{}",
         input.str("author").unwrap_or_default(),
         input.str("name").unwrap_or_default()
     );
-    before_version(ctx, p, &id, input.str("version").unwrap_or_default())
-        .await
-        .map(drop)
+    before_version(ctx, p, &id, input.str("version").unwrap_or_default()).await
 }
 
-/// [`before_remove`] for plugin package `id@version`: `true` when the part's data was forgotten.
+/// [`before_remove`] for plugin package `id@version`.
 ///
 /// # Errors
 /// As [`before_remove`].
@@ -111,23 +120,32 @@ pub async fn before_version(ctx: &Ctx, p: &Principal, id: &str, version: &str) -
     };
     let scope = Scope::new(ctx.request_id.clone(), Some(p.user()?.id));
     match rpc::binding(&ctx.env) {
-        Some(jobs) => send_and_forget(ctx, &scope, jobs, &part).await?,
+        Some(jobs) => send_and_forget(ctx, &scope, jobs, &part, false).await?,
         None => store::forget(&ctx.store, &part.name).await?,
     }
     Ok(true)
 }
 
-/// Sends `uninstall` to `part`; on any answer forgets its results and install state.
+/// Sends `uninstall` to `part`; on any answer forgets its results and install state (`gone`: a
+/// plugin gone from the blog, whose data is kept if a package by its name came back meanwhile).
 async fn send_and_forget(
     ctx: &Ctx,
     scope: &Scope,
     jobs: worker::wasm_bindgen::JsValue,
     part: &super::plan::Part,
+    gone: bool,
 ) -> Result<()> {
+    let forget = async || {
+        if gone {
+            store::forget_gone(&ctx.store, &part.name).await
+        } else {
+            store::forget(&ctx.store, &part.name).await
+        }
+    };
     // A part sharing no contract number with this core cannot be spoken to (a package with
     // one is refused at install, so this is a defence): its data still goes.
     if part.speaks().is_none() {
-        store::forget(&ctx.store, &part.name).await?;
+        forget().await?;
         log::changed(&ctx.store, scope, &part.name, "forgotten", &part.version).await;
         return Ok(());
     }
@@ -151,7 +169,7 @@ async fn send_and_forget(
     if answer == Answer::None {
         return Err(unanswered());
     }
-    store::forget(&ctx.store, &part.name).await?;
+    forget().await?;
     if answer == Answer::Worked {
         log::changed(&ctx.store, scope, &part.name, "uninstalled", &part.version).await;
     }

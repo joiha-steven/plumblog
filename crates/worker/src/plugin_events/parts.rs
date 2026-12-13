@@ -102,11 +102,22 @@ pub fn is_bundled(name: &str) -> bool {
     source::PLUGIN_FILES.iter().any(|(n, _)| *n == name)
 }
 
-/// The part named `name` as the plugin Worker still carries it, installed, when the blog has
+/// The part named `name` as the plugin Worker has it installed (carried, or `stale`: its code
+/// gone, its tables left), when the blog has
 /// no manifest for it any more: spoken to at the newest contract both sides know.
 pub fn carried(info: &RuntimeInfo, name: &str) -> Option<Part> {
-    let b = info.plugins.iter().find(|b| b.name == name)?;
-    let version = b.installed.clone()?;
+    // After a `deploy_jobs` without its code, an installed part is listed in `stale` only.
+    let version = info
+        .plugins
+        .iter()
+        .find(|b| b.name == name)
+        .and_then(|b| b.installed.clone())
+        .or_else(|| {
+            info.stale
+                .iter()
+                .find(|s| s.name == name)
+                .map(|s| s.installed.clone())
+        })?;
     let manifest = serde_json::from_value(serde_json::json!({
         "entry": "server/index.mjs",
         "api": { "min": SERVER_API_MIN, "max": info.api.min(SERVER_API) },

@@ -47,14 +47,24 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
         one(ctx, p, author, name, v).await?;
     }
     let forgot = crate::plugin_events::before_version(ctx, p, &id, last).await?;
-    match one(ctx, p, author, name, last).await {
-        // Switched on in another tab between `uninstall` and the delete: the data is gone
-        // already, so `package.in_use` alone would read as "nothing happened".
+    interrupted(one(ctx, p, author, name, last).await, forgot, &id, last)
+}
+
+/// A last version's delete refused with `package.in_use` after its data was forgotten: switched
+/// on in another tab between `uninstall` and the delete. `package.in_use` alone would read as
+/// "nothing happened", so it is `plugin.removal_interrupted`.
+pub(super) fn interrupted(
+    r: Result<Reply>,
+    forgot: bool,
+    id: &str,
+    version: &str,
+) -> Result<Reply> {
+    match r {
         Err(e) if forgot && e.code == ErrorCode::PackageInUse => Err(Error::new(
             ErrorCode::PluginRemovalInterrupted,
             format!(
                 "plugin {id}'s data was removed, but it was switched on again before version \
-                 {last} was deleted; switch it off and remove it again"
+                 {version} was deleted; switch it off and remove it again"
             ),
         )),
         other => other,

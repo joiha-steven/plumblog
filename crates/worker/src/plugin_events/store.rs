@@ -155,6 +155,26 @@ pub async fn last_version(store: &D1Store, id: &str, version: &str) -> Result<Op
     }
 }
 
+/// [`forget`] for a plugin gone from the blog: does nothing once a package by that name is
+/// stored again (installed in another tab meanwhile), so its fresh data is kept. 1 batch.
+pub async fn forget_gone(store: &D1Store, plugin: &str) -> Result<()> {
+    const GONE: &str = "NOT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' \
+                        AND substr(id, instr(id, '/') + 1) = ?1)";
+    let stmts = vec![
+        store.stmt(
+            "plugin_results_clear_gone",
+            &format!("DELETE FROM plugin_results WHERE plugin = ?1 AND {GONE}"),
+            &[text(plugin)],
+        )?,
+        store.stmt(
+            "plugin_slot_forget_gone",
+            &format!("DELETE FROM plugin_dispatch WHERE plugin = ?1 AND {GONE}"),
+            &[text(plugin)],
+        )?,
+    ];
+    store.batch("plugin_forget_gone", stmts).await.map(drop)
+}
+
 /// Whether a plugin package named `name` (the part after the slash) is stored, and whether
 /// `name` has results or an install row left. 1 query.
 pub async fn leftover(store: &D1Store, name: &str) -> Result<(bool, bool)> {

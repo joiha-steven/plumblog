@@ -9,6 +9,7 @@
 // - GET /__jobs/seen: `{info, events, answers}` since the last read; `answers[i]` holds the API
 //   responses `events[i]` got.
 // - POST /__jobs/clock?shift=ms: moves the clock (Date.now and new Date()) for wasm and JS.
+// - config `stale`: names `info` lists as stale (installed, code gone) instead of carried.
 // - config `onUninstall`: SQL run on the blog's D1 while `uninstall` is answered (another tab's
 //   write landing mid-removal).
 // - POST /__jobs/unbind?on=1: hides the binding, as a blog with one Worker.
@@ -55,7 +56,13 @@ const JOBS = {
     seen.info++;
     if (config.mode === "throw") throw new Error("plugin Worker down");
     const names = new Set([...Object.keys(VERSIONS), ...(config.bundled ?? [])]);
-    return { api: 1, plugins: [...names].map((name) => ({ name, version: VERSIONS[name] ?? "0", installed: installed[name] })) };
+    // config stale: names whose code a deploy_jobs dropped; listed as stale while installed.
+    const stale = config.stale ?? [];
+    return {
+      api: 1,
+      plugins: [...names].filter((n) => !stale.includes(n)).map((name) => ({ name, version: VERSIONS[name] ?? "0", installed: installed[name] })),
+      stale: stale.filter((n) => installed[n]).map((name) => ({ name, installed: installed[name] })),
+    };
   },
   dispatch: (event, api) => answer(event, api),
   uninstall: (event, api) => answer(event, api),
