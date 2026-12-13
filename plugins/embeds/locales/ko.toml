@@ -1,0 +1,38 @@
+[meta]
+name = "임베드"
+description = "YouTube, Vimeo, X, Instagram, TikTok, Facebook, Spotify 링크를 한 줄에 단독으로 쓰면 해당 서비스의 플레이어를 보여 줍니다."
+
+[groups]
+providers = "서비스"
+providers_help = "서비스를 끄면 그 링크는 일반 링크로 남고, 페이지는 그 서비스에 접속하지 않습니다."
+
+[options]
+load = "플레이어를 불러오는 시점"
+load_help = "플레이어는 서비스 사이트에서 불러오며, 그 사이트는 독자의 주소를 볼 수 있고 쿠키를 저장할 수 있습니다. 불러오기 전에는 링크가 보입니다."
+load_near = "독자가 스크롤해서 가까이 왔을 때"
+load_click = "독자가 클릭했을 때"
+load_now = "바로"
+youtube = "YouTube"
+youtube_help = "www.youtube-nocookie.com에서 불러오는 플레이어를 보여 줍니다. 끄면 일반 링크로 남습니다."
+vimeo = "Vimeo"
+vimeo_help = "player.vimeo.com에서 불러오는 플레이어를 보여 줍니다. 끄면 일반 링크로 남습니다."
+x = "X"
+x_help = "platform.twitter.com에서 불러오는 플레이어를 보여 줍니다. 끄면 일반 링크로 남습니다."
+instagram = "Instagram"
+instagram_help = "www.instagram.com에서 불러오는 플레이어를 보여 줍니다. 끄면 일반 링크로 남습니다."
+tiktok = "TikTok"
+tiktok_help = "www.tiktok.com에서 불러오는 플레이어를 보여 줍니다. 끄면 일반 링크로 남습니다."
+facebook = "Facebook"
+facebook_help = "www.facebook.com에서 불러오는 플레이어를 보여 줍니다. 끄면 일반 링크로 남습니다."
+spotify = "Spotify"
+spotify_help = "open.spotify.com에서 불러오는 플레이어를 보여 줍니다. 끄면 일반 링크로 남습니다."
+
+[embeds]
+title_youtube = "YouTube 동영상"
+title_vimeo = "Vimeo 동영상"
+title_x = "X 게시물"
+title_instagram = "Instagram 게시물"
+title_tiktok = "TikTok 동영상"
+title_facebook = "Facebook 게시물"
+title_spotify = "Spotify 플레이어"
+load = "클릭하면 서비스 사이트에서 불러옵니다"

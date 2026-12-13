@@ -320,8 +320,24 @@ fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
             })
             .unwrap_or_default()
     };
-    let hosts = strings(m.get("capabilities").and_then(|c| c.get("hosts")));
-    if let Err(problem) = check_hosts(&hosts) {
+    let caps = m.get("capabilities");
+    let hosts = strings(caps.and_then(|c| c.get("hosts")));
+    // `frames` hosts are declared too (plumblog_render's `plugin/frames.rs`); the loader checks
+    // their own list and toggles.
+    let frames: Vec<String> = caps
+        .and_then(|c| c.get("frames"))
+        .and_then(toml::Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| {
+                    f.get("host")
+                        .and_then(toml::Value::as_str)
+                        .map(str::to_owned)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Err(problem) = check_hosts(&hosts).and_then(|()| check_hosts(&frames)) {
         out.push(
             Finding::new(
                 Level::Error,
@@ -333,7 +349,8 @@ fn capability_findings(files: &dyn ThemeFiles, src: &str) -> Vec<Finding> {
             .problem(problem),
         );
     }
-    for (path, host) in undeclared_hosts(files, &hosts) {
+    let declared: Vec<String> = hosts.iter().chain(&frames).cloned().collect();
+    for (path, host) in undeclared_hosts(files, &declared) {
         out.push(
             Finding::new(Level::Error, Kind::PackageHost, &path, None)
                 .arg("file", path.clone())

@@ -1186,6 +1186,51 @@ fn back_to_top_is_translated_and_can_be_limited_to_posts() {
 }
 
 #[test]
+fn embeds_reserve_space_and_open_frames_only_for_providers_left_on() {
+    let mark = plumblog_render::SCRIPT_HOSTS_MARK;
+    let (on, problems) = with_bundled("embeds", &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let en = post_html(&on, "en");
+    assert!(en.contains(".embed[data-provider=youtube]{aspect-ratio:16/9}"));
+    assert!(en.contains("data-load=\"near\""));
+    assert!(en.contains("data-on=\"youtube vimeo x instagram tiktok facebook spotify \""));
+    assert!(en.contains("data-t-youtube=\"YouTube video\""));
+    assert!(en.contains("<script src=\"/plugin/embeds/embeds.js\" defer></script>"));
+    assert!(post_html(&on, "vi").contains("data-t-youtube=\"Video YouTube\""));
+    let all = "open.spotify.com,platform.twitter.com,player.vimeo.com,www.facebook.com,\
+               www.instagram.com,www.tiktok.com,www.youtube-nocookie.com";
+    assert!(
+        en.ends_with(&format!("{mark}|{all}-->")),
+        "{}",
+        &en[en.len() - 200..]
+    );
+
+    let (some, problems) = with_bundled("embeds", &[("x", "false"), ("load", "\"click\"")]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let html = post_html(&some, "en");
+    assert!(
+        !html.contains("data-provider=x]"),
+        "no space kept for a provider that is off"
+    );
+    assert!(html.contains("data-on=\"youtube vimeo instagram tiktok facebook spotify \""));
+    assert!(html.contains("data-load=\"click\""));
+    assert!(
+        !html.contains("platform.twitter.com"),
+        "its frame host stays closed"
+    );
+    assert_zero_when_off("embeds");
+}
+
+#[test]
+fn a_frames_toggle_must_name_a_toggle_option() {
+    let files = edit(&hello(), "plugin.toml", |t| {
+        format!("{t}\n[capabilities]\nframes = [{{ host = \"a.example\", when = \"nope\" }}]\n")
+    });
+    let e = plugin(&files).err().expect("an unknown toggle is refused");
+    assert!(e.contains("nope"), "{e}");
+}
+
+#[test]
 fn demo_bar_links_the_admin_the_tour_and_github_in_both_languages() {
     let (on, problems) = with_bundled("demo-bar", &[]);
     assert!(problems.is_empty(), "{problems:?}");
@@ -1229,6 +1274,7 @@ fn bundled_plugins_have_a_readme_and_a_description_in_both_languages() {
         "custom-html",
         "demo-bar",
         "weekly-backup",
+        "embeds",
     ] {
         let files = bundled(name);
         assert!(
@@ -1368,8 +1414,15 @@ fn custom_html_fills_head_body_start_and_body_end_as_is() {
     // Only one field set: the others add nothing.
     let (one, _) = with_bundled("custom-html", &[("tail", &json_str(end))]);
     let bare = theme_with(&spring(), Vec::new()).unwrap();
+    // Owner code may frame any host: the page says so to the Worker's policy (`|*`).
+    let one_html = post_html(&one, "en");
+    let mark = format!("{}|*-->", plumblog_render::SCRIPT_HOSTS_MARK);
+    assert!(
+        one_html.ends_with(&mark),
+        "frames stay open while owner code is on the page"
+    );
     assert_eq!(
-        post_html(&one, "en").replace(&format!("\n{end}"), ""),
+        one_html.replace(&format!("\n{end}"), "").replace(&mark, ""),
         post_html(&bare, "en")
     );
     assert_zero_when_empty("custom-html");
@@ -1538,7 +1591,7 @@ fn an_enabled_plugin_that_declares_hosts_has_them_named_at_the_end_of_the_page()
     let html = home(&on).html;
     assert!(
         html.ends_with(&format!(
-            "{}cdn.example.com-->",
+            "{}cdn.example.com|-->",
             plumblog_render::SCRIPT_HOSTS_MARK
         )),
         "{}",

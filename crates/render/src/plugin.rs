@@ -22,7 +22,9 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use std::collections::BTreeMap;
 
+mod frames;
 mod hosts;
+pub(crate) use frames::{Frame, frames_on};
 pub use hosts::{MAX_HOSTS, check_host, check_hosts, package_problems, undeclared_hosts};
 
 /// The manifest as the loader reads it (`plugin.toml` converted to JSON).
@@ -70,6 +72,11 @@ pub(crate) struct Manifest {
 struct Capabilities {
     #[serde(default)]
     hosts: Vec<String>,
+    /// Hosts its scripts frame (see `frames`).
+    #[serde(default)]
+    frames: Vec<Frame>,
+    #[serde(default)]
+    frames_any: bool,
     /// How many inline scripts its partials write: read by `crate::inline_scripts` at install,
     /// any value here, so a wrong one never stops an installed plugin from loading.
     #[serde(default, rename = "inline_scripts")]
@@ -92,6 +99,8 @@ pub struct Plugin {
     pub(crate) js: Vec<String>,
     pub(crate) requires: Vec<String>,
     pub(crate) hosts: Vec<String>,
+    pub(crate) frames: Vec<Frame>,
+    pub(crate) frames_any: bool,
     pub(crate) catalogs: Catalogs,
 }
 
@@ -136,9 +145,13 @@ impl Plugin {
                 &[("name", &m.name)],
             )));
         }
-        let hosts = m.capabilities.map(|c| c.hosts).unwrap_or_default();
+        let (hosts, frames, frames_any) = m
+            .capabilities
+            .map(|c| (c.hosts, c.frames, c.frames_any))
+            .unwrap_or_default();
         check_slots(&m.slots)
             .and_then(|()| check_hosts(&hosts))
+            .and_then(|()| frames::check_frames(&frames, &m.options))
             .and_then(|()| check_requires(&m.requires))
             .map_err(err)?;
         check_layout(files, &m.slots).map_err(err)?;
@@ -209,6 +222,8 @@ impl Plugin {
             js,
             requires: m.requires,
             hosts,
+            frames,
+            frames_any,
             catalogs: catalogs(strings),
         })
     }
@@ -233,6 +248,17 @@ impl Plugin {
     #[must_use]
     pub fn hosts(&self) -> &[String] {
         &self.hosts
+    }
+
+    /// Every outside host it declares: `hosts` and `frames` (the host scan and an update's
+    /// new-host consent read this).
+    #[must_use]
+    pub fn outside_hosts(&self) -> Vec<String> {
+        let mut all = self.hosts.clone();
+        all.extend(self.frames.iter().map(|f| f.host.clone()));
+        all.sort_unstable();
+        all.dedup();
+        all
     }
 
     #[must_use]

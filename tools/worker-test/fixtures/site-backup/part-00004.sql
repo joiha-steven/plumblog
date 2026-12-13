@@ -1428,11 +1428,11 @@ BEGIN
   INSERT INTO comment_events (comment_id, created_at)
     VALUES (NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
 END;
--- sequence "d1_migrations" 47
+-- sequence "d1_migrations" 48
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 47
+-- rows "d1_migrations" 48
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0

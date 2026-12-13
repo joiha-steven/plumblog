@@ -1,0 +1,38 @@
+[meta]
+name = "嵌入内容"
+description = "单独占一行的 YouTube、Vimeo、X、Instagram、TikTok、Facebook 或 Spotify 链接会显示该服务自己的播放器。"
+
+[groups]
+providers = "服务"
+providers_help = "关闭某个服务后，它的链接仍是普通链接，页面也不会连接该服务。"
+
+[options]
+load = "何时加载播放器"
+load_help = "播放器来自服务方的网站，对方可以看到读者的地址并设置 Cookie。加载之前，读者看到的是一个链接。"
+load_near = "读者滚动到附近时"
+load_click = "读者点击时"
+load_now = "立即"
+youtube = "YouTube"
+youtube_help = "显示从 www.youtube-nocookie.com 加载的播放器。关闭：链接保持为普通链接。"
+vimeo = "Vimeo"
+vimeo_help = "显示从 player.vimeo.com 加载的播放器。关闭：链接保持为普通链接。"
+x = "X"
+x_help = "显示从 platform.twitter.com 加载的播放器。关闭：链接保持为普通链接。"
+instagram = "Instagram"
+instagram_help = "显示从 www.instagram.com 加载的播放器。关闭：链接保持为普通链接。"
+tiktok = "TikTok"
+tiktok_help = "显示从 www.tiktok.com 加载的播放器。关闭：链接保持为普通链接。"
+facebook = "Facebook"
+facebook_help = "显示从 www.facebook.com 加载的播放器。关闭：链接保持为普通链接。"
+spotify = "Spotify"
+spotify_help = "显示从 open.spotify.com 加载的播放器。关闭：链接保持为普通链接。"
+
+[embeds]
+title_youtube = "YouTube 视频"
+title_vimeo = "Vimeo 视频"
+title_x = "X 上的帖子"
+title_instagram = "Instagram 帖子"
+title_tiktok = "TikTok 视频"
+title_facebook = "Facebook 帖子"
+title_spotify = "Spotify 播放器"
+load = "点击从服务方网站加载"

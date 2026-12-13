@@ -5,6 +5,11 @@ api = { min = 1, max = 1 }
 author = "plumblog"
 slots = ["head", "body_start", "body_end"]
 
+# The owner's code may frame any host (a map, a video, a widget's script): pages keep frames
+# open while this plugin is on (crates/worker/src/pages/script_policy.rs).
+[capabilities]
+frames_any = true
+
 # `format = "html"`: each value is output as-is, scripts included, on reader pages only; the
 # admin's draft preview leaves it out (docs/ARCHITECTURE.md, Plugins and options). The admin
 # lists options by key, so head, start, tail read in page order.

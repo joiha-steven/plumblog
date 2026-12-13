@@ -5,18 +5,26 @@
 //! Turnstile script when the comment form uses it. Text from authors and readers (a post's
 //! body, a comment) arrives between the renderer's `UNTRUSTED` marks and is never read for
 //! scripts. The policy always applies: an inline handler, a `javascript:` URL or a script in an
-//! `<svg>` simply does not run, and the caller logs a note so the owner can see why. Pure.
+//! `<svg>` simply does not run, and the caller logs a note so the owner can see why.
+//!
+//! A `frame-src` rides along (docs/decisions/2026-12-13-embeds-plugin.md): the site's own
+//! pages, the origins of `<iframe src>` the trusted markup prints, the frame hosts the enabled
+//! plugins declare for the options they have on, and Turnstile's when the comment form uses
+//! it. An enabled plugin holding the owner's own code (`frames_any`) may frame anything, so its
+//! pages get no `frame-src`, as before. Pure.
 
 use plumblog_auth::{base64url, sha256::sha256};
 use plumblog_render::{UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 use std::fmt::Write as _;
 
 /// Written by the renderer at the very end of a page when enabled plugins declare hosts
-/// (`<!--pb-script-hosts:a.example,b.example-->`); [`take_hosts`] removes it before anything
-/// is served or stored.
+/// (`<!--pb-script-hosts:a.example,b.example|f.example-->`: script hosts, then frame hosts or
+/// `*` for any); [`take_hosts`] removes it before anything is served or stored.
 pub const HOSTS_MARK: &str = plumblog_render::SCRIPT_HOSTS_MARK;
-/// The header that carries the policy from the render to entry.mjs (and through the Cache API
-/// and the R2 copy); entry.mjs adds it to the Content-Security-Policy and never sends it.
+/// The header that carries the policy (`script-src`, then any `frame-src`) from the render to
+/// entry.mjs (and through the Cache API and the R2 copy); entry.mjs adds it to the
+/// Content-Security-Policy and never sends it. The name predates `frame-src`; copies stored
+/// before it carry `script-src` alone, which leaves frames open as they were.
 pub const HEADER: &str = "x-plumblog-script-src";
 /// R2 keeps 2 KiB of custom metadata per object: a page whose policy is longer is kept in the
 /// Cache API (headers) and rendered again on an R2 miss, but gets no R2 copy ([`too_long_for_r2`]).
@@ -38,25 +46,58 @@ pub enum Policy {
 /// What Turnstile's widget loads on a comment form that uses it (core's `comments.js`).
 const TURNSTILE: &str = "https://challenges.cloudflare.com";
 
-/// `html` without the trailing hosts comment, and the hosts it named.
-pub fn take_hosts(mut html: String) -> (String, Vec<String>) {
-    let Some(at) = html.rfind(HOSTS_MARK) else {
-        return (html, Vec::new());
-    };
-    let list = html[at + HOSTS_MARK.len()..].strip_suffix("-->").map(|l| {
-        l.split(',')
-            .filter(|h| valid_host(h))
-            .map(str::to_owned)
-            .collect()
-    });
-    match list {
-        Some(hosts) => {
-            html.truncate(at);
-            (html, hosts)
+/// The frames a page may hold beyond its own markup's.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Frames {
+    /// These hosts (plus the markup's iframes, the site and Turnstile).
+    Hosts(Vec<String>),
+    /// Anything: no `frame-src` at all.
+    Any,
+}
+
+/// What the renderer's hosts comment declared.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Declared {
+    pub scripts: Vec<String>,
+    pub frames: Frames,
+}
+
+impl Default for Declared {
+    fn default() -> Self {
+        Self {
+            scripts: Vec::new(),
+            frames: Frames::Hosts(Vec::new()),
         }
-        // Not the renderer's comment (nothing follows it like that): leave the page whole.
-        None => (html, Vec::new()),
     }
+}
+
+fn host_list(l: &str) -> Vec<String> {
+    l.split(',')
+        .filter(|h| valid_host(h))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `html` without the trailing hosts comment, and the hosts it named.
+pub fn take_hosts(mut html: String) -> (String, Declared) {
+    let Some(at) = html.rfind(HOSTS_MARK) else {
+        return (html, Declared::default());
+    };
+    let Some(list) = html[at + HOSTS_MARK.len()..].strip_suffix("-->") else {
+        // Not the renderer's comment (nothing follows it like that): leave the page whole.
+        return (html, Declared::default());
+    };
+    let (scripts, frames) = list.split_once('|').unwrap_or((list, ""));
+    let declared = Declared {
+        scripts: host_list(scripts),
+        frames: if frames == "*" {
+            Frames::Any
+        } else {
+            Frames::Hosts(host_list(frames))
+        },
+    };
+    html.truncate(at);
+    (html, declared)
 }
 
 /// Lowercase DNS name characters only: whatever the comment holds ends up in a header.
@@ -77,11 +118,11 @@ pub fn prepare(
     h: &worker::Headers,
 ) -> worker::Result<(String, Option<String>)> {
     h.set("content-type", content_type)?;
-    let (body, hosts) = take_hosts(body);
+    let (body, declared) = take_hosts(body);
     if !content_type.starts_with("text/html") {
         return Ok((body, None));
     }
-    match policy(&body, &hosts) {
+    match policy(&body, &declared.scripts, &declared.frames) {
         Policy::Set(p, notes) => {
             for n in notes {
                 worker::console_warn!("reader.script_policy_blocked path={path} what={n}");
@@ -93,9 +134,10 @@ pub fn prepare(
 }
 
 /// The policy for a rendered page.
-pub fn policy(html: &str, declared: &[String]) -> Policy {
+pub fn policy(html: &str, declared: &[String], frames: &Frames) -> Policy {
     let mut hashes: Vec<String> = Vec::new();
     let mut origins: Vec<String> = Vec::new();
+    let mut frame_origins: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut speculation = false;
     let mut svg = 0usize;
@@ -133,6 +175,11 @@ pub fn policy(html: &str, declared: &[String]) -> Policy {
             .is_some_and(|k| !k.trim().is_empty())
         {
             origins.push(TURNSTILE.to_owned());
+            frame_origins.push(TURNSTILE.to_owned());
+        }
+        if tag.is("iframe") {
+            // The site's own frames are `'self'`; a src that is no http(s) URL adds nothing.
+            frame_origins.extend(tag.attr("src").and_then(origin));
         }
         if tag.is("script") {
             let close = find_ci(html, "</script", tag.end).unwrap_or(b.len());
@@ -176,6 +223,16 @@ pub fn policy(html: &str, declared: &[String]) -> Policy {
     for o in &origins {
         p.push(' ');
         p.push_str(o);
+    }
+    if let Frames::Hosts(hosts) = frames {
+        frame_origins.extend(hosts.iter().map(|h| format!("https://{h}")));
+        frame_origins.sort();
+        frame_origins.dedup();
+        p.push_str("; frame-src 'self'");
+        for o in &frame_origins {
+            p.push(' ');
+            p.push_str(o);
+        }
     }
     notes.sort();
     notes.dedup();
@@ -224,7 +281,8 @@ fn hash(code: &str) -> String {
     s
 }
 
-/// The origin a script URL loads from, `None` for the site's own files (covered by `'self'`).
+/// The origin a script or frame URL loads from, `None` for the site's own files (covered by
+/// `'self'`).
 fn origin(src: &str) -> Option<String> {
     let s = src.trim();
     let rest = s
@@ -358,7 +416,7 @@ mod tests {
 
     fn set(html: &str, hosts: &[&str]) -> String {
         let hosts: Vec<String> = hosts.iter().map(|h| (*h).to_owned()).collect();
-        match policy(html, &hosts) {
+        match policy(html, &hosts, &Frames::Any) {
             Policy::Set(p, _) => p,
         }
     }
@@ -425,7 +483,7 @@ mod tests {
     }
 
     fn notes(html: &str) -> Vec<String> {
-        match policy(html, &[]) {
+        match policy(html, &[], &Frames::Any) {
             Policy::Set(_, n) => n,
         }
     }
@@ -504,9 +562,63 @@ mod tests {
         let page = format!("<p>x</p>{HOSTS_MARK}a.example,B_bad,b.example-->");
         let (html, hosts) = take_hosts(page);
         assert_eq!(html, "<p>x</p>");
-        assert_eq!(hosts, ["a.example", "b.example"]);
+        assert_eq!(hosts.scripts, ["a.example", "b.example"]);
+        assert_eq!(hosts.frames, Frames::Hosts(Vec::new()));
         let (same, none) = take_hosts(format!("{HOSTS_MARK}a.example--> tail"));
-        assert!(none.is_empty());
+        assert_eq!(none, Declared::default());
         assert!(same.ends_with("tail"));
+        let (_, both) = take_hosts(format!("<p>x</p>{HOSTS_MARK}a.example|f.example,Bad\"-->"));
+        assert_eq!(both.scripts, ["a.example"]);
+        assert_eq!(both.frames, Frames::Hosts(vec!["f.example".to_owned()]));
+        let (_, any) = take_hosts(format!("<p>x</p>{HOSTS_MARK}|*-->"));
+        assert_eq!(
+            any,
+            Declared {
+                scripts: Vec::new(),
+                frames: Frames::Any
+            }
+        );
+    }
+
+    fn frames(html: &str, hosts: &[&str]) -> String {
+        let hosts = Frames::Hosts(hosts.iter().map(|h| (*h).to_owned()).collect());
+        match policy(html, &[], &hosts) {
+            Policy::Set(p, _) => p
+                .split_once("; ")
+                .map(|(_, f)| f.to_owned())
+                .unwrap_or_default(),
+        }
+    }
+
+    #[test]
+    fn frames_are_the_site_its_markup_and_the_declared_hosts_only() {
+        assert_eq!(frames("<p>x</p>", &[]), "frame-src 'self'");
+        assert_eq!(
+            frames(
+                r#"<iframe src="https://Maps.example/x"></iframe><iframe src="/own"></iframe><iframe src="about:blank"></iframe>"#,
+                &["www.youtube-nocookie.com"]
+            ),
+            "frame-src 'self' https://maps.example https://www.youtube-nocookie.com"
+        );
+        // Text from authors and readers never opens a frame.
+        let untrusted = format!(
+            "{UNTRUSTED_OPEN}<iframe src=\"https://evil.example/\"></iframe>{UNTRUSTED_CLOSE}"
+        );
+        assert_eq!(frames(&untrusted, &[]), "frame-src 'self'");
+        // Turnstile's widget is a frame on its own host.
+        assert_eq!(
+            frames(r#"<form data-turnstile="0x4AAA"></form>"#, &[]),
+            "frame-src 'self' https://challenges.cloudflare.com"
+        );
+    }
+
+    #[test]
+    fn a_plugin_that_may_frame_anything_leaves_frames_open() {
+        let Policy::Set(p, _) = policy(
+            "<iframe src=\"https://a.example\"></iframe>",
+            &[],
+            &Frames::Any,
+        );
+        assert!(!p.contains("frame-src"), "{p}");
     }
 }

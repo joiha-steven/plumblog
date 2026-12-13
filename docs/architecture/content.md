@@ -19,14 +19,22 @@
 
 ### Markdown
 
-CommonMark + GFM (tables, task lists, strikethrough, autolinks), footnotes, callouts, math (rendered to MathML), code blocks, image captions, galleries, embeds (click-to-load facade, no third-party load until clicked).
+CommonMark + GFM (tables, task lists, strikethrough, autolinks), footnotes, callouts, math (rendered to MathML), code blocks, image captions, galleries, embeds (core only recognises the link and writes neutral markup with a plain link; the bundled `embeds` plugin shows the player, see below).
 
 **Raw HTML in Markdown is not allowed**: tags, comments and HTML blocks are dropped, while text between inline tags stays (`<b>word</b>` reads "word"); escaping tags into visible text would litter posts pasted from the web. Revisit later only with a safe-tag allowlist. Link URLs allow only relative, `#`, `http(s)`, `mailto`, `tel`; image URLs only relative and `http(s)`.
 
 List items (footnote items too) and table cells carry `dir="auto"`, always that value: one written in another script than the page's takes its own direction and its list marker follows it, which no stylesheet can do (#746). Stored posts keep their HTML until saved or `blog posts rerender`; deploy and restore name it (2026-12-11-rerender-hint).
 
 Authoring syntax, chosen because AI agents already write it: callouts are GitHub alerts (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`); an image alone in a paragraph is a figure and its title (`![alt](src "caption")`) is the caption, and `#wide` or `#full` ending the address (`![alt](src#wide "caption")`) asks the figure for room beyond the text column (class `wide` or `full`, hint
-removed from the address); a YouTube or Vimeo URL alone on a line is an embed; highlight is `==text==` (yellow) or `=={green}text==` / `=={pink}text==`, and underline `++text++` (see below); math is `$...$`, `$$...$$` or a `math` code block, rendered to MathML at save time by pulldown-latex (+~70 KB gzip wasm), so readers need no math script. Invalid LaTeX shows its source as `code.math-error` and
+removed from the address); a YouTube, Vimeo, X, Instagram, TikTok, Facebook or Spotify URL alone on
+a line is an embed: `crates/markdown/src/embed.rs` holds one row per provider (hosts, URL forms, a
+strict id rule, the canonical URL) and writes `<div class="embed" data-provider data-id><a
+href=canonical>`, which works as a link with no JS or with the plugin off; the `embeds` plugin (on
+by default, migration 0050) turns it into the provider's iframe player
+(docs/decisions/2026-12-13-embeds-plugin.md); highlight is `==text==` (yellow) or `=={green}text==`
+/ `=={pink}text==`, and underline `++text++` (see below); math is `$...$`, `$$...$$` or a `math`
+code block, rendered to MathML at save time by pulldown-latex (+~70 KB gzip wasm), so readers need
+no math script. Invalid LaTeX shows its source as `code.math-error` and
 returns a `markdown.math_invalid` warning to the editor. Author `<`/`>` become `\lt`/`\gt` before parsing and the MathML is rebuilt through a MathML Core allowlist; no `style` attribute is ever emitted, so `\color` is ignored. The output is then compacted (`mathml::compact`, issue #160): a run of two or more upright ASCII letters becomes one `<mi>` (`\mathrm{PbCO_3}` gives `<mi>PbC</mi>` and an
 `msub`; an `mi` of two or more characters is upright by default) but never inside an element that counts its children (`msub`, `mfrac`...), and an `<mrow>` with no attributes that is the only child of `<math>` is dropped; TeX's `{,}` (a comma with no operator spacing, the decimal comma in `0{,}5`) joins the plain `<mn>` on each side into one (`<mn>0,5</mn>`, as `1,5` already is) and elsewhere
 becomes `<mo lspace="0" rspace="0">,</mo>`; a number with its own `mathvariant` is never merged. Opening brackets and closing punctuation that touch an inline formula are wrapped with it in `span.nowrap` (`crates/markdown/src/keep.rs`), so a line never starts with its comma; a theme styles the class `white-space: nowrap`. Stored posts keep their old HTML until saved again. Word count, excerpt and

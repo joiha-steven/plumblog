@@ -1,0 +1,38 @@
+[meta]
+name = "埋め込み"
+description = "YouTube、Vimeo、X、Instagram、TikTok、Facebook、Spotify のリンクを1行だけで書くと、そのサービスのプレーヤーを表示します。"
+
+[groups]
+providers = "サービス"
+providers_help = "オフにしたサービスのリンクは通常のリンクのままで、ページはそのサービスに接続しません。"
+
+[options]
+load = "プレーヤーを読み込むタイミング"
+load_help = "プレーヤーはサービス側のサイトから読み込まれ、読者のアドレスが伝わり、Cookie が保存されることがあります。読み込むまではリンクが表示されます。"
+load_near = "スクロールして近づいたとき"
+load_click = "クリックしたとき"
+load_now = "すぐに"
+youtube = "YouTube"
+youtube_help = "www.youtube-nocookie.com から読み込むプレーヤーを表示します。オフ: 通常のリンクのままです。"
+vimeo = "Vimeo"
+vimeo_help = "player.vimeo.com から読み込むプレーヤーを表示します。オフ: 通常のリンクのままです。"
+x = "X"
+x_help = "platform.twitter.com から読み込むプレーヤーを表示します。オフ: 通常のリンクのままです。"
+instagram = "Instagram"
+instagram_help = "www.instagram.com から読み込むプレーヤーを表示します。オフ: 通常のリンクのままです。"
+tiktok = "TikTok"
+tiktok_help = "www.tiktok.com から読み込むプレーヤーを表示します。オフ: 通常のリンクのままです。"
+facebook = "Facebook"
+facebook_help = "www.facebook.com から読み込むプレーヤーを表示します。オフ: 通常のリンクのままです。"
+spotify = "Spotify"
+spotify_help = "open.spotify.com から読み込むプレーヤーを表示します。オフ: 通常のリンクのままです。"
+
+[embeds]
+title_youtube = "YouTube 動画"
+title_vimeo = "Vimeo 動画"
+title_x = "X の投稿"
+title_instagram = "Instagram の投稿"
+title_tiktok = "TikTok 動画"
+title_facebook = "Facebook の投稿"
+title_spotify = "Spotify プレーヤー"
+load = "クリックしてサービスのサイトから読み込む"

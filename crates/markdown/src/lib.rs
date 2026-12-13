@@ -6,6 +6,7 @@
 //! makes a third-party request until the reader clicks it.
 
 mod comment;
+mod embed;
 mod html;
 mod keep;
 mod link;

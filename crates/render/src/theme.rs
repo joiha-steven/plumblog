@@ -155,6 +155,9 @@ struct PluginInfo {
     requires: Vec<String>,
     /// `[capabilities] hosts`: where its scripts may load from at run time (`SCRIPT_HOSTS_MARK`).
     hosts: Vec<String>,
+    /// `[capabilities] frames` and `frames_any`: what its scripts may frame.
+    frames: Vec<crate::plugin::Frame>,
+    frames_any: bool,
 }
 
 /// One site's option values applied to the theme.

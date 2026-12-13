@@ -1,0 +1,10 @@
+# embeds
+
+A YouTube, Vimeo, X, Instagram, TikTok, Facebook or Spotify link alone on a line shows the provider's own player. On by default, for new sites and for sites that upgrade (`migrations/0050_embeds_on.sql`); turning it off is remembered.
+
+- **What core does:** recognises the link (`crates/markdown/src/embed.rs`: one row per provider, strict ids) and writes `<div class="embed" data-provider data-id>` around a plain link to the canonical URL. Without this plugin, without JS, or with that provider off, the reader gets that link.
+- **What the plugin does:** `assets/embeds.js` swaps the link for an iframe on the provider's player host. No provider script runs in the page. Each iframe has a translated `title`, a `sandbox` and `allow` list kept to what the player needs, and `referrerpolicy="strict-origin-when-cross-origin"` (the site's origin, never the post's address; YouTube refuses to play with no referrer).
+- **Options:** `load`: `near` (default: when the reader scrolls within 600 px, via `IntersectionObserver`; at once without it), `click` (a button; nothing is fetched from the provider until it is pressed) or `now`. One toggle per provider (all on).
+- **Space:** the `head` partial reserves each enabled provider's size (16:9 video, 9:16 TikTok, fixed heights for posts and Spotify), so the player arriving moves nothing. X and Instagram report their real height by `postMessage`; the box takes it only from that iframe's window and that provider's origin.
+- **Privacy and policy:** players load from `www.youtube-nocookie.com`, `player.vimeo.com`, `platform.twitter.com`, `www.instagram.com`, `www.tiktok.com`, `www.facebook.com` and `open.spotify.com`. They are declared in `plugin.toml` under `[capabilities] frames`, each tied to its toggle, so a reader page's `frame-src` lets in only the providers left on. The providers can see the reader's IP address and may set cookies once a player loads; choose `click` to load nothing before the reader asks.
+- **Slots:** `head`, `body_end`.
