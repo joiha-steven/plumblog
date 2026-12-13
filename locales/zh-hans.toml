@@ -3466,6 +3466,7 @@ update_cannot_rollback = "没有可回滚的内容：新版本从未部署"
 update_probe_refused = "健康检查没有连上本次更新的新版本"
 update_rollback_first = "请先回滚失败的更新"
 update_admin_disabled = "某一步被拒绝：设置 > 更新 中已关闭从后台更新"
+update_partial = "后台插件的设置中途停止了。你的博客没有丢失任何内容；请重试以完成。"
 setup_secret_weak = "设置密钥太弱，无法创建所有者"
 
 [admin.langs]
