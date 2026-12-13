@@ -141,16 +141,20 @@ test("an owner's pasted token reaches Cloudflare only as the bearer, and the lea
   assert.deepEqual(again.json, { error: "update.token_rejected" });
 });
 
-test("with updates from the admin switched off, the deploy is refused before any lease or Cloudflare call", async () => {
+test("with updates from the admin switched off, the admin's deploy is refused before any lease or Cloudflare call; an owner token is not", async () => {
   const before = fake.calls.length;
   // The tests above freed a lease (`holder: null`): it must stay that very object.
   const lease = r2Row(w, LEASE);
   w.exec("UPDATE settings SET value_json = 'false' WHERE key = 'admin_updates'");
   try {
     for (const body of [{ token: CF_TOKEN }, {}]) {
-      const r = await deploy({ bearer: TOK.owner, body });
+      const r = await deploy({ cookie: OWNER_SESSION, body });
       assert.equal(r.status, 403, r.text);
       assert.deepEqual(r.json, { error: "update.admin_disabled" });
+    }
+    // Writers and narrow tokens stay refused for want of the permission, switch or no switch.
+    for (const bearer of [TOK.writer, TOK.read, TOK.clean, TOK.demoted]) {
+      assert.equal((await deploy({ bearer })).status, 403);
     }
     // The updater's own start is refused with the same code: one switch, one answer.
     const run = await fetch(`${w.url}/api/v1/update/run`, {
@@ -164,6 +168,14 @@ test("with updates from the admin switched off, the deploy is refused before any
   }
   assert.equal(fake.calls.length, before, "a Cloudflare call while switched off");
   assert.deepEqual(r2Row(w, LEASE), lease, "a lease was written while switched off");
+  // The `blog` CLI's owner token carries its own Cloudflare token: the admin's switch does not
+  // hold it back, so it reaches Cloudflare (whose fake refuses the token).
+  w.exec("UPDATE settings SET value_json = 'false' WHERE key = 'admin_updates'");
+  try {
+    assert.deepEqual((await deploy({ bearer: TOK.owner })).json, { error: "update.token_rejected" });
+  } finally {
+    w.exec("UPDATE settings SET value_json = 'true' WHERE key = 'admin_updates'");
+  }
   // Switched back on: it runs again (the fake refuses the token).
   assert.deepEqual((await deploy({ bearer: TOK.owner })).json, { error: "update.token_rejected" });
 });

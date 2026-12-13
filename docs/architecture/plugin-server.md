@@ -20,7 +20,7 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 ## Deploying `<name>-jobs`
 
 `deploy_jobs` (`crates/worker/src/api/v1/plugin_deploy.rs`, the lazy JS module `jobs`: `jobs-api.mjs`, `update-jobs.mjs`, Cloudflare calls in `update-jobs-cf.mjs`) uploads every switched-on server part, bundled or installed.
-It runs from `POST /api/v1/plugins/jobs/deploy` (owner only; refused with `update.admin_disabled` while updates from the admin are off, as the `update.*` routes are). In order:
+It runs from `POST /api/v1/plugins/jobs/deploy` (owner only). While updates from the admin are off, an admin session is refused with `update.admin_disabled`, as the `update.*` routes are; an owner API token (the `blog` CLI, which carries its own Cloudflare token) is not held back. In order:
 
 1. The token: pasted now, else the remembered `UPDATE_TOKEN`, as the one-click updater keeps it; never logged, scrubbed from every detail. None: `update.token_missing`.
 2. The updater's lease, taken before anything is read; held: `update.run_busy`. Every install deploys under it, so a plugin installed meanwhile cannot have tables yet; a list read before the lease could call it gone.

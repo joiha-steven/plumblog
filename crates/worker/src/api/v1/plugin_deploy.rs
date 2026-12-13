@@ -570,12 +570,15 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
 /// body's fields; checked again here, as the owner's Cloudflare token is at stake).
 ///
 /// # Errors
-/// `auth.forbidden` without `plugin.manage`, `update.admin_disabled` while the owner's switch is
-/// off, or one of [`CODES`] (detail logged, token-free).
+/// `auth.forbidden` without `plugin.manage`, `update.admin_disabled` for a session while the
+/// owner's switch is off, or one of [`CODES`] (detail logged, token-free).
 pub async fn route(ctx: &Ctx, p: &Principal, input: &Input) -> plumblog_model::Result<Reply> {
     p.require(Permission::ManagePlugins)?;
-    // The updater's switch holds back every Cloudflare write from the admin, this one too.
-    if !super::update::admin_updates_on(ctx).await? {
+    // The updater's switch holds back every Cloudflare write from the admin (a session), this
+    // one too. An owner API token (the `blog` CLI) is not held back: it carries its own
+    // Cloudflare token and already holds that power.
+    let from_admin = matches!(p, Principal::Session { .. });
+    if from_admin && !super::update::admin_updates_on(ctx).await? {
         return Err(super::update::admin_disabled());
     }
     let done = deploy_jobs(&ctx.env, input.str("token")).await?;
