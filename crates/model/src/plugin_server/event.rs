@@ -127,6 +127,18 @@ pub struct RuntimeInfo {
     /// The newest contract number its runtime speaks.
     pub api: u32,
     pub plugins: Vec<BundledPlugin>,
+    /// Parts installed in this D1 that this Worker no longer carries; the reconcile after a
+    /// restore or rollback sends each `uninstall`. Absent from an older runtime: read as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stale: Vec<StalePlugin>,
+}
+
+/// A part with install state in the plugin Worker's D1 but no code in the Worker.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StalePlugin {
+    pub name: String,
+    /// The version whose `install` succeeded.
+    pub installed: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
