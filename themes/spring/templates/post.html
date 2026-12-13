@@ -18,7 +18,7 @@
 {#- Code, tables and formulas wider than the column scroll in their box; only posts with one load this. #}
 <script src="{{ asset("scroll.js") }}" defer></script>
 {%- endif %}
-{%- if "<mark " in post.html or "<u " in post.html %}
+{%- if "<mark" in post.html or "<u>" in post.html or "<u " in post.html %}
 {%- if theme.options.style == "book" %}
 <link rel="stylesheet" href="{{ asset("pens/book.css") }}">
 {%- elif theme.options.style == "magazine" %}

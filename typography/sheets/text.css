@@ -71,7 +71,8 @@ mark[data-color="green"] { --mark: var(--c-mark-green); }
 mark[data-color="pink"] { --mark: var(--c-mark-pink); }
 /* Ring: a fineliner oval in the text color, painted by the border so it moves no line. The vertical padding may reach past the line box (it adds no height); a space sits before the ring, so its margin may reach into it, but a comma can follow at once, so the right margin keeps the stroke off it. A theme can draw its own. */
 mark[data-form="ring"] { --ring: var(--c-text); background: none; border: 1.75px solid var(--ring); border-radius: var(--rr, .8em); padding: .14em min(.66em, 2.6vw) .1em; margin: 0 .12em 0 -.06em; }
-mark[data-form="ring"][data-color="red"] { --ring: light-dark(#c4281c, #ff8a7a); }
+/* Red mixed with the text color: darker on a light page, lighter on a dark one, whatever way the theme switches. Only rings read --ring, so a red highlight still falls back to yellow. */
+mark[data-color="red"] { --ring: color-mix(in srgb, #d42a1c 72%, var(--c-text)); }
 mark a, mark a:hover, mark .fnref a { color: inherit; }
 
 /* Inline code follows the size of its line, in headings and notes too. */
