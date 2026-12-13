@@ -1,1 +1,1 @@
-- A plugin that runs in the background warns that what it saved is deleted only when you remove its last version, which you can do once you stop using it.
+- Uploaded plugins have no Stop button: switch one off, then Remove takes the whole plugin, and says when that deletes what it saved.

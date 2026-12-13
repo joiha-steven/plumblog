@@ -25,16 +25,19 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
   // After a switch in the uploaded plugins the section is drawn again, so the switch list shows the plugin that just
   // became active; focus goes back to where the owner was.
   let refocus: string | undefined;
+  // Set once the uploaded plugins are drawn: their Remove follows the switches above.
+  let follows = (): void => undefined;
   const load = (): void => {
     // The uploaded plugins: their own chunk, drawn under the list, only for a role that can manage them (others get a 403 there).
     const uploaded = h("div");
-    const mountUploaded = (): void => {
+    const mountUploaded = (plugins: PluginInfo[]): void => {
       if (!canManage) return;
       // After the first large paint, as Appearance does: the chunk and its list read stay out of the way of the LCP.
       afterPaint(() =>
         void Promise.all([import("../packages/index"), loadArea("packages")]).then(
           ([m]) => {
-            m.mountPackages(uploaded, api, { kind: "plugin", offline, focus: refocus, changed: (f) => ((refocus = f), load()) });
+            const switched = (name: string): boolean => plugins.some((p) => p.name === name && p.enabled);
+            follows = m.mountPackages(uploaded, api, { kind: "plugin", offline, switched, focus: refocus, changed: (f) => ((refocus = f), load()) });
             refocus = undefined;
           },
           (e: unknown) => uploaded.replaceChildren(chunkFailed("uploaded plugins", e, load, offline)),
@@ -46,13 +49,13 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
     void getOnce<PluginList>(api, listPath("plugins")).then((r) => {
       if (!r.ok) return box.replaceChildren(r.error.code === "auth.forbidden" ? forbidden() : failed(r.error, load));
       if (r.value.plugins.length === 0) {
-        mountUploaded();
+        mountUploaded([]);
         return below(empty({ icon: "settings", title: t("admin.options.plugins_none"), hint: t("admin.options.plugins_none_hint") }), pluginsHint(), uploaded);
       }
-      const list = pluginList(api, r.value.plugins, offline, canManage);
+      const list = pluginList(api, r.value.plugins, offline, canManage, () => follows());
       // Without plugin.manage there is nothing to set: the list alone, no tabs.
       if (!canManage) return below(list);
-      mountUploaded();
+      mountUploaded(r.value.plugins);
       below(
         ...tabs(top, t("admin.settings.plugins"), "pk", [
           { key: "installed", label: t("admin.options.tab_installed"), fill: (p) => p.append(list, uploaded) },
@@ -176,7 +179,7 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
   return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end: h("label", { class: "sw-hit" }, sw) });
 }
 
-function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean): HTMLElement {
+function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean, moved: () => void): HTMLElement {
   const switches: Switch[] = plugins.map((p) => ({
     // Named by the plugin alone: its name line also carries the version, which read as "Stats0.1.0".
     sw: h("input", { class: "sw", type: "checkbox", role: "switch", checked: p.enabled, "aria-label": p.title ?? p.name }),
@@ -194,6 +197,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
     }
     // A plugin removed from the build can be switched off if it is stored on, never back on (the API answers 404).
     for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || ((!s.p.available || Boolean(s.p.server?.locked)) && !s.p.enabled);
+    moved();
   };
   const rows = switches.map((me) => pluginRow(api, me, offline, canManage, follow));
   addEventListener("online", follow);

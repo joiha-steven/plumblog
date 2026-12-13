@@ -259,74 +259,62 @@ test("a redeploy that stopped partway says so and Try again makes the same switc
 
 const SERVER = { events: ["daily"], hosts: [], permissions: [], plan: "free" };
 const version = (number, status, over = {}) => ({ kind: "plugin", id: "acme/mailer", version: number, hash: "a".repeat(64), status, installed_at: 1, signed: true, hosts: [], server: SERVER, ...over });
+const DATA_WARNING = "Removing acme/mailer deletes what it saved. Remove?";
 
-/** The installed list holding `rows`; DELETE answers it without the deleted version. */
-async function installed(rows) {
+/** The plugins screen holding the uploaded `rows` and, above them, the plugin's switch set to `enabled`. */
+async function screen(rows, enabled) {
   start();
   document.body.replaceChildren();
   const calls = [];
-  let now = structuredClone(rows);
   const api = {
     call: async (method, path) => {
-      calls.push(method);
-      if (method === "DELETE") now = now.filter((r) => !path.endsWith(`/${r.version}`));
-      return { ok: true, value: { packages: structuredClone(now) } };
+      calls.push([method, path]);
+      if (method !== "GET") return { ok: true, value: {} };
+      return { ok: true, value: path.startsWith("/api/v1/packages") ? { packages: structuredClone(rows) } : { plugins: [plugin(part(), enabled)] } };
     },
   };
   const box = document.body.appendChild(document.createElement("div"));
-  m.mountPackages(box, api, { kind: "plugin", offline: () => false, changed: () => {} });
-  await settle();
-  const row = (number) => box.querySelector(`[data-pkg="acme/mailer@${number}"]`);
-  const button = (number, label) => [...(row(number)?.querySelectorAll("button") ?? [])].find((b) => b.textContent === label);
-  const press = async (b) => {
-    b.click();
+  m.mountPlugins(box, api, () => false, true);
+  await until(() => box.querySelector("[data-pkg]"));
+  const whole = () => box.querySelector("[data-whole]");
+  const flip = async () => {
+    const sw = box.querySelector("input.sw");
+    sw.checked = !sw.checked;
+    sw.dispatchEvent(new win.Event("change"));
     await settle();
   };
-  const remove = (number) => button(number, en["admin.packages.remove"]);
-  const yes = () => [...document.querySelectorAll(".confirm button")].find((b) => b.textContent === en["admin.packages.remove_yes"]);
-  return { calls, row, remove, press, yes, question: () => document.querySelector(".confirm-q").textContent.replace(en["admin.packages.remove_hint"], "") };
+  const ask = async () => {
+    whole().querySelector("button").click();
+    await settle();
+    return document.querySelector(".confirm strong").textContent;
+  };
+  return { calls, box, whole, flip, ask };
 }
-const DATA_WARNING = "Removing acme/mailer deletes what it saved. Remove?";
 
-test("removing a plugin with a background part says its saved data goes, and Cancel changes nothing", async () => {
-  const { calls, row, remove, press, question } = await installed([version("1.0.0", "installed")]);
-  await press(remove("1.0.0"));
-  assert.equal(question(), DATA_WARNING);
-  await press([...document.querySelectorAll(".confirm button")].find((b) => b.textContent === en["admin.common.cancel"]));
-  assert.deepEqual(calls, ["GET"]);
-  assert.ok(row("1.0.0"));
+test("switched off, a plugin with a background part has one Remove, which warns that its saved data goes", async () => {
+  const { calls, whole, ask } = await screen([version("1.1.0", "active"), version("1.0.0", "previous")], false);
+  assert.equal(whole().hidden, false);
+  assert.equal(await ask(), DATA_WARNING);
+  [...document.querySelectorAll(".confirm button")].find((b) => b.textContent === en["admin.packages.remove_yes"]).click();
+  await settle();
+  assert.deepEqual(calls.filter((c) => c[0] === "DELETE"), [["DELETE", "/api/v1/packages/plugins/acme/mailer"]]);
 });
 
-test("an older version is removed with the plain question while another stays installed", async () => {
-  const { remove, press, question } = await installed([version("1.2.0", "active"), version("1.0.0", "installed")]);
-  await press(remove("1.0.0"));
-  assert.equal(question(), "Remove acme/mailer 1.0.0?");
+test("Remove follows the switch above: none while on, there once it is switched off", async () => {
+  const { whole, flip } = await screen([version("1.0.0", "active")], true);
+  assert.equal(whole().hidden, true);
+  await flip();
+  assert.equal(whole().hidden, false);
+  await flip();
+  assert.equal(whole().hidden, true);
 });
 
-test("a switched-off plugin's only version can be removed, after the data warning", async () => {
-  const { calls, row, remove, press, yes, question } = await installed([version("1.0.0", "installed", { stopped: true })]);
-  assert.ok(remove("1.0.0"), "Remove is offered");
-  await press(remove("1.0.0"));
-  assert.equal(question(), DATA_WARNING);
-  await press(yes());
-  assert.deepEqual(calls, ["GET", "DELETE"]);
-  assert.equal(row("1.0.0"), null);
-});
-
-test("removing versions one by one warns only at the last", async () => {
-  const { remove, press, yes, question } = await installed([version("1.1.0", "installed"), version("1.0.0", "installed")]);
-  await press(remove("1.0.0"));
-  assert.equal(question(), "Remove acme/mailer 1.0.0?");
-  await press(yes());
-  await press(remove("1.1.0"));
-  assert.equal(question(), DATA_WARNING);
-});
-
-test("a plugin that is on has no Remove, nor has a stopped version the server keeps", async () => {
-  const on = await installed([version("1.0.0", "active")]);
-  assert.equal(on.remove("1.0.0"), undefined);
-  const sibling = await installed([version("1.1.0", "installed", { stopped: true }), version("1.0.0", "previous")]);
-  assert.equal(sibling.remove("1.1.0"), undefined);
-  const plain = await installed([version("1.0.0", "installed", { stopped: true, server: null })]);
-  assert.equal(plain.remove("1.0.0"), undefined);
+test("a data warning is asked when any version had a background part, and never for one older version", async () => {
+  const { box, ask } = await screen([version("2.0.0", "active", { server: null }), version("1.0.0", "installed")], false);
+  assert.equal(await ask(), DATA_WARNING);
+  [...document.querySelectorAll(".confirm button")].find((b) => b.textContent === en["admin.common.cancel"]).click();
+  await settle();
+  [...box.querySelector('[data-pkg="acme/mailer@1.0.0"]').querySelectorAll("button")].find((b) => b.textContent === en["admin.packages.remove_version"]).click();
+  await settle();
+  assert.equal(document.querySelector(".confirm strong").textContent, "Remove acme/mailer 1.0.0?");
 });

@@ -11,7 +11,8 @@
  * `error` (the list fails), `unsigned` (the previous version is unsigned), `slow` (an upload takes 20 s),
  * `plugins-empty` (no uploaded plugins).
  * DELETE `/packages/{themes|plugins}/<author>/<name>/<version>` removes an installed version, as the server does: 404 when unknown, 409
- * `package.in_use` for one in use, previous or stopped (a stopped plugin's only version goes), and answers the list.
+ * `package.in_use` for one in use, previous or stopped, and answers the list. DELETE `/packages/plugins/<author>/<name>`
+ * removes every version of a plugin; `?remove=on` answers 409 `package.in_use`, as for one that is switched on.
  * With `active`, ink/paper 1.2.0 has an update to 1.3.0 (a changelog with line breaks and markup that must stay text), and
  * the plugin acme/lightbox 1.1.0 one to 1.2.0; POST `/packages/update` installs and uses it, or `?update=` refuses: `none`
  * (`package.no_update`), `unsigned` (`package.update_unsigned` until `accept_unsigned`), `key` (`package.key_changed`),
@@ -85,6 +86,24 @@ function askedFor(kind: string, refuse: string | null, body: JsonBody | undefine
   return { added, refusal: yes ? null : fail<never>("package.hosts_added", 409, { hosts: added, permissions_added: reads }) };
 }
 
+/**
+ * `rows` after the DELETE of `path` (one version, or a whole plugin), or its refusal. `on`: the plugin is switched on
+ * elsewhere since the list was drawn (no upload is a mock switch).
+ */
+function without(rows: Row[], path: string, on: boolean): Row[] | Result<never> {
+  const m = /^\/api\/v1\/packages\/(theme|plugin)s\/([^/]+)\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+  if (!m) return fail("store.not_found", 404);
+  const [, kind, author, name, version] = m.map((x) => (x === undefined ? undefined : decodeURIComponent(x)));
+  const of = rows.filter((r) => r.kind === kind && r.id === `${author}/${name}`);
+  if (version === undefined) {
+    if (kind !== "plugin" || !of.length) return fail("store.not_found", 404);
+    return on ? fail("package.in_use", 409) : rows.filter((r) => !of.includes(r));
+  }
+  const at = of.find((r) => r.version === version);
+  if (!at) return fail("store.not_found", 404);
+  return at.status !== "installed" || at.stopped ? fail("package.in_use", 409) : rows.filter((r) => r !== at);
+}
+
 export function packagesMock(params: URLSearchParams) {
   const flag = params.get("packages");
   let rows: Row[] =
@@ -124,14 +143,9 @@ export function packagesMock(params: URLSearchParams) {
   };
 
   function remove<T>(path: string): Result<T> {
-    const m = /^\/api\/v1\/packages\/(theme|plugin)s\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path);
-    if (!m) return fail("store.not_found", 404);
-    const [, kind, author, name, version] = m.map((x) => decodeURIComponent(x ?? ""));
-    const at = rows.find((r) => r.kind === kind && r.id === `${author}/${name}` && r.version === version);
-    if (!at) return fail("store.not_found", 404);
-    const last = !rows.some((r) => r !== at && r.kind === at.kind && r.id === at.id);
-    if (at.status !== "installed" || (at.stopped && !(at.kind === "plugin" && last))) return fail("package.in_use", 409);
-    rows = rows.filter((r) => r !== at);
+    const left = without(rows, path, params.get("remove") === "on");
+    if (!Array.isArray(left)) return left;
+    rows = left;
     return list<T>();
   }
 

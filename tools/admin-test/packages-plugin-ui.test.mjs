@@ -1,6 +1,6 @@
 // Uploaded plugins in Settings > Plugins > Installed (web/admin/src/packages/index.ts, kind "plugin") in happy-dom against a
-// fake Api: the declared-hosts line, one-click use of a signed plugin, the question before an unsigned one, roll back, stop
-// (at once, with the row offering to use it again), the upload and its refusals, and nothing for a role without plugin.manage.
+// fake Api: the declared-hosts line, one-click use of a signed plugin, the question before an unsigned one, roll back, no
+// stop, removing a version or the whole plugin, the upload and its refusals, and nothing for a role without plugin.manage.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -63,7 +63,7 @@ const ROWS = [
 const ACTIVE = "PUT /api/v1/packages/plugins/active";
 
 /** Mounts the block over `rows`; `answers` overrides a route's answer (a function is called for it, to hold it). */
-async function mount(rows = ROWS, answers = {}, { remount = false, offline = false } = {}) {
+async function mount(rows = ROWS, answers = {}, { remount = false, offline = false, switched } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.closePop(false);
   document.body.replaceChildren();
@@ -100,10 +100,10 @@ async function mount(rows = ROWS, answers = {}, { remount = false, offline = fal
   };
   const box = document.createElement("div");
   document.body.append(box);
-  const o = { kind: "plugin", offline: () => offline, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
-  m.mountPackages(box, api, o);
+  const o = { kind: "plugin", offline: () => offline, switched, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
+  const sync = m.mountPackages(box, api, o);
   await settle();
-  return { box, calls, changed };
+  return { box, calls, changed, sync };
 }
 const rowsOf = (box) => [...box.querySelectorAll(".pk")].map((r) => [r.querySelector(".pk-name").textContent, r.querySelector(".pk-meta")?.textContent ?? "", r.querySelector(".ext-desc")?.textContent ?? "", [...r.querySelectorAll(".pk-end button")].map((b) => b.textContent).join("|")]);
 const button = (box, text) => [...box.querySelectorAll("button")].find((b) => b.textContent === text);
@@ -127,7 +127,7 @@ test("each plugin version shows its state, its declared hosts as a declaration, 
   const { box } = await mount();
   assert.equal(box.querySelector(".pk-list").getAttribute("role"), "list");
   assert.deepEqual(rowsOf(box), [
-    ["acme/lightbox1.1.0", "Active", "This plugin says it talks to: cdn.acme.example, api.example.com", "Stop using"],
+    ["acme/lightbox1.1.0", "Active", "This plugin says it talks to: cdn.acme.example, api.example.com", ""],
     ["acme/lightbox1.0.0", "Previous version", "This plugin says it talks to no outside sites.", "Roll back"],
     [LONGID + "2.0.0", "Not signed", "This plugin says it talks to: " + HOSTS.join(", "), "Use"],
     ["acme/seo0.4.0", "", "", "Use"],
@@ -174,7 +174,7 @@ test("roll back activates the previous version in one click", async () => {
   button(box, "Roll back").click();
   await settle();
   assert.deepEqual(puts(calls).at(-1), ["PUT", "/api/v1/packages/plugins/active", { id: "acme/lightbox", version: "1.0.0" }]);
-  assert.deepEqual(rowsOf(box)[1].filter((_, i) => i !== 2), ["acme/lightbox1.0.0", "Active", "Stop using"]);
+  assert.deepEqual(rowsOf(box)[1].filter((_, i) => i !== 2), ["acme/lightbox1.0.0", "Active", ""]);
 });
 
 const ADDED = ["fonts.acme-lightbox-photo-gallery.example.com", "telemetry.acme.example"];
@@ -200,7 +200,7 @@ test("roll back to a version adding outside hosts asks with them as text; Cancel
   confirmBtn(box, "Allow and use").click();
   await settle();
   assert.deepEqual(puts(calls).at(-1)[2], { id: "acme/lightbox", version: "1.0.0", accept_hosts: ADDED });
-  assert.deepEqual(rowsOf(box)[1].filter((_, i) => i !== 2), ["acme/lightbox1.0.0", "Active", "Stop using"]);
+  assert.deepEqual(rowsOf(box)[1].filter((_, i) => i !== 2), ["acme/lightbox1.0.0", "Active", ""]);
   assert.equal(changed.n, 1);
 });
 
@@ -218,20 +218,14 @@ test("an unsigned version adding hosts: the unsigned question, then the hosts on
   assert.equal(box.querySelector(".confirm"), null);
 });
 
-test("stop is at once with no question; the stopped row offers Use again, the previous one still Roll back", async () => {
-  const { box, calls } = await mount(ROWS, {}, { remount: true });
-  button(box, "Stop using").click();
+test("a plugin in use has no Stop; a version an older release stopped offers Use again, and focus lands on its row", async () => {
+  const { box, calls } = await mount([{ ...row("acme/halt", "1.0.0", "installed"), stopped: true }], {}, { remount: true });
+  assert.equal(button(box, "Stop using"), undefined);
+  button(box, "Use again").click();
   await settle();
-  assert.equal(box.querySelector(".confirm"), null, "no question");
-  assert.deepEqual(puts(calls).at(-1), ["PUT", "/api/v1/packages/plugins/active", { id: "acme/lightbox", off: true }]);
-  assert.match(document.body.textContent, /Stopped using acme\/lightbox 1\.1\.0\. Press Use again/);
-  const end = (v) => rowsOf(box).find((r) => r[0] === `acme/lightbox${v}`)[3];
-  assert.deepEqual([end("1.1.0"), end("1.0.0")], ["Use again", "Roll back"], "the server kept 1.0.0 previous");
-  assert.equal(document.activeElement?.closest(".pk")?.dataset.pkg, "acme/lightbox@1.1.0", "focus stays on the row");
-  assert.equal(document.activeElement?.textContent, "Use again");
-  document.activeElement.click();
-  await settle();
-  assert.deepEqual(puts(calls).at(-1)[2], { id: "acme/lightbox", version: "1.1.0" });
+  assert.deepEqual(puts(calls).at(-1)[2], { id: "acme/halt", version: "1.0.0" });
+  assert.equal(button(box, "Stop using"), undefined, "in use: still no Stop");
+  assert.equal(document.activeElement?.dataset.pkg, "acme/halt@1.0.0");
 });
 
 test("upload: progress, then success shows the declared hosts and Use it now, and does not activate", async () => {
@@ -281,7 +275,7 @@ test("activate conflict (name taken or 16 active) and a missing row read as fix-
   await settle();
   confirmBtn(box, "Use it anyway").click();
   await settle();
-  assert.match(box.querySelector(".confirm [role=alert]").textContent, /Another active plugin has the same name, or 16 plugins are already active\. Stop using one, then try again\./);
+  assert.match(box.querySelector(".confirm [role=alert]").textContent, /Another active plugin has the same name, or 16 plugins are already active\. Remove one, then try again\./);
   const gone = await mount(ROWS, { [ACTIVE]: no("store.not_found", 404) });
   button(gone.box, "Roll back").click();
   await settle();
@@ -294,24 +288,11 @@ test("each label follows the server's row: previous is Roll back, stopped is Use
   assert.deepEqual(rowsOf(box).map((r) => r[3]), ["Roll back", "Use again", "Use"]);
 });
 
-test("stop 1.1, then use 1.2: 1.2 is active, 1.1 (which ran last) offers Roll back, the old previous 1.0 plain Use", async () => {
-  const { box, calls } = await mount([...ROWS, row("acme/lightbox", "1.2.0", "installed")], {}, { remount: true });
-  button(box, "Stop using").click();
-  await settle();
-  [...box.querySelectorAll(".pk")].find((r) => r.dataset.pkg === "acme/lightbox@1.2.0").querySelector(".pk-end button").click();
-  await settle();
-  assert.deepEqual(puts(calls).at(-1)[2], { id: "acme/lightbox", version: "1.2.0" });
-  const end = (v) => rowsOf(box).find((r) => r[0] === `acme/lightbox${v}`)[3];
-  assert.deepEqual([end("1.2.0"), end("1.1.0"), end("1.0.0")], ["Stop using", "Roll back", "Use"]);
-});
-
-test("a failed stop is said in a toast, not swallowed", async () => {
+test("a failed Use is said in a toast, not swallowed", async () => {
   const { box } = await mount(ROWS, { [ACTIVE]: no("internal", 500) });
-  button(box, "Stop using").click();
+  button(box, "Roll back").click();
   await settle();
-  const toast = document.querySelector(".toast");
-  assert.ok(toast, "a toast is shown");
-  assert.equal(toast.textContent, en["admin.state.error_hint"]);
+  assert.equal(document.querySelector(".toast")?.textContent, en["admin.state.error_hint"]);
   assert.equal(button(box, "Upload a plugin").disabled, false, "the block is free again");
 });
 
@@ -363,40 +344,67 @@ test("a theme zip uploaded here is installed but sent to Appearance: no row, no 
   assert.deepEqual(rowsOf(box), before);
 });
 
-test("Remove shows only on installed rows, under the state line; the end keeps its one action", async () => {
-  const { box } = await mount();
-  const state = [...box.querySelectorAll(".pk")].map((r) => [r.querySelector(".pk-end").textContent, [...r.querySelectorAll("button")].some((b) => b.textContent === "Remove")]);
-  assert.ok(state.some(([, has]) => has));
-  for (const [end, has] of state) assert.equal(has, end === "Use", `row with "${end}"`);
-});
-
-test("the stopped plugin version (kept for Use again) has no Remove; another installed one does", async () => {
-  const { box } = await mount([{ ...row("acme/halt", "1.0.0", "installed"), stopped: true }, row("acme/halt", "0.9.0", "installed")]);
-  const removable = [...box.querySelectorAll(".pk")].map((r) => [r.querySelector(".pk-name").textContent, [...r.querySelectorAll("button")].some((b) => b.textContent === "Remove")]);
-  assert.equal(removable.length, 2, JSON.stringify(removable));
-  assert.deepEqual(removable.map(([, has]) => has), [false, true], JSON.stringify(removable));
-});
-
-test("Remove asks first, then deletes by the encoded path; the list is drawn again, a toast, focus on the heading", async () => {
-  const { box, calls } = await mount(ROWS, { "DELETE /api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0": () => ({ ok: true, value: { packages: ROWS.filter((r) => !(r.id === "studio/analytics-and-very-long-plugin-identifier-for-wrapping" && r.version === "2.0.0")) } }) });
-  const before = box.querySelectorAll(".pk").length;
-  button(box, "Remove").click();
+const PLUGIN = "DELETE /api/v1/packages/plugins/acme/seo";
+const rowOf = (box, at) => box.querySelector(`[data-pkg="${at}"]`);
+/** The row's Remove buttons a person can see, by label. */
+const removes = (box, at) => [...rowOf(box, at).querySelectorAll("button")].filter((b) => /^Remove/.test(b.textContent) && !b.closest("[hidden]")).map((b) => b.textContent);
+const VERSIONS = [row("acme/x", "3.0.0", "installed"), row("acme/x", "2.0.0", "active"), row("acme/x", "1.0.0", "previous"), row("acme/x", "0.9.0", "installed")];
+const all = (box) => VERSIONS.map((r) => removes(box, `acme/x@${r.version}`));
+const openAndSay = async (box, at, label) => {
+  [...rowOf(box, at).querySelectorAll("button")].find((b) => b.textContent === label).click();
   await settle();
-  assert.equal(calls.filter((c) => c[0] === "DELETE").length, 0, "nothing sent before the answer");
-  assert.ok(box.textContent.includes("Remove studio/analytics-and-very-long-plugin-identifier-for-wrapping 2.0.0?"));
-  assert.match(box.textContent, /deleted from this blog\. You can upload the zip again later/);
+  return box.querySelector(".confirm strong").textContent;
+};
+
+test("a plugin that is off has one Remove for all of it, on the version in use; older unused versions can go alone", async () => {
+  const { box } = await mount(VERSIONS, {}, { switched: () => false });
+  assert.deepEqual(all(box), [["Remove this version"], ["Remove"], [], ["Remove this version"]]);
+});
+
+test("while the switch is on there is no whole-plugin Remove, and flipping it shows or hides it", async () => {
+  let on = true;
+  const { box, sync } = await mount(VERSIONS, {}, { switched: (name) => name === "x" && on });
+  assert.deepEqual(all(box), [["Remove this version"], [], [], ["Remove this version"]]);
+  on = false;
+  sync();
+  assert.deepEqual(removes(box, "acme/x@2.0.0"), ["Remove"]);
+  on = true;
+  sync();
+  assert.deepEqual(removes(box, "acme/x@2.0.0"), []);
+});
+
+test("a switch that is another author's plugin of the same name does not hide this one's Remove", async () => {
+  const { box } = await mount([row("acme/x", "1.0.0", "active"), row("other/x", "1.0.0", "installed")], {}, { switched: () => true });
+  assert.deepEqual([removes(box, "acme/x@1.0.0"), removes(box, "other/x@1.0.0")], [[], ["Remove"]]);
+});
+
+test("removing an older version asks plainly and deletes that version only", async () => {
+  const withPart = VERSIONS.map((r) => ({ ...r, server: { events: [], hosts: [], permissions: [], plan: "free" } }));
+  const { box, calls } = await mount(withPart, { "DELETE /api/v1/packages/plugins/acme/x/0.9.0": () => ({ ok: true, value: { packages: withPart.filter((r) => r.version !== "0.9.0") } }) });
+  assert.equal(await openAndSay(box, "acme/x@0.9.0", "Remove this version"), "Remove acme/x 0.9.0?");
   confirmBtn(box, "Remove").click();
   await settle();
-  assert.deepEqual(calls.at(-1).slice(0, 2), ["DELETE", "/api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0"]);
-  assert.equal(box.querySelectorAll(".pk").length, before - 1);
-  assert.equal(box.querySelector(".confirm"), null);
-  assert.equal(document.querySelector(".toast")?.textContent, "Removed studio/analytics-and-very-long-plugin-identifier-for-wrapping 2.0.0.");
+  assert.deepEqual(calls.at(-1).slice(0, 2), ["DELETE", "/api/v1/packages/plugins/acme/x/0.9.0"]);
+  assert.equal(document.querySelector(".toast")?.textContent, "Removed acme/x 0.9.0.");
+  assert.equal(box.querySelectorAll(".pk").length, 3);
+});
+
+test("removing the whole plugin is one call, previous version and all; the list above is told", async () => {
+  const { box, calls, changed } = await mount(VERSIONS, { "DELETE /api/v1/packages/plugins/acme/x": { ok: true, value: {} } });
+  assert.equal(await openAndSay(box, "acme/x@2.0.0", "Remove"), "Remove acme/x?");
+  assert.equal(calls.filter((c) => c[0] === "DELETE").length, 0, "nothing sent before the answer");
+  confirmBtn(box, "Remove").click();
+  await settle();
+  assert.deepEqual(calls.filter((c) => c[0] === "DELETE").map((c) => c[1]), ["/api/v1/packages/plugins/acme/x"]);
+  assert.equal(box.querySelectorAll(".pk").length, 0);
+  assert.equal(document.querySelector(".toast")?.textContent, "Removed acme/x.");
+  assert.equal(changed.n, 1);
   assert.equal(document.activeElement?.tagName, "H3");
 });
 
 test("Remove: the question opens on Cancel; Cancel sends nothing and returns to Remove", async () => {
   const { box, calls } = await mount();
-  const opener = button(box, "Remove");
+  const opener = rowOf(box, "acme/seo@0.4.0").querySelector("[data-whole] button");
   opener.click();
   await settle();
   assert.equal(document.activeElement, confirmBtn(box, "Cancel"), "focus starts on Cancel, not on the red Remove");
@@ -406,12 +414,15 @@ test("Remove: the question opens on Cancel; Cancel sends nothing and returns to 
   assert.equal(document.activeElement, opener, "focus goes back to the row's Remove");
 });
 
-test("Remove: in use and gone are said in the question, with what to do", async () => {
-  for (const [code, status, re] of [["package.in_use", 409, /in use or kept for rolling back.*Reload the page/], ["store.not_found", 404, /isn't installed anymore\. Reload the page/]]) {
-    const { box, calls } = await mount(ROWS, { "DELETE /api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0": () => no(code, status) });
+test("Remove: switched on meanwhile, gone or no permission are said in the question; offline sends nothing", async () => {
+  for (const [code, status, re] of [
+    ["package.in_use", 409, /switched on.*Switch it off first/],
+    ["store.not_found", 404, /isn't installed anymore\. Reload the page/],
+    ["auth.forbidden", 403, new RegExp(en["admin.state.no_permission_hint"].slice(0, 12))],
+  ]) {
+    const { box, calls } = await mount(ROWS, { [PLUGIN]: () => no(code, status) });
     const n = box.querySelectorAll(".pk").length;
-    button(box, "Remove").click();
-    await settle();
+    await openAndSay(box, "acme/seo@0.4.0", "Remove");
     confirmBtn(box, "Remove").click();
     await settle();
     assert.equal(calls.filter((c) => c[0] === "DELETE").length, 1);
@@ -419,18 +430,8 @@ test("Remove: in use and gone are said in the question, with what to do", async 
     assert.equal(box.querySelectorAll(".pk").length, n, "the list is left as it was");
     assert.equal(confirmBtn(box, "Remove").disabled, false, "the question can be tried again or cancelled");
   }
-});
-
-test("Remove: no permission is said in the question; offline sends nothing", async () => {
-  const denied = await mount(ROWS, { "DELETE /api/v1/packages/plugins/studio/analytics-and-very-long-plugin-identifier-for-wrapping/2.0.0": () => no("auth.forbidden", 403) });
-  button(denied.box, "Remove").click();
-  await settle();
-  confirmBtn(denied.box, "Remove").click();
-  await settle();
-  assert.equal(denied.box.querySelector(".confirm [role=alert]").textContent, en["admin.state.no_permission_hint"]);
   const off = await mount(ROWS, {}, { offline: true });
-  button(off.box, "Remove").click();
-  await settle();
+  await openAndSay(off.box, "acme/seo@0.4.0", "Remove");
   confirmBtn(off.box, "Remove").click();
   await settle();
   assert.equal(off.calls.filter((c) => c[0] === "DELETE").length, 0);

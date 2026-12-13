@@ -3,13 +3,11 @@
  * (`/api/v1/packages`, decision 2026-12-08-package-key-pin). Each version is a row: use it, or roll back to the one before in
  * one click. A zip made with `blog theme pack` / `blog plugin pack` uploads here; the server checks it, pins a signed
  * package's key and installs it without switching to it. An unsigned one is used only after a question.
- * A theme stops by going back to the default theme (a question first); a plugin stops at once, with no question: the server
- * marks the stopped version `stopped` and keeps the `previous` one (decision 2026-12-09-plugin-stop-keeps-previous), so the
- * stopped row offers Use again and the previous row Roll back, each one click. Using a plugin does not turn it on: its switch in the list above does.
+ * A theme stops by going back to the default theme (a question first). An uploaded plugin has no stop of its own: its switch
+ * in the list above turns it on and off. A version an older release stopped (`stopped`) still offers Use again. Using a
+ * plugin does not turn it on.
  * Its own chunk, asked for by options/index.ts and options/plugins.ts once their list is drawn.
- * Remove (a version that is neither in use, previous nor stopped) deletes it from the blog, after a question; the zip can be uploaded again.
- * A background part saves data, which goes with the plugin's last version: only that question says so, and only there may the
- * stopped version be removed (decision 2026-12-13-plugin-off-keeps-data).
+ * Remove asks first and is in remove.ts; the zip can be uploaded again.
  * Owner only (`theme.manage` / `plugin.manage`): without it the list answers 403 and this draws nothing.
  */
 
@@ -19,6 +17,7 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
 import { autoSwitch } from "./auto";
+import { type Removal, isOn, removeLine, wholeQuestion } from "./remove";
 import { answerInRow, busyText, deployFailure, serverBlock } from "./server";
 import { type Added, type Offer, accepting, addedIn, addedLines, updateButton } from "./update";
 
@@ -28,6 +27,7 @@ interface Row {
   version: string;
   status: "active" | "previous" | "installed";
   signed: boolean;
+  installed_at: number;
   /** The plugin version a stop left (sent only when true): offered as Use again. */
   stopped?: boolean;
   /** Outside hosts a plugin says it talks to; the upload answer has it, the list may not. */
@@ -43,11 +43,12 @@ interface Row {
 export type PackageKind = "theme" | "plugin";
 
 const LIST = "/api/v1/packages";
-const versionPath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r.id.split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(r.version)}`;
+const packagePath = (kind: PackageKind, r: Row): string => `${LIST}/${kind}s/${r.id.split("/").map(encodeURIComponent).join("/")}`;
+const versionPath = (kind: PackageKind, r: Row): string => `${packagePath(kind, r)}/${encodeURIComponent(r.version)}`;
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_stopped admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.plugin_err_plan admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_data_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.use_more_hint admin.packages.update_more_q admin.packages.update_more_hint admin.packages.update_held admin.packages.adds_read admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
+  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.plugin_err_plan admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_data_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.remove_version admin.packages.remove_all_q admin.packages.removed_all admin.packages.in_use_on admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.use_more_hint admin.packages.update_more_q admin.packages.update_more_hint admin.packages.update_held admin.packages.adds_read admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -176,6 +177,8 @@ export interface PackagesOptions {
   changed: (focus: string) => void;
   /** Where focus goes once the list is drawn: after a switch, so it is not left on a button that was removed. */
   focus?: string | undefined;
+  /** Whether the plugin of this name is switched on in the list above. */
+  switched?: (name: string) => boolean;
 }
 
 interface UploadContext {
@@ -218,9 +221,7 @@ interface RowContext {
   updates: Parameters<typeof updateButton<Row>>[2];
   use: (r: Row, b: HTMLButtonElement) => void;
   stop: (r: Row, b: HTMLButtonElement) => void;
-  remove: (r: Row, b: HTMLButtonElement) => void;
-  /** No other version of this package is installed. */
-  only: (r: Row) => boolean;
+  remove: Omit<Removal<Row>, "button">;
   auto: (r: Row) => HTMLElement | null;
 }
 
@@ -229,14 +230,16 @@ function packageRow(r: Row, i: number, c: RowContext): HTMLElement {
   const { kind, updates } = c;
   const meta = stateOf(kind, r);
   const act = (label: string, run: (b: HTMLButtonElement) => void, cls = "btn"): HTMLButtonElement => actionButton(label, `pkg-${i}`, run, cls);
-  // One short action per row, so a long id keeps its room on a phone; the state is on the line below.
+  // One short action per row, so a long id keeps its room on a phone; the state is on the line below. A plugin in use
+  // has none: its switch is above.
   const end =
-    r.status === "active"
-      ? act(t("admin.packages.stop"), (b) => c.stop(r, b))
-      : act(r.status === "previous" ? t("admin.packages.rollback") : r.stopped ? t("admin.packages.plugin_use_again") : t("admin.packages.use"), (b) => c.use(r, b));
+    r.status !== "active"
+      ? act(r.status === "previous" ? t("admin.packages.rollback") : r.stopped ? t("admin.packages.plugin_use_again") : t("admin.packages.use"), (b) => c.use(r, b))
+      : kind === "theme"
+        ? act(t("admin.packages.stop"), (b) => c.stop(r, b))
+        : null;
   // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px.
-  // Not the stopped plugin version: the server keeps it for Use again (409), unless it is the last one of a plugin that saved data.
-  const removeRow = r.status === "installed" && (!r.stopped || (Boolean(r.server) && c.only(r))) ? h("div", { class: "btn-row" }, act(t("admin.packages.remove"), (b) => c.remove(r, b), "btn quiet flush")) : null;
+  const removeRow = removeLine(r, { ...c.remove, button: (label, run) => act(label, run, "btn quiet flush") });
   // Update to X sits there too: the row keeps one primary action at 375 px.
   const upd = updateButton<Row>(r, `pkg-${i}`, updates);
   const about = r.server ? serverBlock(r.server, r.hosts ?? []) : null;
@@ -245,6 +248,8 @@ function packageRow(r: Row, i: number, c: RowContext): HTMLElement {
   const more = [about, slot, upd, removeRow, c.auto(r)].filter((e): e is HTMLElement => e !== null);
   const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra: more.length ? h("div", {}, ...more) : null, end });
   row.dataset.pkg = `${r.id}@${r.version}`;
+  // Where focus lands on a row without a primary action.
+  if (!end) row.tabIndex = -1;
   return row;
 }
 
@@ -322,7 +327,56 @@ function stuck(api: Api, note: HTMLElement, body: Use, show: (rows: Row[]) => vo
   });
 }
 
-export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): void {
+interface RemovalContext {
+  kind: PackageKind;
+  api: Api;
+  o: PackagesOptions;
+  rows: () => Row[];
+  busy: () => boolean;
+  lock: () => void;
+  release: (what: string, more: () => void) => ReturnType<typeof ending>;
+  /** Keeps and draws the list left after a remove. */
+  show: (rows: Row[]) => void;
+  focusOn: (key: string) => void;
+}
+
+/** The two removes, each after its question: one version, or a whole plugin. */
+function removing(c: RemovalContext): Pick<Removal<Row>, "version" | "whole"> {
+  const { kind, o } = c;
+  const question = (anchor: HTMLElement, title: string, run: (msg: HTMLElement) => void): void =>
+    ask(anchor, title, t("admin.packages.remove_hint"), t("admin.packages.remove_yes"), run, true);
+
+  /** The list is drawn again and focus goes to the heading, the row being gone. */
+  function erase(r: Row, msg: HTMLElement, whole = false): void {
+    if (c.busy()) return;
+    if (o.offline()) return void (msg.textContent = explain(kind, { code: "network", status: 0 }, true));
+    const asked = msg.closest(".confirm")?.querySelectorAll<HTMLButtonElement>("button") ?? [];
+    for (const b of asked) b.disabled = true;
+    c.lock();
+    const end = c.release(`removing ${kind}`, () => asked.forEach((b) => (b.disabled = false)));
+    void c.api.call<{ packages: Row[] }>("DELETE", whole ? packagePath(kind, r) : versionPath(kind, r)).then((x) => {
+      if (!x.ok) {
+        console.error(`admin packages: removing ${r.id} ${whole ? "(all versions)" : r.version} failed: ${x.error.code} (${x.error.status})`);
+        // Switched on since the list was drawn (another tab): said as that, not as a version kept for rolling back.
+        return void (msg.textContent = whole && x.error.code === "package.in_use" ? t("admin.packages.in_use_on") : explain(kind, x.error, o.offline()));
+      }
+      closePop(false);
+      c.show(whole ? c.rows().filter((y) => !(y.kind === r.kind && y.id === r.id)) : x.value.packages);
+      c.focusOn("heading");
+      toast(whole ? t("admin.packages.removed_all", { id: r.id }) : t("admin.packages.removed", { id: r.id, version: r.version }));
+      // The list above may name the plugin that just went.
+      if (whole) o.changed("heading");
+    }, end.caught).finally(end.done);
+  }
+
+  return {
+    version: (r, anchor) => question(anchor, t("admin.packages.remove_q", { id: r.id, version: r.version }), (msg) => erase(r, msg)),
+    whole: (r, anchor) => question(anchor, wholeQuestion(c.rows(), r), (msg) => erase(r, msg, true)),
+  };
+}
+
+/** Draws the block into `box`; the returned call follows the switches above, showing or hiding the whole-plugin Remove. */
+export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): () => void {
   const kind = o.kind;
   const ACTIVE = activePath(kind);
   const list = h("div", { class: "pk-list", role: "list" });
@@ -341,8 +395,10 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     for (const b of section.querySelectorAll<HTMLButtonElement>(".pk-list button, .btn-row button, [role=status] button")) if (!b.closest(".confirm")) b.disabled = on;
   };
   /** A version's action (`id@version`; its main one, not Remove, which comes first in the markup), else the heading. */
-  const actionOf = (key: string): HTMLElement =>
-    [...list.querySelectorAll<HTMLElement>("[data-pkg]")].find((r) => r.dataset.pkg === key)?.querySelector<HTMLElement>(".pk-end button") ?? heading;
+  const actionOf = (key: string): HTMLElement => {
+    const row = [...list.querySelectorAll<HTMLElement>("[data-pkg]")].find((r) => r.dataset.pkg === key);
+    return row?.querySelector<HTMLElement>(".pk-end button") ?? (row?.tabIndex === -1 ? row : heading);
+  };
   const focusOn = (key: string): void => actionOf(key).focus();
   const release = (what: string, more?: () => void) => ending(what, () => (setBusy(false), more?.()));
 
@@ -358,13 +414,24 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     h("p", { class: "hint", id: `pkg-fork-${kind}` }, say(kind, "fork_hint")),
   );
 
+  const removal = removing({
+    kind, api, o, release, focusOn,
+    rows: () => rows,
+    busy: () => busy,
+    lock: () => setBusy(true),
+    show: (list) => ((rows = list), draw()),
+  });
+
   const draw = (next?: Row[]): void => {
     const mine = (next ? (rows = next) : rows).filter((r) => r.kind === kind);
-    const c: RowContext = { kind, updates, use, stop, remove, only, auto: (r) => autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (now: Row[]) => ((rows = now), draw()) }) };
+    const c: RowContext = { kind, updates, use, stop, remove: { rows: mine, on, ...removal }, auto: (r) => autoSwitch<Row>(r, { ...updates, rows: () => rows, done: (now: Row[]) => ((rows = now), draw()) }) };
     fill(list, mine.map((r, i) => packageRow(r, i, c)), () => h("p", { class: "hint" }, say(kind, "none")));
   };
 
-  const only = (r: Row): boolean => !rows.some((y) => y !== r && y.kind === r.kind && y.id === r.id);
+  const on = (id: string): boolean => isOn(rows, id, o.switched ?? (() => false));
+  const sync = (): void => {
+    for (const line of list.querySelectorAll<HTMLElement>("[data-whole]")) line.hidden = on(line.dataset.whole ?? "");
+  };
 
   /**
    * Switches the site to `body` (a version, the default theme, or one plugin off); `done` says what happened; `focus` is the
@@ -372,7 +439,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
    * in it), its buttons are off while the write is in flight: Escape and Cancel cannot close it, so the answer lands
    * where it is read (ui.ts onKey).
    */
-  function activate(body: Use | { id: string; off: true } | { default: true }, done: string, focus: string, msg?: HTMLElement, token?: string): void {
+  function activate(body: Use | { default: true }, done: string, focus: string, msg?: HTMLElement, token?: string): void {
     if (busy) return;
     if (o.offline()) return void (msg ? (msg.textContent = explain(kind, { code: "network", status: 0 }, true)) : toast(t("admin.state.network_title")));
     const asked = msg?.closest(".confirm")?.querySelectorAll<HTMLButtonElement>("button") ?? [];
@@ -419,38 +486,9 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
     ask(anchor, say(kind, "unsigned_q"), say(kind, "unsigned_hint", { id: r.id, version: r.version }), t("admin.packages.use_anyway"), (msg) => activate(body, done, at, msg));
   }
 
-  function stop(r: Row, anchor: HTMLElement): void {
-    // A plugin stops at once; the server marks the stopped version, whose row offers Use again.
-    if (kind === "plugin") return activate({ id: r.id, off: true }, t("admin.packages.plugin_stopped", { id: r.id, version: r.version }), `${r.id}@${r.version}`);
+  /** Themes only: back to the default theme. */
+  function stop(_: Row, anchor: HTMLElement): void {
     ask(anchor, t("admin.packages.stop_q"), t("admin.packages.stop_hint"), t("admin.packages.stop_yes"), (msg) => activate({ default: true }, t("admin.packages.now_default"), "heading", msg));
-  }
-
-  function remove(r: Row, anchor: HTMLElement): void {
-    const id = { id: r.id, version: r.version };
-    // A background part's saved data goes with the last version, not with an older one.
-    const q = r.server && only(r) ? t("admin.packages.remove_data_q", { name: r.id }) : t("admin.packages.remove_q", id);
-    ask(anchor, q, t("admin.packages.remove_hint"), t("admin.packages.remove_yes"), (msg) => erase(r, msg), true);
-  }
-
-  /** Deletes one version; the answer is the list, drawn again, and focus goes to the heading as the row is gone. */
-  function erase(r: Row, msg: HTMLElement): void {
-    if (busy) return;
-    if (o.offline()) return void (msg.textContent = explain(kind, { code: "network", status: 0 }, true));
-    const asked = msg.closest(".confirm")?.querySelectorAll<HTMLButtonElement>("button") ?? [];
-    for (const b of asked) b.disabled = true;
-    setBusy(true);
-    const end = release(`removing ${kind}`, () => asked.forEach((b) => (b.disabled = false)));
-    void api.call<{ packages: Row[] }>("DELETE", versionPath(kind, r)).then((x) => {
-      if (!x.ok) {
-        console.error(`admin packages: removing ${r.id} ${r.version} failed: ${x.error.code} (${x.error.status})`);
-        return void (msg.textContent = explain(kind, x.error, o.offline()));
-      }
-      closePop(false);
-      rows = x.value.packages;
-      draw();
-      focusOn("heading");
-      toast(t("admin.packages.removed", { id: r.id, version: r.version }));
-    }, end.caught).finally(end.done);
   }
 
   pick.addEventListener("change", () => {
@@ -464,4 +502,5 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): v
   const load = (): void =>
     loadPackages(box, api, section, (list) => ((rows = list), draw()), () => o.focus && focusOn(o.focus), load);
   load();
+  return sync;
 }
