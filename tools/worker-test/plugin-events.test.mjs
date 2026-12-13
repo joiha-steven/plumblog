@@ -468,7 +468,7 @@ test("uninstall by name: refused for a plugin still here (installed or bundled),
 });
 
 // version-moves: PackagePluginRemove
-test("a plugin's old version goes any time; its last goes once switched off, after uninstall; no answer deletes nothing", async () => {
+test("a plugin's old version goes any time; the active last goes only by the one-call removal, after uninstall; no answer deletes nothing", async () => {
   await configure();
   await allOff();
   await switchOn(serverPlugin("gone", { events: ["hourly"], permissions: [] }));
@@ -492,16 +492,21 @@ test("a plugin's old version goes any time; its last goes once switched off, aft
   assert.equal(older.status, 200, older.text);
   const rows = () => w.query("SELECT (SELECT count(*) FROM plugin_dispatch WHERE plugin = 'gone') + (SELECT count(*) FROM plugin_results WHERE plugin = 'gone') n")[0].n;
   assert.equal(rows(), 2, "an older version going keeps the plugin's data");
+  // The last version, active, of a switched-off plugin: never by this route (an activation just before is never undone).
+  const lone = await call("DELETE", gonePath);
+  assert.deepEqual([lone.status, lone.json.error], [409, "package.in_use"], lone.text);
+  assert.equal(rows(), 2, "a refused delete keeps the plugin's data");
   assert.deepEqual((await events(1, 1_000)).events, [], "no uninstall for an older version or a refused delete");
+  const wholePath = "/api/v1/packages/plugins/test/gone";
   await configure({ mode: "throw" });
-  const silent = await call("DELETE", gonePath);
+  const silent = await call("DELETE", wholePath);
   assert.equal(silent.status, 503, "no answer");
   assert.equal(silent.json.error, "plugin.uninstall_unanswered");
   assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 1, "nothing deleted");
   await seen();
   // Switched on again in another tab while uninstall runs: data gone, the version stays, said so.
   await configure({ onUninstall: "UPDATE plugins SET enabled = 1 WHERE id = 'gone'" });
-  const raced = await call("DELETE", gonePath);
+  const raced = await call("DELETE", wholePath);
   assert.equal(raced.status, 409, raced.text);
   assert.equal(raced.json.error, "plugin.removal_interrupted");
   assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 1, "the version stays while on");
@@ -509,7 +514,7 @@ test("a plugin's old version goes any time; its last goes once switched off, aft
   assert.equal((await call("PUT", "/api/v1/plugins/gone", { enabled: false })).status, 204);
   await seen();
   await configure();
-  const del = await call("DELETE", gonePath);
+  const del = await call("DELETE", wholePath);
   assert.equal(del.status, 200, del.text);
   assert.deepEqual((await events(1)).events.map((e) => [e.kind, e.plugin]), [["uninstall", "gone"]]);
   assert.equal(rows(), 0, "forgotten with its package");

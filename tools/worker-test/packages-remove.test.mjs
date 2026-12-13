@@ -137,8 +137,6 @@ test("a plugin: its own files go, a file another package names stays; refusals c
   const two = plugin("test/two", "1.0.0", { "img/a.png": shared, "img/c.png": "only two" });
   for (const p of [one, one2, two]) await installPlugin(p);
   assert.equal((await use("test/two", "1.0.0")).status, 200);
-  // Switched on: its active version is in use (decision 2026-12-13-plugin-off-keeps-data).
-  assert.equal((await call("PUT", "/plugins/two", { body: { enabled: true } })).status, 204);
   const blobsBefore = keys().filter((k) => k.startsWith("packages/blobs/"));
   const active = await remove("plugin", "test/two", "1.0.0");
   assert.deepEqual([active.status, active.json.error], [409, "package.in_use"], active.text);
@@ -299,7 +297,7 @@ test("an active plugin's file gone from R2: pages 200 with the plugin, only that
   assert.equal((await off("test/artful")).status, 200);
 });
 
-test("a stopped plugin version is an older version: it goes any time; the active one of a switched-on plugin does not", async () => {
+test("a stopped plugin version is an older version: it goes any time; the active one never by this route", async () => {
   const own = "stopped's own file";
   const a = plugin("test/halt", "1.0.0", { "h.png": own });
   const b = plugin("test/halt", "2.0.0", { "h2.png": "halt two" });
@@ -312,9 +310,8 @@ test("a stopped plugin version is an older version: it goes any time; the active
   const r = await remove("plugin", "test/halt", "1.0.0");
   assert.equal(r.status, 200, r.text);
   assert.ok(!has(blob(own)) && !has(docKey(a.doc)), "its own file and document go");
-  // The one left, active and switched on: in use.
+  // The one left, active: in use even as the last version of a switched-off plugin (only the one-call removal takes it).
   assert.equal((await use("test/halt", "2.0.0")).status, 200);
-  assert.equal((await call("PUT", "/plugins/halt", { body: { enabled: true } })).status, 204);
   assert.deepEqual((await remove("plugin", "test/halt", "2.0.0")).json.error, "package.in_use");
 });
 

@@ -138,16 +138,21 @@ pub async fn plugin_versions(store: &D1Store, id: &str) -> Result<(Vec<String>, 
 }
 
 /// The hash of plugin package `id@version` when deleting it removes the plugin: no other version
-/// of `id` is stored, and it is not the active version of a switched-on plugin (the packages
-/// module's `REMOVE_PLUGIN` rule). 1 query.
-pub async fn last_version(store: &D1Store, id: &str, version: &str) -> Result<Option<String>> {
+/// of `id` is stored, and it is not active (`whole`: the one-call removal, where the active one
+/// goes too while the plugin is switched off; the packages module's `REMOVE_PLUGIN` rule). 1 query.
+pub async fn last_version(
+    store: &D1Store,
+    id: &str,
+    version: &str,
+    whole: bool,
+) -> Result<Option<String>> {
     let s = store.stmt(
         "plugin_last_version",
         "SELECT hash FROM packages WHERE kind = 'plugin' AND id = ?1 AND version = ?2 \
          AND NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = 'plugin' AND o.id = ?1 \
          AND o.version <> ?2) AND (status <> 'active' OR NOT EXISTS (SELECT 1 FROM plugins \
-         WHERE id = substr(?1, instr(?1, '/') + 1) AND enabled = 1))",
-        &[text(id), text(version)],
+         WHERE id = substr(?1, instr(?1, '/') + 1) AND enabled = 1) AND ?3 = 1)",
+        &[text(id), text(version), i32::from(whole).into()],
     )?;
     match store.rows(s).await?.into_iter().next() {
         Some(mut r) => Ok(Some(r.text()?)),

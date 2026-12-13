@@ -44,10 +44,15 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
         ));
     };
     for v in older {
-        one(ctx, p, author, name, v).await?;
+        one(ctx, p, author, name, v, false).await?;
     }
-    let forgot = crate::plugin_events::before_version(ctx, p, &id, last).await?;
-    interrupted(one(ctx, p, author, name, last).await, forgot, &id, last)
+    let forgot = crate::plugin_events::before_version(ctx, p, &id, last, true).await?;
+    interrupted(
+        one(ctx, p, author, name, last, true).await,
+        forgot,
+        &id,
+        last,
+    )
 }
 
 /// A last version's delete refused with `package.in_use` after its data was forgotten: switched
@@ -72,7 +77,16 @@ pub(super) fn interrupted(
 }
 
 /// The per-version delete of the packages module, its logs written, its refusal as the error.
-async fn one(ctx: &Ctx, p: &Principal, author: &str, name: &str, version: &str) -> Result<Reply> {
+/// `whole`: the last version of the one-call removal, the only delete that may take the active
+/// version (the per-version route never does).
+async fn one(
+    ctx: &Ctx,
+    p: &Principal,
+    author: &str,
+    name: &str,
+    version: &str,
+    whole: bool,
+) -> Result<Reply> {
     let params = Object::new();
     for (k, v) in [
         ("kind", "plugin"),
@@ -82,6 +96,7 @@ async fn one(ctx: &Ctx, p: &Principal, author: &str, name: &str, version: &str) 
     ] {
         set(&params, k, &v.into());
     }
+    set(&params, "whole", &whole.into());
     let handed = Object::new();
     set(&handed, "route", &"remove".into());
     set(&handed, "params", &params);

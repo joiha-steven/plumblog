@@ -100,15 +100,22 @@ pub async fn before_remove(ctx: &Ctx, p: &Principal, input: &Input) -> Result<bo
         input.str("author").unwrap_or_default(),
         input.str("name").unwrap_or_default()
     );
-    before_version(ctx, p, &id, input.str("version").unwrap_or_default()).await
+    before_version(ctx, p, &id, input.str("version").unwrap_or_default(), false).await
 }
 
-/// [`before_remove`] for plugin package `id@version`.
+/// [`before_remove`] for plugin package `id@version`; `whole` for the one-call removal, which may
+/// delete the active last version of a switched-off plugin.
 ///
 /// # Errors
 /// As [`before_remove`].
-pub async fn before_version(ctx: &Ctx, p: &Principal, id: &str, version: &str) -> Result<bool> {
-    let Some(hash) = store::last_version(&ctx.store, id, version).await? else {
+pub async fn before_version(
+    ctx: &Ctx,
+    p: &Principal,
+    id: &str,
+    version: &str,
+    whole: bool,
+) -> Result<bool> {
+    let Some(hash) = store::last_version(&ctx.store, id, version, whole).await? else {
         return Ok(false);
     };
     let Some(r) = PackageRef::new(PackageKind::Plugin, id, version, &hash) else {
