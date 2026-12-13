@@ -540,3 +540,30 @@ fn install_retries_are_bounded() {
     const { assert!(MAX_INSTALL_RETRIES_PER_RUN < MAX_DISPATCHES_PER_RUN) };
     assert!(INSTALL_BACKOFF_MS.windows(2).all(|w| w[0] < w[1]));
 }
+
+#[test]
+fn an_unknown_op_is_unsupported_and_a_bad_known_op_is_bad_request() {
+    assert_eq!(
+        ApiRequest::parse(json!({"op": "media.list"})),
+        Err(ApiErrorCode::Unsupported)
+    );
+    assert_eq!(
+        ApiRequest::parse(json!({"id": 1})),
+        Err(ApiErrorCode::Unsupported)
+    );
+    assert_eq!(
+        ApiRequest::parse(json!({"op": "posts.get"})),
+        Err(ApiErrorCode::BadRequest)
+    );
+    assert_eq!(
+        ApiRequest::parse(json!({"op": "posts.get", "id": 3, "later": true})),
+        Ok(ApiRequest::PostsGet { id: 3 })
+    );
+    for op in KNOWN_OPS {
+        assert_ne!(
+            ApiRequest::parse(json!({"op": op})),
+            Err(ApiErrorCode::Unsupported),
+            "{op}"
+        );
+    }
+}

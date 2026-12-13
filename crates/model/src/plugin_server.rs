@@ -11,7 +11,9 @@ mod api;
 mod event;
 mod manifest;
 
-pub use api::{ApiError, ApiErrorCode, ApiRequest, ApiResponse, Comment, LogLevel, Post};
+pub use api::{
+    ApiError, ApiErrorCode, ApiRequest, ApiResponse, Comment, KNOWN_OPS, LogLevel, Post,
+};
 pub use event::{
     BundledPlugin, CommentRef, DispatchOutcome, DispatchReport, Event, EventBody, PostRef,
     RuntimeInfo, SiteRef,

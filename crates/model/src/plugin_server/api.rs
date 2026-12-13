@@ -55,7 +55,33 @@ pub enum ApiRequest {
     },
 }
 
+/// Every `op` this blog answers; one outside it is `plugin.unsupported`, never `bad_request`.
+pub const KNOWN_OPS: [&str; 6] = [
+    "posts.list",
+    "posts.get",
+    "comments.list",
+    "results.put",
+    "results.delete",
+    "log",
+];
+
 impl ApiRequest {
+    /// Read one call. A missing or unknown `op` is [`ApiErrorCode::Unsupported`]; a known `op`
+    /// with missing or wrong fields is [`ApiErrorCode::BadRequest`].
+    ///
+    /// # Errors
+    /// The code to answer the plugin with.
+    pub fn parse(value: serde_json::Value) -> Result<Self, ApiErrorCode> {
+        let known = value
+            .get("op")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|op| KNOWN_OPS.contains(&op));
+        if !known {
+            return Err(ApiErrorCode::Unsupported);
+        }
+        serde_json::from_value(value).map_err(|_| ApiErrorCode::BadRequest)
+    }
+
     /// The permission the call needs; `None` for the plugin's own results and log.
     #[must_use]
     pub const fn needs(&self) -> Option<ServerPermission> {

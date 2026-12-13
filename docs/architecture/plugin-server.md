@@ -83,7 +83,7 @@ Each event is sent with a handle (an RPC stub) bound to that one plugin; the plu
 | `log` `{level, code, detail?}` | nothing | `done`; one System log line `plugin.log`, at most 10 an event |
 
 A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `plugin.not_found`, `plugin.bad_request`, `plugin.too_large`, `plugin.over_budget`, `plugin.unavailable`, `plugin.unsupported` (an `op` this blog does not know).
-  Unknown request fields are ignored. During `uninstall` only `log` is answered. Drafts, scheduled posts, pending comments, users, settings, media and logs are not reachable in v1.
+  Unknown request fields are ignored. During `uninstall` only `log` is answered. Once `uninstall` returns, worked or failed (and logged), the runtime forgets the part's install state, so switching it on again sends `install` and its tables are made anew. Drafts, scheduled posts, pending comments, users, settings, media and logs are not reachable in v1.
 
 ## Results and page data
 
@@ -113,9 +113,12 @@ Removing or changing a field bumps `SERVER_API`; `SERVER_API_MIN` stays on the o
 ## Backup, restore, rollback, removal
 
 - `blog backup`, the weekly backup and `blog restore` cover the `<name>-jobs` D1 beside the blog's. The weekly copy asks the plugin Worker for its tables over RPC (`dump`), since the blog Worker has no binding to that D1.
-- A restore of either D1 alone converges: install state lives with the plugin tables, so an emptied plugin D1 gets `install` again, and results in the blog D1 are rewritten by the next events.
-- `blog rollback` rolls back both Workers together.
+- The blog D1's list of switched-on parts is the truth; the plugin Worker follows it. After `blog restore`, `blog rollback` and a restore from the weekly copy, the plugin Worker is reconciled to that list in the same command:
+  `<name>-jobs` is redeployed with exactly those parts, each part installed there but not switched on gets `uninstall`, and each part switched on but not installed gets `install` (the next run, as for a new part). Without this, a part switched on but not bundled answers `not_bundled` forever, and one switched off keeps its tables.
+- Results in the blog D1 are rewritten by later events. `blog rollback` rolls back both Workers together, then reconciles.
 - Deleting a blog (and `throwaway-site`) deletes `<name>-jobs` and its D1 too.
+- The plugin Worker has no address, so `uninstall` only ever comes from the blog Worker: the admin's own action calls `JOBS` directly, and `blog deploy` and the reconcile above call the blog Worker's signed-in admin API (`POST /api/v1/plugins/<name>/uninstall`), which calls `JOBS`.
+  The CLI never drops plugin tables through the D1 API. When the blog Worker cannot be reached, the CLI refuses the removal with a plain message and changes nothing.
 
 ## Free and Paid
 
