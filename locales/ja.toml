@@ -2927,6 +2927,8 @@ redo = "やり直す"
 # Highlight and underline
 highlight = "ハイライト"
 underline = "下線"
+ring = "丸で囲む"
+ring_red = "赤丸で囲む"
 
 [admin.editor.heading]
 paragraph = "段落"
@@ -2954,6 +2956,8 @@ highlight = "ハイライト"
 highlight_green = "緑のハイライト"
 highlight_pink = "ピンクのハイライト"
 underline = "下線"
+ring = "丸で囲む"
+ring_red = "赤丸で囲む"
 
 # Highlight and underline: marker colors
 [admin.editor.color]

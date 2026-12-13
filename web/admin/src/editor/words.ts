@@ -14,8 +14,8 @@
 const UNIT = /(?:([\u2E80-\u2FDF\u3005-\u3007\u3040-\u3098\u309B-\u30FA\u30FC-\u30FF\u31F0-\u31FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF66-\uFF9F\u{1B000}-\u{1B16F}\u{20000}-\u{323AF}])|([\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF]))[\p{M}\u3001-\u3004\u3008-\u303F\u30FB\u2026\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65\uFFE0-\uFFEF]*|[\u3001-\u3004\u3008-\u303F\u30FB\u2026\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65\uFFE0-\uFFEF]/gu;
 // Markdown that is not text: links and images, highlight colors, and marks around words. Marks that
 // can sit inside a word (a hyphen, a colon in a URL, a snake_case underscore) only go at a word's edge.
-const SYNTAX = /!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|==\{[a-zA-Z]{1,16}\}|[*`~|[\]]+/g;
-const EDGE = /(^|\s)[#>_^:$=+-]+|[#>_^:$=+-]+(?=\s|$)/g;
+const SYNTAX = /!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|(?:==|@@)\{[a-zA-Z]{1,16}\}|[*`~|[\]]+/g;
+const EDGE = /(^|\s)(?:[#>_^:$=+-]+|@@)|(?:[#>_^:$=+-]+|@@)(?=\s|$)/g;
 
 /**
  * Words for the counter, and the minutes to read them; Markdown syntax does not count. Reading weight,

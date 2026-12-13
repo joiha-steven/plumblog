@@ -2890,6 +2890,8 @@ redo = "Làm lại"
 # Highlight and underline
 highlight = "Tô màu"
 underline = "Gạch chân"
+ring = "Khoanh tròn"
+ring_red = "Khoanh đỏ"
 
 [admin.editor.heading]
 paragraph = "Đoạn văn"
@@ -2917,6 +2919,8 @@ highlight = "Tô màu"
 highlight_green = "Tô màu xanh lá"
 highlight_pink = "Tô màu hồng"
 underline = "Gạch chân"
+ring = "Khoanh tròn"
+ring_red = "Khoanh đỏ"
 
 # Highlight and underline: marker colors
 [admin.editor.color]

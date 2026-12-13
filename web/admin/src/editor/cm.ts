@@ -10,7 +10,7 @@ import { insertNewlineContinueMarkup, markdownLanguage } from "@codemirror/lang-
 import { EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { HIGHLIGHTS, autoPair, backspace, typeInput } from "./commands";
+import { HIGHLIGHTS, RINGS, autoPair, backspace, typeInput } from "./commands";
 
 // Only the Markdown language, not `markdown()`: that one also loads HTML, CSS and JS parsers
 // for embedded code, which the bundle budget cannot carry and posts cannot contain.
@@ -254,13 +254,15 @@ const footnoteRefs = ViewPlugin.fromClass(
 // `==text==`, `=={green}text==` and `++text++` on one line, roughly the renderer's pairing
 // rules (crates/markdown/src/marks.rs): no letter or digit outside, no space inside the ends.
 // The preview shows the exact result.
-const INLINE_MARK =
-  /(?<![\p{L}\p{N}\p{M}=\\])(==(?:\{([a-zA-Z]{1,16})\})?)(?=[^\s=])(.*?[^\s\\])==(?![\p{L}\p{N}\p{M}=])|(?<![\p{L}\p{N}\p{M}+\\])\+\+(?=[^\s+])(.*?[^\s\\])\+\+(?![\p{L}\p{N}\p{M}+])/gu;
+export const INLINE_MARK =
+  /(?<![\p{L}\p{N}\p{M}=\\])(==(?:\{([a-zA-Z]{1,16})\})?)(?=[^\s=])(.*?[^\s\\])==(?![\p{L}\p{N}\p{M}=])|(?<![\p{L}\p{N}\p{M}+\\])\+\+(?=[^\s+])(.*?[^\s\\])\+\+(?![\p{L}\p{N}\p{M}+])|(?<![\p{L}\p{N}\p{M}@\\])(@@(?:\{([a-zA-Z]{1,16})\})?)(?=[^\s@])(.*?[^\s\\])@@(?![\p{L}\p{N}\p{M}@])/gu;
 const dim = Decoration.mark({ class: "cm-mk" });
 const underline = Decoration.mark({ class: "cm-ul" });
 const markers = Object.fromEntries(HIGHLIGHTS.map((c) => [c, Decoration.mark({ class: `cm-hl cm-hl-${c}` })]));
 
-/** Highlights and underlines show as they will read: marks dimmed, the text on its marker. */
+const rings = Object.fromEntries(RINGS.map((c) => [c, Decoration.mark({ class: `cm-ring cm-ring-${c}` })]));
+
+/** Highlights, underlines and rings show as they will read: marks dimmed, the text on its marker. */
 const inlineMarks = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
@@ -284,8 +286,10 @@ const inlineMarks = ViewPlugin.fromClass(
             const at = line.from + (m.index ?? 0);
             if (inCode(v.state, at + 1)) continue;
             const end = at + m[0].length;
-            const [open, color, body] = m[1] ? [m[1], m[2], m[3] ?? ""] : ["++", undefined, m[4] ?? ""];
-            const deco = m[1] ? (markers[color?.toLowerCase() ?? ""] ?? markers[HIGHLIGHTS[0]]) : underline;
+            const ringed = m[5] !== undefined;
+            const [open, color, body] = m[1] ? [m[1], m[2], m[3] ?? ""] : ringed ? [m[5] ?? "", m[6], m[7] ?? ""] : ["++", undefined, m[4] ?? ""];
+            const name = color?.toLowerCase() ?? "";
+            const deco = ringed ? (rings[name] ?? rings[RINGS[0]]) : m[1] ? (markers[name] ?? markers[HIGHLIGHTS[0]]) : underline;
             if (!deco) continue;
             b.add(at, at + open.length, dim);
             b.add(at + open.length, at + open.length + body.length, deco);

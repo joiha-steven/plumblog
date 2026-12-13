@@ -2927,6 +2927,8 @@ redo = "Rehacer"
 # Highlight and underline
 highlight = "Resaltado"
 underline = "Subrayado"
+ring = "Círculo"
+ring_red = "Círculo rojo"
 
 [admin.editor.heading]
 paragraph = "Párrafo"
@@ -2954,6 +2956,8 @@ highlight = "Resaltado"
 highlight_green = "Resaltado verde"
 highlight_pink = "Resaltado rosa"
 underline = "Subrayado"
+ring = "Círculo"
+ring_red = "Círculo rojo"
 
 # Highlight and underline: marker colors
 [admin.editor.color]
