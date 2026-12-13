@@ -34,7 +34,9 @@ strip() { awk '
 # module by `blog deploy` (crates/cli bundle.rs) and bundled by wrangler dev.
 # update-*.mjs: the admin updater, import()ed only on /api/v1/update* (docs/decisions/2026-12-07-update-js.md).
 # backup-*.mjs: the weekly backup job, import()ed only by a cron run its gate names (docs/decisions/2026-12-10-weekly-backup.md).
-for f in entry stats packages packages-api packages-check packages-zip packages-update packages-revert; do
+# jobs-api.mjs: the plugin Worker's deploy, a lazy module (update-jobs*.mjs do its work);
+# plugin-modules.mjs is plugin-worker/modules.mjs itself (the source file re-exports it).
+for f in entry stats packages packages-api packages-check packages-zip packages-update packages-revert jobs-api; do
   strip "crates/worker/js/$f.mjs" > "$dir/$f.mjs" || fail "stripping comments from crates/worker/js/$f.mjs"
 done
 # guides-*.mjs: the guides MCP serves, import()ed only for its resource calls; guides-text.mjs
@@ -44,6 +46,7 @@ for src in crates/worker/js/guides-*.mjs crates/worker/js/update-*.mjs crates/wo
   f=$(basename "$src")
   strip "$src" > "$dir/$f" || fail "stripping comments from $src"
 done
+strip plugin-worker/modules.mjs > "$dir/plugin-modules.mjs" || fail "stripping comments from plugin-worker/modules.mjs"
 cargo run -q -p plumblog-cli --bin blog-release -- guides-module "$dir/guides-text.mjs" || fail "writing guides-text.mjs (above)"
 # Plain text edit: the file is worker-build's fixed shape and there is no jq/node requirement here.
 if ! grep -q '"main": "entry.mjs"' "$dir/package.json"; then

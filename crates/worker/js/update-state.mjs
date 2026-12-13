@@ -112,6 +112,18 @@ export async function leaseUntil(bucket) {
   return Number.isFinite(lease?.expires_at) ? lease.expires_at : null;
 }
 
+/**
+ * Whether `lease` (from takeLease) is still this request's, with at least `margin` ms left at
+ * `now`: a long step re-checks before a write, so an expired lease never lets two writers in.
+ * Throws on R2 failure.
+ */
+export async function holdsLease(bucket, lease, now, margin) {
+  const obj = await bucket.get(LEASE_KEY);
+  if (!obj || obj.etag !== lease?.etag) return false;
+  const held = JSON.parse(await obj.text());
+  return Number.isFinite(held?.expires_at) && held.expires_at > now + margin;
+}
+
 /** Gives the lease back (expired at once) if it is still the one taken; a lost one is left to expire. */
 export async function dropLease(bucket, lease) {
   await bucket.put(LEASE_KEY, JSON.stringify({ holder: null, expires_at: 0 }), { onlyIf: ifEtag(lease.etag) });

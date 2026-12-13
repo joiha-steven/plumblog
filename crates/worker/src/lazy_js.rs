@@ -43,6 +43,18 @@ pub const MODULES: &[(&str, &[&str])] = &[
     ("packages", &["DB", "MEDIA"]),
     // The weekly backup's status (backup-api.mjs): its state and the plugin's switch.
     ("backup", &["DB"]),
+    // The plugin Worker's deploy (jobs-api.mjs): the updater's lease and remembered token, this
+    // Worker's account and script, and the plugin Worker it calls before the upload.
+    (
+        "jobs",
+        &[
+            "MEDIA",
+            "UPDATE_TOKEN",
+            "CF_ACCOUNT_ID",
+            "CF_SCRIPT_NAME",
+            "JOBS",
+        ],
+    ),
 ];
 
 /// The listed bindings of `module` that this Worker has, in a new object.
