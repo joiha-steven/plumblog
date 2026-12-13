@@ -3,9 +3,11 @@ mark:not([data-form]){background:none;border-radius:0;padding:.1em .2em .08em;ma
 mark[data-form="ring"]{--room:max(var(--gutter,1rem),(100vw - var(--measure,100vw)) / 2 - 1rem);--cap:min(1.3em,calc(var(--room) * 1.2));--caps:calc(var(--cap) * 2 - .14em);background:none;border:0 solid transparent;border-block-width:.07em;border-radius:0;padding:.405em min(1em,calc(var(--room) * .9));margin:0 -.08em;background-origin:border-box;background-repeat:no-repeat;background-size:min(var(--cap),calc(50% + .04em)) 6400%,min(var(--cap),calc(50% + .04em)) 6400%,clamp(0px,calc((5em - (100% - var(--caps))) * 1000),calc(100% - var(--caps))) 6400%,clamp(0px,calc(((100% - var(--caps)) - 5em) * 1000),calc(100% - var(--caps))) 6400%;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 @media print{mark[data-form="ring"]{--room:2rem}}
 u{text-decoration-color:transparent;padding-bottom:.2em;background-repeat:repeat-x;background-size:4em 4800%;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+@supports (line-height:round(up,1px,1px)){
 .prose h1:has(mark[data-form="ring"]){line-height:calc(1.1em + 2 * round(up,0.3em,1px))}:where(.prose h1:has(mark[data-form="ring"]))::before{content:"";display:table;margin-bottom:calc(-1 * round(up,0.3em,1px))}:where(.prose h1:has(mark[data-form="ring"]))::after{content:"";display:table;margin-top:calc(-1 * round(up,0.3em,1px))}
 .prose :is(h2,h3,h4):has(mark[data-form="ring"]){line-height:calc(var(--ty-line) + 2 * round(up,(1.7em - var(--ty-line)) / 2,1px))}:where(.prose :is(h2,h3,h4):has(mark[data-form="ring"]))::before{content:"";display:table;margin-bottom:calc(-1 * round(up,(1.7em - var(--ty-line)) / 2,1px))}:where(.prose :is(h2,h3,h4):has(mark[data-form="ring"]))::after{content:"";display:table;margin-top:calc(-1 * round(up,(1.7em - var(--ty-line)) / 2,1px))}
 .prose h2:has(mark[data-form="ring"])::before{margin-bottom:calc(var(--u) * .5 - round(up,(1.7em / .6 - var(--ty-line)) / 2,1px))}
+}
 mark:not([data-form]){background-image:url(book/hl-c.svg),url(book/hl-c.svg),url(book/hl-m.svg)}
 mark[data-form="ring"]{background-image:url(book/ring-c.svg),url(book/ring-c.svg),url(book/ring-m.svg),url(book/ring-m.svg)}
 u{background-image:url(book/hl-m.svg)}

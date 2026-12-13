@@ -76,7 +76,9 @@ const BASE = [
 // leading back, so a one-line headline does not move. The half leading is a whole number of pixels, or
 // the text would round to another place. That needs each headline's own line height: h1 from
 // styles/<style>.css, the others from the text sheet. Book's h2 has its numeral as the first box (its
-// em is .6 of the heading's). Writer keeps the core ring, so its sheet holds only this.
+// em is .6 of the heading's). Writer keeps the core ring, so its sheet holds only this. All of it sits
+// behind @supports: without round() (Chrome 105-124 has :has but not it) a rule with var() is not
+// dropped but falls back to the inherited line height, so the old look would be lost.
 const PITCH = 1.7
 const H1_LINE = { writer: 1.18, book: 1.1, magazine: 1 }
 function headline(style) {
@@ -91,7 +93,7 @@ function headline(style) {
     rule('.prose :is(h2,h3,h4)', 'var(--ty-line)', `(${PITCH}em - var(--ty-line)) / 2`),
   ]
   if (style === 'book') out.push(`.prose h2${has}::before{margin-bottom:calc(var(--u) * .5 - round(up,(${PITCH}em / .6 - var(--ty-line)) / 2,1px))}`)
-  return out.join('\n')
+  return `@supports (line-height:round(up,1px,1px)){\n${out.join('\n')}\n}`
 }
 
 /** Relative url()s: they resolve from the sheet's own folder, bundled or pushed. */

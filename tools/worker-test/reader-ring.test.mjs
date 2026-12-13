@@ -20,6 +20,7 @@ const BODY = [`Lead ${RING} end.`, `## Lead ${RING}`, "Lead @@a b c d e f g h i 
 const HEADS = ["# @@HIM@@", "## @@HIM@@", "# @@WWW@@", "## @@WWW@@"].join("\n\ntext\n\n");
 // Headlines that wrap on a phone: inside the ring, and before a ring that sits on the last line. Then
 // one-line ringed headlines, each followed by the same words without a ring.
+// Vietnamese: its stacked marks reach furthest above and below a line, the hardest case for a stroke.
 const WRAPS = ["## T\u1ef1a l\u1edbn c\u00f3 @@ch\u1eef \u0111\u01b0\u1ee3c khoanh@@", "# T\u1ef1a l\u1edbn c\u00f3 @@ch\u1eef \u0111\u01b0\u1ee3c khoanh@@", "# T\u1ef1a l\u1edbn c\u00f3 th\u00eam r\u1ea5t nhi\u1ec1u ch\u1eef \u1edf tr\u01b0\u1edbc @@n\u1eefa@@"];
 const LINES = ["# @@HIM@@ m\u1ed9t", "# HIM m\u1ed9t", "## @@HIM@@ m\u1ed9t", "## HIM m\u1ed9t", "### @@HIM@@ m\u1ed9t", "### HIM m\u1ed9t"];
 const PITCH = [...WRAPS, ...LINES].join("\n\ntext\n\n");
@@ -209,6 +210,37 @@ for (const style of ["book", "magazine"]) {
     } finally {
       await context.close();
     }
+  });
+}
+
+/** What the headline rules change: line height, height and the numeral's margin. */
+async function headlineBoxes(style, edit) {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: "en-US", bypassCSP: true });
+  try {
+    const page = await context.newPage();
+    let served = 0;
+    await page.route(/\/pens\/.*\.css/, async (route) => {
+      const response = await route.fetch();
+      served++;
+      await route.fulfill({ response, body: edit(await response.text()) });
+    });
+    await page.goto(`${worker.url}/pitch`, { waitUntil: "networkidle" });
+    await page.evaluate(() => document.fonts.ready);
+    assert.ok(served > 0, `${style}: no pens sheet was served`);
+    return await page.locator(".prose :is(h1,h2,h3)").evaluateAll((els) => els.map((el) =>
+      `${el.tagName} ${getComputedStyle(el).lineHeight} ${el.getBoundingClientRect().height} ${getComputedStyle(el, "::before").marginBottom}`));
+  } finally {
+    await context.close();
+  }
+}
+
+// Chrome 105-124 has :has but no round(), stood in for by a function no browser has.
+for (const style of STYLES) {
+  test(`${style}: without round() a ringed headline looks as it did`, async () => {
+    const set = await fetch(`${worker.url}/__option?owner=theme&id=spring&key=style`, { method: "POST", body: JSON.stringify(style) });
+    assert.equal(set.status, 200, await set.text());
+    const old = await headlineBoxes(style, (css) => css.split("\n").filter((line) => !line.includes(':has(mark[data-form="ring"])')).join("\n"));
+    assert.deepEqual(await headlineBoxes(style, (css) => css.replaceAll("round(", "no-round(")), old);
   });
 }
 
