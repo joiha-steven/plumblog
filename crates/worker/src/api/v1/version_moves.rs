@@ -109,6 +109,10 @@ const EXEMPT: &[(RouteId, &str)] = &[
         "a core update deploys a new Worker version, which is in every page key",
     ),
     (
+        RouteId::PluginJobsDeploy,
+        "deploys the plugin Worker, not the blog Worker; no page key changes",
+    ),
+    (
         RouteId::UpdateProbe,
         "checks for a release; writes no content",
     ),

@@ -19,9 +19,10 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 
 ## Deploying `<name>-jobs`
 
-`deploy_jobs` (`crates/worker/src/api/v1/plugin_deploy.rs`, the lazy JS module `jobs`: `jobs-api.mjs`, `update-jobs.mjs`, Cloudflare calls in `update-jobs-cf.mjs`) uploads every switched-on server part, bundled or installed. In order:
+`deploy_jobs` (`crates/worker/src/api/v1/plugin_deploy.rs`, the lazy JS module `jobs`: `jobs-api.mjs`, `update-jobs.mjs`, Cloudflare calls in `update-jobs-cf.mjs`) uploads every switched-on server part, bundled or installed.
+It runs from `POST /api/v1/plugins/jobs/deploy` (owner only). While updates from the admin are off, an admin session is refused with `update.admin_disabled`, as the `update.*` routes are; an owner API token (the `blog` CLI, which carries its own Cloudflare token) is not held back. In order:
 
-1. The token: pasted now, else the remembered `UPDATE_TOKEN`, as the one-click updater keeps it; never logged, scrubbed from every detail. None: `update.token_missing`.
+1. The token: pasted now, else the remembered `UPDATE_TOKEN`, as the one-click updater keeps it; never logged, scrubbed from every detail. None: `update.token_missing`. An API token must send its own Cloudflare token; only an admin session may use the remembered one, so a leaked owner token cannot deploy code with it.
 2. The updater's lease, taken before anything is read; held: `update.run_busy`. Every install deploys under it, so a plugin installed meanwhile cannot have tables yet; a list read before the lease could call it gone.
 3. Under the lease, the parts: the switched-on plugins' `[server]` parts with their `server/` files. A part whose `api` this core does not speak, or that `plugin-worker/modules.mjs` refuses, is left out with a reason (`skipped`) and keeps its tables. An installed plugin whose document did not read refuses the whole deploy: an upload without it would drop its part.
    One that read but does not load is logged (`plugin.package_unloadable`) and left out as `plugin.load_failed`; still installed, it keeps its tables. If these reads fail, the lease is given back.
@@ -35,9 +36,11 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 7. `PUT /scripts/<name>-jobs`: `plugin-worker/modules.mjs`'s module list, binding `DB`, the tag.
 8. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`). The binding list it sends is read again right before it; if that read fails, nothing is written.
 
-Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.cloudflare_error`), plus `update.partial` for a failure after the first write (the new D1, an `uninstall`): its detail, also in the System log, lists what was done in order (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`).
+Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.needs_deploy`, `update.cloudflare_error`), plus `update.partial` for a failure after the first write (the new D1, an `uninstall`): its detail, also in the System log, lists what was done in order (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`).
+`update.needs_deploy` is a Deploy-button blog before its first `blog deploy`: the button sets neither `CF_ACCOUNT_ID` nor `CF_SCRIPT_NAME`.
+The answer carries the same step ids as `done`: `{"error":"update.partial","done":[...]}`.
 A failure midway on a blog without `JOBS` may leave the new D1 and Worker behind: harmless, as nothing calls them, and the next deploy finds and reuses both.
-Step 8's `PATCH` has not run on a real Cloudflare account yet; a drill on a throwaway site proves it before the admin route ships.
+Drilled on a throwaway Deploy-button blog (2026-12-14): the first deploy added only `JOBS` to the blog's bindings and took 9 s, a re-run 5 s; pages, admin and media kept answering.
 
 ## Manifest: `[server]`
 

@@ -3,11 +3,12 @@
 //! the server parts that are switched on (bundled plugins and installed packages) and reads
 //! their `server/` files; the lazy JS module `jobs` (`crates/worker/js/jobs-api.mjs`,
 //! `update-jobs*.mjs`) does the Cloudflare work with the owner's token, under the updater's
-//! lease. The token is the one-click updater's: pasted, else the remembered `UPDATE_TOKEN`
-//! secret; it is never logged, and every error text is scrubbed of it here a second time.
+//! lease. The token is the one-click updater's: pasted, else (an admin session only) the
+//! remembered `UPDATE_TOKEN` secret; it is never logged, and every error text is scrubbed of it
+//! here a second time.
 
 use plumblog_model::plugin_server::SERVER_DIR;
-use plumblog_model::{Error, ErrorCode};
+use plumblog_model::{Error, ErrorCode, Permission};
 use plumblog_render::Plugin;
 use plumblog_store::{SettingsStore, SiteStore};
 use serde_json::Value;
@@ -15,6 +16,8 @@ use worker::Env;
 use worker::js_sys::{JSON, Object, Reflect};
 use worker::wasm_bindgen::JsValue;
 
+use super::Input;
+use crate::api::{Ctx, Principal, Reply};
 use crate::d1::D1Store;
 use crate::lazy_js;
 use crate::pages::source;
@@ -23,9 +26,19 @@ use crate::pages::source;
 const RUNTIME_SOURCE: &str = include_str!("../../../../../plugin-worker/runtime.mjs");
 /// Where a test build makes `deploy_jobs` fail before any Cloudflare call.
 pub const FAIL_POINT: &str = "plugin:deploy_jobs";
+/// Where a test build holds a deploy once it has the lease, before its reads.
+#[cfg(feature = "contract-tests")]
+const LEASED_POINT: &str = "plugin:deploy_jobs:leased";
 /// The skip reason of an installed plugin whose document read but did not load.
 const UNLOADABLE: &str = "plugin.load_failed";
 /// The plugin Worker's service binding on the blog Worker.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the admin's readiness check calls can_deploy next"
+    )
+)]
 const PLUGIN_WORKER_BINDING: &str = "JOBS";
 /// The updater's remembered token (`TOKEN_SECRET` in update-cloudflare.mjs).
 const TOKEN_SECRET: &str = "UPDATE_TOKEN";
@@ -36,6 +49,7 @@ const CODES: &[ErrorCode] = &[
     ErrorCode::UpdateTokenRejected,
     ErrorCode::UpdateAccountMismatch,
     ErrorCode::UpdateRunBusy,
+    ErrorCode::UpdateNeedsDeploy,
     ErrorCode::UpdateCloudflareError,
     // A failure after a Cloudflare write: something changed, so never "nothing changed".
     ErrorCode::UpdatePartial,
@@ -66,6 +80,10 @@ pub struct JobsDeployed {
 }
 
 /// Whether `deploy_jobs` can run without asking the owner for anything.
+#[expect(
+    dead_code,
+    reason = "the admin's readiness check calls can_deploy next"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Readiness {
     Ready,
@@ -76,16 +94,44 @@ pub enum Readiness {
 }
 
 /// A refused or failed deploy: one of [`CODES`], with a detail for the log (token-free).
+/// `done`: for `update.partial`, the step ids that ran (`d1_created`, `uninstalled:<name>`...).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobsError {
     pub code: ErrorCode,
     pub detail: String,
+    pub done: Vec<String>,
 }
 
 impl From<JobsError> for Error {
     fn from(e: JobsError) -> Self {
-        Error::new(e.code, format!("{}: {}", e.code.as_str(), e.detail))
+        let out = Error::new(e.code, format!("{}: {}", e.code.as_str(), e.detail));
+        if e.code != ErrorCode::UpdatePartial {
+            return out;
+        }
+        // The client is told what changed, so it never says "nothing changed" for a partial.
+        out.with_extra("done", Value::from(e.done).to_string())
     }
+}
+
+/// The most step ids a partial answer carries: one per write, uninstalls included.
+const MAX_DONE: usize = 256;
+
+/// The `done` list of a module's partial answer (`extra.done`), keeping only step ids: short,
+/// of `[A-Za-z0-9_:.-]`, holding none of `secrets`.
+fn done_from(v: &Value, secrets: &[String]) -> Vec<String> {
+    let id = |s: &&str| {
+        let shaped = (1..=128).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_:.-".contains(&b));
+        shaped && !secrets.iter().any(|t| s.contains(t.as_str()))
+    };
+    let list = v.as_array().map_or(&[][..], Vec::as_slice);
+    list.iter()
+        .filter_map(Value::as_str)
+        .filter(id)
+        .take(MAX_DONE)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A server part ready for the upload, as `plugin-worker/modules.mjs` takes it.
@@ -182,6 +228,10 @@ fn stored_token(env: &Env) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
+#[expect(
+    dead_code,
+    reason = "the admin's readiness check calls can_deploy next"
+)]
 fn has_jobs(env: &Env) -> bool {
     let env: &JsValue = env.as_ref();
     Reflect::get(env, &PLUGIN_WORKER_BINDING.into())
@@ -189,6 +239,10 @@ fn has_jobs(env: &Env) -> bool {
 }
 
 /// Whether a deploy can run as it is: a remembered token, and a `JOBS` binding.
+#[expect(
+    dead_code,
+    reason = "the admin's readiness check calls can_deploy next"
+)]
 #[must_use]
 pub fn can_deploy(env: &Env) -> Readiness {
     match (stored_token(env), has_jobs(env)) {
@@ -219,7 +273,11 @@ fn fail(code: ErrorCode, detail: &str, secrets: &[String]) -> JobsError {
         "plugin.jobs_deploy_failed code={} detail={detail}",
         code.as_str()
     );
-    JobsError { code, detail }
+    JobsError {
+        code,
+        detail,
+        done: Vec::new(),
+    }
 }
 
 /// A holder id for the updater's lease and the test hooks: this deploy alone.
@@ -415,7 +473,16 @@ async fn try_jobs(env: &Env, input: &Object, secrets: &[String]) -> Result<JsVal
         let detail = lazy_js::field(&out, "detail")
             .as_string()
             .unwrap_or_default();
-        let e = fail(code_of(&raw), &format!("{raw}: {detail}"), secrets);
+        let mut e = fail(code_of(&raw), &format!("{raw}: {detail}"), secrets);
+        if e.code == ErrorCode::UpdatePartial {
+            let done = lazy_js::field(&lazy_js::field(&out, "extra"), "done");
+            let done = JSON::stringify(&done)
+                .ok()
+                .and_then(|s| s.as_string())
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .unwrap_or(Value::Null);
+            e.done = done_from(&done, secrets);
+        }
         return Err(Failed::Answer(e));
     }
     Ok(lazy_js::field(&out, "body"))
@@ -474,25 +541,55 @@ async fn read_under_lease(env: &Env) -> Result<(Parts, Vec<String>, (String, Str
     Ok((parts, known, (site.origin.unwrap_or_default(), site.lang)))
 }
 
+/// Whether the remembered token may stand in for a pasted one: never for an API token, so a
+/// leaked owner token cannot upload its own code with the owner's Cloudflare token; an admin
+/// session may (its caller already passed the owner's `admin_updates` switch).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remembered {
+    Allowed,
+    Refused,
+}
+
+impl Remembered {
+    /// The rule for `p`: only a session may fall back to the remembered token.
+    #[must_use]
+    pub fn for_principal(p: &Principal) -> Self {
+        if matches!(p, Principal::Session { .. }) {
+            Self::Allowed
+        } else {
+            Self::Refused
+        }
+    }
+}
+
 /// Uploads `<name>-jobs` with every switched-on server part, creating it, its D1 and the
 /// blog's `JOBS` binding when the blog has none. `token`: one the owner pasted now; else the
-/// remembered one. Order and what a failure leaves: `docs/architecture/plugin-server.md`.
+/// remembered one, when `remembered` allows it. Order and what a failure leaves:
+/// `docs/architecture/plugin-server.md`.
 ///
 /// # Errors
 /// One of [`CODES`]; the detail is for the log and never holds the token.
-pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed, JobsError> {
+pub async fn deploy_jobs(
+    env: &Env,
+    token: Option<&str>,
+    remembered: Remembered,
+) -> Result<JobsDeployed, JobsError> {
     let pasted = token.map(str::trim).filter(|t| !t.is_empty());
+    let stored = match remembered {
+        Remembered::Allowed => stored_token(env),
+        Remembered::Refused => None,
+    };
     let secrets: Vec<String> = pasted
         .map(str::to_owned)
         .into_iter()
-        .chain(stored_token(env))
+        .chain(stored)
         .collect();
     if secrets.is_empty() {
-        return Err(fail(
-            ErrorCode::UpdateTokenMissing,
-            "no pasted or remembered token",
-            &[],
-        ));
+        let why = match remembered {
+            Remembered::Allowed => "no pasted or remembered token",
+            Remembered::Refused => "an API token must paste its own Cloudflare token",
+        };
+        return Err(fail(ErrorCode::UpdateTokenMissing, why, &[]));
     }
     let holder = holder();
     let code = ErrorCode::UpdateCloudflareError;
@@ -502,6 +599,9 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
     // The lease comes before the reads: a list read earlier could miss a plugin installed
     // (and deployed under the lease) since, and its tables would be dropped as gone.
     let lease = take_lease(env, &holder, &secrets).await?;
+    // Test builds: a worker-test installs a plugin here, which the reads below must see.
+    #[cfg(feature = "contract-tests")]
+    crate::test_hooks::pause_env(env, &holder, LEASED_POINT).await;
     let (parts, known, (url, lang)) = match read_under_lease(env).await {
         Ok(read) => read,
         Err(e) => {
@@ -509,7 +609,12 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
             return Err(fail(code, &e, &secrets));
         }
     };
-    let input = handed(&holder, pasted, (&parts.ready, &known), (&url, &lang));
+    // What the deploy takes as still present: a plugin missing here gets `uninstall`.
+    worker::console_log!("plugin.jobs_read known={}", known.join(","));
+    // The token the module uses is the one chosen here (pasted, else the remembered one when
+    // allowed): the module never reads the secret itself.
+    let chosen = secrets.first().map(String::as_str);
+    let input = handed(&holder, chosen, (&parts.ready, &known), (&url, &lang));
     set(&input, "op", &"deploy".into());
     set(&input, "lease", &lease.as_str().into());
     let var = |n: &str| {
@@ -536,6 +641,42 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
         done.created
     );
     Ok(done)
+}
+
+/// `POST /api/v1/plugins/jobs/deploy` (the route table checked `plugin.manage`, CSRF and the
+/// body's fields; checked again here, as the owner's Cloudflare token is at stake).
+///
+/// # Errors
+/// `auth.forbidden` without `plugin.manage`, `update.admin_disabled` for a session while the
+/// owner's switch is off, `update.token_missing` for an API token without a pasted token, or
+/// one of [`CODES`] (detail logged, token-free).
+pub async fn route(ctx: &Ctx, p: &Principal, input: &Input) -> plumblog_model::Result<Reply> {
+    p.require(Permission::ManagePlugins)?;
+    // The updater's switch holds back every Cloudflare write from the admin (a session), this
+    // one too. An owner API token (the `blog` CLI) is not held back: it carries its own
+    // Cloudflare token and already holds that power; it never gets the remembered one.
+    let from_admin = matches!(p, Principal::Session { .. });
+    if from_admin && !super::update::admin_updates_on(ctx).await? {
+        return Err(super::update::admin_disabled());
+    }
+    let remembered = Remembered::for_principal(p);
+    let done = deploy_jobs(&ctx.env, input.str("token"), remembered).await?;
+    Ok(Reply::json(200, answer(&done).to_string()))
+}
+
+/// The answer as shape `plugin_jobs_deploy`.
+fn answer(done: &JobsDeployed) -> Value {
+    let parts: Vec<Value> = done
+        .parts
+        .iter()
+        .map(|p| serde_json::json!({"name": p.name, "version": p.version}))
+        .collect();
+    let skipped: Vec<Value> = done
+        .skipped
+        .iter()
+        .map(|s| serde_json::json!({"name": s.name, "reason": s.reason}))
+        .collect();
+    serde_json::json!({"parts": parts, "skipped": skipped, "created": done.created})
 }
 
 #[cfg(test)]

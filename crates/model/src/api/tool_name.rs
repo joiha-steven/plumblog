@@ -17,7 +17,8 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         // MediaOriginal: raw image bytes back. MediaVariant, SiteIconPut: raw bytes in. The
         // upload in parts: raw part bodies, so the routes around it are no use to MCP either.
         // User admin and the updater are session only, and MCP is token only: no tool could
-        // ever be allowed.
+        // ever be allowed. The plugin deploy takes a Cloudflare token, which must never go
+        // through MCP.
         RouteId::PackageList
         | RouteId::PackageBlobPut
         | RouteId::PackageThemeInstall
@@ -28,6 +29,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::PackageThemeRemove
         | RouteId::PackagePluginRemove
         | RouteId::PackagePluginRemoveAll
+        | RouteId::PluginJobsDeploy
         | RouteId::Reference
         | RouteId::MediaUpload
         | RouteId::MediaUploadStart
