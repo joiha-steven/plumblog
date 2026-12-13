@@ -476,3 +476,16 @@ test("the plugin list carries the same warning, worded for plugins", async () =>
   assert.equal(hint.textContent, en["admin.packages.plugin_fork_hint"]);
   assert.match(hint.textContent, /plugin\.toml/);
 });
+
+test("removing a whole plugin says every version goes, with or without saved data; one version keeps its own hint", async () => {
+  const hint = async (rows, at, label) => {
+    const { box } = await mount(rows, {}, { switched: () => false });
+    await openAndSay(box, at, label);
+    return box.querySelector(".confirm .hint").textContent;
+  };
+  const all = en["admin.packages.remove_all_hint"];
+  assert.ok(all, "a hint of its own");
+  assert.equal(await hint(VERSIONS, "acme/x@2.0.0", "Remove"), all);
+  assert.equal(await hint(ROWS, "acme/seo@0.4.0", "Remove"), all);
+  assert.equal(await hint(VERSIONS, "acme/x@0.9.0", "Remove this version"), en["admin.packages.remove_hint"]);
+});
