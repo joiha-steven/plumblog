@@ -1,10 +1,13 @@
 /* A recognised link this plugin shows (data-embed, set by assets/embeds.js): a box of the size
    the head partial reserved, its content centred until the player covers it. Kept small: it
    counts against the page's CSS cap with the theme's. */
-.embed[data-embed] { position: relative; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--s-2, .5rem); width: 100%; margin-inline: auto; padding: var(--s-4, 1rem); overflow: hidden; border: 1px solid var(--c-border, currentColor); border-radius: var(--r-item, 8px); background: var(--c-surface, Canvas); }
+.embed[data-embed] { position: relative; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--s-2, .5rem); width: 100%; margin-inline: auto; padding: var(--s-2, .5rem) var(--s-4, 1rem); overflow: hidden; border: 1px solid var(--c-border, currentColor); border-radius: var(--r-item, 8px); background: var(--c-surface, Canvas); }
 /* A long canonical URL wraps inside the box rather than running out of a narrow one. */
 .embed[data-embed] > a { display: flex; align-items: center; min-height: var(--tap, 44px); text-align: center; overflow-wrap: anywhere; }
+/* The player takes the whole reserved box: a border would cost it 2px, and a Spotify track
+   2px short draws its small layout. */
+.embed[data-embed]:has(> iframe) { border: 0; }
 .embed-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 /* "Load on click": the button sits above the link, which stays for opening the provider. */
-.embed-load { order: -1; display: grid; justify-items: center; padding: var(--s-3, .75rem) var(--s-4, 1rem); border: 1px solid; border-radius: var(--r-item, 8px); background: none; color: inherit; font: inherit; cursor: pointer; }
+.embed-load { order: -1; display: flex; align-items: center; gap: var(--s-2, .5rem); padding: var(--s-2, .5rem) var(--s-4, 1rem); border: 1px solid; border-radius: var(--r-item, 8px); background: none; color: inherit; font: inherit; cursor: pointer; }
 .embed-load::before { content: ""; border-block: .6em solid transparent; border-inline-start: 1em solid; }

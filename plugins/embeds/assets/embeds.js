@@ -56,8 +56,7 @@
     // Origin only, never the post's path: YouTube refuses to play with no referrer at all.
     f.referrerPolicy = "strict-origin-when-cross-origin";
     f.setAttribute("sandbox", p.sandbox);
-    if (p.allow) f.allow = p.allow;
-    f.allowFullscreen = true;
+    f.allow = p.allow || "fullscreen";
     box.querySelector(".embed-load")?.remove();
     box.append(f);
     frames.push(f);
