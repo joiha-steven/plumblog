@@ -284,7 +284,7 @@ async function screen(rows, enabled) {
     await settle();
   };
   const ask = async () => {
-    whole().querySelector("button").click();
+    whole().click();
     await settle();
     return document.querySelector(".confirm strong").textContent;
   };

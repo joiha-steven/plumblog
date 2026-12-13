@@ -359,6 +359,12 @@ const openAndSay = async (box, at, label) => {
 test("a plugin that is off has one Remove for all of it, on the version in use; older unused versions can go alone", async () => {
   const { box } = await mount(VERSIONS, {}, { switched: () => false });
   assert.deepEqual(all(box), [["Remove this version"], ["Remove"], [], ["Remove this version"]]);
+  // The bordered row key on both: a flush quiet one reaches the edge of a phone screen.
+  const keys = [...box.querySelectorAll("button")].filter((b) => /^Remove/.test(b.textContent)).map((b) => b.className);
+  assert.deepEqual(keys, ["btn danger", "btn danger", "btn danger"]);
+  const updated = await mount([{ ...row("acme/x", "1.0.0", "active"), update: { version: "1.1.0", size: 1, changelog: "" } }]);
+  const line = rowOf(updated.box, "acme/x@1.0.0").querySelector("button[data-whole]").parentElement;
+  assert.deepEqual([...line.children].map((b) => b.textContent), ["Update to 1.1.0", "Remove"], "one line, not two stacked");
 });
 
 test("while the switch is on there is no whole-plugin Remove, and flipping it shows or hides it", async () => {
@@ -404,7 +410,7 @@ test("removing the whole plugin is one call, previous version and all; the list 
 
 test("Remove: the question opens on Cancel; Cancel sends nothing and returns to Remove", async () => {
   const { box, calls } = await mount();
-  const opener = rowOf(box, "acme/seo@0.4.0").querySelector("[data-whole] button");
+  const opener = rowOf(box, "acme/seo@0.4.0").querySelector("button[data-whole]");
   opener.click();
   await settle();
   assert.equal(document.activeElement, confirmBtn(box, "Cancel"), "focus starts on Cancel, not on the red Remove");

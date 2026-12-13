@@ -17,7 +17,7 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, errorHint, extRow, failed, loadingRows, openPop, toast, withCode } from "../ui";
 import { autoSwitch } from "./auto";
-import { type Removal, isOn, removeLine, wholeQuestion } from "./remove";
+import { type Removal, isOn, removeButton, wholeQuestion } from "./remove";
 import { answerInRow, busyText, deployFailure, serverBlock } from "./server";
 import { type Added, type Offer, accepting, addedIn, addedLines, updateButton } from "./update";
 
@@ -238,14 +238,18 @@ function packageRow(r: Row, i: number, c: RowContext): HTMLElement {
       : kind === "theme"
         ? act(t("admin.packages.stop"), (b) => c.stop(r, b))
         : null;
-  // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px.
-  const removeRow = removeLine(r, { ...c.remove, button: (label, run) => act(label, run, "btn quiet flush") });
+  // Remove sits under the state line, not beside the one primary action, so a long id keeps its room at 375 px. A plugin's
+  // is the bordered row key: a flush quiet one reaches the screen's edge on a phone.
+  const rm = removeButton(r, { ...c.remove, button: (label, run) => act(label, run, kind === "plugin" ? "btn danger" : "btn quiet flush") });
   // Update to X sits there too: the row keeps one primary action at 375 px.
   const upd = updateButton<Row>(r, `pkg-${i}`, updates);
   const about = r.server ? serverBlock(r.server, r.hosts ?? []) : null;
   // Where a change that needs the Cloudflare token asks for it, and says it is deploying.
   const slot = kind === "plugin" ? h("div", { class: "pk-token" }) : null;
-  const more = [about, slot, upd, removeRow, c.auto(r)].filter((e): e is HTMLElement => e !== null);
+  // Remove shares Update's line, so the two keys never touch.
+  const line = upd?.querySelector(".btn-row") ?? (rm ? h("div", { class: "btn-row" }) : null);
+  if (rm) line?.append(rm);
+  const more = [about, slot, upd ?? line, c.auto(r)].filter((e): e is HTMLElement => e !== null);
   const row = extRow({ id: `pkg-${i}`, name: r.id, ident: r.id, version: r.version, description: hostsLine(r), author: null, state: meta.childNodes.length ? meta : null, extra: more.length ? h("div", {}, ...more) : null, end });
   row.dataset.pkg = `${r.id}@${r.version}`;
   // Where focus lands on a row without a primary action.

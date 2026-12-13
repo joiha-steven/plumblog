@@ -4,7 +4,6 @@
  * alone. While it is on there is no whole-plugin Remove.
  */
 
-import { h } from "../dom";
 import { t } from "../i18n";
 
 interface Version {
@@ -44,17 +43,17 @@ export interface Removal<R> {
 }
 
 /** The row's Remove, if it has one. A whole-plugin one carries `data-whole` and is hidden while the plugin is on. */
-export function removeLine<R extends Version>(r: R, c: Removal<R>): HTMLElement | null {
+export function removeButton<R extends Version>(r: R, c: Removal<R>): HTMLButtonElement | null {
   if (r.kind === "plugin" && standsFor(c.rows, r)) {
-    const line = h("div", { class: "btn-row" }, c.button(t("admin.packages.remove"), (b) => c.whole(r, b)));
-    line.dataset.whole = r.id;
-    line.hidden = c.on(r.id);
-    return line;
+    const key = c.button(t("admin.packages.remove"), (b) => c.whole(r, b));
+    key.dataset.whole = r.id;
+    key.hidden = c.on(r.id);
+    return key;
   }
   // The server keeps the version in use, the previous one and a stopped one.
   if (r.status !== "installed" || r.stopped) return null;
   const label = r.kind === "plugin" ? t("admin.packages.remove_version") : t("admin.packages.remove");
-  return h("div", { class: "btn-row" }, c.button(label, (b) => c.version(r, b)));
+  return c.button(label, (b) => c.version(r, b));
 }
 
 /** The whole-plugin question; only a plugin with a background part has saved data to lose. */
