@@ -1979,8 +1979,8 @@ what = "{file} 不能放在 server/ 裡：那裡只能放小寫名稱的 .mjs �
 fix = "請改名（如 server/feed.mjs），或移出 server/。"
 
 [cli.finding.plugin_server_import]
-what = '{file} 匯入了 server/ 之外的 "{path}"。'
-fix = "只有 server/ 會上傳到外掛 Worker：請把該模組移進 server/ 再從那裡匯入。"
+what = '{file} 匯入了 "{path}"，外掛 Worker 中不會有它。'
+fix = '請用相對路徑匯入 server/ 中的 .mjs 檔案，或匯入 `node:`、`cloudflare:` 模組。'
 
 [cli.finding.plugin_server_import_computed]
 what = "{file} 中 import() 的路徑不是固定字串，無法檢查。"

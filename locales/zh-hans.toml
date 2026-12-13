@@ -1979,8 +1979,8 @@ what = "{file} 不能放在 server/ 里：那里只能放小写名称的 .mjs �
 fix = "请改名（如 server/feed.mjs），或移出 server/。"
 
 [cli.finding.plugin_server_import]
-what = '{file} 导入了 server/ 之外的 "{path}"。'
-fix = "只有 server/ 会上传到插件 Worker：请把该模块移进 server/ 再从那里导入。"
+what = '{file} 导入了 "{path}"，插件 Worker 中不会有它。'
+fix = '请用相对路径导入 server/ 中的 .mjs 文件，或导入 `node:`、`cloudflare:` 模块。'
 
 [cli.finding.plugin_server_import_computed]
 what = "{file} 中 import() 的路径不是固定字符串，无法检查。"

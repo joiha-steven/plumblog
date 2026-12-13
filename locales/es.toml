@@ -1979,8 +1979,8 @@ what = "{file} no puede estar en server/: ahí solo van módulos .mjs con nombre
 fix = "Cámbiale el nombre (como server/feed.mjs) o sácalo de server/."
 
 [cli.finding.plugin_server_import]
-what = '{file} importa "{path}", que está fuera de server/.'
-fix = "Solo server/ se sube al Worker de plugins: mueve ese módulo a server/ e impórtalo desde ahí."
+what = '{file} importa "{path}", que el Worker de plugins no tendrá.'
+fix = 'Importa un archivo .mjs que esté en server/ con su ruta relativa, o un módulo `node:` o `cloudflare:`.'
 
 [cli.finding.plugin_server_import_computed]
 what = "{file} llama a import() con una ruta que no es una cadena simple, así que no se puede comprobar."

@@ -15,7 +15,8 @@ pub fn findings(files: &DirFiles, plugin: &Plugin) -> Vec<Finding> {
         .into_iter()
         .map(|p| Finding::new(Level::Error, Kind::PluginServer, "plugin.toml", None).problem(p))
         .collect();
-    for (path, source) in files.iter().filter(|(p, _)| p.starts_with(SERVER_DIR)) {
+    // `scanned`, not `iter`: a module too big for the loader still has its imports read.
+    for (path, source) in files.scanned().filter(|(p, _)| p.starts_with(SERVER_DIR)) {
         if !module_name_ok(path) {
             let finding = Finding::new(Level::Error, Kind::PluginServerFile, path, None);
             out.push(finding.arg("file", path));
@@ -25,7 +26,7 @@ pub fn findings(files: &DirFiles, plugin: &Plugin) -> Vec<Finding> {
             let finding =
                 |kind| Finding::new(Level::Error, kind, path, Some(line)).arg("file", path);
             match import {
-                Import::Path(to) if !stays_inside(path, &to) => {
+                Import::Path(to) if !resolves(files, path, &to) => {
                     out.push(finding(Kind::PluginServerImport).arg("path", to));
                 }
                 Import::Computed => out.push(finding(Kind::PluginServerImportComputed)),
@@ -43,37 +44,38 @@ fn module_name_ok(path: &str) -> bool {
         .is_ok_and(|m| !m.problems().contains(&ServerProblem::Entry))
 }
 
-/// Whether `spec`, imported by the module `from`, names a place under `server/`. A bare name is
-/// a path too: a Worker resolves it beside the importing module. A scheme (`cloudflare:`,
-/// `node:`) is the runtime's own module, not a file.
-fn stays_inside(from: &str, spec: &str) -> bool {
+/// Whether the plugin Worker will have `spec`, imported by the module `from`: one of the
+/// runtime's own modules, or a module of this plugin's `server/`.
+fn resolves(files: &DirFiles, from: &str, spec: &str) -> bool {
+    spec.starts_with("node:")
+        || spec.starts_with("cloudflare:")
+        || target(from, spec).is_some_and(|to| files.sizes.contains_key(&to))
+}
+
+/// The module under `server/` that `spec` names. A bare name is a path too: a Worker resolves
+/// it beside the importing module. Any other scheme fails here, as `:` is in no module name.
+fn target(from: &str, spec: &str) -> Option<String> {
     // Escapes would hide a `..` from this reading; no real module name needs one.
-    if spec.contains(['\\', '%']) || spec.starts_with('/') {
-        return false;
+    if spec.contains(['\\', '%']) || spec.starts_with('/') || spec.ends_with('/') {
+        return None;
     }
-    if spec.split('/').next().is_some_and(|s| s.contains(':')) {
-        return true;
-    }
-    let path = spec.split(['?', '#']).next().unwrap_or_default();
     let mut at: Vec<&str> = from.split('/').collect();
     at.pop();
-    for segment in path.split('/') {
+    for segment in spec.split('/') {
         match segment {
             "" | "." => {}
             ".." => {
-                if at.pop().is_none() {
-                    return false;
-                }
+                at.pop()?;
             }
             name => at.push(name),
         }
     }
-    at.len() > 1 && at.first() == SERVER_DIR.strip_suffix('/').as_ref()
+    Some(at.join("/")).filter(|to| to.starts_with(SERVER_DIR) && module_name_ok(to))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{module_name_ok, stays_inside};
+    use super::{module_name_ok, target};
 
     #[test]
     fn module_names_follow_the_entry_rule() {
@@ -94,15 +96,13 @@ mod tests {
     #[test]
     fn imports_stay_under_server() {
         let from = "server/lib/a.mjs";
-        for good in [
-            "./b.mjs",
-            "../index.mjs",
-            "b.mjs",
-            "../../server/c.mjs",
-            "cloudflare:workers",
-            "node:buffer",
+        for (spec, to) in [
+            ("./b.mjs", "server/lib/b.mjs"),
+            ("../index.mjs", "server/index.mjs"),
+            ("b.mjs", "server/lib/b.mjs"),
+            ("../../server/c.mjs", "server/c.mjs"),
         ] {
-            assert!(stays_inside(from, good), "{good}");
+            assert_eq!(target(from, spec).as_deref(), Some(to), "{spec}");
         }
         for bad in [
             "../../x.mjs",
@@ -111,10 +111,15 @@ mod tests {
             "b/../../../x.mjs",
             "/server/a.mjs",
             "..",
+            "./b",
+            "./b.mjs/",
+            "./b.mjs?v=1",
             "%2e%2e/x.mjs",
             r"\x2e\x2e/x.mjs",
+            "https://example.com/x.mjs",
+            "data:text/javascript,export default 1",
         ] {
-            assert!(!stays_inside(from, bad), "{bad}");
+            assert_eq!(target(from, bad), None, "{bad}");
         }
     }
 }

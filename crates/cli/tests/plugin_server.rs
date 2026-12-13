@@ -171,7 +171,35 @@ fn modules_that_stay_under_server_have_no_findings() {
 export * from "./b.mjs";
 const c = () => import("cloudflare:workers");
 "#;
-    assert_eq!(with_file("server/lib/a.mjs", source), Vec::new());
+    let dir = plugin(SOUND);
+    std::fs::create_dir_all(dir.join("server/lib")).unwrap();
+    std::fs::write(dir.join("server/lib/a.mjs"), source).unwrap();
+    std::fs::write(dir.join("server/lib/b.mjs"), "import \"node:buffer\";\n").unwrap();
+    assert_eq!(errors(&dir), Vec::new());
+}
+
+#[test]
+fn an_import_the_plugin_worker_will_not_have_is_refused() {
+    for spec in [
+        "https://example.com/x.mjs",
+        "data:text/javascript,export default 1",
+        "./nope.mjs",
+    ] {
+        let got = with_file("server/b.mjs", &format!("import \"{spec}\";\n"));
+        assert_eq!(got.len(), 1, "{spec}: {got:?}");
+        assert_eq!(got[0].0, Kind::PluginServerImport, "{spec}");
+        assert!(got[0].1.contains(spec), "{got:?}");
+    }
+}
+
+#[test]
+fn a_module_too_big_for_the_loader_still_has_its_imports_read() {
+    let filler = "//\n".repeat(2 * 1024 * 1024);
+    let got = with_file("server/b.mjs", &format!("import \"../x.mjs\";\n{filler}"));
+    assert!(
+        got.iter().any(|(k, _)| *k == Kind::PluginServerImport),
+        "{got:?}"
+    );
 }
 
 #[test]
@@ -196,7 +224,7 @@ fn an_import_leaving_server_is_refused() {
         assert_eq!(got.len(), 1, "{source}: {got:?}");
         assert_eq!(got[0].0, Kind::PluginServerImport, "{source}");
         assert!(got[0].1.contains("server/b.mjs:1:"), "{got:?}");
-        assert!(got[0].1.contains("outside server/"), "{got:?}");
+        assert!(got[0].1.contains("will not have"), "{got:?}");
     }
     let got = with_file("server/b.mjs", "const m = (n) => import(n);\n");
     assert_eq!(got.len(), 1, "{got:?}");

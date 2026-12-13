@@ -1960,8 +1960,8 @@ what = "{file} không được nằm trong server/: thư mục này chỉ chứa
 fix = "Đổi tên (ví dụ server/feed.mjs), hoặc đưa file ra khỏi server/."
 
 [cli.finding.plugin_server_import]
-what = '{file} import "{path}", nằm ngoài server/.'
-fix = "Chỉ server/ được tải lên Worker của plugin: chuyển module đó vào server/ rồi import từ đó."
+what = '{file} import "{path}", thứ mà Worker của plugin sẽ không có.'
+fix = 'Import một file .mjs có trong server/ bằng đường dẫn tương đối, hoặc một module `node:` hay `cloudflare:`.'
 
 [cli.finding.plugin_server_import_computed]
 what = "{file} gọi import() với đường dẫn không phải một chuỗi cố định nên không kiểm được."

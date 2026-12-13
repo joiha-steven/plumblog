@@ -1980,8 +1980,8 @@ what = "{file} cannot be in server/: it holds only .mjs modules with lowercase n
 fix = "Rename it (like server/feed.mjs), or move it out of server/."
 
 [cli.finding.plugin_server_import]
-what = '{file} imports "{path}", which is outside server/.'
-fix = "Only server/ is uploaded to the plugin Worker: move that module into server/ and import it from there."
+what = '{file} imports "{path}", which the plugin Worker will not have.'
+fix = 'Import a .mjs file that is in server/ by its relative path, or a `node:` or `cloudflare:` module.'
 
 [cli.finding.plugin_server_import_computed]
 what = "{file} calls import() with a path that is not a plain string, so it cannot be checked."

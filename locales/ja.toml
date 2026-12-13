@@ -1979,8 +1979,8 @@ what = "{file} は server/ に置けません。置けるのは小文字の名�
 fix = "名前を変える（例: server/feed.mjs）か、server/ の外へ移してください。"
 
 [cli.finding.plugin_server_import]
-what = '{file} は server/ の外にある "{path}" を読み込んでいます。'
-fix = "プラグイン Worker にアップロードされるのは server/ だけです。そのモジュールを server/ に移してから読み込んでください。"
+what = '{file} が読み込んでいる "{path}" は、プラグイン Worker にはありません。'
+fix = 'server/ にある .mjs ファイルを相対パスで読み込むか、`node:` または `cloudflare:` のモジュールを読み込んでください。'
 
 [cli.finding.plugin_server_import_computed]
 what = "{file} の import() のパスが固定の文字列ではないため、確認できません。"

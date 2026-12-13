@@ -1979,8 +1979,8 @@ what = "{file}은(는) server/에 둘 수 없어요. 소문자 이름의 .mjs �
 fix = "이름을 바꾸거나(예: server/feed.mjs) server/ 밖으로 옮기세요."
 
 [cli.finding.plugin_server_import]
-what = '{file}이(가) server/ 밖에 있는 "{path}"을(를) 가져와요.'
-fix = "플러그인 Worker에는 server/만 올라가요. 그 모듈을 server/로 옮긴 뒤 거기서 가져오세요."
+what = '{file}이(가) 가져오는 "{path}"은(는) 플러그인 Worker에 없어요.'
+fix = 'server/에 있는 .mjs 파일을 상대 경로로 가져오거나, `node:` 또는 `cloudflare:` 모듈을 가져오세요.'
 
 [cli.finding.plugin_server_import_computed]
 what = "{file}의 import() 경로가 고정 문자열이 아니라서 확인할 수 없어요."
