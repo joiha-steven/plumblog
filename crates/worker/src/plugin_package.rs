@@ -21,10 +21,25 @@ pub type Fetch<'a> =
 /// Most installed plugins a site loads: each costs one R2 read and a parse on a new value.
 pub const MAX_PLUGINS: usize = 16;
 
+/// A plugin with its text files under one directory (`(path, text)`).
+pub type WithFiles = (Plugin, Vec<(String, String)>);
+
+/// An installed plugin whose document read but did not load: its name, package reference and
+/// the loader's detail (no secrets: a package document holds none).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unloaded {
+    pub name: String,
+    pub package: String,
+    pub detail: String,
+}
+
 /// The installed plugins that passed every check, in the column's order.
 #[derive(Default)]
 pub struct Set {
     docs: Vec<(PackageRef, PushedPlugin)>,
+    /// Documents that read but failed [`check`]: left out of every build like before, kept
+    /// here so [`Set::plugins_with_files`] can report them instead of losing them.
+    rejected: Vec<Unloaded>,
     /// A read failed: the set lacks a plugin it names.
     pub incomplete: bool,
 }
@@ -56,21 +71,32 @@ impl Set {
     }
 
     /// Each plugin with its document's text files under `dir` (`(path, text)`, path order):
-    /// the plugin Worker's assembler takes the `server/` ones.
-    pub fn plugins_with_files(&self, dir: &str) -> Vec<(Plugin, Vec<(String, String)>)> {
-        self.docs
-            .iter()
-            .filter_map(|(r, d)| {
-                let plugin = Plugin::load(&r.id.name, d, &r.assets_url()).ok()?;
-                let files = d
-                    .files
-                    .iter()
-                    .filter(|(path, _)| path.starts_with(dir))
-                    .map(|(path, text)| (path.clone(), text.clone()))
-                    .collect();
-                Some((plugin, files))
-            })
-            .collect()
+    /// the plugin Worker's assembler takes the `server/` ones. A plugin that does not load, or
+    /// whose document [`read`] rejected, is returned apart, never dropped: an upload that silently lacked it would lose its part.
+    pub fn plugins_with_files(&self, dir: &str) -> (Vec<WithFiles>, Vec<Unloaded>) {
+        let mut loaded = Vec::new();
+        let mut unloaded = self.rejected.clone();
+        for (r, d) in &self.docs {
+            let plugin = match Plugin::load(&r.id.name, d, &r.assets_url()) {
+                Ok(p) => p,
+                Err(e) => {
+                    unloaded.push(Unloaded {
+                        name: r.id.name.clone(),
+                        package: r.value(),
+                        detail: e.detail,
+                    });
+                    continue;
+                }
+            };
+            let files = d
+                .files
+                .iter()
+                .filter(|(path, _)| path.starts_with(dir))
+                .map(|(path, text)| (path.clone(), text.clone()))
+                .collect();
+            loaded.push((plugin, files));
+        }
+        (loaded, unloaded)
     }
 
     /// The reference of the plugin at `i`, for its log line.
@@ -111,7 +137,14 @@ pub async fn read(value: Option<&str>, fetch: Fetch<'_>, quiet: bool) -> Set {
         match fetch(r.clone()).await {
             Ok(Some(json)) => match check(&r, &json, &bundled) {
                 Ok(doc) => set.docs.push((r, doc)),
-                Err(e) => refuse(&e),
+                Err(e) => {
+                    refuse(&e);
+                    set.rejected.push(Unloaded {
+                        name: r.id.name.clone(),
+                        package: r.value(),
+                        detail: e,
+                    });
+                }
             },
             Ok(None) => refuse(&format!("{} is missing", r.doc_key())),
             Err(e) => {
@@ -154,3 +187,5 @@ pub fn check_parsed(r: &PackageRef, doc: &PushedPlugin, bundled: &[&str]) -> Res
 
 #[cfg(test)]
 pub(crate) mod fixture;
+#[cfg(test)]
+mod tests;

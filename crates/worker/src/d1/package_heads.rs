@@ -9,9 +9,8 @@ use super::D1Store;
 /// An installed package version: id, version, document hash, status.
 pub(crate) type ThemeRow = (String, String, String, String);
 
-/// Rows read at most; an owner installs a few themes and plugins.
-const LIMIT: &str = "500";
-/// [`LIMIT`] as a count: a list this long may be cut short.
+/// Rows read at most (the query's `LIMIT`); an owner installs a few themes and plugins. A
+/// list this long may be cut short.
 pub(crate) const INSTALLED_MAX: usize = 500;
 
 impl D1Store {
@@ -19,7 +18,7 @@ impl D1Store {
     pub(crate) async fn installed_packages(&self) -> Result<Vec<(PackageKind, ThemeRow)>> {
         let sql = format!(
             "SELECT kind, id, version, hash, status FROM packages \
-             WHERE kind IN ('theme', 'plugin') ORDER BY kind, id, version LIMIT {LIMIT}"
+             WHERE kind IN ('theme', 'plugin') ORDER BY kind, id, version LIMIT {INSTALLED_MAX}"
         );
         let s = self.stmt("installed_packages", &sql, &[])?;
         let mut out = Vec::new();

@@ -2,14 +2,16 @@
 // deploy, import()ed by entry.mjs only when the wasm's `deploy_jobs`
 // (crates/worker/src/api/v1/plugin_deploy.rs) hands it the switched-on server parts. It gets
 // only the bindings crates/worker/src/lazy_js.rs lists for it; anything else is refused.
+// Rust calls it with `op`: `lease` first, then `deploy` with that lease (or `drop` when its
+// reads failed), so the plugins it reads are read under the updater's lease.
 // Answer: `{ body }` or `{ error, detail }` (an `update.*` code, `update.partial` after a
 // Cloudflare write; detail token-free).
 
 import { scrub } from "./update-cloudflare.mjs";
 import { bases } from "./update-fetch.mjs";
-import { deployJobs } from "./update-jobs.mjs";
+import { deployJobs, giveBack, leaseFor } from "./update-jobs.mjs";
 
-const INPUT = ["request_id", "fields", "parts", "known", "runtime", "site", "test"];
+const INPUT = ["op", "lease", "request_id", "fields", "parts", "known", "runtime", "site", "test"];
 const BINDINGS = ["MEDIA", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME", "JOBS"];
 
 /** The deploy's context: the pasted token, else the remembered one ("" when neither). */
@@ -28,6 +30,8 @@ export function context(input, env) {
     known: Array.isArray(input.known) ? input.known.filter((n) => typeof n === "string") : null,
     runtime: String(input.runtime ?? ""),
     site: { url: String(input.site?.url ?? ""), lang: String(input.site?.lang ?? "") },
+    // The etag `lease` answered; the deploy writes only while it is still the lease's.
+    lease: typeof input.lease === "string" && input.lease ? { etag: input.lease } : null,
   };
 }
 
@@ -37,6 +41,8 @@ export async function handle(input, env) {
   if (extra.length) return { error: "internal", detail: `jobs: refused input ${extra.join(",")}` };
   const c = context(input, env);
   try {
+    if (input.op === "lease") return await leaseFor(c);
+    if (input.op === "drop") return await giveBack(c);
     return await deployJobs(c);
   } catch (e) {
     return { error: "internal", detail: scrub(String(e?.stack ?? e), c.token) };

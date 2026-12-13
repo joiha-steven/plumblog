@@ -25,6 +25,8 @@ use crate::pages::source;
 const RUNTIME_SOURCE: &str = include_str!("../../../../../plugin-worker/runtime.mjs");
 /// Where a test build makes `deploy_jobs` fail before any Cloudflare call.
 pub const FAIL_POINT: &str = "plugin:deploy_jobs";
+/// The skip reason of an installed plugin whose document read but did not load.
+const UNLOADABLE: &str = "plugin.load_failed";
 /// The plugin Worker's service binding on the blog Worker.
 #[cfg_attr(
     not(test),
@@ -56,7 +58,8 @@ pub struct DeployedPart {
 }
 
 /// A switched-on server part left out, and why (a code: `plugin.server_api`, the
-/// `[server]` table unusable, or a `plugin.bundle_*` code of `plugin-worker/modules.mjs`).
+/// `[server]` table unusable, the plugin not loading (`plugin.load_failed`), or a
+/// `plugin.bundle_*` code of `plugin-worker/modules.mjs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Skipped {
     pub name: String,
@@ -144,6 +147,17 @@ impl Parts {
                 .filter(|(p, _)| p.starts_with(SERVER_DIR))
                 .collect(),
         });
+    }
+
+    /// Each installed plugin that did not load, left out with [`UNLOADABLE`] so the owner
+    /// sees it; it stays known, so it keeps its tables.
+    fn unloadable(&mut self, unloaded: &[crate::plugin_package::Unloaded]) {
+        for u in unloaded {
+            self.skipped.push(Skipped {
+                name: u.name.clone(),
+                reason: UNLOADABLE.to_owned(),
+            });
+        }
     }
 
     /// Only the parts whose plugin `on` says is switched on.
@@ -297,9 +311,19 @@ async fn switched_on(env: &Env, store: &D1Store) -> Result<Parts, String> {
     if set.incomplete {
         return Err("an installed plugin's document did not read; nothing deployed".to_owned());
     }
-    for (plugin, files) in set.plugins_with_files(SERVER_DIR) {
+    let (loaded, unloaded) = set.plugins_with_files(SERVER_DIR);
+    for (plugin, files) in loaded {
         parts.add(&plugin, files);
     }
+    for u in &unloaded {
+        worker::console_error!(
+            "plugin.package_unloadable package={} detail={}; its part is left out and keeps \
+             its tables",
+            u.package,
+            u.detail
+        );
+    }
+    parts.unloadable(&unloaded);
     Ok(parts.only(on))
 }
 
@@ -380,6 +404,96 @@ fn deployed(body: &Value, mut skipped: Vec<Skipped>) -> Option<JobsDeployed> {
     })
 }
 
+/// How a call into the module `jobs` failed: `Call` when it never answered (module load,
+/// isolate), so it could not have dropped a lease it was handed; `Answer` when it answered
+/// with an `error` (its `deployJobs` drops the lease itself).
+enum Failed {
+    Call(JobsError),
+    Answer(JobsError),
+}
+
+impl From<Failed> for JobsError {
+    fn from(f: Failed) -> Self {
+        match f {
+            Failed::Call(e) | Failed::Answer(e) => e,
+        }
+    }
+}
+
+/// One call into the module `jobs`: its `body`, or its `error` as one of [`CODES`].
+async fn call_jobs(env: &Env, input: &Object, secrets: &[String]) -> Result<JsValue, JobsError> {
+    Ok(try_jobs(env, input, secrets).await?)
+}
+
+/// [`call_jobs`], telling a call that never answered from an answered `error`.
+async fn try_jobs(env: &Env, input: &Object, secrets: &[String]) -> Result<JsValue, Failed> {
+    let code = ErrorCode::UpdateCloudflareError;
+    let out = lazy_js::call(env, "jobs", input, None)
+        .await
+        .map_err(|e| Failed::Call(fail(code, &format!("jobs module: {e}"), secrets)))?;
+    if let Some(raw) = lazy_js::field(&out, "error").as_string() {
+        let detail = lazy_js::field(&out, "detail")
+            .as_string()
+            .unwrap_or_default();
+        let e = fail(code_of(&raw), &format!("{raw}: {detail}"), secrets);
+        return Err(Failed::Answer(e));
+    }
+    Ok(lazy_js::field(&out, "body"))
+}
+
+/// The deploy call's outcome, after `give_back` ran when the call never answered: else the
+/// lease would block the updater (`run_busy`) until it expires.
+async fn released<T>(
+    out: Result<T, Failed>,
+    give_back: impl Future<Output = ()>,
+) -> Result<T, JobsError> {
+    match out {
+        Err(Failed::Call(e)) => {
+            give_back.await;
+            Err(e)
+        }
+        other => Ok(other?),
+    }
+}
+
+/// The updater's lease for this deploy (its etag): `update.run_busy` while another holds it.
+async fn take_lease(env: &Env, holder: &str, secrets: &[String]) -> Result<String, JobsError> {
+    let o = Object::new();
+    set(&o, "op", &"lease".into());
+    set(&o, "request_id", &holder.into());
+    let body = call_jobs(env, &o, secrets).await?;
+    lazy_js::field(&body, "lease")
+        .as_string()
+        .filter(|l| !l.is_empty())
+        .ok_or_else(|| {
+            let code = ErrorCode::UpdateCloudflareError;
+            fail(code, "jobs module: a lease without its etag", secrets)
+        })
+}
+
+/// Gives the lease back after a failed read or a deploy call that never answered; a failure is logged by [`fail`] and the lease
+/// expires on its own.
+async fn give_back(env: &Env, lease: &str, secrets: &[String]) {
+    let o = Object::new();
+    set(&o, "op", &"drop".into());
+    set(&o, "lease", &lease.into());
+    // Logged by `fail` inside; the caller reports the read's error, not this one.
+    let _logged = call_jobs(env, &o, secrets).await;
+}
+
+/// What the deploy reads under the lease: the switched-on parts, the plugins still present,
+/// and the site's `(origin, lang)` for the uninstall envelope.
+async fn read_under_lease(env: &Env) -> Result<(Parts, Vec<String>, (String, String)), String> {
+    let db = env.d1("DB").map_err(|e| format!("DB: {e}"))?;
+    let store = D1Store::new(db);
+    let parts = switched_on(env, &store).await?;
+    let known = known(&store).await?;
+    let site = crate::pages::settings(&store)
+        .await
+        .map_err(|e| format!("settings: {e}"))?;
+    Ok((parts, known, (site.origin.unwrap_or_default(), site.lang)))
+}
+
 /// Uploads `<name>-jobs` with every switched-on server part, creating it, its D1 and the
 /// blog's `JOBS` binding when the blog has none. `token`: one the owner pasted now; else the
 /// remembered one. Order and what a failure leaves: `docs/architecture/plugin-server.md`.
@@ -405,19 +519,19 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
     crate::test_hooks::fail_at_env(env, &holder, FAIL_POINT, code)
         .await
         .map_err(|e| fail(e.code, &e.detail, &secrets))?;
-    let db = env
-        .d1("DB")
-        .map_err(|e| fail(code, &format!("DB: {e}"), &secrets))?;
-    let store = D1Store::new(db);
-    let parts = switched_on(env, &store)
-        .await
-        .map_err(|e| fail(code, &e, &secrets))?;
-    let known = known(&store).await.map_err(|e| fail(code, &e, &secrets))?;
-    let site = crate::pages::settings(&store)
-        .await
-        .map_err(|e| fail(code, &format!("settings: {e}"), &secrets))?;
-    let url = site.origin.clone().unwrap_or_default();
-    let input = handed(&holder, pasted, (&parts.ready, &known), (&url, &site.lang));
+    // The lease comes before the reads: a list read earlier could miss a plugin installed
+    // (and deployed under the lease) since, and its tables would be dropped as gone.
+    let lease = take_lease(env, &holder, &secrets).await?;
+    let (parts, known, (url, lang)) = match read_under_lease(env).await {
+        Ok(read) => read,
+        Err(e) => {
+            give_back(env, &lease, &secrets).await;
+            return Err(fail(code, &e, &secrets));
+        }
+    };
+    let input = handed(&holder, pasted, (&parts.ready, &known), (&url, &lang));
+    set(&input, "op", &"deploy".into());
+    set(&input, "lease", &lease.as_str().into());
     let var = |n: &str| {
         env.var(n)
             .ok()
@@ -425,16 +539,9 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
             .filter(|s| !s.is_empty())
     };
     super::update::set_test(&input, super::update::trust(var).1);
-    let out = lazy_js::call(env, "jobs", &input, None)
-        .await
-        .map_err(|e| fail(code, &format!("jobs module: {e}"), &secrets))?;
-    if let Some(raw) = lazy_js::field(&out, "error").as_string() {
-        let detail = lazy_js::field(&out, "detail")
-            .as_string()
-            .unwrap_or_default();
-        return Err(fail(code_of(&raw), &format!("{raw}: {detail}"), &secrets));
-    }
-    let body = JSON::stringify(&lazy_js::field(&out, "body"))
+    let out = try_jobs(env, &input, &secrets).await;
+    let out = released(out, give_back(env, &lease, &secrets)).await?;
+    let body = JSON::stringify(&out)
         .ok()
         .and_then(|s| s.as_string())
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
