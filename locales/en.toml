@@ -2929,6 +2929,8 @@ redo = "Redo"
 # Highlight and underline
 highlight = "Highlight"
 underline = "Underline"
+ring = "Circle"
+ring_red = "Red circle"
 
 [admin.editor.heading]
 paragraph = "Paragraph"
@@ -2956,6 +2958,8 @@ highlight = "Highlight"
 highlight_green = "Green highlight"
 highlight_pink = "Pink highlight"
 underline = "Underline"
+ring = "Circle"
+ring_red = "Red circle"
 
 # Highlight and underline: marker colors
 [admin.editor.color]
