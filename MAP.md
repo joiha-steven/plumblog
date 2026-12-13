@@ -10,6 +10,8 @@ Rules for working here: `AGENTS.md`.
 | `crates/store` | Storage trait + in-memory impl |
 | `crates/worker` | The Worker: `src/` routes, D1/R2/fetch, MCP; `js/` lazy modules (update, backup, packages, stats); `entry.mjs` is the isolate entry |
 | `crates/cli` | The `blog` command |
+| `plugin-worker/` | The second Worker `<name>-jobs`: runtime for plugins' server parts (contract: `docs/architecture/plugin-server.md`) |
+| `crates/worker/src/plugin_events/` | The blog Worker's side of it: events out, the permissioned API, plugin results |
 | `crates/comments`, `crates/release` | Comments engine; release helpers |
 | `crates/strip-wasm` | Browser copy of the location scrub |
 | `web/admin`, `web/icons` | Admin UI source (build: `scripts/admin-build`; dev: `scripts/admin-dev`) |
