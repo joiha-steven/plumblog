@@ -388,6 +388,14 @@ pub trait ReaderSource {
     /// The stored redirect of `path` or of its other spelling under `default_lang`. 1 query;
     /// asked only for a path that would otherwise be a 404.
     async fn redirect(&self, path: &str, default_lang: &str) -> Result<Option<RedirectHit>>;
+    /// What `plugins`' server parts stored under `keys`. Default: nothing (fixtures, samples).
+    async fn plugin_results(
+        &self,
+        _plugins: &[&str],
+        _keys: &[&str],
+    ) -> Result<Vec<plumblog_store::PluginResultRow>> {
+        Ok(Vec::new())
+    }
     /// The folder rule of the first of `folders` (deepest first) that has one, its
     /// `from_path` the folder. 1 query; asked only after [`Self::redirect`] missed. None
     /// where a source keeps no rules (the CLI's sample site).

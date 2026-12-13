@@ -70,6 +70,7 @@ pub async fn preview(
         menu_read: Cell::new(false),
         sections: RefCell::new((String::new(), Vec::new())),
         all_presence: RefCell::new(None),
+        results: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
     let mut body =

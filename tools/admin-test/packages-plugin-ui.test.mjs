@@ -379,9 +379,9 @@ test("while the switch is on there is no whole-plugin Remove, and flipping it sh
   assert.deepEqual(removes(box, "acme/x@2.0.0"), []);
 });
 
-test("a switch that is another author's plugin of the same name does not hide this one's Remove", async () => {
+test("a switch on under the same name hides another author's Remove too: the server refuses it (the switch is by name)", async () => {
   const { box } = await mount([row("acme/x", "1.0.0", "active"), row("other/x", "1.0.0", "installed")], {}, { switched: () => true });
-  assert.deepEqual([removes(box, "acme/x@1.0.0"), removes(box, "other/x@1.0.0")], [[], ["Remove"]]);
+  assert.deepEqual(removes(box, "other/x@1.0.0"), []);
 });
 
 test("removing an older version asks plainly and deletes that version only", async () => {
@@ -461,6 +461,17 @@ test("a 409 means switched on, whatever the screen believed", async () => {
   const { box, calls } = await refused(no("package.in_use", 409), VERSIONS);
   assert.deepEqual(calls.map((c) => c[0]), ["GET", "DELETE", "GET"]);
   assert.equal(rowOf(box, "acme/x@2.0.0").querySelector("[role=alert]").textContent, en["admin.packages.in_use_on"]);
+});
+
+test("a Remove interrupted by a switch-on says the data is gone, not that nothing happened", async () => {
+  const { box } = await refused(no("plugin.removal_interrupted", 409), VERSIONS);
+  assert.equal(rowOf(box, "acme/x@2.0.0").querySelector("[role=alert]").textContent, en["error.plugin.removal_interrupted"]);
+});
+
+test("a 409 that is not 'in use' does not say the plugin is switched on", async () => {
+  const { box } = await refused(no("store.conflict", 409), VERSIONS);
+  const said = rowOf(box, "acme/x@2.0.0").querySelector("[role=alert]").textContent;
+  assert.ok(said && said !== en["admin.packages.in_use_on"], said);
 });
 
 test("a Remove of a plugin already gone (404) re-reads the list, with no error", async () => {

@@ -159,6 +159,12 @@ stable_codes! {
         PluginCleanupPending => "plugin.cleanup_pending",
         // A plugin's server part needs the Workers Paid plan and this blog is on Free; nothing changed.
         PluginNeedsPaid => "plugin.needs_paid",
+        // Removing a plugin: its plugin Worker did not answer `uninstall`, so its last version
+        // and data are kept; the same call again retries (not `package.in_use`: nothing to switch).
+        PluginUninstallUnanswered => "plugin.uninstall_unanswered",
+        // Removing a plugin: `uninstall` ran and its data is gone, but it was switched on again
+        // before its last version was deleted, so that version stays (switch off, remove again).
+        PluginRemovalInterrupted => "plugin.removal_interrupted",
         // A package upload was refused as sent: a file whose bytes do not match its SHA-256,
         // or a theme document that is malformed, misnamed, mis-hashed or does not load (its
         // contract `api` range included). Nothing was stored.
@@ -709,6 +715,14 @@ mod tests {
         (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
         (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
         (ErrorCode::PluginNeedsPaid, "plugin.needs_paid"),
+        (
+            ErrorCode::PluginUninstallUnanswered,
+            "plugin.uninstall_unanswered",
+        ),
+        (
+            ErrorCode::PluginRemovalInterrupted,
+            "plugin.removal_interrupted",
+        ),
         (ErrorCode::PackageInvalid, "package.invalid"),
         (ErrorCode::PackageIncomplete, "package.incomplete"),
         (ErrorCode::PackageKeyChanged, "package.key_changed"),

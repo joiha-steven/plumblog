@@ -26,12 +26,11 @@ function standsFor<R extends Version>(rows: R[], r: R): boolean {
 }
 
 /**
- * Whether plugin `id` is switched on. The switch is named without the author, so it is not this package's while another
- * author's plugin of that name is the one in use.
+ * Whether plugin `id` is switched on. The switch is named without the author, and the server refuses the removal of any
+ * author's plugin of that name while it is on.
  */
-export function isOn(rows: Version[], id: string, switched: (name: string) => boolean): boolean {
-  const name = id.slice(id.indexOf("/") + 1);
-  return switched(name) && !rows.some((y) => y.kind === "plugin" && y.id !== id && y.status === "active" && y.id.endsWith(`/${name}`));
+export function isOn(id: string, switched: (name: string) => boolean): boolean {
+  return switched(id.slice(id.indexOf("/") + 1));
 }
 
 export interface Removal<R> {
@@ -50,7 +49,7 @@ export function removeButton<R extends Version>(r: R, c: Removal<R>): HTMLButton
     key.hidden = c.on(r.id);
     return key;
   }
-  // The server keeps the version in use, the previous one and a stopped one.
+  // A theme's previous version is kept by the server; a plugin's previous and stopped ones go with the whole Remove.
   if (r.status !== "installed" || r.stopped) return null;
   const label = r.kind === "plugin" ? t("admin.packages.remove_version") : t("admin.packages.remove");
   return c.button(label, (b) => c.version(r, b));

@@ -532,6 +532,24 @@ async function updateFinish({ json: j }, { DB, MEDIA }) {
 // this a no-op, and of two concurrent removes only one deletes.
 // Not the stopped plugin version either (0040): it is what Use again brings back.
 const REMOVE = "DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = 'installed' AND stopped = 0";
+// Plugins (decision 2026-12-13-plugin-off-keeps-data): any version but the active one goes at any
+// time (the previous and the stopped one are not running). The active version goes only in the
+// one-call removal (`whole`, set by the wasm, never by a request), when it is the last one and the plugin is switched off (`plugins.enabled`, keyed by the name after the
+// slash). Deleting the last version is removal: the wasm sent `uninstall` first
+// (plugin_events::before_remove, same rule in SQL); PLUGIN_SET then drops a deleted active row.
+const SWITCHED_OFF = "NOT EXISTS (SELECT 1 FROM plugins WHERE id = substr(?2, instr(?2, '/') + 1) AND enabled = 1)";
+const ONLY_VERSION = "NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND o.id = ?2 AND o.version <> ?3)";
+// `status = ?4`: the status the decision was read with, so the one-call removal never deletes a
+// version activated in between. `?5`: 1 for that removal's last version, else the active one stays.
+const REMOVE_PLUGIN = `DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = ?4 AND (status <> 'active' OR (?5 = 1 AND ${SWITCHED_OFF} AND ${ONLY_VERSION}))`;
+/** `{ held }`: `row` is refused while it stays so. 1 query for a plugin. */
+async function removable(DB, kind, row, whole) {
+  if (kind !== "plugin") return { held: held(row) };
+  if (!whole) return { held: row.status === "active" };
+  const q = `SELECT ${ONLY_VERSION} lone, ${SWITCHED_OFF} off`;
+  const r = await d1("package_siblings", () => DB.prepare(q).bind(kind, row.id, row.version).first());
+  return { held: row.status === "active" && !(r.lone === 1 && r.off === 1) };
+}
 // A file stored this long ago and named by no document is an orphan: an install in progress
 // uploads its files before its document exists.
 const ORPHAN_AGE_MS = 60 * 60 * 1000;
@@ -685,16 +703,21 @@ async function remove({ params: p }, { DB, MEDIA }) {
   const what = `${kind} ${id}@${version}`;
   const row = await packageRow(DB, kind, id, version);
   if (!row) throw new Fail("store.not_found", `${what} is not installed`);
-  if (held(row)) throw inUse(what, row);
+  const whole = p?.whole === true;
+  const { held: refused } = await removable(DB, kind, row, whole);
+  if (refused) throw inUse(what, row);
   const ref = packageRef(kind, row.id, row.version, row.hash);
   if (!ref) throw storage("package", `bad row ${id}@${version}`);
   // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
   const bytes = await MEDIA.get(ref.docKey).then((o) => o && o.arrayBuffer()).catch(() => null);
-  const del = await d1("remove_package", () => DB.prepare(REMOVE).bind(kind, id, version).run());
+  const del = kind === "plugin"
+    ? (await d1("remove_package", () => DB.batch([DB.prepare(REMOVE_PLUGIN).bind(kind, id, version, row.status, whole ? 1 : 0), DB.prepare(PLUGIN_SET)])))[0]
+    : await d1("remove_package", () => DB.prepare(REMOVE).bind(kind, id, version).run());
   if (del.meta.changes !== 1) {
     const now = await packageRow(DB, kind, id, version);
     if (!now) throw new Fail("store.not_found", `${what} is not installed`);
-    if (held(now)) throw inUse(what, now);
+    const activated = kind === "plugin" && now.status === "active" && row.status !== "active";
+    if (activated || (await removable(DB, kind, now, whole)).held) throw inUse(what, now);
     throw new Fail("store.conflict", `${what} changed while it was being removed; try again`);
   }
   FACTS_CACHE.delete(ref.docKey);

@@ -103,7 +103,9 @@ function without(rows: Row[], path: string, on: boolean): Row[] | Result<never> 
   }
   const at = of.find((r) => r.version === version);
   if (!at) return fail("store.not_found", 404);
-  return at.status !== "installed" || at.stopped ? fail("package.in_use", 409) : rows.filter((r) => r !== at);
+  // As the server: a theme keeps all but an unused upload, a plugin only its active version.
+  const held = kind === "plugin" ? at.status === "active" : at.status !== "installed";
+  return held ? fail("package.in_use", 409) : rows.filter((r) => r !== at);
 }
 
 /** `POST /plugins/jobs/deploy` as `?server=` says (mock-server.ts). */
@@ -171,8 +173,7 @@ export function packagesMock(params: URLSearchParams) {
     if (refuse === "unfinished") {
       const of = rows.filter((r) => !left.includes(r));
       rows = rows.filter((r) => r === of[0] || !of.includes(r));
-      // Cast until the model has the code (it comes with the uninstall route).
-      return fail("plugin.uninstall_unanswered" as ApiError["code"], 503);
+      return fail("plugin.uninstall_unanswered", 503);
     }
     rows = left;
     return list<T>();

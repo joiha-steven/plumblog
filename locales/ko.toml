@@ -46,6 +46,7 @@ marker_failed = "플러그인을 모든 곳에서 전환하지 못했어요. 잠
 cleanup_pending = "설정에서는 플러그인이 꺼졌지만, 데이터베이스 밖의 스위치를 아직 지우지 못해서 한동안 계속 동작할 수 있어요. 나중에 다시 끄거나 blog deploy를 실행해 주세요."
 uninstall_unanswered = "플러그인의 백그라운드 부분이 응답하지 않아 삭제하지 못했어요. 잠시 후 다시 시도해 주세요."
 needs_paid = "이 플러그인은 Workers Paid 요금제가 필요하지만 이 블로그는 Free 요금제입니다."
+removal_interrupted = "플러그인에 저장된 데이터는 삭제됐지만, 삭제가 끝나기 전에 플러그인이 다시 켜졌어요. 끈 다음 다시 삭제해 주세요."
 
 [mail.comments]
 # The owner's digest of comments waiting for review (plain-text email; plural on {count}). {site} is the site title.
@@ -3491,6 +3492,8 @@ api_daily_write_limit = "토큰이나 계정이 하루 쓰기 한도에 도달�
 plugin_marker_failed = "플러그인 전환이 완전히 적용되지 않았어요. 다시 시도해 주세요"
 plugin_cleanup_pending = "설정에서는 플러그인이 꺼졌지만, 표식이 아직 지워지지 않았어요"
 plugin_needs_paid = "플러그인을 켜지 못했습니다. 이 블로그에 없는 유료 요금제가 필요합니다"
+plugin_uninstall_unanswered = "플러그인을 삭제하는 동안 백그라운드 부분이 응답하지 않았어요"
+plugin_removal_interrupted = "삭제 중에 플러그인이 다시 켜졌어요. 데이터는 이미 삭제됐어요"
 package_invalid = "테마나 플러그인 업로드가 거부됐어요: 파일이 체크섬과 맞지 않거나 테마를 불러오지 못했어요"
 package_incomplete = "테마 업로드가 거부됐어요: 일부 파일이 아직 업로드되지 않았어요"
 package_key_changed = "테마 업로드가 거부됐어요: 이전 버전은 다른 키로 서명됐거나, 이번 버전이 서명되지 않았어요"

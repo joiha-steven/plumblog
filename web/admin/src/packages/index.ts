@@ -355,12 +355,21 @@ interface RemovalContext {
 
 const pluginName = (id: string): string => id.slice(id.indexOf("/") + 1);
 
+/** Why a row a remove was refused for is still listed. */
+function stillThere(code: ApiError["code"], status: number, whole: boolean): string {
+  if (code === "plugin.uninstall_unanswered") return t("error.plugin.uninstall_unanswered");
+  // Its data is already gone: "switched on" alone would read as nothing happened.
+  if (code === "plugin.removal_interrupted") return t("error.plugin.removal_interrupted");
+  if (code === "package.in_use") return whole ? t("admin.packages.in_use_on") : t("admin.packages.in_use");
+  return errorHint({ code, status });
+}
+
 /**
- * A refused remove that may have left the drawn list out of date: switched on or kept meanwhile (409), already gone
+ * A refused remove that may have left the drawn list out of date: switched on or changed meanwhile (409), already gone
  * (404), or a background part that did not answer uninstall, older versions gone by then (503). The list is read again,
  * and a row still there says why. Answers false when the list cannot be read.
  */
-async function reread(c: RemovalContext, r: Row, whole: boolean, status: number): Promise<boolean> {
+async function reread(c: RemovalContext, r: Row, whole: boolean, { code, status }: ApiError): Promise<boolean> {
   const now = await c.api.call<{ packages: Row[] }>("GET", LIST);
   if (!now.ok) {
     console.error(`admin packages: reading the list after a refused remove failed: ${now.error.code} (${now.error.status})`);
@@ -374,8 +383,7 @@ async function reread(c: RemovalContext, r: Row, whole: boolean, status: number)
   if (gone) {
     c.focusOn("heading");
     c.o.changed("heading");
-  } else if (status !== 409) c.explainOn(r, whole, t("error.plugin.uninstall_unanswered"));
-  else c.explainOn(r, whole, whole ? t("admin.packages.in_use_on") : t("admin.packages.in_use"));
+  } else c.explainOn(r, whole, stillThere(code, status, whole));
   return true;
 }
 
@@ -408,9 +416,9 @@ function removing(c: RemovalContext): Pick<Removal<Row>, "version" | "whole"> {
       if (x.ok) return removed(r, x.value?.packages, whole);
       const { code, status } = x.error;
       console.error(`admin packages: removing ${r.id} ${whole ? "(all versions)" : r.version} failed: ${code} (${status})`);
-      // Plugins only: a theme's refusal stays in the question, as before. The model lists the uninstall code from another change on.
-      const stale = status === 409 || status === 404 || (code as string) === "plugin.uninstall_unanswered";
-      if (kind === "plugin" && stale && (await reread(c, r, whole, status))) return;
+      // Plugins only: a theme's refusal stays in the question, as before.
+      const stale = status === 409 || status === 404 || code === "plugin.uninstall_unanswered";
+      if (kind === "plugin" && stale && (await reread(c, r, whole, x.error))) return;
       msg.textContent = explain(kind, x.error, o.offline());
     }, end.caught).catch(end.caught).finally(end.done);
   }
@@ -491,7 +499,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): (
     fill(list, mine.map((r, i) => packageRow(r, i, c)), () => h("p", { class: "hint" }, say(kind, "none")));
   };
 
-  const on = (id: string): boolean => isOn(rows, id, o.switched ?? (() => false));
+  const on = (id: string): boolean => isOn(id, o.switched ?? (() => false));
   const sync = (): void => {
     for (const line of list.querySelectorAll<HTMLElement>("[data-whole]")) line.hidden = on(line.dataset.whole ?? "");
   };

@@ -14,6 +14,7 @@ mod icons;
 mod index_pages;
 pub(crate) mod menu;
 mod newest;
+mod plugin_results;
 mod prerender;
 mod preview;
 pub mod preview_boot;
@@ -329,6 +330,8 @@ struct Pages<'a, S> {
     /// The same for every site language, read on demand by the pages that link other
     /// languages' index pages.
     all_presence: RefCell<Option<Vec<IndexPresence>>>,
+    /// What plugins' server parts stored, read once (`ensure_results`); `None` until then.
+    results: RefCell<Option<plumblog_render::PluginResults>>,
 }
 
 type PageResult = std::result::Result<Option<String>, String>;

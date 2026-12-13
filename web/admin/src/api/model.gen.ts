@@ -53,6 +53,8 @@ export const ERROR_CODES = [
   "plugin.marker_failed",
   "plugin.cleanup_pending",
   "plugin.needs_paid",
+  "plugin.uninstall_unanswered",
+  "plugin.removal_interrupted",
   "package.invalid",
   "package.incomplete",
   "package.key_changed",

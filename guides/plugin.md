@@ -25,6 +25,7 @@ them. If the one wanted is missing, tell the owner it is not in this build.
 | Read options (owner only: may hold secrets) | `GET /api/v1/plugins/{name}/options` |
 | Set one option | `PUT /api/v1/plugins/{name}/options/{key}` `{"value": ...}` |
 | Reset all options to defaults | `DELETE /api/v1/plugins/{name}/options` |
+| Clean up after a plugin that is gone from the blog (not bundled, no package) but left results or an install: sends it `uninstall`, then forgets them (owner; 409 for one still here: switching off keeps data) | `POST /api/v1/plugins/{name}/uninstall` |
 
 Option keys and value shapes: `GET /api/v1/plugins/{name}/declarations` (from its
 `plugin.toml`); `blog guide options` gives the rules each value must pass. A value that fails
@@ -56,5 +57,3 @@ new secret into the receiver soon after. Deliveries already queued are signed wi
 when they are sent. One exception: a send batch that had already started when you rotated may sign
 its deliveries (at most 15) with the old secret; the receiver rejects them and they are retried
 signed with the new one.
-
-To write a new plugin: `blog guide plugin-writing`.

@@ -80,6 +80,17 @@ pub(super) const ROUTES: &[Route] = &[
         204,
         "none",
     ),
+    // Sends `uninstall` to the plugin Worker (`JOBS`) and drops the part's results and install
+    // state: `blog deploy` calls it before a redeploy drops the part's code.
+    route(
+        RouteId::PluginUninstall,
+        Method::Post,
+        "/api/v1/plugins/{name}/uninstall",
+        PLUGINS,
+        OWNER,
+        204,
+        "none",
+    ),
     // Gated like the plugin's option values, which only the same callers may read or write:
     // the declarations are the form for them.
     route(

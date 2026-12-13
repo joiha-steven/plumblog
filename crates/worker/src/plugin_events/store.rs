@@ -33,8 +33,9 @@ pub async fn slots(store: &D1Store) -> Result<BTreeMap<String, Slot>> {
     Ok(out)
 }
 
-/// Writes the rows of `parts` and drops the rows of parts no longer switched on, then records
-/// `key` (the plugin set, `parts::key`) as planned for; one batch.
+/// Writes `rows`, then records `key` (the plugin set, `parts::key`) as planned for; one batch.
+/// Rows are never dropped here: a switched-off part keeps its row (and its results), and a
+/// removed package's row goes with [`forget`], after its `uninstall`.
 pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], key: &str) -> Result<()> {
     let mut stmts = Vec::with_capacity(rows.len() + 2);
     for (name, s) in rows {
@@ -55,15 +56,8 @@ pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], key: &str) -> 
             ],
         )?);
     }
-    let names: Vec<&str> = rows.iter().map(|(n, _)| n.as_str()).collect();
-    let keep = serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_owned());
-    stmts.push(store.stmt(
-        "plugin_slot_drop",
-        "DELETE FROM plugin_dispatch WHERE plugin NOT IN (SELECT value FROM json_each(?))",
-        &[text(&keep)],
-    )?);
     if rows.is_empty() {
-        // No server part left: no one waits for a scheduled post's event.
+        // No server part switched on: no one waits for a scheduled post's event.
         stmts.push(store.stmt("plugin_pending_clear", "DELETE FROM plugin_pending", &[])?);
     }
     stmts.push(store.stmt(
@@ -73,6 +67,24 @@ pub async fn save_slots(store: &D1Store, rows: &[(String, Slot)], key: &str) -> 
         &[text(key)],
     )?);
     store.batch("plugin_slots_save", stmts).await.map(drop)
+}
+
+/// Forgets `plugin` after an uninstall: its results and its install state, in one batch, so
+/// switching it on again sends `install`. 2 queries.
+pub async fn forget(store: &D1Store, plugin: &str) -> Result<()> {
+    let stmts = vec![
+        store.stmt(
+            "plugin_results_clear",
+            "DELETE FROM plugin_results WHERE plugin = ?",
+            &[text(plugin)],
+        )?,
+        store.stmt(
+            "plugin_slot_forget",
+            "DELETE FROM plugin_dispatch WHERE plugin = ?",
+            &[text(plugin)],
+        )?,
+    ];
+    store.batch("plugin_forget", stmts).await.map(drop)
 }
 
 /// The scheduled posts waiting for their `post.published`, oldest first, at most `limit`, none
@@ -103,6 +115,86 @@ pub async fn drop_pending(store: &D1Store, sent: &[i64], stale_ms: i64) -> Resul
         &[text(&ids), int(stale_ms)?],
     )?;
     store.exec(s).await.map(drop)
+}
+
+/// Plugin package `id`'s stored versions, the one to delete last at the end (the active one,
+/// else the stopped one, else the newest install), and whether the plugin is switched on
+/// (`plugins.enabled`, keyed by the name after the slash). 1 query.
+pub async fn plugin_versions(store: &D1Store, id: &str) -> Result<(Vec<String>, bool)> {
+    let s = store.stmt(
+        "plugin_versions",
+        "SELECT version, coalesce((SELECT enabled FROM plugins \
+         WHERE id = substr(?1, instr(?1, '/') + 1)), 0) FROM packages \
+         WHERE kind = 'plugin' AND id = ?1 \
+         ORDER BY status = 'active', stopped, installed_at, version",
+        &[text(id)],
+    )?;
+    let (mut out, mut on) = (Vec::new(), false);
+    for mut r in store.rows(s).await? {
+        out.push(r.text()?);
+        on = r.int()? == 1;
+    }
+    Ok((out, on))
+}
+
+/// The hash of plugin package `id@version` when deleting it removes the plugin: no other version
+/// of `id` is stored, and it is not active (`whole`: the one-call removal, where the active one
+/// goes too while the plugin is switched off; the packages module's `REMOVE_PLUGIN` rule). 1 query.
+pub async fn last_version(
+    store: &D1Store,
+    id: &str,
+    version: &str,
+    whole: bool,
+) -> Result<Option<String>> {
+    let s = store.stmt(
+        "plugin_last_version",
+        "SELECT hash FROM packages WHERE kind = 'plugin' AND id = ?1 AND version = ?2 \
+         AND NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = 'plugin' AND o.id = ?1 \
+         AND o.version <> ?2) AND (status <> 'active' OR NOT EXISTS (SELECT 1 FROM plugins \
+         WHERE id = substr(?1, instr(?1, '/') + 1) AND enabled = 1) AND ?3 = 1)",
+        &[text(id), text(version), i32::from(whole).into()],
+    )?;
+    match store.rows(s).await?.into_iter().next() {
+        Some(mut r) => Ok(Some(r.text()?)),
+        None => Ok(None),
+    }
+}
+
+/// [`forget`] for a plugin gone from the blog: does nothing once a package by that name is
+/// stored again (installed in another tab meanwhile), so its fresh data is kept. 1 batch.
+pub async fn forget_gone(store: &D1Store, plugin: &str) -> Result<()> {
+    const GONE: &str = "NOT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' \
+                        AND substr(id, instr(id, '/') + 1) = ?1)";
+    let stmts = vec![
+        store.stmt(
+            "plugin_results_clear_gone",
+            &format!("DELETE FROM plugin_results WHERE plugin = ?1 AND {GONE}"),
+            &[text(plugin)],
+        )?,
+        store.stmt(
+            "plugin_slot_forget_gone",
+            &format!("DELETE FROM plugin_dispatch WHERE plugin = ?1 AND {GONE}"),
+            &[text(plugin)],
+        )?,
+    ];
+    store.batch("plugin_forget_gone", stmts).await.map(drop)
+}
+
+/// Whether a plugin package named `name` (the part after the slash) is stored, and whether
+/// `name` has results or an install row left. 1 query.
+pub async fn leftover(store: &D1Store, name: &str) -> Result<(bool, bool)> {
+    let s = store.stmt(
+        "plugin_leftover",
+        "SELECT EXISTS (SELECT 1 FROM packages WHERE kind = 'plugin' \
+         AND substr(id, instr(id, '/') + 1) = ?1), \
+         EXISTS (SELECT 1 FROM plugin_dispatch WHERE plugin = ?1) \
+         OR EXISTS (SELECT 1 FROM plugin_results WHERE plugin = ?1)",
+        &[text(name)],
+    )?;
+    match store.rows(s).await?.into_iter().next() {
+        Some(mut r) => Ok((r.int()? == 1, r.int()? == 1)),
+        None => Ok((false, false)),
+    }
 }
 
 /// What `results.put` did.

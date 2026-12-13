@@ -31,6 +31,7 @@ impl<S: ReaderSource> Pages<'_, S> {
     /// each only when they have some (the default footer menu has neither). A failed read is
     /// logged, leaves both menus out and keeps the page out of the cache.
     pub(super) async fn ensure_menu(&self) {
+        self.ensure_results(None).await;
         if self.menu_read.replace(true) {
             return;
         }
@@ -198,7 +199,13 @@ impl<S: ReaderSource> Pages<'_, S> {
         };
         let report = self
             .theme
-            .render_reporting_with(&site, &info, body, alternates)
+            .render_with_results(
+                &site,
+                &info,
+                body,
+                alternates,
+                &self.results.borrow().clone().unwrap_or_default(),
+            )
             .map_err(|e| {
                 self.theme_failed.set(true);
                 err(e)

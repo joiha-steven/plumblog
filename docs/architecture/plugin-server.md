@@ -125,6 +125,7 @@ A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `pl
 - Results live in the blog's D1, one row per plugin and key. A key is `site` or `post:<id>`.
 - Page data gets `plugins.<name>.site` on every page and `plugins.<name>.post` on that post's page, for each plugin whose server part is switched on. A theme writes `{% if plugins["social-responses"].post %}`; the plugin's own partials see the same as `plugin.results`. Absent plugin, absent key: the part is not drawn.
 - A changed value invalidates pages as the edit it resembles does: `post:<id>` as an edit of that post, `site` as a settings change. An unchanged value writes nothing, so a plugin may put the same result every hour. Write `site` rarely: it re-renders every page.
+- A page reads them in one query on the primary key, only when a server part is switched on (a site without one pays nothing); a failed read draws the page without them and keeps it out of the cache.
 - Results stay when the plugin Worker is down and while the part is switched off (hidden at once, shown again when it is switched back on); they go with `uninstall`, when the package is removed.
 
 ## Budgets and the System log
@@ -155,6 +156,8 @@ Removing or changing a field bumps `SERVER_API`; `SERVER_API_MIN` stays on the o
 - Results in the blog D1 are rewritten by later events. `blog rollback` rolls back both Workers together, then reconciles.
 - Deleting a blog (and `throwaway-site`) deletes `<name>-jobs` and its D1 too.
 - The plugin Worker has no address, so `uninstall` only ever comes from the blog Worker: the admin's own action calls `JOBS` directly, and `blog deploy` and the reconcile above call the blog Worker's signed-in admin API (`POST /api/v1/plugins/<name>/uninstall`), which calls `JOBS`.
+  That route takes only a part already gone from the blog (not bundled, no package row) that left results or an install; for one still here it is 409, as switching off keeps data.
+- Removing the package is the one-call `DELETE /api/v1/packages/plugins/{author}/{name}` (`uninstall` first). The per-version delete never takes the active version (409 `package.in_use`), so an activation just before it is never undone.
   The CLI never drops plugin tables through the D1 API. When the blog Worker cannot be reached, the CLI refuses the removal with a plain message and changes nothing.
 
 ## Free and Paid
