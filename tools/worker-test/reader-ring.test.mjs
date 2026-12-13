@@ -68,19 +68,23 @@ async function inkGap(shots) {
     c.drawImage(img, 0, 0);
     return c.getImageData(0, 0, img.width, img.height);
   }));
-  const ink = (d) => {
-    const out = [];
-    for (let i = 0; i < d.data.length; i += 4) {
-      const diff = [0, 1, 2].reduce((n, k) => n + Math.abs(d.data[i + k] - blank.data[i + k]), 0);
-      if (diff > 90) out.push([(i / 4) % d.width, Math.floor(i / 4 / d.width)]);
+  const inked = (d, i) => [0, 1, 2].reduce((n, k) => n + Math.abs(d.data[i * 4 + k] - blank.data[i * 4 + k]), 0) > 90;
+  // Each pixel's distance to the stroke in two passes over the shot (steps of 1 and 1.41: exact
+  // below the 2 device px asserted), not every letter pixel against every stroke pixel.
+  const { width: w, height: h } = stroke;
+  const dist = Float64Array.from({ length: w * h }, (_, i) => (inked(stroke, i) ? 0 : Infinity));
+  for (const s of [1, -1]) {
+    for (let n = 0; n < w * h; n++) {
+      const i = s > 0 ? n : w * h - 1 - n, x = i % w, y = (i - x) / w;
+      for (const [dx, dy] of [[-s, 0], [-s, -s], [0, -s], [s, -s]]) {
+        const u = x + dx, v = y + dy;
+        if (u >= 0 && u < w && v >= 0 && v < h) dist[i] = Math.min(dist[i], dist[v * w + u] + Math.hypot(dx, dy));
+      }
     }
-    return out;
-  };
-  const a = ink(stroke), b = ink(text);
-  if (!a.length || !b.length) return -1;
+  }
   let best = Infinity;
-  for (const [x, y] of a) for (const [u, v] of b) best = Math.min(best, (x - u) ** 2 + (y - v) ** 2);
-  return Math.sqrt(best) / 2;
+  for (let i = 0; i < w * h; i++) if (inked(text, i)) best = Math.min(best, dist[i]);
+  return Number.isFinite(best) ? best / 2 : -1;
 }
 
 /** A ring shot with only its stroke, only its letters, or neither. */
@@ -95,6 +99,29 @@ async function ringShot(page, ring, mode) {
 
 // Writer draws its ring from the core sheet, which this leaves alone.
 for (const style of ["book", "magazine"]) {
+  test(`${style}: rings keep their ends on a desktop and in print`, async () => {
+    const set = await fetch(`${worker.url}/__option?owner=theme&id=spring&key=style`, { method: "POST", body: JSON.stringify(style) });
+    assert.equal(set.status, 200, await set.text());
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", bypassCSP: true });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${worker.url}/rings`, { waitUntil: "load" });
+      const ends = () => page.locator('mark[data-form="ring"]').evaluateAll((els) => els.map((el) => {
+        const s = getComputedStyle(el);
+        return { tag: el.parentElement.tagName, em: parseFloat(s.fontSize), left: parseFloat(s.paddingLeft), right: parseFloat(s.paddingRight) };
+      }));
+      // The room beside the column is wide: every ring, headings too, has the full 1em.
+      for (const r of await ends()) assert.deepEqual([r.left, r.right], [r.em, r.em], `${style} ${r.tag} at 1440px`);
+      // Print sets the gutter to 0: the ends must not go with it.
+      await page.emulateMedia({ media: "print" });
+      for (const r of await ends()) {
+        assert.ok(Math.min(r.left, r.right) >= Math.min(r.em, 28), `${style} ${r.tag} in print: ${r.left}px / ${r.right}px of ${r.em}px`);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
   test(`${style}: a heading ring stays clear of its letters on a phone`, async () => {
     const set = await fetch(`${worker.url}/__option?owner=theme&id=spring&key=style`, { method: "POST", body: JSON.stringify(style) });
     assert.equal(set.status, 200, await set.text());
