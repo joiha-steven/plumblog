@@ -29,6 +29,13 @@ export interface Screen {
 /** The panel again where an action needs a token this page does not hold. */
 const askToken = (c: Screen, p: TokenPanel): HTMLElement[] => (p.remembered() || c.heldToken !== "" || c.driving ? [] : [p.el]);
 
+/** A failed "Check now" says so in its own words; `again` asks again. */
+export function checkFailedView(again: () => void): HTMLElement[] {
+  const button = h("button", { class: "btn", type: "button", onclick: again }, t("admin.update.start_again"));
+  const why = h("div", { role: "alert" }, h("h3", { class: "grp" }, t("admin.update.check_failed_title")), h("p", { class: "hint" }, t("admin.update.check_failed")));
+  return [why, h("div", { class: "btn-row" }, button)];
+}
+
 /** With the switch off, a token the server still holds (sites from before the switch) can be forgotten. */
 export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
   c.checkBtn.textContent = i.manual_check ? t("admin.update.check_now") : t("admin.update.check_again");

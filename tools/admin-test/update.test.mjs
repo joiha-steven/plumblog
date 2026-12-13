@@ -68,7 +68,9 @@ test("anonymity mode: Try again after a failed Check now checks again", async ()
     await settle();
   };
   await press(T("check_now"));
-  await press(en["admin.ui.retry"] ?? "Try again");
+  assert.equal($(s.box, '[role="alert"] h3').textContent, T("check_failed_title"));
+  assert.equal($(s.box, '[role="alert"] p').textContent, T("check_failed"));
+  await press(T("start_again"));
   assert.equal(s.calls.filter((c) => c.path.endsWith("?refresh=true")).length, 2);
 });
 

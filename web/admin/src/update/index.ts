@@ -14,7 +14,7 @@ import { confirmDismiss } from "./dismiss";
 import { type AllowPanel, allowPanel } from "./allow";
 import { canCancel, canRollback, openRun } from "./logic";
 import { type End, RUN_PATH, drive, firstBody } from "./run";
-import { type Screen, idleView, runView } from "./screens";
+import { type Screen, checkFailedView, idleView, runView } from "./screens";
 import { type TokenPanel, tokenPanel } from "./token";
 import type { Run, UpdateInfo } from "./types";
 import { callText, progressView } from "./view";
@@ -169,7 +169,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
 
   function render(): void {
     sync();
-    if (loadError) return body.replaceChildren(failed(loadError, () => void load(false, checking)));
+    if (loadError) return body.replaceChildren(...(checking ? checkFailedView(() => void load(false, true)) : [failed(loadError, () => void load())]));
     if (!info || !panel || !allow) return;
     const c: Screen = { lost, refused, driving, heldToken, progress, startBtn, tryBtn, continueBtn, rollbackBtn, cancelBtn, abandonBtn, dismissBtn, checkBtn, reloadBtn };
     body.replaceChildren(allow.el, ...(run ? runView(c, run, info, panel) : idleView(c, info, panel)));
