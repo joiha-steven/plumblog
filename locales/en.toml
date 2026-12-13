@@ -681,6 +681,7 @@ markers_failed = "Could not update which plugins the site marks as on ({error}).
 key_moved = "Moved {name}, the key this blog made for itself while it had no such Worker secret, into a real Worker secret with the same value. Webhook signatures and sign-in limits keep working."
 key_row_kept = "{name} is already a Worker secret, and the site uses that one. The key the blog made for itself before is kept in the database, since webhooks saved before the secret was set may have been sealed with it: if one stops delivering, rotate its secret in the admin and give the new one to its receiver."
 anonymity_logs_off = "Anonymity mode: Workers Logs and Logpush are off for this Worker."
+anonymity_jobs_logs_off = "Anonymity mode: Workers Logs and Logpush are off for the plugin Worker too."
 anonymity_tail_consumers = "Warning: logs still go to these tail Workers: {services}. Remove them in Cloudflare if you don't want that."
 anonymity_workers_dev_off = "Anonymity mode: the workers.dev address and its preview URLs are off; the site answers only at {origin}."
 anonymity_no_domain = "Anonymity mode: the site is still reachable at its workers.dev address, because it has no custom domain. Add one with blog setup --domain <host>, then run blog deploy again."
