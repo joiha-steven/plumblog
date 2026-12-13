@@ -7,6 +7,8 @@ import { after, before, test } from "node:test";
 
 import { startFake } from "./fake-update.mjs";
 import { r2SizeIn, startWorker } from "./harness.mjs";
+import { minisignKey, packageZip } from "./package-zip.mjs";
+import { r2Row } from "./r2.mjs";
 
 const T = Date.now();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -35,6 +37,8 @@ const seedSql = [
       .join(", ") +
     ";",
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(OWNER_SESSION)}', 1, ${T}, ${T + 86_400_000});`,
+  // The owner's "Allow updates from the admin" switch, on: the deploy writes to Cloudflare.
+  `INSERT INTO settings (key, value_json, updated_at) VALUES ('admin_updates', 'true', ${T});`,
 ].join("\n");
 
 let fake, w;
@@ -135,4 +139,93 @@ test("an owner's pasted token reaches Cloudflare only as the bearer, and the lea
   // A freed lease: a second deploy runs again instead of answering update.run_busy.
   const again = await deploy({ bearer: TOK.owner });
   assert.deepEqual(again.json, { error: "update.token_rejected" });
+});
+
+test("with updates from the admin switched off, the deploy is refused before any lease or Cloudflare call", async () => {
+  const before = fake.calls.length;
+  // The tests above freed a lease (`holder: null`): it must stay that very object.
+  const lease = r2Row(w, LEASE);
+  w.exec("UPDATE settings SET value_json = 'false' WHERE key = 'admin_updates'");
+  try {
+    for (const body of [{ token: CF_TOKEN }, {}]) {
+      const r = await deploy({ bearer: TOK.owner, body });
+      assert.equal(r.status, 403, r.text);
+      assert.deepEqual(r.json, { error: "update.admin_disabled" });
+    }
+    // The updater's own start is refused with the same code: one switch, one answer.
+    const run = await fetch(`${w.url}/api/v1/update/run`, {
+      method: "POST",
+      headers: { origin: w.url, "content-type": "application/json", cookie: `__Host-plumblog_session=${OWNER_SESSION}` },
+      body: JSON.stringify({ action: "start", version: "9.9.9", token: CF_TOKEN }),
+    });
+    assert.deepEqual(await run.json(), { error: "update.admin_disabled" });
+  } finally {
+    w.exec("UPDATE settings SET value_json = 'true' WHERE key = 'admin_updates'");
+  }
+  assert.equal(fake.calls.length, before, "a Cloudflare call while switched off");
+  assert.deepEqual(r2Row(w, LEASE), lease, "a lease was written while switched off");
+  // Switched back on: it runs again (the fake refuses the token).
+  assert.deepEqual((await deploy({ bearer: TOK.owner })).json, { error: "update.token_rejected" });
+});
+
+/** `PushedPlugin::hash_input`, as packages-plugin.test.mjs builds it. */
+function hashOf(files) {
+  const parts = [Buffer.from("plumblog-plugin 1\n")];
+  for (const p of Object.keys(files).sort()) {
+    const t = Buffer.from(files[p]);
+    parts.push(Buffer.from(`f ${Buffer.byteLength(p)} ${p} ${t.length}\n`), t, Buffer.from("\n"));
+  }
+  return createHash("sha256").update(Buffer.concat(parts)).digest("hex");
+}
+
+/** Installs plugin package `id` through the real zip route, as the owner. */
+async function install(id) {
+  const name = id.split("/")[1];
+  const m = { name, id, version: "1.0.0", api: { min: 1, max: 1 }, slots: ["body_end"] };
+  const files = { "plugin.toml.json": JSON.stringify(m), "partials/body_end.html": "<p>racer</p>" };
+  const doc = { kind: "plugin", id, api: 2, name, version: "1.0.0", hash: hashOf(files), files };
+  const zip = packageZip(Buffer.from(JSON.stringify(doc)), [], minisignKey());
+  const headers = { authorization: `Bearer ${TOK.owner}`, "content-type": "application/octet-stream" };
+  const res = await fetch(`${w.url}/api/v1/packages/zip`, { method: "POST", headers, body: zip });
+  return { status: res.status, text: await res.text() };
+}
+
+/** Polls (bounded) until `ok()` holds. */
+async function until(ok, what, ms = 8_000) {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+// The race #874 closed: a deploy that read which plugins are present before it held the lease
+// could take a plugin installed meanwhile as removed, and `uninstall` drops its tables.
+test("a deploy holding the lease turns a second one away, and reads the plugins only once it holds it", async () => {
+  w.exec(
+    "CREATE TABLE IF NOT EXISTS test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); DELETE FROM test_pause; " +
+      "CREATE TABLE IF NOT EXISTS test_fail (point TEXT PRIMARY KEY); DELETE FROM test_fail; " +
+      "INSERT INTO test_pause (point) VALUES ('plugin:deploy_jobs:leased');",
+  );
+  const from = w.log().length;
+  const held = deploy({ bearer: TOK.owner });
+  try {
+    await until(() => w.query("SELECT holder FROM test_pause")[0]?.holder, "the deploy holds at plugin:deploy_jobs:leased");
+    assert.ok(r2SizeIn(w.state, LEASE) > 0, "the held deploy has no lease");
+    const calls = fake.calls.length;
+    const second = await deploy({ bearer: TOK.owner });
+    assert.equal(second.status, 409, second.text);
+    assert.deepEqual(second.json, { error: "update.run_busy" });
+    assert.equal(fake.calls.length, calls, "the turned-away deploy called Cloudflare");
+    const p = await install("test/racer");
+    assert.ok(p.status >= 200 && p.status < 300, `install: ${p.status} ${p.text}`);
+  } finally {
+    w.exec("UPDATE test_pause SET released = 1");
+  }
+  const r = await held;
+  w.exec("DELETE FROM test_pause");
+  assert.deepEqual(r.json, { error: "update.token_rejected" });
+  const line = (await w.waitLog("plugin.jobs_read", { from })).split("\n").find((l) => l.includes("plugin.jobs_read"));
+  const known = /known=(\S*)/.exec(line)?.[1].split(",") ?? [];
+  assert.ok(known.includes("racer"), `the plugin installed while the deploy waited is taken as gone: ${line}`);
 });

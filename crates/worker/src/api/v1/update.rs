@@ -165,6 +165,24 @@ pub(super) fn set_test(handed: &Object, test: Option<TestOverrides>) {
     }
 }
 
+/// The owner's switch "Allow updates from the admin" ([`ADMIN_UPDATES_SETTING`]): off unless
+/// set to `true`. Every route that writes to Cloudflare checks it before any lease or call.
+pub(super) async fn admin_updates_on(ctx: &Ctx) -> Result<bool> {
+    Ok(ctx
+        .store
+        .get_setting(ADMIN_UPDATES_SETTING)
+        .await?
+        .is_some_and(|v| v == "true"))
+}
+
+/// The refusal while [`admin_updates_on`] is false.
+pub(super) fn admin_disabled() -> Error {
+    Error::new(
+        ErrorCode::UpdateAdminDisabled,
+        "updates from the admin are switched off",
+    )
+}
+
 /// `GET /api/v1/update`, `PUT /api/v1/update/token`, `POST /api/v1/update/run` and
 /// `POST /api/v1/update/probe`.
 ///
@@ -172,16 +190,9 @@ pub(super) fn set_test(handed: &Object, test: Option<TestOverrides>) {
 /// The module's refusal as its `update.*` code (detail logged, never answered), or
 /// `internal` when the module cannot be reached.
 pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Result<Reply> {
-    let allowed = ctx
-        .store
-        .get_setting(ADMIN_UPDATES_SETTING)
-        .await?
-        .is_some_and(|v| v == "true");
+    let allowed = admin_updates_on(ctx).await?;
     if !allowed && starts_something(route, input) {
-        return Err(Error::new(
-            ErrorCode::UpdateAdminDisabled,
-            "updates from the admin are switched off",
-        ));
+        return Err(admin_disabled());
     }
     // Anonymity mode: the module asks nothing by itself, only on the owner's "Check now".
     let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;

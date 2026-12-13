@@ -25,6 +25,9 @@ use crate::pages::source;
 const RUNTIME_SOURCE: &str = include_str!("../../../../../plugin-worker/runtime.mjs");
 /// Where a test build makes `deploy_jobs` fail before any Cloudflare call.
 pub const FAIL_POINT: &str = "plugin:deploy_jobs";
+/// Where a test build holds a deploy once it has the lease, before its reads.
+#[cfg(feature = "contract-tests")]
+const LEASED_POINT: &str = "plugin:deploy_jobs:leased";
 /// The skip reason of an installed plugin whose document read but did not load.
 const UNLOADABLE: &str = "plugin.load_failed";
 /// The plugin Worker's service binding on the blog Worker.
@@ -522,6 +525,9 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
     // The lease comes before the reads: a list read earlier could miss a plugin installed
     // (and deployed under the lease) since, and its tables would be dropped as gone.
     let lease = take_lease(env, &holder, &secrets).await?;
+    // Test builds: a worker-test installs a plugin here, which the reads below must see.
+    #[cfg(feature = "contract-tests")]
+    crate::test_hooks::pause_env(env, &holder, LEASED_POINT).await;
     let (parts, known, (url, lang)) = match read_under_lease(env).await {
         Ok(read) => read,
         Err(e) => {
@@ -529,6 +535,8 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
             return Err(fail(code, &e, &secrets));
         }
     };
+    // What the deploy takes as still present: a plugin missing here gets `uninstall`.
+    worker::console_log!("plugin.jobs_read known={}", known.join(","));
     let input = handed(&holder, pasted, (&parts.ready, &known), (&url, &lang));
     set(&input, "op", &"deploy".into());
     set(&input, "lease", &lease.as_str().into());
@@ -562,9 +570,14 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
 /// body's fields; checked again here, as the owner's Cloudflare token is at stake).
 ///
 /// # Errors
-/// `auth.forbidden` without `plugin.manage`, or one of [`CODES`] (detail logged, token-free).
+/// `auth.forbidden` without `plugin.manage`, `update.admin_disabled` while the owner's switch is
+/// off, or one of [`CODES`] (detail logged, token-free).
 pub async fn route(ctx: &Ctx, p: &Principal, input: &Input) -> plumblog_model::Result<Reply> {
     p.require(Permission::ManagePlugins)?;
+    // The updater's switch holds back every Cloudflare write from the admin, this one too.
+    if !super::update::admin_updates_on(ctx).await? {
+        return Err(super::update::admin_disabled());
+    }
     let done = deploy_jobs(&ctx.env, input.str("token")).await?;
     Ok(Reply::json(200, answer(&done).to_string()))
 }
