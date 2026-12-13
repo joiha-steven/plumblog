@@ -37,7 +37,7 @@ pub const DEFAULT_NAME: &str = "plumblog";
 /// How to restore the database to a bookmark (`blog rollback --db`).
 pub const ROLLBACK_COMMAND: &str = "blog rollback --db {bookmark} --yes";
 /// Longest worker name: `<name>-media` must stay a valid R2 bucket name (63).
-const MAX_NAME: usize = 50;
+pub(crate) const MAX_NAME: usize = 50;
 /// Setup code lifetime, as the Worker checks it (`setup_code_expires_at`, ms).
 const SETUP_CODE_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 /// Same size as `SITE_ID_BYTES` in crates/worker/src/api/auth.rs.
