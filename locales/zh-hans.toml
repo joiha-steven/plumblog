@@ -2955,6 +2955,8 @@ divider = "分隔线"
 highlight = "高亮"
 highlight_green = "绿色高亮"
 highlight_pink = "粉色高亮"
+highlight_orange = "橙色高亮"
+highlight_blue = "蓝色高亮"
 underline = "下划线"
 ring = "圈出"
 ring_red = "红圈"
@@ -2964,6 +2966,8 @@ ring_red = "红圈"
 yellow = "黄色"
 green = "绿色"
 pink = "粉色"
+orange = "橙色"
+blue = "蓝色"
 
 # The shortcut sheet (Mod-/) and the names of its rows
 [admin.editor.keys]

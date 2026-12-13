@@ -15,7 +15,7 @@ use pulldown_cmark::{CowStr, Event, Tag, TagEnd};
 use std::ops::Range;
 
 /// Marker colors; the first is the default and the fallback for an unknown name.
-pub const HIGHLIGHT_COLORS: &[&str] = &["yellow", "green", "pink"];
+pub const HIGHLIGHT_COLORS: &[&str] = &["yellow", "green", "pink", "orange", "blue"];
 
 /// Ring inks; the first is the default and is not written out.
 pub const RING_COLORS: &[&str] = &["ink", "red"];

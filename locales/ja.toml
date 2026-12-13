@@ -2955,6 +2955,8 @@ divider = "区切り線"
 highlight = "ハイライト"
 highlight_green = "緑のハイライト"
 highlight_pink = "ピンクのハイライト"
+highlight_orange = "オレンジのハイライト"
+highlight_blue = "青のハイライト"
 underline = "下線"
 ring = "丸で囲む"
 ring_red = "赤丸で囲む"
@@ -2964,6 +2966,8 @@ ring_red = "赤丸で囲む"
 yellow = "黄"
 green = "緑"
 pink = "ピンク"
+orange = "オレンジ"
+blue = "青"
 
 # The shortcut sheet (Mod-/) and the names of its rows
 [admin.editor.keys]

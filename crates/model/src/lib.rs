@@ -11,6 +11,7 @@ pub mod package_auto;
 pub mod package_index;
 pub mod package_store;
 pub mod plan;
+pub mod plugin_server;
 pub mod shape;
 pub mod site_image;
 pub mod sizes;

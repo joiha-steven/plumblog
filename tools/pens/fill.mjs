@@ -1,16 +1,18 @@
 // Highlights and underlines for the spring theme's Book and Magazine styles. A highlight is three
 // pictures the page layers: a left end and a right end, each as wide as the mark's side padding (so
 // a ragged end never leaves the mark's own box), and a 4em tile that repeats under the text.
-import { rng, fnv, n1, svg, stack, hlRow, ulRow, HL_ROWS } from './common.mjs'
+import { rng, fnv, n1, svg, stack, hlRow, ulRow, HL_ROWS, INKS } from './common.mjs'
 
 const CAP = 3.6, TILE = 72, H = 30 // px at an 18px body: .2em, 4em, ~1.6em
 /** Marker pigments: the theme's own highlight tokens, [light, dark]. */
-const MARKER = { yellow: ['#fff0a3', '#4f3608'], green: ['#c9f2c7', '#1b4126'], pink: ['#ffd1e8', '#5a2448'] }
+const MARKER = { yellow: ['#fff0a3', '#4f3608'], green: ['#c9f2c7', '#1b4126'], pink: ['#ffd1e8', '#5a2448'], orange: ['#ffd8ad', '#612a0c'], blue: ['#cbe4ff', '#173e63'] }
 /** Coloured pencil: a soft wash and a lighter hatch on top, [light, dark] each; low contrast so the text reads. */
 const PENCIL = {
   yellow: { wash: ['#f6dc62', '#8a6a18'], hatch: ['#d9ae1c', '#d8b44a'] },
   green: { wash: ['#9bd69a', '#2f6b42'], hatch: ['#4fa05a', '#7fc58e'] },
   pink: { wash: ['#f3a9cf', '#8a3a66'], hatch: ['#d2639f', '#e48cbc'] },
+  orange: { wash: ['#ffbd80', '#94491c'], hatch: ['#e08530', '#efa766'] },
+  blue: { wash: ['#a3ccf5', '#2a5c8f'], hatch: ['#4f8fd0', '#85b8ea'] },
 }
 const INK = { book: ['#4a4a52', '#cfcad2'], magazine: ['#1c1a19', '#efe9e0'] }
 
@@ -58,7 +60,7 @@ function highlight(style, pen, color, dark) {
 function highlightRows(style) {
   const rows = { l: [], m: [], r: [] }
   for (const dark of [0, 1]) {
-    for (const color of ['yellow', 'green', 'pink']) {
+    for (const color of INKS) {
       for (let p = 0; p < 4; p++) {
         const parts = highlight(style, p, color, dark)
         for (const k of Object.keys(parts)) rows[k][hlRow(dark, color, p)] = parts[k]

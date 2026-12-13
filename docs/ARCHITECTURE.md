@@ -20,6 +20,7 @@ This file is an index. Each area lives in its own file under `docs/architecture/
 | [`themes.md`](architecture/themes.md) | Theme folders, options, templates, slots, core sheets, fonts. |
 | [`theme-tooling.md`](architecture/theme-tooling.md) | Footnotes as sidenotes, theme commands, pushed themes, the template reference. |
 | [`plugins.md`](architecture/plugins.md) | Plugin and option declarations, theme and plugin packages. |
+| [`plugin-server.md`](architecture/plugin-server.md) | Plugin server parts: the plugin Worker, `[server]`, events, the permissioned API, results in page data. |
 | [`admin-editor.md`](architecture/admin-editor.md) | The editor and every admin screen. |
 | [`admin-build.md`](architecture/admin-build.md) | Build and serving, API client, preview, editor load, media library, design language. |
 | [`ai-access.md`](architecture/ai-access.md) | The `blog` CLI, HTTP API, API tokens and scopes, the route table. |

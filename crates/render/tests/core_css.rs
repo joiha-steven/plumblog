@@ -94,7 +94,8 @@ fn the_text_sheet_stays_small() {
     println!("text sheet inlined: {added} bytes");
     // 5249 B on main; the element tokens (h3 look, quote, caption font) add their defaults and the rules that read them: 5849 B, +600 B; the compact context for comment text adds one rule: 5976 B.
     // The pen variations (data-pen) and the ring look add the rest: 7351 B.
-    assert!(added < 7360, "{added}");
+    // The orange and blue inks are a rule each, with a yellow fallback for older themes: 7496 B.
+    assert!(added < 7505, "{added}");
 }
 
 /// A theme that opts into the text sheet and styles `h3` itself keeps its look: the sheet sets the

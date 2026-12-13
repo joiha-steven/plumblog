@@ -28,7 +28,7 @@ cargo run -p plumblog-cli -- guide # the `blog` CLI
 - This repo is public: never write where a secret is kept (or any personal path) into the repo, a PR or an issue.
 - The demo (https://demo-plumblog.stevensdesk.com) is production: deploy with `deploy-demo`, never restore over it; drills use `throwaway-site`.
 
-## Where things go
+## Where things go (core, theme or plugin: decide by the table in `docs/decisions/2026-12-13-plugin-worker.md`)
 
 | Adding | Goes in |
 |---|---|

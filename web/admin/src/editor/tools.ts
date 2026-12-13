@@ -174,7 +174,7 @@ const highlightMenu = (c: ToolsCtx, btn: HTMLElement): void => {
     "div",
     { class: "pots", role: "menu", "aria-label": toolName("highlight") },
     ...HIGHLIGHTS.map((col) => {
-      // i18n: admin.editor.color.yellow admin.editor.color.green admin.editor.color.pink
+      // i18n: admin.editor.color.yellow admin.editor.color.green admin.editor.color.pink admin.editor.color.orange admin.editor.color.blue
       const name = t(`admin.editor.color.${col}`);
       const pot = h("button", {
         class: "pot",

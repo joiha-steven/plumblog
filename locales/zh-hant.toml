@@ -2955,6 +2955,8 @@ divider = "分隔線"
 highlight = "螢光標示"
 highlight_green = "綠色螢光標示"
 highlight_pink = "粉紅色螢光標示"
+highlight_orange = "橙色螢光標示"
+highlight_blue = "藍色螢光標示"
 underline = "底線"
 ring = "圈出"
 ring_red = "紅圈"
@@ -2964,6 +2966,8 @@ ring_red = "紅圈"
 yellow = "黃色"
 green = "綠色"
 pink = "粉紅色"
+orange = "橙色"
+blue = "藍色"
 
 # The shortcut sheet (Mod-/) and the names of its rows
 [admin.editor.keys]
