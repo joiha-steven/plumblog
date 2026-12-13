@@ -20,6 +20,18 @@ impl LogStore for MemoryStore {
             {
                 return Err(invalid(format!("log actor {} does not exist", a.0)));
             }
+            // As D1's insert: a `plugin.log` keeps its anonymous form (no plugin `detail`).
+            let event = match event.anonymous_detail() {
+                Some(kept) if s.anonymous() => Event::restore(
+                    event.at_ms(),
+                    event.request_id().clone(),
+                    event.kind(),
+                    event.actor_id(),
+                    event.error_code(),
+                    &kept,
+                ),
+                _ => event,
+            };
             let id = next_rowid(&s.log);
             s.log.insert(id, event);
             Ok(id)
