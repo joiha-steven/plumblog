@@ -1,6 +1,8 @@
-//! `POST /api/v1/plugins/<name>/uninstall`: the owner's (or `blog deploy`'s) call that sends
-//! `uninstall` to the plugin Worker, then forgets the part's results and install state, worked
-//! or failed (the failure is logged), as the contract says.
+//! Sending `uninstall` to the plugin Worker, then forgetting the part's results and install
+//! state, worked or failed (the failure is logged), as the contract says. Two callers: deleting a
+//! plugin's last installed version ([`before_remove`], decision 2026-12-13-plugin-off-keeps-data:
+//! switching a plugin off keeps its data), and `POST /api/v1/plugins/<name>/uninstall`, the
+//! plain send for `blog deploy` and the CLI.
 
 use plumblog_model::plugin_server::EventBody;
 use plumblog_model::{Error, ErrorCode, Permission, Result};
@@ -33,6 +35,45 @@ pub async fn uninstall(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply>
         )
         .at("name"));
     };
+    send_and_forget(ctx, &scope, jobs, &part).await?;
+    Ok(Reply::empty())
+}
+
+/// Before `DELETE /api/v1/packages/plugins/{author}/{name}/{version}`: when that takes away the
+/// plugin's last version and the plugin has a server part, sends `uninstall` while the plugin
+/// Worker still carries its code, and forgets its data. A blog with no `JOBS` binding only
+/// forgets. Refused (and nothing deleted) when the plugin Worker does not answer.
+///
+/// # Errors
+/// `conflict` when the plugin Worker did not answer, or a store error.
+pub async fn before_remove(ctx: &Ctx, p: &Principal, input: &Input) -> Result<()> {
+    let id = format!(
+        "{}/{}",
+        input.str("author").unwrap_or_default(),
+        input.str("name").unwrap_or_default()
+    );
+    let version = input.str("version").unwrap_or_default();
+    let Some(hash) = store::last_version(&ctx.store, &id, version).await? else {
+        return Ok(());
+    };
+    let value = format!("{id}@{version}#{hash}");
+    let Some(part) = parts::of_package(&ctx.env, &value).await else {
+        return Ok(());
+    };
+    let scope = Scope::new(ctx.request_id.clone(), Some(p.user()?.id));
+    match rpc::binding(&ctx.env) {
+        Some(jobs) => send_and_forget(ctx, &scope, jobs, &part).await,
+        None => store::forget(&ctx.store, &part.name).await,
+    }
+}
+
+/// Sends `uninstall` to `part`; on any answer forgets its results and install state.
+async fn send_and_forget(
+    ctx: &Ctx,
+    scope: &Scope,
+    jobs: worker::wasm_bindgen::JsValue,
+    part: &super::plan::Part,
+) -> Result<()> {
     let urls = crate::pages::post_urls(&ctx.store).await;
     let Some(site) = send::site(&urls) else {
         return Err(Error::new(
@@ -43,22 +84,22 @@ pub async fn uninstall(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply>
     let sender = Sender {
         env: &ctx.env,
         store: &ctx.store,
-        scope: &scope,
+        scope,
         jobs,
         urls,
         site,
         left: std::cell::Cell::new(SUBREQUESTS - 8),
     };
-    let (answer, _) = sender.answer(&part, EventBody::Uninstall, ctx.now).await;
+    let (answer, _) = sender.answer(part, EventBody::Uninstall, ctx.now).await;
     if answer == Answer::None {
         return Err(Error::new(
             ErrorCode::Conflict,
             "the plugin Worker did not answer; try again",
         ));
     }
-    store::forget(&ctx.store, name).await?;
+    store::forget(&ctx.store, &part.name).await?;
     if answer == Answer::Worked {
-        log::changed(&ctx.store, &scope, name, "uninstalled", &part.version).await;
+        log::changed(&ctx.store, scope, &part.name, "uninstalled", &part.version).await;
     }
-    Ok(Reply::empty())
+    Ok(())
 }

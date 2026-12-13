@@ -17,13 +17,13 @@ import { probe } from "./update-steps-live.mjs";
 import { status } from "./update-status.mjs";
 import { token } from "./update-token.mjs";
 
-const INPUT = ["route", "request_id", "fields", "plan", "running", "release_key", "test"];
+const INPUT = ["route", "request_id", "fields", "plan", "running", "release_key", "anonymous", "test"];
 const BINDINGS = ["MEDIA", "DB", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME"];
 
 /**
  * The request context every route gets: `now` (ms), `log` (`[request id]`), `fields` (the
  * route's checked fields), `plan` ("free" | "paid"), `running` ({ version, version_id }),
- * `releaseKey` (minisign public key text), `bases` (update-fetch.mjs), `env` (BINDINGS),
+ * `releaseKey` (minisign public key text), `anonymous` (anonymity mode: no request but the owner's own), `bases` (update-fetch.mjs), `env` (BINDINGS),
  * `via` (which door asked, for the release counter: update-counter.mjs; undefined for routes that do not check),
  * `requestId` (the run's lease holder), `token` (pasted, else remembered; "" when neither) and
  * `healthWindowMs` (HEALTH_WINDOW_MS; only a contract-tests build hands over a shorter one).
@@ -38,6 +38,7 @@ export function context(input, env) {
     plan: input.plan,
     running: input.running,
     releaseKey: input.release_key,
+    anonymous: input.anonymous === true,
     bases: bases(input.test),
     healthWindowMs: Number.isInteger(input.test?.health_window_ms) ? input.test.health_window_ms : HEALTH_WINDOW_MS,
     env,

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { startWorker } from "./harness.mjs";
 import { wrapperSource } from "./jobs-fake.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
-import { NORMAL, cron, gate, gateRuns } from "./subreq.mjs";
+import { NORMAL, createHook, cron, duePosts, gate, gateRuns, receiver } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
@@ -264,6 +264,95 @@ test("a failing install backs off 1 h, then 6 h, with one plugin.install_failed 
   assert.match(w.query("SELECT detail FROM system_log WHERE kind = 'plugin.changed' ORDER BY id DESC LIMIT 1")[0].detail, /installed/);
 });
 
+/** Installs and switches on a server part, then lets one cron run send its `install`. */
+async function addPart(doc) {
+  assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
+  assert.equal((await call("PUT", `/api/v1/plugins/${doc.name}`, { enabled: true })).status, 204);
+  await hourRun();
+  await events(99, 2_000);
+}
+
+test("scheduled posts: post.published once each from the cron, the rest of the cap next run", async () => {
+  await configure();
+  await cron(w, NORMAL + clock);
+  await seen();
+  duePosts(w, 9, "timed");
+  const got = [];
+  for (let run = 0; run < 6 && got.length < 9; run++) {
+    await cron(w, NORMAL + clock);
+    const sent = (await events(1, 1_500)).events.filter((e) => e.kind === "post.published");
+    if (run === 0) assert.ok(sent.length >= 1 && sent.length <= 8, `${sent.length} in the first run`);
+    got.push(...sent.map((e) => e.data.post.slug));
+  }
+  assert.deepEqual(got.sort(), Array.from({ length: 9 }, (_, i) => `timed-${i}`), "each post once, none lost");
+  assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0);
+  await cron(w, NORMAL + clock);
+  assert.deepEqual((await events(1, 1_000)).events, [], "nothing sent twice");
+  // A post queued two days ago (by D1's own clock, as the trigger stamps it) is dropped unsent.
+  const old = w.query("SELECT id FROM posts WHERE slug = 'timed-0'")[0].id;
+  w.exec(`INSERT INTO plugin_pending (post_id, at) VALUES (${old}, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) - 172800000);`);
+  await cron(w, NORMAL + clock);
+  assert.deepEqual((await events(1, 1_500)).events, [], "a stale row is never sent");
+  assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0, "and it is gone");
+});
+
+test("a save between two crons leaves the gate shut for plugins", async () => {
+  await configure();
+  await cron(w, NORMAL + clock);
+  await seen();
+  const n = gateRuns(w).length;
+  const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "between-runs", title: "Between", markdown: "B.", status: "published" });
+  assert.equal(made.status, 201, made.text);
+  assert.equal((await events(1)).events[0]?.kind, "post.published", "a hand publish goes from the save");
+  await cron(w, NORMAL + clock);
+  assert.doesNotMatch((await gate(w, n + 1)).why, /plugins/, "a save moves content_version, not the plugin set");
+  assert.equal(w.query("SELECT count(*) n FROM plugin_pending")[0].n, 0, "a save queues nothing");
+});
+
+test("comment.approved goes only to parts with comments.read; a save with 2 webhooks and 6 parts stays within 50 calls", async () => {
+  await configure();
+  await addPart(serverPlugin("quiet", { events: ["hourly", "post.published"], permissions: [] }));
+  const post = w.query("SELECT id FROM posts WHERE slug = 'hello-pulse'")[0].id;
+  w.exec(`INSERT INTO comments (post_id, author_name, body, status, created_at) VALUES (${post}, 'Ivo', 'Hi.', 'pending', ${T});`);
+  const id = w.query("SELECT max(id) id FROM comments")[0].id;
+  assert.equal((await call("PUT", `/api/v1/comments/${id}/status`, { status: "approved" })).status, 204);
+  const approved = (await events(2, 2_000)).events;
+  assert.deepEqual(approved.map((e) => [e.kind, e.plugin]), [["comment.approved", "pulse"]], "quiet has no comments.read");
+  const page = await call("POST", "/api/v1/posts", { kind: "page", lang: "en", slug: "about-pulse", title: "About", markdown: "A.", status: "published" });
+  assert.equal(page.status, 201, page.text);
+  await events(99, 1_500);
+  w.exec(`INSERT INTO comments (post_id, author_name, body, status, created_at) VALUES (${page.json.id}, 'Ivo', 'Page.', 'pending', ${T});`);
+  const onPage = w.query("SELECT max(id) id FROM comments")[0].id;
+  assert.equal((await call("PUT", `/api/v1/comments/${onPage}/status`, { status: "approved" })).status, 204);
+  assert.deepEqual((await events(1, 1_500)).events, [], "a comment on a page sends nothing (comments.list reads posts only)");
+  const extra = ["e1", "e2", "e3", "e4"];
+  for (const name of extra) await addPart(serverPlugin(name, { events: ["post.published"], permissions: [] }));
+  const recv = [await receiver(), await receiver()];
+  for (const r of recv) await createHook(w, r);
+  await configure({ calls: Array.from({ length: 20 }, () => ({ op: "results.delete", key: "post:1" })) });
+  const lines = () => [...w.log().matchAll(/request\.subrequests counted=(\d+)/g)].map((m) => Number(m[1]));
+  const before = lines().length;
+  const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "two-parts", title: "Two", markdown: "Two.", status: "published" });
+  assert.equal(made.status, 201, made.text);
+  const got = (await events(6, 4_000)).events.map((e) => e.plugin);
+  assert.ok(got.includes("pulse") && got.length >= 2, `events to ${got.join(", ")}`);
+  for (let i = 0; i < 50 && lines().length === before; i++) await new Promise((ok) => setTimeout(ok, 100));
+  const counted = lines()[before];
+  assert.ok(counted > 10 && counted <= 50, `the save with 6 installed parts made ${counted} calls`);
+  for (const name of ["quiet", ...extra]) assert.equal((await call("PUT", `/api/v1/plugins/${name}`, { enabled: false })).status, 204);
+  w.exec("DELETE FROM webhook_deliveries; DELETE FROM webhooks;");
+  await Promise.all(recv.map((r) => r.close()));
+  await configure();
+});
+
+/** Switches every plugin off, so the fake's calls land on the one part a test switches on. */
+async function allOff() {
+  for (const { id } of w.query("SELECT id FROM plugins WHERE enabled = 1")) {
+    assert.equal((await call("PUT", `/api/v1/plugins/${id}`, { enabled: false })).status, 204);
+  }
+}
+
 /** Installs and switches on package plugin `doc`. */
 async function switchOn(doc) {
   assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
@@ -277,6 +366,7 @@ const board = (text) => text.match(/<p class="board">([^<]*(?:<[^/][^<]*)*)<\/p>
 
 test("results reach pages: site on every page, post on its own page, escaped; still there with the plugin Worker gone", async () => {
   await configure();
+  await allOff();
   await switchOn(serverPlugin("board", { events: ["hourly"], permissions: [], footer: BOARD }));
   const made = await call("POST", "/api/v1/posts", { lang: "en", slug: "on-the-board", title: "Board", markdown: "B.", status: "published" });
   assert.equal(made.status, 201, made.text);
@@ -292,10 +382,20 @@ test("results reach pages: site on every page, post on its own page, escaped; st
   await jobs("unbind?on=1");
   assert.equal(board((await html("/on-the-board")).text), "&lt;b&gt;7&lt;/b&gt;|two", "results stay while the plugin Worker is gone");
   await jobs("unbind?on=0");
-  // Switched off: hidden at once, rows kept until uninstall.
+  // Switched off: hidden at once; its results and its dispatch row stay through the crons.
   assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false })).status, 204);
   assert.equal(board((await html("/")).text), null);
+  await configure();
+  for (let i = 0; i < 3; i++) await hourRun();
+  assert.deepEqual((await events(99, 1_500)).events, [], "nothing goes to a switched-off part");
   assert.equal(w.query("SELECT count(*) n FROM plugin_results WHERE plugin = 'board'")[0].n, 2);
+  assert.equal(w.query("SELECT count(*) n FROM plugin_dispatch WHERE plugin = 'board'")[0].n, 1, "the row is kept");
+  // On again: shown again, no second install, and one catch-up hourly for the missed hours.
+  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: true })).status, 204);
+  assert.equal(board((await html("/on-the-board")).text), "&lt;b&gt;7&lt;/b&gt;|two");
+  await hourRun();
+  assert.deepEqual((await events(99, 2_000)).events.map((e) => e.kind), ["hourly"]);
+  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false })).status, 204);
 });
 
 // version-moves: PluginUninstall
@@ -320,4 +420,28 @@ test("uninstall: owner only, sends uninstall, then forgets results and install s
   assert.equal(w.query("SELECT count(*) n FROM plugin_dispatch WHERE plugin = 'board'")[0].n, 0);
   assert.ok(version() > before, "dropping results moves the content version");
   assert.match(logs("plugin.changed").at(-1), /uninstalled/);
+});
+
+// version-moves: PackagePluginRemove
+test("deleting a plugin's last version sends uninstall first, then forgets; no answer deletes nothing", async () => {
+  await configure();
+  await allOff();
+  await switchOn(serverPlugin("gone", { events: ["hourly"], permissions: [] }));
+  await hourRun();
+  await events(99, 1_500);
+  w.exec("INSERT INTO plugin_results (plugin, key, value_json, updated_at) VALUES ('gone', 'site', '{}', 0);");
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: "test/gone", off: true })).status, 200);
+  await hourRun();
+  const rows = () => w.query("SELECT (SELECT count(*) FROM plugin_dispatch WHERE plugin = 'gone') + (SELECT count(*) FROM plugin_results WHERE plugin = 'gone') n")[0].n;
+  assert.equal(rows(), 2, "taken off: its row and results stay");
+  await configure({ mode: "throw" });
+  assert.equal((await call("DELETE", "/api/v1/packages/plugins/test/gone/1.0.0")).status, 409, "no answer");
+  assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 1, "nothing deleted");
+  await seen();
+  await configure();
+  const del = await call("DELETE", "/api/v1/packages/plugins/test/gone/1.0.0");
+  assert.equal(del.status, 200, del.text);
+  assert.deepEqual((await events(1)).events.map((e) => [e.kind, e.plugin]), [["uninstall", "gone"]]);
+  assert.equal(rows(), 0, "forgotten with its package");
+  assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 0);
 });

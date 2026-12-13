@@ -122,6 +122,9 @@ pub async fn handle(
         }
         _ => ("list", 200),
     };
+    if id == RouteId::PackagePluginRemove {
+        crate::plugin_events::before_remove(ctx, p, input).await?;
+    }
     if route == "theme_post" {
         checked(ctx, &body, PackageKind::Theme).await?;
     }

@@ -75,7 +75,9 @@ export function updateMock(params: URLSearchParams) {
     };
   };
 
-  return async <T>(method: Method, path: string, body: Body): Promise<Result<T> | undefined> => {
+  return async <T>(method: Method, url: string, body: Body): Promise<Result<T> | undefined> => {
+    // `?refresh=true` ("Check now") is the same route.
+    const path = url.split("?")[0] ?? url;
     if (!/^\/api\/v1\/(update(\/run|\/token|\/probe)?|settings\/admin_updates)$/.test(path)) return undefined;
     const mode = params.get("mock");
     if (mode === "loading") await new Promise(() => undefined);

@@ -34,6 +34,8 @@ const MOVES: &[RouteId] = &[
     RouteId::ThemeOptionsDelete,
     RouteId::PluginPut,
     RouteId::PluginUninstall,
+    // Deleting a plugin's last version forgets its server part's results (plugin_events::before_remove).
+    RouteId::PackagePluginRemove,
     RouteId::PluginOptionPut,
     RouteId::PluginOptionsDelete,
     RouteId::PackageThemeActivate,
@@ -124,10 +126,6 @@ const EXEMPT: &[(RouteId, &str)] = &[
     (
         RouteId::PackageThemeRemove,
         "deletes an installed row only (never active or previous): pages load only the version the site row names, and its files stay named by that document",
-    ),
-    (
-        RouteId::PackagePluginRemove,
-        "deletes an installed row only (never active or previous): pages load only the versions the site row names, and their files stay named by those documents",
     ),
 ];
 

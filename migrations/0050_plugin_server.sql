@@ -23,9 +23,9 @@ CREATE TABLE IF NOT EXISTS plugin_dispatch (
   install_next_at INTEGER NOT NULL DEFAULT 0
 );
 
--- `plugin_dispatch_seen`: the `site.content_version` the plugin events last planned for. The cron
--- gate (entry.mjs `due`) wakes the wasm for plugins only when a part's slot is due or this differs
--- (a plugin was switched, installed or updated), so a blog without server parts loads no wasm.
+-- `plugin_dispatch_seen`: the `site.content_version` the plugin events last planned for. No longer
+-- read: every content write moves that version, so the gate woke after each save. Migration 0052's
+-- `plugin_dispatch_key` holds the plugin set instead.
 CREATE TABLE IF NOT EXISTS plugin_dispatch_seen (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   content_version INTEGER NOT NULL

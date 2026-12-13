@@ -91,6 +91,8 @@ export interface UpdateInfo {
   remember_token: boolean;
   /** The owner's switch "Allow updates from the admin": while false the server refuses a start. */
   admin_updates: boolean;
+  /** Anonymity mode: the blog asks for a new version only on "Check now" (`?refresh=true`). */
+  manual_check?: boolean;
   /** Asset files per upload step on the Free plan; null on a paid plan (the whole bucket). */
   batch_files: number | null;
   run: Run | null;

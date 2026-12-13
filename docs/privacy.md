@@ -15,6 +15,11 @@ per day and version, so we know roughly how many blogs run plumblog. The counter
 address, domain, header or anything else about who asked. If that address doesn't
 answer within five seconds, your blog asks GitHub directly, and updates work the same.
 
+In anonymity mode there is no daily check, and opening Settings > Update asks nobody: it shows the
+last answer, if there is one. Only **Check now** there asks the update server and GitHub, and it
+carries the same `CF-Worker` header. Pressing Update then downloads the release from GitHub without
+telling the update server.
+
 The counter's code is in `tools/update-counter/`. Its answer is checked like any other: a release
 is installed only if its signed checksum list and files verify, whoever relayed the news of it.
 

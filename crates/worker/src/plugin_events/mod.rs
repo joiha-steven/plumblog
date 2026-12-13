@@ -6,11 +6,12 @@ mod api;
 pub mod cron;
 mod log;
 mod parts;
+mod pending;
 pub mod plan;
 mod rpc;
 mod save;
 mod uninstall;
-pub use uninstall::uninstall;
+pub use uninstall::{before_remove, uninstall};
 mod send;
 pub(crate) mod store;
 
