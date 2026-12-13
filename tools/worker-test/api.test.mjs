@@ -110,6 +110,7 @@ const ROUTES = [
   "POST /api/v1/packages/themes",
   "POST /api/v1/packages/update",
   "POST /api/v1/packages/zip",
+  "POST /api/v1/plugins/jobs/deploy",
   "PUT /api/v1/packages/themes/active",
   "PUT /api/v1/packages/plugins/active",
   "DELETE /api/v1/packages/themes/{author}/{name}/{version}",

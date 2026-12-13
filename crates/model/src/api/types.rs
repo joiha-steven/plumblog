@@ -311,6 +311,7 @@ pub enum RouteId {
     PackagePluginActivate,
     PackageThemeRemove,
     PackagePluginRemove,
+    PluginJobsDeploy,
     UpdateStatus,
     UpdateToken,
     UpdateRun,

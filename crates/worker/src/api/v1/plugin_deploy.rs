@@ -7,7 +7,7 @@
 //! secret; it is never logged, and every error text is scrubbed of it here a second time.
 
 use plumblog_model::plugin_server::SERVER_DIR;
-use plumblog_model::{Error, ErrorCode};
+use plumblog_model::{Error, ErrorCode, Permission};
 use plumblog_render::Plugin;
 use plumblog_store::{SettingsStore, SiteStore};
 use serde_json::Value;
@@ -15,6 +15,8 @@ use worker::Env;
 use worker::js_sys::{JSON, Object, Reflect};
 use worker::wasm_bindgen::JsValue;
 
+use super::Input;
+use crate::api::{Ctx, Principal, Reply};
 use crate::d1::D1Store;
 use crate::lazy_js;
 use crate::pages::source;
@@ -24,6 +26,13 @@ const RUNTIME_SOURCE: &str = include_str!("../../../../../plugin-worker/runtime.
 /// Where a test build makes `deploy_jobs` fail before any Cloudflare call.
 pub const FAIL_POINT: &str = "plugin:deploy_jobs";
 /// The plugin Worker's service binding on the blog Worker.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the admin's readiness check calls can_deploy next"
+    )
+)]
 const JOBS_BINDING: &str = "JOBS";
 /// The updater's remembered token (`TOKEN_SECRET` in update-cloudflare.mjs).
 const TOKEN_SECRET: &str = "UPDATE_TOKEN";
@@ -63,6 +72,10 @@ pub struct JobsDeployed {
 }
 
 /// Whether `deploy_jobs` can run without asking the owner for anything.
+#[expect(
+    dead_code,
+    reason = "the admin's readiness check calls can_deploy next"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Readiness {
     Ready,
@@ -168,12 +181,20 @@ fn stored_token(env: &Env) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
+#[expect(
+    dead_code,
+    reason = "the admin's readiness check calls can_deploy next"
+)]
 fn has_jobs(env: &Env) -> bool {
     let env: &JsValue = env.as_ref();
     Reflect::get(env, &JOBS_BINDING.into()).is_ok_and(|v| !v.is_undefined() && !v.is_null())
 }
 
 /// Whether a deploy can run as it is: a remembered token, and a `JOBS` binding.
+#[expect(
+    dead_code,
+    reason = "the admin's readiness check calls can_deploy next"
+)]
 #[must_use]
 pub fn can_deploy(env: &Env) -> Readiness {
     match (stored_token(env), has_jobs(env)) {
@@ -428,6 +449,32 @@ pub async fn deploy_jobs(env: &Env, token: Option<&str>) -> Result<JobsDeployed,
         done.created
     );
     Ok(done)
+}
+
+/// `POST /api/v1/plugins/jobs/deploy` (the route table checked `plugin.manage`, CSRF and the
+/// body's fields; checked again here, as the owner's Cloudflare token is at stake).
+///
+/// # Errors
+/// `auth.forbidden` without `plugin.manage`, or one of [`CODES`] (detail logged, token-free).
+pub async fn route(ctx: &Ctx, p: &Principal, input: &Input) -> plumblog_model::Result<Reply> {
+    p.require(Permission::ManagePlugins)?;
+    let done = deploy_jobs(&ctx.env, input.str("token")).await?;
+    Ok(Reply::json(200, answer(&done).to_string()))
+}
+
+/// The answer as shape `plugin_jobs_deploy`.
+fn answer(done: &JobsDeployed) -> Value {
+    let parts: Vec<Value> = done
+        .parts
+        .iter()
+        .map(|p| serde_json::json!({"name": p.name, "version": p.version}))
+        .collect();
+    let skipped: Vec<Value> = done
+        .skipped
+        .iter()
+        .map(|s| serde_json::json!({"name": s.name, "reason": s.reason}))
+        .collect();
+    serde_json::json!({"parts": parts, "skipped": skipped, "created": done.created})
 }
 
 #[cfg(test)]

@@ -157,6 +157,48 @@ fn the_answer_reads_into_jobs_deployed() {
     assert!(deployed(&Value::Null, Vec::new()).is_none());
 }
 
+/// The route's answer has exactly the props of shape `plugin_jobs_deploy` and its items'.
+#[test]
+fn the_route_answer_matches_its_shape() {
+    use plumblog_model::shape::{all_props, shape};
+    let names = |s: &str| -> Vec<&str> {
+        all_props(shape(s).expect("shape"))
+            .iter()
+            .map(|p| p.name)
+            .collect()
+    };
+    let keys = |v: &Value| -> Vec<String> {
+        let mut k: Vec<String> = v.as_object().expect("object").keys().cloned().collect();
+        k.sort();
+        k
+    };
+    let sorted = |mut v: Vec<&str>| {
+        v.sort_unstable();
+        v.into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let done = JobsDeployed {
+        parts: vec![DeployedPart {
+            name: "a".into(),
+            version: "1.0.0".into(),
+        }],
+        skipped: vec![Skipped {
+            name: "b".into(),
+            reason: "plugin.server_api".into(),
+        }],
+        created: false,
+    };
+    let out = answer(&done);
+    assert_eq!(keys(&out), sorted(names("plugin_jobs_deploy")));
+    assert_eq!(keys(&out["parts"][0]), sorted(names("plugin_jobs_part")));
+    assert_eq!(
+        keys(&out["skipped"][0]),
+        sorted(names("plugin_jobs_skipped"))
+    );
+    assert_eq!(out["parts"][0]["version"], "1.0.0");
+    assert_eq!(out["skipped"][0]["reason"], "plugin.server_api");
+    assert_eq!(out["created"], false);
+}
+
 /// The JS twins name the same secret and test point, and the runtime is the repo's file.
 #[test]
 fn constants_match_the_js() {
