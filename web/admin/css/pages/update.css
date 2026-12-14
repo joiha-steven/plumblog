@@ -14,6 +14,9 @@
 /* The token field keeps the page's field rhythm; the saved state is one line and its button. */
 .upd-saved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-12); }
 .upd-saved[hidden] { display: none; }
+/* What a save found about old tokens; empty most of the time. */
+.upd-note { display: grid; gap: var(--sp-8); max-width: var(--measure); overflow-wrap: anywhere; }
+.upd-note:empty { display: none; }
 .upd-ok { color: var(--st-pub); }
 .upd-blocked { color: var(--st-sched); }
 /* Progress: a track and a bar that scales from the start. */

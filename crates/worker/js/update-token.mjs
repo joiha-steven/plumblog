@@ -18,7 +18,7 @@ import { busy, dropLease, holdsRestore, loadRun, takeLease } from "./update-stat
 // The account id the stats SQL API needs beside the token (crates/model STATS_ACCOUNT_ID).
 const STATS_ACCOUNT = "STATS_ACCOUNT_ID";
 
-/** `{ body: { remember_token, old_tokens_kept } }` and its log record, or `{ error, detail }` (an `update.*` code; detail token-free). */
+/** `{ body: { remember_token, old_tokens_kept, old_token_left } }` and its log record, or `{ error, detail }` (an `update.*` code; detail token-free). */
 export async function token(c) {
   const refuse = (code, detail) => ({ error: `update.${code}`, detail });
   const bucket = c.env.MEDIA;
@@ -73,8 +73,8 @@ async function change(c, refuse) {
   if (!s) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
   const given = pasted(c.fields);
   if (given && !tokenShaped(given)) return refuse("token_invalid", "not a token's shape");
-  const done = (on, kept = []) => ({
-    body: { remember_token: on, old_tokens_kept: kept },
+  const done = (on, { kept, left } = { kept: [], left: null }) => ({
+    body: { remember_token: on, old_tokens_kept: kept, old_token_left: left },
     logs: [{ kind: "settings.changed", subject: TOKEN_SECRET, fields: [["action", on ? "update.token_remember" : "update.token_forget"]] }],
   });
   /** The refusal when the newest upload is not the version live alone at 100%, else null. */

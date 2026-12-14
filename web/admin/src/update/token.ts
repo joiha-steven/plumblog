@@ -5,7 +5,7 @@
  */
 
 import type { Api } from "../api/client";
-import { UPDATER_TOKEN_ROWS } from "../api/model.gen";
+import { UPDATER_TOKEN_ROWS, type UpdateToken } from "../api/model.gen";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, openPop, toast } from "../ui";
@@ -32,10 +32,23 @@ export interface TokenOptions {
   forgotten?: () => void;
 }
 
+const tokensLink = (text: string, cls = ""): HTMLElement => h("a", { class: cls, href: CF_TOKENS, target: "_blank", rel: "noopener noreferrer" }, text);
+
+/** What a save found about the tokens from before the one token: nothing to say draws nothing. */
+function oldTokens(r: UpdateToken): HTMLElement[] {
+  const say: string[] = [];
+  if (r.old_token_left !== null) say.push(t("admin.update.token_left", { name: r.old_token_left }));
+  if (r.old_tokens_kept.length > 0) say.push(t("admin.update.token_kept"));
+  if (say.length === 0) return [];
+  return [...say.map((s) => h("p", { class: "hint" }, s)), h("div", {}, tokensLink(t("admin.update.tokens_page"), "linkbtn flush-start"))];
+}
+
 /** Why a save or forget was refused, in words; the code is kept for whoever debugs it. */
 function refusal(code: string): string {
   if (code === "auth.forbidden") return t("admin.update.err_forbidden");
   if (code === "update.admin_disabled") return t("admin.update.err_admin_disabled");
+  if (code === "update.token_needs_d1") return t("admin.update.token_needs_d1");
+  if (code === "update.token_needs_analytics") return t("admin.update.token_needs_analytics");
   // A failed or rolled back canary is the newest upload: Cloudflare would deploy it with the secret.
   if (code === "update.rollback_first") return t("admin.update.token_rollback_first");
   return t("admin.update.err_call", { code });
@@ -48,13 +61,14 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   const err = h("span", { class: "err", id: "upd-token-err", hidden: true });
   const sw = h("input", { class: "sw", type: "checkbox", role: "switch", id: "upd-remember", "aria-describedby": "upd-remember-hint" });
   const msg = h("div", { class: "auth-alert", role: "alert" });
+  const found = h("div", { class: "upd-note", role: "status" });
   const fieldBox = h(
     "div",
     { class: "field" },
     h("label", { for: "upd-token" }, t("admin.update.token_label")),
     input,
     h("span", { class: "hint", id: "upd-token-hint" }, t("admin.update.token_hint")),
-    h("span", { class: "hint", id: "upd-token-help" }, t("admin.update.token_help", { rows: UPDATER_TOKEN_ROWS }), " ", h("a", { href: CF_TOKENS, target: "_blank", rel: "noopener noreferrer" }, t("admin.update.token_link"))),
+    h("span", { class: "hint", id: "upd-token-help" }, t("admin.update.token_help", { rows: UPDATER_TOKEN_ROWS }), " ", tokensLink(t("admin.update.token_link"))),
     err,
   );
   const rememberRow = h(
@@ -65,7 +79,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   );
   const forget = h("button", { class: "btn", type: "button" }, t("admin.update.forget"));
   const savedBox = h("div", { class: "upd-saved" }, h("p", {}, t("admin.update.remembered")), forget);
-  const el = h("div", { class: "upd-token" }, fieldBox, rememberRow, savedBox, msg);
+  const el = h("div", { class: "upd-token" }, fieldBox, rememberRow, savedBox, found, msg);
 
   function paint(): void {
     fieldBox.hidden = saved;
@@ -107,7 +121,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
       go.disabled = true;
       cancel.disabled = true;
       go.textContent = t("admin.update.remember_busy");
-      void api.call<{ remember_token: boolean }>("PUT", TOKEN_PATH, { token: input.value.trim(), remember: true }).then((r) => {
+      void api.call<UpdateToken>("PUT", TOKEN_PATH, { token: input.value.trim(), remember: true }).then((r) => {
         busy = false;
         go.disabled = false;
         cancel.disabled = false;
@@ -122,6 +136,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
         sw.checked = false;
         input.value = "";
         paint();
+        found.replaceChildren(...oldTokens(r.value));
         toast(t("admin.update.remember_toast"));
       });
     });
@@ -148,13 +163,14 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
     busy = true;
     paint();
     msg.textContent = "";
-    void api.call<{ remember_token: boolean }>("PUT", TOKEN_PATH, { remember: false }).then((r) => {
+    void api.call<UpdateToken>("PUT", TOKEN_PATH, { remember: false }).then((r) => {
       busy = false;
       if (!r.ok) {
         paint();
         return fail("forgetting the token", r.error.code, r.error.status);
       }
       saved = r.value.remember_token;
+      found.replaceChildren();
       paint();
       toast(t("admin.update.forget_toast"));
       o.forgotten?.();

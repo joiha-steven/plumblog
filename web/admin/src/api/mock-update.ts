@@ -91,7 +91,7 @@ export function updateMock(params: URLSearchParams) {
     }
     if (path === "/api/v1/update/token") {
       remembered = body?.["remember"] === true;
-      return { ok: true, value: { remember_token: remembered } as T };
+      return { ok: true, value: { remember_token: remembered, old_tokens_kept: [], old_token_left: null } as T };
     }
     if (path === "/api/v1/update/probe") {
       proofed = true;

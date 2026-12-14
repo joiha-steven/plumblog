@@ -748,6 +748,7 @@ export interface UpdateLatest {
 export interface UpdateToken {
   remember_token: boolean;
   old_tokens_kept: string[];
+  old_token_left: string | null;
 }
 export interface BackupStatus {
   enabled: boolean;
@@ -1455,6 +1456,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "update_token": {
     "remember_token": "boolean",
     "old_tokens_kept": "string[]",
+    "old_token_left": "string|null",
   },
   "backup_status": {
     "enabled": "boolean",

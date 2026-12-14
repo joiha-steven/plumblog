@@ -30,9 +30,12 @@ const LATEST_PROPS: &[Prop] = &[
 ];
 /// `PUT /api/v1/update/token`. `old_tokens_kept`: the narrow tokens from before #908
 /// (`updater`, `stats`) a save could not revoke; their secrets stay until a save can.
+/// `old_token_left`: the name of an old updater token this save did not revoke because `blog`
+/// did not give it that name.
 const TOKEN_PROPS: &[Prop] = &[
     p("remember_token", Ty::Bool),
     list("old_tokens_kept", Ty::Str),
+    nullable("old_token_left", Ty::Str),
 ];
 
 pub(super) const STATUS: Shape = Shape {

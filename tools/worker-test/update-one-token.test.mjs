@@ -86,7 +86,7 @@ const bearerOf = (c) => String(c.headers.authorization).slice("Bearer ".length);
 test("save stores one secret, then revokes exactly the two minted ids, by id, with the new token", async () => {
   const r = await save(old);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [] });
+  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: null });
   assert.deepEqual(checkShape(SHAPES, lists, "update_token", r.json), []);
   assert.deepEqual(fake.state.cf.secrets, { STATS_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_TOKEN: ONE });
   assert.deepEqual(fake.state.cf.revoked.sort(), ["stats-id", "upd-id"]);
@@ -119,11 +119,17 @@ test("an updater token the owner made (another name): its secret goes, the token
     fake.state.cf.revoked = [];
     const r = await save(old);
     assert.deepEqual(r.json.old_tokens_kept, [], name);
+    assert.equal(r.json.old_token_left, name, "the owner is told which token stays");
+    assert.deepEqual(checkShape(SHAPES, lists, "update_token", r.json), []);
     assert.ok(fake.state.cf.tokens[OLD_UPD], `${name}: still on Cloudflare`);
     assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, undefined, name);
     assert.ok(!fake.state.cf.revoked.includes("upd-id"), name);
     d1Exec(old.state, MARKER);
   }
+  // A name that holds a token is never sent back as it is.
+  fake.state.cf.tokens[OLD_UPD].name = `copy of ${OLD_UPD}`;
+  fake.state.cf.secrets.UPDATE_TOKEN = OLD_UPD;
+  assert.ok(!(await save(old)).text.includes(OLD_UPD));
 });
 
 test("the new token must read D1, and Analytics while a stats token is stored; a refusal stores and revokes nothing", async () => {
@@ -157,7 +163,7 @@ test("a failed STATS_ACCOUNT_ID write leaves the token unstored", async () => {
 test("forget with a pasted token when only the old stats token is stored", async () => {
   fake.state.cf.secrets = { STATS_READ_TOKEN: OLD_STATS };
   const r = await call(fresh, { token: ONE, remember: false });
-  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [] }], r.text);
+  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], r.text);
   assert.deepEqual(fake.state.cf.secrets, {});
 });
 
@@ -176,7 +182,7 @@ test("a token that may not edit tokens: saved, old ones kept and reported, the n
   const from = old.log().length;
   const r = await save(old);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: ["updater", "stats"] });
+  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: ["updater", "stats"], old_token_left: null });
   assert.equal(fake.state.cf.secrets.CLOUDFLARE_TOKEN, ONE);
   assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, OLD_UPD);
   assert.equal(fake.state.cf.secrets.STATS_READ_TOKEN, OLD_STATS);
@@ -232,7 +238,7 @@ test("a failed write revokes nothing; an inactive new token is refused before an
 test("no old tokens: one secret stored, nothing to revoke, nothing said", async () => {
   fake.state.cf.secrets = {};
   const r = await save(fresh);
-  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [] });
+  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: null });
   assert.deepEqual(fake.state.cf.secrets, { CLOUDFLARE_TOKEN: ONE, STATS_ACCOUNT_ID: ACCOUNT });
   const puts = fake.calls.filter((c) => c.method === "PUT" && c.path.endsWith("/secrets")).map((c) => JSON.parse(c.body).name);
   assert.deepEqual(puts, ["STATS_ACCOUNT_ID", "CLOUDFLARE_TOKEN"], "the account id first: a failed write never follows a stored token");
@@ -245,7 +251,7 @@ test("the one token is read first, the old one is the fallback; the module is ha
   const from = one.log().length;
   fake.state.cf.secrets = { CLOUDFLARE_TOKEN: ONE, UPDATE_TOKEN: OLD_UPD, STATS_READ_TOKEN: OLD_STATS };
   const forget = await call(one, { remember: false });
-  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [] }], forget.text);
+  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], forget.text);
   assert.deepEqual(fake.state.cf.secrets, {}, "remove deletes every token secret");
   assert.deepEqual(fake.state.cf.revoked, [], "remove revokes nothing");
   assert.ok(fake.calls.filter((c) => c.path.includes("/secrets")).every((c) => bearerOf(c) === ONE), "the one token, not the old one");

@@ -416,3 +416,37 @@ test("only the owner has the Update entry in the settings list", () => {
   assert.equal(m.settingsNav("writer", "general").querySelectorAll("a").length, 0);
   assert.equal([...m.settingsNav("admin", "general").querySelectorAll("a")].some((a) => a.getAttribute("href") === "/admin/settings/update"), false);
 });
+
+const remember = async (s) => {
+  paste(s);
+  $(s.box, "#upd-remember").checked = true;
+  $(s.box, "#upd-remember").dispatchEvent(new win.Event("change", { bubbles: true }));
+  btn(document.body, T("remember_confirm")).click();
+  await settle();
+};
+
+test("after saving, an old token left alone or not yet revoked is said, with the tokens page", async () => {
+  const quiet = await ready();
+  await remember(quiet);
+  assert.equal($(quiet.box, ".upd-note").textContent, "");
+
+  const s = await ready({ tokenAnswer: { old_token_left: "my own token", old_tokens_kept: ["stats"] } });
+  await remember(s);
+  const note = $(s.box, ".upd-note");
+  assert.equal(note.getAttribute("role"), "status");
+  assert.ok(note.textContent.includes(T("token_left", { name: "my own token" })), note.textContent);
+  assert.ok(note.textContent.includes(T("token_kept")), note.textContent);
+  assert.equal($(note, "a").getAttribute("href"), "https://dash.cloudflare.com/profile/api-tokens");
+  btn(s.box, T("forget")).click();
+  await settle();
+  assert.equal(note.textContent, "");
+});
+
+test("a token lacking a permission: the missing one is named and nothing is said to have changed", async () => {
+  for (const key of ["token_needs_d1", "token_needs_analytics"]) {
+    const s = await ready({ refuse: `update.${key}` });
+    await remember(s);
+    assert.equal($(document.body, ".confirm .auth-alert").textContent, T(key));
+    assert.equal($(s.box, "#upd-token").value, SECRET);
+  }
+});

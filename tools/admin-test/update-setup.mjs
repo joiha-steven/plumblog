@@ -112,7 +112,7 @@ const runAt = (i, over = {}) => ({
  * error code every token change and start answers with (409). `refuseProbes`: that many probes refused by the old
  * version; `probeLost`: no probe answers; `probeBroken`: the new version answers every probe 500.
  */
-function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false } = {}) {
+function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false, tokenAnswer = {} } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
@@ -143,7 +143,7 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
       if (key === "PUT /api/v1/update/token") {
         if (refuse) return { ok: false, error: { code: refuse, status: 409 } };
         remembered = body.remember;
-        return { ok: true, value: { remember_token: remembered } };
+        return { ok: true, value: { remember_token: remembered, old_tokens_kept: [], old_token_left: null, ...(body.remember ? tokenAnswer : {}) } };
       }
       if (key === `POST ${PROBE.path}`) {
         if (probeLost) return { ok: false, error: { code: "network", status: 0 } };
