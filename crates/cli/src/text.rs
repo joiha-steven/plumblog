@@ -97,6 +97,7 @@ codes! {
     CronFailed => "deploy.cron_failed",
     AnonymityUnreadable => "deploy.anonymity_unreadable",
     AnonymityIncomplete => "deploy.anonymity_incomplete",
+    PluginsIncomplete => "deploy.plugins_incomplete",
     RollbackPlaceholder => "rollback.placeholder",
     ReleaseDevBuild => "release.dev_build",
     ReleaseDownloadFailed => "release.download_failed",

@@ -134,7 +134,7 @@ pub(super) fn ship(
     mut optional: super::upload::Optional,
     plan: plumblog_model::plan::Plan,
 ) -> Result<(String, String), Failure> {
-    optional.jobs = super::jobs::before_version(run, site, optional.jobs)?;
+    optional.jobs = super::jobs::before_version(run, site, optional.jobs, optional.quiet_logs)?;
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
     let (version, refusal) =

@@ -691,7 +691,9 @@ pub fn run(
 
     // 5. The plugin Worker first (the blog's `JOBS` binding names it), then the placeholder
     // Worker and its workers.dev address.
-    crate::deploy::jobs::ensure_worker(&mut run, &names, &jobs_db)?;
+    // A re-run on a site in anonymity mode: a plugin Worker made now starts with no logs.
+    let quiet = crate::anonymity::on(&database).map_err(|e| run.api(&e))?;
+    crate::deploy::jobs::ensure_worker(&mut run, &names, &jobs_db, quiet)?;
     let secrets = worker(
         &mut run,
         &database,

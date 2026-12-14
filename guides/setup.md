@@ -23,8 +23,8 @@ blog deploy
    dump in `backups/` (query API: the site stays up, reads count against D1's daily limit);
    migrations; static files; new Worker version; switch; cron; check `/healthz` and `/` for up
    to 60 s, else the previous version returns (`deploy.smoke_failed`). Anonymity mode on: Logs and
-   Logpush off, workers.dev too once the domain serves (failed: `deploy.anonymity_incomplete`, rerun).
-   Steps: `deploys` in `site.local.toml`. Keep `.blog-deploy.lock` (the OS frees it; network drive: one machine).
+   Logpush off, workers.dev too once the domain serves (failed: `deploy.anonymity_incomplete`, rerun). Steps: `deploys` in `site.local.toml`; keep `.blog-deploy.lock` (the OS frees it; network drive: one machine).
+   Then, with an owner token in `PLUMBLOG_TOKEN`, it redeploys `<name>-jobs` (plugins' server parts); unfinished, or no token while one is on: exit 1 (`deploy.plugins_incomplete`), rerun.
 4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and create their
    account. The code works once, for 24 hours; `blog setup` again prints a new one while no owner exists. Never store or log it.
    No browser: `blog setup owner --login <login> --password-stdin` (without the flag: a hidden

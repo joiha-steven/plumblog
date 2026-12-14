@@ -35,6 +35,19 @@ pub(crate) fn domain_works(state: &SiteState) -> bool {
     state.domain.is_some() && state.domain_smoke_passed
 }
 
+/// The settings that keep no log: sent as the settings edit here and in the plugin Worker's
+/// first upload ([`crate::deploy::jobs`]), so no request runs while logs are still on.
+pub(crate) fn logs_off() -> Value {
+    json!({
+        "logpush": false,
+        "observability": {
+            "enabled": false,
+            "logs": {"enabled": false, "invocation_logs": false},
+            "traces": {"enabled": false}
+        }
+    })
+}
+
 /// Every step tried, each failure one line; any failure makes the command fail
 /// ([`Code::AnonymityIncomplete`]) while the deploy itself stands.
 pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
@@ -55,14 +68,7 @@ pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
     ] {
         let logs = Call::new(Endpoint::ScriptSettingsEdit)
             .param("script_name", script)
-            .json(json!({
-                "logpush": false,
-                "observability": {
-                    "enabled": false,
-                    "logs": {"enabled": false, "invocation_logs": false},
-                    "traces": {"enabled": false}
-                }
-            }));
+            .json(logs_off());
         match run.client.call(&logs) {
             Ok(v) => {
                 run.line(done, &[]);

@@ -46,7 +46,7 @@ fn tail_consumers_are_warned_about_and_left_alone() {
 }
 
 /// Turns the mode on in the site's D1, as `PUT /api/v1/settings/anonymity` stores it.
-fn mode_on(fake: &Fake) {
+pub(super) fn mode_on(fake: &Fake) {
     fake.exec(
         "db-1",
         "INSERT INTO settings (key, value_json, updated_at) VALUES ('anonymity', 'true', 1)",

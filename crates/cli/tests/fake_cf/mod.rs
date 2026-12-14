@@ -146,6 +146,8 @@ pub struct Site {
     pub down_hosts: Vec<String>,
     /// The host of every public request, in order.
     pub hosts: Vec<String>,
+    /// The blog's answer to `POST /api/v1/plugins/jobs/deploy` (`None`: a blog without it).
+    pub jobs_deploy: Option<(u16, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -617,6 +619,10 @@ fn serve_public(st: &mut State, req: &Recorded) -> Option<(u16, String, String)>
             Some((status, "<html></html>".into(), header))
         }
         ("PUT", p) if p.starts_with("/__upload/") => Some(upload(st, req, p)),
+        ("POST", "/api/v1/plugins/jobs/deploy") => Some(match &st.site.jobs_deploy {
+            Some((status, body)) => (*status, body.clone(), String::new()),
+            None => (404, r#"{"error":"api.not_found"}"#.into(), String::new()),
+        }),
         _ => None,
     }
 }

@@ -12,6 +12,8 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 - One plugin, two optional parts: a browser part (today's plugin) and a server part (the `[server]` table). A plugin may have either or both; one Plugins screen, one Install.
 - The plugin Worker carries the runtime (`plugin-worker/`) and the `server/` files of every server part that is switched on, uploaded as plain ES modules plus a generated index that imports each entry: no bundler.
 - The blog Worker's `deploy_jobs` is the one assembler of parts; `blog setup` and `blog deploy` only make the D1 and a runtime-only `<name>-jobs` when missing (`crates/cli/src/deploy/jobs.rs`, pinned to `plugin-worker/modules.mjs` by its fixture) and never upload over one that exists; `blog theme push` makes nothing and binds `JOBS` only when `<name>-jobs` exists.
+- Then, last, `blog deploy` calls `POST /api/v1/plugins/jobs/deploy` with the owner token in `PLUMBLOG_TOKEN` and its own Cloudflare token in the body (`crates/cli/src/deploy/plugins.rs`), so the parts follow every deploy.
+  Not finished (a refusal, `update.partial` with its `done` steps, no answer), or no token while a bundled plugin with a `[server]` table or any installed plugin is on: exit 1 `deploy.plugins_incomplete`, nothing rolled back; `blog deploy` again finishes it. `blog theme push` never calls it.
 - One Install for the owner: installing, updating, switching on or off, or removing a plugin with a server part redeploys `<name>-jobs` in the same action, through the admin's one-click updater path (the owner's own Cloudflare token, `crates/worker/js/update-*.mjs`, `release.md`), with progress and a plain error if it fails.
   A failed deploy undoes the change, so the screen never shows a part as on that is not deployed.
 - The row says "not working yet" only while that deploy runs, or when the updater is not set up; then it names the one command to run, `blog deploy`. Loading plugin code without a redeploy (measurement 3) is a later improvement, not a precondition.
@@ -143,6 +145,7 @@ A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `pl
   A successful event writes one Worker console line, not a System log line. A blog with no plugin Worker bound as `JOBS` sends nothing and logs nothing.
 - Anonymity mode: `plugin.log` keeps `level` and `entry` and drops `detail` (plugin text could hold anything), and the plugin Worker's own Cloudflare logs are off too.
   `blog deploy` (`crates/cli/src/anonymity.rs`) and the admin's deploy (step 7a) each send `<name>-jobs` the blog Worker's script-settings call after every deploy, so a redeploy never leaves them on.
+  A plugin Worker that `blog setup` or `blog deploy` makes while the mode is on is uploaded with those settings already in its metadata, so it keeps no log even before that call.
 
 ## Failure
 
