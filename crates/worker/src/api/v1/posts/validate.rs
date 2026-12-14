@@ -202,7 +202,13 @@ pub(super) async fn kind_and_group(ctx: &Ctx, input: &Input) -> Result<(PostKind
         }
     }
     if asked.is_some_and(|k| k != kind_of_group) {
-        return Err(invalid("kind", "differs from the post it translates"));
+        return Err(invalid(
+            "kind",
+            &format!(
+                "kind differs from its translation group's first post ({})",
+                kind_of_group.as_str()
+            ),
+        ));
     }
     Ok((kind_of_group, Some(source.translation_group)))
 }
