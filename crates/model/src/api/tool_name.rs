@@ -48,6 +48,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::InviteRevoke
         | RouteId::UpdateStatus
         | RouteId::UpdateToken
+        | RouteId::UpdateTokenView
         | RouteId::UpdateRun
         | RouteId::UpdateProbe => None,
         RouteId::Me => Some("me"),

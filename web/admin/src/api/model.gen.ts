@@ -80,7 +80,8 @@ export const ERROR_CODES = [
   "update.token_invalid",
   "update.token_rejected",
   "update.account_mismatch",
-  "update.token_too_strong",
+  "update.token_needs_d1",
+  "update.token_needs_analytics",
   "update.cloudflare_error",
   "update.needs_deploy",
   "update.run_busy",
@@ -765,6 +766,28 @@ export interface UpdateLatest {
 }
 export interface UpdateToken {
   remember_token: boolean;
+  old_tokens_kept: string[];
+  old_token_left: string | null;
+  stats_stopped: boolean;
+}
+export interface UpdateTokenView {
+  stored: boolean;
+  token_start: string | null;
+  token_end: string | null;
+  token_length: number | null;
+  permissions: string[] | null;
+  permissions_unread: string | null;
+  list_needs_tokens_read: boolean;
+  lights_read_only: boolean;
+  needed: UpdateTokenNeed[];
+  extra: string[];
+}
+export interface UpdateTokenNeed {
+  group: string;
+  required: boolean;
+  used: boolean | null;
+  probe: string | null;
+  present: boolean | null;
 }
 export interface BackupStatus {
   enabled: boolean;
@@ -1491,6 +1514,28 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "update_token": {
     "remember_token": "boolean",
+    "old_tokens_kept": "string[]",
+    "old_token_left": "string|null",
+    "stats_stopped": "boolean",
+  },
+  "update_token_view": {
+    "stored": "boolean",
+    "token_start": "string|null",
+    "token_end": "string|null",
+    "token_length": "integer|null",
+    "permissions": "string[]|null",
+    "permissions_unread": "string|null",
+    "list_needs_tokens_read": "boolean",
+    "lights_read_only": "boolean",
+    "needed": "shape:update_token_need[]",
+    "extra": "string[]",
+  },
+  "update_token_need": {
+    "group": "string",
+    "required": "boolean",
+    "used": "boolean|null",
+    "probe": "string|null",
+    "present": "boolean|null",
   },
   "backup_status": {
     "enabled": "boolean",

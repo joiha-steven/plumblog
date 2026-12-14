@@ -27,7 +27,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         // Cloudflare refused the pasted token: the owner must paste another one.
         | ErrorCode::UpdateTokenRejected
         | ErrorCode::UpdateAccountMismatch
-        | ErrorCode::UpdateTokenTooStrong => 400,
+        | ErrorCode::UpdateTokenNeedsD1
+        | ErrorCode::UpdateTokenNeedsAnalytics => 400,
         ErrorCode::Unauthenticated
         | ErrorCode::InvalidCredentials
         | ErrorCode::TwoStepWrong

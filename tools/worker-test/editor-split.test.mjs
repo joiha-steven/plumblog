@@ -137,6 +137,11 @@ async function open({ width = 1440, height = 900, lang = "en", scheme = "light" 
   await page.locator(".cm-content .cm-line").first().waitFor();
   await page.locator(".ed-mid .seg button:nth-child(2)").click();
   await page.locator(SHOWN).waitFor();
+  // The preview's pictures carry no size and load lazily: one that arrived after a position was
+  // taken made the preview's document 786 px longer (CI run 49338599925). All in, then measure.
+  await (await frameOf(page)).evaluate(() =>
+    Promise.all([document.fonts.ready, ...[...document.images].map((i) => ((i.loading = "eager"), i.decode()))]),
+  );
   await settled(page);
   return { context, page };
 }

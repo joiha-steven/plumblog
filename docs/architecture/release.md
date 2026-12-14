@@ -78,7 +78,8 @@ Owners never need Rust or Node: they download `blog`, and `blog` downloads the r
   version's section from them and deletes them (decision `2026-12-07-changelog-fragments`).
   While the owner's switch is on, `blog setup` and `blog deploy` also keep a minted token (Workers Scripts Write and D1 Write on this account) in the secret `UPDATE_TOKEN`;
   each such deploy stores a new one, and switched off, the next deploy removes the secret and the token (`crates/cli/src/narrow_secrets.rs`).
-  Remembering a pasted token first asks Cloudflare for the token permission groups of the account and of the user: any answer but 401 or 403 refuses it (`update.token_too_strong`, or `update.cloudflare_error` when it cannot tell).
+  Remembering a pasted token stores it as `CLOUDFLARE_TOKEN` after read-only checks (secrets, active, D1, Analytics while the stats plugin is on or `STATS_ACCOUNT_ID` is set), then revokes the old minted tokens by id and name (decision `2026-12-14-one-token-stored`); the Worker reads `CLOUDFLARE_TOKEN` first and `UPDATE_TOKEN` only while it is absent.
+  Saving, forgetting and `POST /api/v1/update/token/view` (the token masked, its groups as Cloudflare lists them) need fresh re-authentication, as adding a passkey does.
 
 ## Client compatibility
 
