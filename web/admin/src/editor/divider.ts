@@ -14,6 +14,8 @@ export function createDivider(body: () => HTMLElement, user: number) {
   let share = loadPrefs(user).split;
   const el = h("div", { class: "ed-divider", role: "separator", tabindex: "0", "aria-orientation": "vertical", "aria-label": t("admin.editor.divider"), title: t("admin.editor.divider_tip") });
   const total = () => body().clientWidth;
+  /** Right to left, the writing column is on the right: the bar and its arrows are mirrored. */
+  const rtl = () => body().closest("[dir]")?.getAttribute("dir") === "rtl";
   const percent = (px: number) => String(Math.round((px / total()) * 100));
   /** Lays the columns out for the share, inside both minimums, and says where the bar is. */
   const apply = () => {
@@ -38,9 +40,9 @@ export function createDivider(body: () => HTMLElement, user: number) {
     e.preventDefault();
     el.focus({ preventScroll: true });
     el.setPointerCapture?.(e.pointerId);
-    const left = body().getBoundingClientRect().left;
+    const box = body().getBoundingClientRect();
     body().classList.add("dragging");
-    const drag = (m: PointerEvent) => move((m.clientX - left) / total());
+    const drag = (m: PointerEvent) => move((rtl() ? box.right - m.clientX : m.clientX - box.left) / total());
     const stop = () => {
       body().classList.remove("dragging");
       el.removeEventListener("pointermove", drag);
@@ -59,7 +61,8 @@ export function createDivider(body: () => HTMLElement, user: number) {
   });
   el.addEventListener("keydown", (e) => {
     const step = e.shiftKey ? STEP * 5 : STEP;
-    const next = e.key === "ArrowLeft" ? share - step : e.key === "ArrowRight" ? share + step : e.key === "Home" ? 0 : e.key === "End" ? 1 : undefined;
+    const [less, more] = rtl() ? ["ArrowRight", "ArrowLeft"] : ["ArrowLeft", "ArrowRight"];
+    const next = e.key === less ? share - step : e.key === more ? share + step : e.key === "Home" ? 0 : e.key === "End" ? 1 : undefined;
     if (next === undefined) return;
     e.preventDefault();
     move(next);

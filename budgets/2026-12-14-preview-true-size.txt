@@ -1,0 +1,4 @@
+# why: preview source-line marks, scroll sync script and 5 locale keys in 7 languages; CI measured 1871510 on a merge with main f2f76d8a99 (main 1869596), plus the 42 B of the review fixes
+wasm-gzip 1959
+# why: as above; CI measured 4821949 (main 4818332), plus the 99 B of the review fixes
+wasm-raw 3719

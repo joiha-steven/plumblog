@@ -10,7 +10,8 @@
 //! in (at most 1.5 s), so the frame is shown without a font swap. A storage call throws a
 //! `SecurityError` only in this opaque frame, so a script error carries `s` to be told apart from a
 //! real failure. The script is written compactly on purpose: it is embedded in the wasm, whose raw
-//! size is capped.
+//! size is capped. Pictures re-measure the blocks once a
+//! frame, not once a picture; `X` is where the editor put the page, null once the reader moved it.
 
 use plumblog_model::{Error, ErrorCode, Result};
 

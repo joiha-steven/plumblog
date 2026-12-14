@@ -103,6 +103,29 @@ after(async () => {
 
 const SHOWN = ".ed-preview iframe.pv-frame:not([data-wait])";
 
+// No fixed sleeps: each wait is for the state the next step needs, counted in the page's own frames.
+const frames = (target, n) => target.evaluate((count) => new Promise((done) => { const next = (left) => (left ? requestAnimationFrame(() => next(left - 1)) : done()); next(count); }), n);
+/** Waits for `ready`; gives up quietly, so the assertion that follows says what was wrong. */
+async function until(page, ready) {
+  const end = Date.now() + 10_000;
+  while (!(await ready().catch(() => false)) && Date.now() < end) await frames(page, 2);
+}
+const positions = async (page) => [
+  ...(await page.evaluate(() => [document.querySelector(".ed-write").scrollTop, document.querySelector(".ed-write").scrollHeight])),
+  ...(await (await frameOf(page)).evaluate(() => [scrollY, document.documentElement.scrollHeight])),
+];
+/** Both sides unchanged over two frames. */
+async function settled(page) {
+  let last;
+  await until(page, async () => {
+    const now = String(await positions(page));
+    const same = now === last;
+    last = now;
+    return same;
+  });
+}
+const frameWidth = (page, px) => page.waitForFunction(([shown, want]) => document.querySelector(shown)?.offsetWidth === (want ?? document.querySelector(".pv-stage").clientWidth), [SHOWN, px]);
+
 /** The editor on the long post, side by side, its preview loaded. */
 async function open({ width = 1440, height = 900, lang = "en", scheme = "light" } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", colorScheme: scheme, serviceWorkers: "block" });
@@ -114,7 +137,7 @@ async function open({ width = 1440, height = 900, lang = "en", scheme = "light" 
   await page.locator(".cm-content .cm-line").first().waitFor();
   await page.locator(".ed-mid .seg button:nth-child(2)").click();
   await page.locator(SHOWN).waitFor();
-  await page.waitForTimeout(900);
+  await settled(page);
   return { context, page };
 }
 
@@ -140,19 +163,23 @@ async function writeTo(page, part, text = false) {
     let top = await editorY(page, part);
     if (text && top !== undefined) top += await editorPad(page, part);
     if (top !== undefined && Math.abs(top - y) <= 1) break;
-    const by = top === undefined ? 500 : top - y;
-    await page.mouse.wheel(0, by);
-    await page.waitForTimeout(120);
+    const before = (await positions(page))[0];
+    await page.mouse.wheel(0, top === undefined ? 500 : top - y);
+    for (let n = 0; n < 15 && (await positions(page))[0] === before; n++) await frames(page, 2);
+    await settled(page);
   }
-  await page.waitForTimeout(600);
+  await settled(page);
 }
 
-/** Both positions stand still: no loop between the two sides, no jitter. */
+/**
+ * Both positions stand still: no loop between the two sides, no jitter. The 20 frames also outlast
+ * the 200 ms in which one side takes the other's scroll for an echo of its own.
+ */
 async function still(page) {
-  const read = async () => [await page.evaluate(() => document.querySelector(".ed-write").scrollTop), await (await frameOf(page)).evaluate(() => scrollY)];
-  const a = await read();
-  await page.waitForTimeout(700);
-  assert.deepEqual(await read(), a, "neither side moves on its own");
+  await settled(page);
+  const a = await positions(page);
+  await frames(page, 20);
+  assert.deepEqual(await positions(page), a, "neither side moves on its own");
 }
 
 test("fit is the default: the preview is as wide as its pane, unscaled; a wide device says its scale", async () => {
@@ -164,12 +191,12 @@ test("fit is the default: the preview is as wide as its pane, unscaled; a wide d
     assert.equal(s.shownAt, s.pane, "scale 1");
     assert.equal(s.zoom, "");
     await page.locator(".pv-bar .seg:first-child button:nth-child(4)").click();
-    await page.waitForTimeout(200);
+    await frameWidth(page, 1440);
     s = await sizes();
     assert.equal(s.frame, 1440);
     assert.match(s.zoom, /^\d+%$/);
     await page.locator(".pv-bar .seg:first-child button:nth-child(2)").click();
-    await page.waitForTimeout(200);
+    await frameWidth(page, 390);
     s = await sizes();
     assert.equal(s.frame, 390);
     assert.equal(s.zoom, "", "a phone fits unscaled");
@@ -183,11 +210,13 @@ for (const size of [1, 4]) {
     const { context, page } = await open();
     try {
       await page.locator(`.pv-bar .seg:first-child button:nth-child(${size})`).click();
-      await page.waitForTimeout(300);
+      await frameWidth(page, size === 4 ? 1440 : null);
+      await settled(page);
       for (const part of [2, 4, 6]) {
         // The heading's text, on both sides, at the reading height.
         await writeTo(page, part, true);
         const want = await readingY(page);
+        await until(page, async () => Math.abs((await previewY(page, part)) - want) <= CLOSE);
         const got = await previewY(page, part);
         assert.ok(Math.abs(got - want) <= CLOSE, `Part ${part}: the preview shows it at ${got}, the writing at ${want}`);
         await still(page);
@@ -201,16 +230,36 @@ for (const size of [1, 4]) {
 test("scrolling the preview brings the writing to the same block", async () => {
   const { context, page } = await open();
   try {
+    await still(page);
     for (const part of [3, 7, 2]) {
       const want = await readingY(page);
       const top = (await page.locator(SHOWN).boundingBox()).y;
       const frame = await frameOf(page);
       await frame.evaluate(([n, off]) => window.scrollTo({ top: [...document.querySelectorAll("h2")].find((h) => h.textContent === `Part ${n}`).getBoundingClientRect().top + scrollY - off, behavior: "instant" }), [part, want - top]);
-      await page.waitForTimeout(900);
+      await until(page, async () => Math.abs((await editorY(page, part)) + (await editorPad(page, part)) - want) <= CLOSE);
       const got = (await editorY(page, part)) + (await editorPad(page, part));
       assert.ok(got !== undefined && Math.abs(got - want) <= CLOSE, `Part ${part}: the writing shows it at ${got}, the preview is read at ${want}`);
       await still(page);
     }
+  } finally {
+    await context.close();
+  }
+});
+
+test("the preview scrolled to its very top brings the writing to its top", async () => {
+  const { context, page } = await open();
+  try {
+    await still(page);
+    const scrollTop = async () => (await positions(page))[0];
+    // Away from the top by the preview's own scroll, then back: the last step has nothing below it.
+    await (await frameOf(page)).evaluate(() => window.scrollTo({ top: 1500, behavior: "instant" }));
+    await until(page, async () => (await scrollTop()) > 300);
+    assert.ok((await scrollTop()) > 300, "the writing followed down");
+    await still(page);
+    await (await frameOf(page)).evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await until(page, async () => (await scrollTop()) === 0);
+    assert.equal(await scrollTop(), 0);
+    await still(page);
   } finally {
     await context.close();
   }
@@ -226,13 +275,16 @@ test("typing keeps the caret's block in view in the preview", async () => {
     await page.keyboard.press("End");
     await page.keyboard.type(" Freshly typed.");
     await page.frameLocator(SHOWN).getByText("Freshly typed.").waitFor();
-    await page.waitForTimeout(900);
-    const frame = await frameOf(page);
-    const r = await frame.evaluate(() => {
-      const p = [...document.querySelectorAll("p")].find((x) => x.textContent.includes("Freshly typed."));
-      const b = p.getBoundingClientRect();
-      return { top: b.top, bottom: b.bottom, view: innerHeight };
+    const typed = async () =>
+      (await frameOf(page)).evaluate(() => {
+        const b = [...document.querySelectorAll("p")].find((x) => x.textContent.includes("Freshly typed.")).getBoundingClientRect();
+        return { top: b.top, bottom: b.bottom, view: innerHeight };
+      });
+    await until(page, async () => {
+      const b = await typed();
+      return b.top >= 0 && b.top < b.view;
     });
+    const r = await typed();
     assert.ok(r.top >= 0 && r.top < r.view, `the typed paragraph is in view (${JSON.stringify(r)})`);
   } finally {
     await context.close();
@@ -262,7 +314,7 @@ test("the divider resizes both sides, and the width is remembered", async () => 
     await page.mouse.down();
     await page.mouse.move(900, 450, { steps: 8 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await frameWidth(page, null);
     assert.equal(await page.evaluate((shown) => document.querySelector(shown).offsetWidth, SHOWN), await page.evaluate(() => document.querySelector(".pv-stage").clientWidth));
     await page.reload();
     await page.locator(".cm-content .cm-line").first().waitFor();
@@ -298,7 +350,8 @@ test("UI review shots", { skip: !SHOTS }, async () => {
           }
           if (width === 1440 && lang === "en") {
             await page.locator(".pv-bar .seg:first-child button:nth-child(4)").click();
-            await page.waitForTimeout(500);
+            await frameWidth(page, 1440);
+            await settled(page);
             await page.screenshot({ path: `${SHOTS}/${width}-${scheme}-${lang}-desktop-scaled.png` });
             await page.locator(".ed-divider").focus();
             await page.screenshot({ path: `${SHOTS}/${width}-${scheme}-${lang}-divider-focus.png` });

@@ -26,7 +26,7 @@ let body, divider;
 const width = (w) => {
   body = document.createElement("main");
   Object.defineProperty(body, "clientWidth", { value: w, configurable: true });
-  body.getBoundingClientRect = () => ({ left: 0, width: w });
+  body.getBoundingClientRect = () => ({ left: 0, right: w, width: w });
 };
 const mount = () => {
   divider = createDivider(() => body, 7);
@@ -86,6 +86,20 @@ test("arrow keys step, Shift steps further, Home and End go to the limits", () =
   key("End");
   assert.equal(columns(), "1040px");
   assert.ok(Math.abs(saved() - 1040 / 1400) < 0.001);
+});
+
+test("right to left mirrors the drag and the arrows: the writing column is on the right", () => {
+  body.setAttribute("dir", "rtl");
+  body.getBoundingClientRect = () => ({ left: 0, right: 1400, width: 1400 });
+  mount();
+  pointer("pointerdown", 700);
+  pointer("pointermove", 560);
+  assert.equal(columns(), "840px", "dragged left, the column on the right grows");
+  pointer("pointerup", 560);
+  key("ArrowRight");
+  assert.equal(columns(), "812px");
+  key("ArrowLeft");
+  assert.equal(columns(), "840px");
 });
 
 test("a double click makes the halves even again", () => {
