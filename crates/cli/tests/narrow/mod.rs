@@ -180,6 +180,18 @@ fn a_stats_token_deleted_on_cloudflare_is_made_again() {
 }
 
 #[test]
+fn switching_updates_off_removes_the_secret_even_when_the_token_list_fails() {
+    let (fake, dir) = set_up(ALL);
+    fake.exec(DB, STATS_ON);
+    fake.exec(DB, UPDATES_ON);
+    sync(&fake, &dir);
+    fake.exec(DB, UPDATES_OFF);
+    fake.fail_on("GET /accounts/acc1/tokens", Failure::Status(400));
+    let out = sync(&fake, &dir);
+    assert_eq!(secret(&fake, UPDATE_SECRET), None, "{out}");
+}
+
+#[test]
 fn a_stats_token_the_owner_set_is_left_alone() {
     let (fake, dir) = set_up(ALL);
     fake.exec(DB, STATS_ON);

@@ -394,6 +394,13 @@ impl Fake {
         run_rows(conn, sql, &[]).expect("query failed")
     }
 
+    /// The one number `sql` selects in database `id`.
+    pub fn count(&self, id: &str, sql: &str) -> i64 {
+        let st = self.state();
+        let db = st.sqlite.get(id).expect("no such database");
+        db.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
     /// Runs `sql` (several statements allowed) in database `id`.
     pub fn exec(&self, id: &str, sql: &str) {
         let st = self.state();

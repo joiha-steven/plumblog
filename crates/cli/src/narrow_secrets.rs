@@ -111,6 +111,11 @@ fn bring_up_to_date(run: &mut Run, site: &Site) -> Result<(), Failure> {
         .map_err(|e| run.api(&e))?
         .unwrap_or_default();
     let has = |name: &str| secrets.iter().any(|s| s == name);
+    // First, so nothing that goes wrong below keeps the secret of a switch that is off.
+    if !updates_on && has(UPDATE_SECRET) {
+        check_ours(run, site)?;
+        remove_updater(run, site)?;
+    }
     let mut wanted = Vec::new();
     if stats_on
         && (!(has(STATS_READ_TOKEN) && has(STATS_ACCOUNT_ID)) || made_one_is_gone(run, site)?)
@@ -122,16 +127,12 @@ fn bring_up_to_date(run: &mut Run, site: &Site) -> Result<(), Failure> {
     if updates_on {
         wanted.push(Use::UPDATER);
     }
-    let drop_updater = !updates_on && has(UPDATE_SECRET);
-    if wanted.is_empty() && !drop_updater {
+    if wanted.is_empty() {
         return Ok(());
     }
     check_ours(run, site)?;
     for wanted in &wanted {
         store(run, site, wanted)?;
-    }
-    if drop_updater {
-        remove_updater(run, site)?;
     }
     Ok(())
 }

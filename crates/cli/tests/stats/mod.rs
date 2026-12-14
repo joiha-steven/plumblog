@@ -163,6 +163,21 @@ fn connect_checks_the_token_then_stores_it_and_can_run_again() {
 }
 
 #[test]
+fn a_half_done_connect_keeps_the_record_of_the_made_token() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    let marker = "SELECT count(*) FROM settings WHERE key = 'stats_token_id'";
+    fake.exec(
+        "db-1",
+        "INSERT INTO settings (key, value_json, updated_at) VALUES ('stats_token_id', '\"old\"', 1)",
+    );
+    fake.fail_body("\"STATS_ACCOUNT_ID\"", Failure::Status(400));
+    assert!(connect(&fake, &dir).result.is_err());
+    assert_eq!(fake.count("db-1", marker), 1);
+    assert!(connect(&fake, &dir).result.is_ok());
+    assert_eq!(fake.count("db-1", marker), 0);
+}
+
+#[test]
 fn a_wrong_token_is_a_401_message_and_nothing_is_stored() {
     let (fake, dir) = set_up(&[ANALYTICS_READ]);
     let r = connect_as(&fake, &dir, GOOD, "tok_NOT_known_to_cloudflare_000", "en");

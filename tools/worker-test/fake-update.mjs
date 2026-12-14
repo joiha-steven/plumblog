@@ -205,7 +205,8 @@ export async function startFake() {
       const bearer = String(req.headers.authorization ?? "").slice("Bearer ".length);
       if (state.cf.tokensDown) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] });
       if (state.cf.tokenMakers?.includes(bearer)) return json(200, { success: true, result: [] });
-      return json(403, { success: false, errors: [{ code: 9109, message: "Unauthorized to access requested resource" }] });
+      const [status, code] = state.cf.tokensAnswer ?? [403, 9109];
+      return json(status, { success: false, errors: [{ code, message: "Unauthorized to access requested resource" }] });
     }
     if (assetsRoutes(state.cf, req, url, body, json)) return;
     if (deployRoutes(state.cf, req, url, body, json)) return;
