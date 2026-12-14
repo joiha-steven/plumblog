@@ -4399,6 +4399,17 @@
     },
     {
       "expect": {
+        "count": 5,
+        "sha256": "babce3468b1a5630f2a8c7fe435faca73c826890bef7fdbb6c2c7b3438b040f4"
+      },
+      "input": {
+        "migration": "0053_two_step.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0053_two_step.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

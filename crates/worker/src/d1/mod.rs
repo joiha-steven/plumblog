@@ -50,6 +50,7 @@ mod tag_order;
 #[cfg(test)]
 mod tag_order_tests;
 mod taxonomy;
+mod two_step;
 #[cfg(test)]
 mod upkeep_tests;
 mod users;
@@ -694,6 +695,9 @@ impl D1Store {
             "invites",
             "login_failures",
             "auth_challenges",
+            "two_step_challenges",
+            "two_step_recovery",
+            "two_step",
             "media_upload_parts",
             "media_uploads",
             "media",

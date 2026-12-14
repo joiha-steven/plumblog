@@ -52,6 +52,13 @@ impl SealKey {
         &self.0
     }
 
+    /// A key derived from `WEBHOOK_KEY` for another use (two-step secrets), so the same
+    /// seal format serves it under a key of its own.
+    #[must_use]
+    pub fn from_bytes(bytes: [u8; KEY_LEN]) -> Self {
+        Self(bytes)
+    }
+
     /// A new `WEBHOOK_KEY` value in the form [`Self::parse`] reads: base64 of [`KEY_LEN`]
     /// random bytes, as `blog setup` makes it. For a site whose secret is missing.
     ///
@@ -89,6 +96,12 @@ impl Secret {
     #[must_use]
     pub fn bytes(&self) -> &[u8; KEY_LEN] {
         &self.0
+    }
+
+    /// Wraps bytes made elsewhere (a two-step secret with its owner's id), to seal them.
+    #[must_use]
+    pub fn from_bytes(bytes: [u8; KEY_LEN]) -> Self {
+        Self(bytes)
     }
 
     /// `whsec_<base64>`, the form shown to the user once.

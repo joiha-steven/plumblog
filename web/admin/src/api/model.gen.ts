@@ -108,6 +108,9 @@ export const ERROR_CODES = [
   "package.download_failed",
   "package.hosts_added",
   "package.revert_failed",
+  "auth.two_step_wrong",
+  "auth.two_step_expired",
+  "two_step.no_password",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -250,6 +253,7 @@ export const LOG_KINDS = [
   "auth.sign_out",
   "auth.passkey_added",
   "auth.passkey_removed",
+  "auth.two_step_changed",
   "auth.token_created",
   "auth.token_revoked",
   "user.created",

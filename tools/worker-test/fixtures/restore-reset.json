@@ -18,6 +18,10 @@
     "sql": "DELETE FROM auth_challenges"
   },
   {
+    "params": [],
+    "sql": "DELETE FROM two_step_recovery"
+  },
+  {
     "params": [
       "owner_reset_hash",
       "owner_reset_user",

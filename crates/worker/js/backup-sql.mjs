@@ -14,7 +14,7 @@ export const END = "-- end of plumblog dump";
 export const RECONCILE = "-- reconcile";
 const SHADOW = ["data", "idx", "content", "docsize", "config"];
 /** Tables whose rows never travel (dump.rs NO_ROWS): sign-in state, limiters, uploads, keys. */
-export const NO_ROWS = ["sessions", "login_failures", "media_uploads", "media_upload_parts", "generated_keys"];
+export const NO_ROWS = ["sessions", "login_failures", "media_uploads", "media_upload_parts", "generated_keys", "two_step_challenges"];
 /** `(virtual table, base table)`: search rows ride with their post's page (dump.rs FTS_OF). */
 const FTS_OF = [["posts_fts", "posts"]];
 // Single rows that never travel: this job's own state, read mid-run (restored, it would make the

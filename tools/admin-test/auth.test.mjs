@@ -512,6 +512,13 @@ test("call maps errors like getJson", async () => {
   assert.deepEqual(await api.call("GET", "/x"), { ok: false, error: { code: "bad_response", status: 500 } });
   fakeFetch(404, "");
   assert.deepEqual(await api.call("DELETE", "/x"), { ok: false, error: { code: "bad_response", status: 404 } });
+  // A code is known by its shape (app.js carries no code list): a proxy's text or a number is not one.
+  for (const body of ['{"error":"Forbidden"}', '{"error":"bad code"}', '{"error":7}', '{"error":"a..b"}']) {
+    fakeFetch(403, body);
+    assert.equal((await api.call("GET", "/x")).error.code, "bad_response", body);
+  }
+  fakeFetch(409, '{"error":"two_step.no_password"}');
+  assert.equal((await api.call("GET", "/x")).error.code, "two_step.no_password");
   globalThis.fetch = async () => {
     throw new TypeError("offline");
   };

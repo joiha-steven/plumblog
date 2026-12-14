@@ -125,6 +125,8 @@ pub const SELF_PRUNING: &[&str] = &[
     // aborts and deletes expired ones, so a live count is never a lost row.
     "media_uploads",
     "media_upload_parts",
+    // Taken (deleted) by every code attempt and expiring in minutes; the dump carries none.
+    "two_step_challenges",
 ];
 
 /// The command that finishes a restore whose credential reset failed (`blog restore

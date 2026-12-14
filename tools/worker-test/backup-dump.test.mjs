@@ -57,7 +57,7 @@ describe("weekly backup: the dump", () => {
     const { tables, got, want } = compare(w, b);
     assert.ok(tables.includes("posts") && tables.includes("posts_fts"), tables.join());
     for (const t of tables) assert.deepEqual(got[t], want[t], t);
-    for (const t of ["sessions", "login_failures", "generated_keys"]) assert.equal(b.manifest.rows[t] ?? 0, 0, `${t} rows never travel`);
+    for (const t of ["sessions", "login_failures", "generated_keys", "two_step_challenges"]) assert.equal(b.manifest.rows[t] ?? 0, 0, `${t} rows never travel`);
     assert.deepEqual(keys(w).filter((k) => k.endsWith("manifest.json")).length, 1);
   });
 

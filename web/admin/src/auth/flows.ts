@@ -128,11 +128,49 @@ async function passkeyAssertion(api: Api, prefix: string, token: string | undefi
   return ok(assertion(cred.value, prefix));
 }
 
-export function signIn(api: Api, login: string, password: string, token?: string): Promise<Result<{ user: Me }>> {
+/** A correct password on an account with two-step sign-in: no session yet, only the challenge to answer with a code. */
+export interface TwoStepChallenge {
+  two_step: true;
+  challenge: string;
+}
+
+export function signIn(api: Api, login: string, password: string, token?: string): Promise<Result<{ user: Me } | TwoStepChallenge>> {
   return guard("sign-in", async () => {
     const pw = await stretched(api, login, password);
     if (!pw.ok) return failed(pw.error);
-    return api.call<{ user: Me }>("POST", "/api/auth/login", withToken({ login, password: pw.value }, token));
+    return api.call<{ user: Me } | TwoStepChallenge>("POST", "/api/auth/login", withToken({ login, password: pw.value }, token));
+  });
+}
+
+/** The second sign-in step: an authenticator code or a recovery code for the challenge `signIn` returned. */
+export function signInTwoStep(api: Api, challenge: string, code: string): Promise<Result<{ user: Me }>> {
+  return guard("two-step sign-in", () => api.call<{ user: Me }>("POST", "/api/auth/login/two-step", { challenge, code }));
+}
+
+/** `two_step` in `GET /api/auth/me`. `has_password` false: a passkey-only account, which two-step does not apply to. */
+export interface TwoStepState {
+  on: boolean;
+  recovery_left: number;
+  has_password: boolean;
+}
+
+/** The answer to starting two-step setup: `qr.path` is an SVG path in module units inside a `size` square (quiet zone included). */
+export interface TwoStepSetup {
+  secret: string;
+  uri: string;
+  qr: { size: number; path: string };
+}
+
+/**
+ * One of the account's two-step calls (`setup`, `enable`, `recovery`, `disable`). With `who` the stretched
+ * password goes along as `current_password`; `enable` needs none (the pending setup is the proof).
+ */
+export function twoStepCall<T>(api: Api, action: "setup" | "enable" | "recovery" | "disable", body: Body, who?: { login: string; password: string }): Promise<Result<T>> {
+  return guard(`two-step ${action}`, async () => {
+    if (!who) return api.call<T>("POST", `/api/auth/two-step/${action}`, body);
+    const pw = await stretched(api, who.login, who.password);
+    if (!pw.ok) return failed(pw.error);
+    return api.call<T>("POST", `/api/auth/two-step/${action}`, { ...body, current_password: pw.value });
   });
 }
 

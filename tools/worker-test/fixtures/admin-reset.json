@@ -21,6 +21,24 @@
     },
     {
       "params": [
+        "$user"
+      ],
+      "sql": "DELETE FROM two_step_challenges WHERE user_id = ?"
+    },
+    {
+      "params": [
+        "$user"
+      ],
+      "sql": "DELETE FROM two_step_recovery WHERE user_id = ?"
+    },
+    {
+      "params": [
+        "$user"
+      ],
+      "sql": "DELETE FROM two_step WHERE user_id = ?"
+    },
+    {
+      "params": [
         "device_key"
       ],
       "sql": "DELETE FROM settings WHERE key = ?"
@@ -100,6 +118,24 @@
         "$user"
       ],
       "sql": "DELETE FROM sessions WHERE user_id = ?"
+    },
+    {
+      "params": [
+        "$user"
+      ],
+      "sql": "DELETE FROM two_step_challenges WHERE user_id = ?"
+    },
+    {
+      "params": [
+        "$user"
+      ],
+      "sql": "DELETE FROM two_step_recovery WHERE user_id = ?"
+    },
+    {
+      "params": [
+        "$user"
+      ],
+      "sql": "DELETE FROM two_step WHERE user_id = ?"
     },
     {
       "params": [

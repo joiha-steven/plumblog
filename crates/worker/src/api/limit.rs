@@ -92,6 +92,15 @@ impl Keys {
         Self::build(ctx, Some(format!("passkey:{credential_id}"))).await
     }
 
+    /// Two-step codes (sign-in, turning off, new recovery codes): the user and the address.
+    ///
+    /// # Errors
+    ///
+    /// Crypto errors pass through.
+    pub async fn two_step(ctx: &Ctx, user: UserId) -> Result<Self> {
+        Self::build(ctx, Some(format!("twostep:{}", user.0))).await
+    }
+
     /// One-time codes (setup, invites): the address only; a code has no stable subject.
     ///
     /// # Errors

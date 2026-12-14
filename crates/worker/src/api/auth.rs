@@ -19,6 +19,10 @@ use super::limit::{self, Keys};
 use super::{Ctx, Principal, Reply, demo, fields, passkey};
 
 mod first_run;
+pub mod two_step;
+mod two_step_codes;
+mod two_step_login;
+mod two_step_qr;
 
 /// Random bytes in a new site id (base64url, 22 characters).
 const SITE_ID_BYTES: usize = 16;
@@ -96,7 +100,8 @@ pub async fn params(ctx: &Ctx) -> Result<Reply> {
     Ok(Reply::json(200, object(&fields)))
 }
 
-/// `GET /api/auth/me`: the signed-in user and their passkeys (when added and last used).
+/// `GET /api/auth/me`: the signed-in user, their passkeys (when added and last used) and
+/// whether two-step sign-in is on.
 pub async fn me(ctx: &Ctx, p: &Principal) -> Result<Reply> {
     let user = p.user()?;
     Ok(Reply::json(
@@ -106,6 +111,10 @@ pub async fn me(ctx: &Ctx, p: &Principal) -> Result<Reply> {
             (
                 "passkeys",
                 Out::Raw(passkey::list_json(ctx, user.id).await?),
+            ),
+            (
+                "two_step",
+                Out::Raw(two_step::status_json(ctx, user).await?),
             ),
         ]),
     ))
@@ -496,6 +505,9 @@ pub async fn login(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
             ctx.request_id.as_str(),
             user.id.0
         );
+    }
+    if let Some(ask) = two_step_login::challenge(ctx, &user, &proof).await? {
+        return Ok(ask);
     }
     // The answer shows the role this account acts with, as `/api/auth/me` will.
     let (shown, _) = demo::elevate(demo_on, user.clone());

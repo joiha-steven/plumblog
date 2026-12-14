@@ -32,6 +32,7 @@ mod sections;
 mod settings;
 mod signin;
 mod taxonomy;
+mod two_step;
 mod users;
 mod webhooks;
 
@@ -97,6 +98,7 @@ pub use taxonomy::{
     MAX_SECTIONS, NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES,
     TOP_TAG_WINDOW, TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
+pub use two_step::{CHALLENGE_TRIES, RECOVERY_CODES, TwoStep, TwoStepChallenge, TwoStepStore};
 pub use users::{Admin, NewUser, ProfileUpdate, SiteHead, SiteStore, User, UserStore};
 pub use webhooks::{
     AttemptResult, CommentNotice, Delivery, DeliveryState, DeliveryStore, LastDelivery,
@@ -117,6 +119,7 @@ pub trait Store:
     + InviteStore
     + LoginLimitStore
     + ChallengeStore
+    + TwoStepStore
     + SetupStore
     + MediaStore
     + MediaUploadStore
@@ -145,6 +148,7 @@ impl<T> Store for T where
         + InviteStore
         + LoginLimitStore
         + ChallengeStore
+        + TwoStepStore
         + SetupStore
         + MediaStore
         + MediaUploadStore

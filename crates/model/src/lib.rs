@@ -319,6 +319,14 @@ stable_codes! {
         // replaced failed too: the update is still active (readers get the default theme on the
         // pages it fails). The owner rolls back by hand.
         PackageRevertFailed => "package.revert_failed",
+        // Two-step sign-in (docs/architecture/auth.md): a wrong authenticator or recovery
+        // code. Counts toward the sign-in lockout like a wrong password.
+        TwoStepWrong => "auth.two_step_wrong",
+        // The code step of a sign-in came too late, after too many wrong codes, or its
+        // challenge was already used: sign in with the password again.
+        TwoStepExpired => "auth.two_step_expired",
+        // Two-step needs a password to protect: a passkey-only account sets one first.
+        TwoStepNoPassword => "two_step.no_password",
     }
 }
 
@@ -789,6 +797,9 @@ mod tests {
         (ErrorCode::PackageDownloadFailed, "package.download_failed"),
         (ErrorCode::PackageHostsAdded, "package.hosts_added"),
         (ErrorCode::PackageRevertFailed, "package.revert_failed"),
+        (ErrorCode::TwoStepWrong, "auth.two_step_wrong"),
+        (ErrorCode::TwoStepExpired, "auth.two_step_expired"),
+        (ErrorCode::TwoStepNoPassword, "two_step.no_password"),
     ];
 
     #[test]

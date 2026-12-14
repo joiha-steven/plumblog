@@ -20,6 +20,9 @@ stable_codes! {
         SignOut => "auth.sign_out",
         PasskeyAdded => "auth.passkey_added",
         PasskeyRemoved => "auth.passkey_removed",
+        // Someone turned two-step sign-in on or off, made new recovery codes, or `blog admin`
+        // cleared it (`action`: on, off, recovery_codes, cleared). Never the secret or a code.
+        TwoStepChanged => "auth.two_step_changed",
         TokenCreated => "auth.token_created",
         TokenRevoked => "auth.token_revoked",
         UserCreated => "user.created",
@@ -130,6 +133,7 @@ impl EventKind {
             | Self::SignOut
             | Self::PasskeyAdded
             | Self::PasskeyRemoved
+            | Self::TwoStepChanged
             | Self::TokenCreated
             | Self::TokenRevoked
             | Self::UserCreated
@@ -430,6 +434,7 @@ mod tests {
                 (EventKind::SignOut, "auth.sign_out"),
                 (EventKind::PasskeyAdded, "auth.passkey_added"),
                 (EventKind::PasskeyRemoved, "auth.passkey_removed"),
+                (EventKind::TwoStepChanged, "auth.two_step_changed"),
                 (EventKind::TokenCreated, "auth.token_created"),
                 (EventKind::TokenRevoked, "auth.token_revoked"),
                 (EventKind::UserCreated, "user.created"),

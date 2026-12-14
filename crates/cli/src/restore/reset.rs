@@ -16,9 +16,12 @@ use std::fmt::Write as _;
 
 /// What a restore makes unusable, per table: the backup holds every credential as it was
 /// then, so one revoked or ended since (a token, a session, an invite, a code) would work
-/// again. Tokens are revoked, not deleted, so the owner still sees them. Passwords, passkeys
-/// and users stay: changing them would lock the owner out. A backup holds no `login_failures`
-/// (the dump leaves the limiter out), so a restore starts it empty; one an old backup holds stays.
+/// again. Tokens are revoked, not deleted, so the owner still sees them. Two-step recovery
+/// codes are deleted: the backup's may be used or replaced since (a leaked sheet would work
+/// again); the account page then shows none left and the user makes new ones. Passwords,
+/// passkeys, two-step secrets and users stay: changing them would lock the owner out (or turn
+/// two-step off silently). A backup holds no `login_failures` or two-step sign-in challenges
+/// (the dump leaves them out), so a restore starts them empty; what an old backup holds stays.
 pub(super) const CREDENTIAL_RESET: &[(&str, &str)] = &[
     ("sessions", "DELETE FROM sessions"),
     (
@@ -28,6 +31,7 @@ pub(super) const CREDENTIAL_RESET: &[(&str, &str)] = &[
     ("invites", "DELETE FROM invites WHERE used_at IS NULL"),
     // WebAuthn challenges: short-lived, but one taken since the backup would be usable again.
     ("auth_challenges", "DELETE FROM auth_challenges"),
+    ("two_step_recovery", "DELETE FROM two_step_recovery"),
     // The owner reset and setup codes, and the PNG icon hashes ([`reset_settings`]).
     ("settings", ""),
 ];

@@ -61,6 +61,9 @@ DELETE FROM "comments" WHERE "post_id" IS NOT NULL AND "post_id" NOT IN (SELECT 
 DELETE FROM "comment_subscriptions" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
 DELETE FROM "comment_reply_mail" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
 DELETE FROM "comment_events_seen" WHERE "comment_id" IS NOT NULL AND "comment_id" NOT IN (SELECT "id" FROM "comments");
+DELETE FROM "two_step" WHERE "user_id" IS NOT NULL AND "user_id" NOT IN (SELECT "id" FROM "users");
+DELETE FROM "two_step_recovery" WHERE "user_id" IS NOT NULL AND "user_id" NOT IN (SELECT "id" FROM "users");
+DELETE FROM "two_step_challenges" WHERE "user_id" IS NOT NULL AND "user_id" NOT IN (SELECT "id" FROM "users");
 CREATE INDEX sessions_user ON sessions (user_id);
 CREATE INDEX sessions_expiry ON sessions (expires_at);
 CREATE INDEX passkeys_user ON passkeys (user_id);
@@ -155,6 +158,8 @@ CREATE INDEX comment_subscriptions_email ON comment_subscriptions (email);
 CREATE INDEX comment_reply_mail_queued ON comment_reply_mail (id) WHERE state = 'queued';
 CREATE INDEX comment_reply_mail_sent ON comment_reply_mail (done_at) WHERE state = 'sent';
 CREATE INDEX comment_reply_mail_sub ON comment_reply_mail (sub_id, done_at) WHERE state = 'sent';
+CREATE INDEX two_step_challenges_expiry ON two_step_challenges (expires_at);
+CREATE INDEX two_step_challenges_user ON two_step_challenges (user_id);
 CREATE VIEW listing_langs (v) AS
   SELECT CASE WHEN typeof(x) = 'text' AND x NOT GLOB '*[^a-z0-9-]*' AND x NOT GLOB '*--*'
       AND x NOT GLOB '-*' AND x NOT GLOB '*-'
@@ -1454,11 +1459,11 @@ BEGIN
   INSERT OR IGNORE INTO plugin_pending (post_id, at)
     VALUES (NEW.id, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER));
 END;
--- sequence "d1_migrations" 50
+-- sequence "d1_migrations" 51
 -- sequence "posts" 11
 -- sequence "tags" 15
 -- sequence "users" 1
--- rows "d1_migrations" 50
+-- rows "d1_migrations" 51
 -- rows "site" 1
 -- rows "users" 1
 -- rows "sessions" 0
@@ -1513,5 +1518,8 @@ END;
 -- rows "plugin_dispatch_seen" 0
 -- rows "plugin_pending" 0
 -- rows "plugin_dispatch_key" 0
+-- rows "two_step" 0
+-- rows "two_step_recovery" 0
+-- rows "two_step_challenges" 0
 -- rows "posts_fts" 10
 -- end of plumblog dump

@@ -19,6 +19,7 @@ mod sections;
 mod settings;
 mod signin;
 mod taxonomy;
+mod two_step;
 mod users;
 mod webhooks;
 
@@ -69,6 +70,12 @@ struct State {
     login_failures: BTreeMap<String, (i64, i64)>,
     /// `auth_challenges`: challenge hash -> (purpose, user, `expires_at`)
     challenges: BTreeMap<String, (ChallengePurpose, Option<UserId>, i64)>,
+    /// `two_step`, by user.
+    two_step: BTreeMap<UserId, two_step::Row>,
+    /// `two_step_recovery`: (user, code hash).
+    two_step_recovery: BTreeSet<(UserId, String)>,
+    /// `two_step_challenges`, by challenge hash.
+    two_step_challenges: BTreeMap<String, crate::TwoStepChallenge>,
     media: BTreeMap<MediaId, Media>,
     tags: BTreeMap<TagId, Tag>,
     /// `tags.sort_key`.
@@ -123,6 +130,9 @@ impl Default for State {
             invites: BTreeMap::new(),
             login_failures: BTreeMap::new(),
             challenges: BTreeMap::new(),
+            two_step: BTreeMap::new(),
+            two_step_recovery: BTreeSet::new(),
+            two_step_challenges: BTreeMap::new(),
             media: BTreeMap::new(),
             media_uploads: BTreeMap::new(),
             upload_parts: BTreeMap::new(),

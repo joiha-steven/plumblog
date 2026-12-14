@@ -139,6 +139,31 @@ const send = (form) => async (page) => {
   await page.click(`${form} button[type=submit]`);
   await page.waitForFunction((f) => document.querySelector(`${f} .auth-alert`)?.textContent, form);
 };
+// Two-step sign-in (mock: `?auth=two_step*` asks for a code; `?twostep=on|off|nopw` sets the account's state).
+const TWO = ".ts .btn-row button, .ts-status";
+const toCodeStep = async (page) => {
+  await typed(page, SIGN);
+  await page.click("button[type=submit]");
+  await page.waitForSelector("#two-step-code");
+};
+const wrongCode = async (page) => {
+  await toCodeStep(page);
+  await page.fill("#two-step-code", "123456");
+  await page.click("button[type=submit]");
+  await answered(page);
+};
+const setupQr = async (page) => {
+  await page.click(".ts .btn-row button");
+  await page.fill("#ts-setup-password", "correct horse battery");
+  await page.click(".ts-slot button[type=submit]");
+  await page.waitForSelector("svg.qr");
+};
+const setupCodes = async (page) => {
+  await setupQr(page);
+  await page.fill("#ts-enable-code", "123456");
+  await page.click(".ts-slot button[type=submit]");
+  await page.waitForSelector(".ts-codes");
+};
 // Two drafts for user 1 (the mock's user), under keys no editor state opens (editor/drafts.ts).
 const seedDrafts = (page) =>
   page.evaluate(
@@ -1448,6 +1473,8 @@ const STATES = [
       await page.waitForTimeout(600);
     },
   ],
+  ["signin-two-step", "/admin/signin?auth=two_step", null, toCodeStep],
+  ["signin-two-step-wrong", "/admin/signin?auth=two_step_wrong", null, wrongCode],
   ["signin-passkey-origin", "/admin/signin?auth=origin", null, submitWith({}, "button[type=button]")],
   ["setup", "/admin/setup?code=7f3a-91c2"],
   ["setup-short", "/admin/setup?code=7f3a-91c2", null, submitWith({ ...ACCOUNT, password: "short", "password-repeat": "short" })],
@@ -1463,6 +1490,10 @@ const STATES = [
   ["account-add", "/admin/account", PASSKEYS, addForm],
   ["account-remove-confirm", "/admin/account", PASSKEYS, removeConfirm],
   ["account-name", "/admin/account", PASSKEYS, nameForm],
+  ["account-two-step-off", "/admin/account?twostep=off", ".ts .btn-row"],
+  ["account-two-step-setup", "/admin/account?twostep=off", ".ts .btn-row", setupQr],
+  ["account-two-step-codes", "/admin/account?twostep=off", ".ts .btn-row", setupCodes],
+  ["account-two-step-on", "/admin/account?twostep=on", TWO],
   [
     "account-name-error",
     "/admin/account?name=error",

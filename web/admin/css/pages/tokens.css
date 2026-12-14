@@ -9,3 +9,16 @@
   .tok { flex-wrap: wrap; }
   .tok-revoke { margin-left: auto; }
 }
+
+/* Account: two-step sign-in. The QR code sits beside its setup key and wraps under it on a narrow screen. */
+.ts { display: grid; gap: var(--sp-12); }
+.ts p { margin: 0; }
+.ts-status { font: var(--type-item-strong); }
+.ts-left { font: var(--type-small); color: var(--faint); }
+.ts-left.ts-warn { color: var(--st-err); }
+.ts-slot:empty { display: none; }
+.ts-scan { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-16); }
+.qr { flex: none; inline-size: var(--qr-size); max-inline-size: 100%; block-size: auto; background: var(--qr-paper); fill: var(--qr-ink); border-radius: var(--r-10); }
+.ts-secret { display: grid; gap: var(--sp-8); flex: 1 1 var(--half-min); min-width: 0; }
+.ts-key { flex: 1; min-width: 0; padding: var(--sp-8) var(--sp-12); border: 1px solid var(--line); border-radius: var(--r-10); background: var(--surface); font: var(--type-field-mono); overflow-wrap: anywhere; }
+.ts-codes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-16); font: var(--type-field-mono); }

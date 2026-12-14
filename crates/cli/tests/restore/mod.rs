@@ -1051,6 +1051,33 @@ fn assert_credentials_reset(fake: &Fake, limiter_rows: i64) {
     }
 }
 
+/// A backup's recovery codes may be ones used or replaced since (a leaked sheet): the restore
+/// deletes them all. The two-step row stays, so the authenticator still works and two-step
+/// is not turned off; the account page then shows no codes left.
+#[test]
+fn a_restore_deletes_recovery_codes_but_keeps_two_step_on() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    add_credentials(&fake);
+    fake.exec(
+        DB,
+        "INSERT INTO two_step (user_id, secret_sealed, enabled_at, last_step, created_at) \
+           VALUES (1, 'v1:n:s', 5, 7, 1); \
+         INSERT INTO two_step_recovery (user_id, code_hash) VALUES (1, 'rc1'), (1, 'rc2');",
+    );
+    save_backup(&fake, &dir);
+    let r = restore_with(&fake, &dir, &opts(&bundle, true));
+    ok(&r);
+    assert_eq!(count(&fake, "two_step_recovery"), 0);
+    assert_eq!(
+        count(
+            &fake,
+            "two_step WHERE user_id = 1 AND enabled_at = 5 AND last_step = 7"
+        ),
+        1
+    );
+    assert!(r.out.contains("recovery codes"), "{}", r.out);
+}
+
 #[test]
 fn credentials_revoked_after_the_backup_stay_revoked() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
@@ -1181,6 +1208,7 @@ fn the_worker_test_fixture_is_the_credential_reset_sql() {
         "api_tokens",
         "invites",
         "auth_challenges",
+        "two_step_recovery",
         "settings",
     ];
     let stmts: Vec<Value> = restore::credential_reset_statements(&all, "$now")
