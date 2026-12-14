@@ -11,7 +11,6 @@
 
 use crate::deploy::{COMPATIBILITY_DATE, CRON, VERSION_BINDING, ratelimit_namespace};
 use plumblog_model::api::RateLimit;
-use plumblog_model::plan::Plan;
 use serde_json::{Value, json};
 
 /// The default Worker and D1 name; the R2 bucket is `<name>-media`, as `blog setup` names them.
@@ -26,7 +25,7 @@ pub const MIGRATIONS_DIR: &str = "migrations";
 pub fn wrangler_config(main_module: &str) -> Value {
     // A button install has no script marker yet, so the counters' namespace comes from the
     // default name; a later `blog deploy` moves them to its own marker (fresh counters, harmless).
-    let limits: Vec<Value> = RateLimit::all(Plan::Free)
+    let limits: Vec<Value> = RateLimit::declared()
         .iter()
         .map(|l| {
             json!({
@@ -117,7 +116,7 @@ mod tests {
         assert_eq!(c["workers_dev"], true);
         assert_eq!(c["preview_urls"], false);
         let limits = c["ratelimits"].as_array().unwrap();
-        let want = RateLimit::all(Plan::Free);
+        let want = RateLimit::declared();
         assert_eq!(limits.len(), want.len());
         for (got, w) in limits.iter().zip(want) {
             assert_eq!(got["name"], w.binding);

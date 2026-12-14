@@ -3,6 +3,8 @@ use super::{
     Failure, KEEP_BINDINGS, Part, Run, Site, THEME_BINDING, THEME_TAG_BINDING, Text, ThemeRecord,
     VERSION_BINDING, Value, bundle, fs, json, key, malformed, setup, str_at,
 };
+use crate::plan::Probe;
+use plumblog_model::plan::Plan;
 
 /// Assets upload session, then only the buckets Cloudflare asks for, each as multipart of
 /// base64 files under the session JWT (wrangler 4.160.0 `syncAssets`: part name and file
@@ -111,6 +113,14 @@ pub fn ratelimit_namespace(marker: &str, binding: &str) -> String {
     (h % max + 1).to_string()
 }
 
+/// The version an upload made and what Cloudflare refused on the way.
+pub(super) struct Uploaded {
+    pub(super) version: String,
+    /// Why it has no rate limit bindings, in Cloudflare's words.
+    pub(super) refusal: Option<String>,
+    pub(super) plan: Probe,
+}
+
 /// Bindings a version carries only sometimes.
 #[derive(Clone, Copy)]
 pub(super) struct Optional {
@@ -134,8 +144,7 @@ pub(super) fn upload_version(
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
     optional: Optional,
-    plan: plumblog_model::plan::Plan,
-) -> Result<(String, Option<String>), Failure> {
+) -> Result<Uploaded, Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
     // before markers gets one now.
     let marker = if let Some(m) = run.state.script_marker.clone() {
@@ -208,7 +217,7 @@ pub(super) fn upload_version(
         }
         // As wrangler 4.160.0 sends `[[ratelimits]]`. Counters are per namespace on the
         // account, so each site gets its own ids (from its marker) and never shares them.
-        for l in plumblog_model::api::RateLimit::all(plan) {
+        for l in plumblog_model::api::RateLimit::declared() {
             list.push(json!({
                 "type": "ratelimit",
                 "name": l.binding,
@@ -220,21 +229,7 @@ pub(super) fn upload_version(
             list.push(json!({"type": "inherit", "name": name}));
         }
     }
-    // An account may refuse `ratelimit` bindings: the version then ships once more without
-    // them rather than failing the deploy (the Worker allows and warns when one is missing).
-    // Cloudflare's words are kept: nobody has seen such a refusal yet (issue #197).
-    let mut refusal = None;
-    let r = match send_version(run, site, b, assets_jwt, &metadata) {
-        Err(e) if ratelimit_refused(&e) => {
-            if let Some(list) = metadata["bindings"].as_array_mut() {
-                list.retain(|x| x["type"] != "ratelimit");
-            }
-            refusal = Some(refusal_text(run, &e, assets_jwt));
-            send_version(run, site, b, assets_jwt, &metadata)
-        }
-        r => r,
-    }
-    .map_err(|e| run.api(&e))?;
+    let Accepted { r, refusal, plan } = send_accepted(run, site, b, assets_jwt, metadata)?;
     let id = str_at(&r, "id")
         .map(str::to_string)
         .ok_or_else(|| run.api(&malformed(Endpoint::VersionUpload, "no id")))?;
@@ -245,7 +240,11 @@ pub(super) fn upload_version(
             &[("refusal", text.clone())],
         );
     }
-    Ok((id, refusal))
+    Ok(Uploaded {
+        version: id,
+        refusal,
+        plan,
+    })
 }
 
 /// Cloudflare's refusal as one line for the record, the log and the warning: the status and
@@ -303,6 +302,55 @@ pub(super) fn send_version(
         .raw(ctype, body)
         .secret(hidden);
     run.client.call(&call)
+}
+
+/// The reply to the version Cloudflare took, and what it refused first.
+struct Accepted {
+    r: Value,
+    refusal: Option<String>,
+    plan: Probe,
+}
+
+/// Sends the version, again without what Cloudflare refuses. Only the paid plan takes a CPU
+/// limit: that is how the plan is learned (`crate::plan`). An account may also refuse
+/// `ratelimit` bindings: the version then ships without them rather than failing the deploy (the
+/// Worker allows and warns when one is missing). Cloudflare's words are kept: nobody has seen
+/// such a refusal yet (issue #197).
+fn send_accepted(
+    run: &mut Run,
+    site: &Site,
+    b: &Bundle,
+    assets_jwt: &ApiToken,
+    mut metadata: Value,
+) -> Result<Accepted, Failure> {
+    metadata["limits"] = crate::plan::probe_limits();
+    let mut plan = Probe::Plan(Plan::Paid);
+    let mut refusal = None;
+    loop {
+        let e = match send_version(run, site, b, assets_jwt, &metadata) {
+            Ok(r) => return Ok(Accepted { r, refusal, plan }),
+            Err(e) => e,
+        };
+        if metadata.get("limits").is_some()
+            && let Some(free) = crate::plan::limit_refused(&e)
+        {
+            plan = if free {
+                Probe::Plan(Plan::Free)
+            } else {
+                Probe::Unknown(refusal_text(run, &e, assets_jwt))
+            };
+            if let Some(map) = metadata.as_object_mut() {
+                map.remove("limits");
+            }
+        } else if refusal.is_none() && ratelimit_refused(&e) {
+            if let Some(list) = metadata["bindings"].as_array_mut() {
+                list.retain(|x| x["type"] != "ratelimit");
+            }
+            refusal = Some(refusal_text(run, &e, assets_jwt));
+        } else {
+            return Err(run.api(&e));
+        }
+    }
 }
 
 /// Cloudflare refused the upload because of its `ratelimit` bindings: a 4xx reply (not auth,

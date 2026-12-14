@@ -61,6 +61,7 @@ export function assertOnlyEmbedsAdded(before, after) {
 
 export const UPGRADE_ADDS = {
   "plugin embeds": "0051_embeds_on.sql: the bundled embeds plugin is on",
+  ...Object.fromEntries(["cloudflare_plan", "cloudflare_plan_detected"].map((k) => [`setting ${k}`, "the deploy records the plan Cloudflare's answer to the upload shows (#901)"])),
   ...Object.fromEntries(["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"])),
   "tag section_order": "0042_tag_order.sql: a new column; no old tag is a section (post_tags.position stays 0, so a post keeps its tag-id order)",
   "webhook comment_cursor": "0043_comment_notices.sql: a new column; an old webhook starts at the newest waiting comment (0 when none)",

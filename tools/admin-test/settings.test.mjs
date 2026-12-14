@@ -1847,11 +1847,11 @@ test("plan: its own Cloudflare block, free with no stored value, the help text o
   assert.match(s.$("#set-upload_daily_bytes-help").textContent, /2\u00a0GB on Free, 20\u00a0GB on Paid\./);
 });
 
-test("plan: nothing detected says so, both plans can be chosen, and the deploy line is there", async () => {
+test("plan: nothing detected says so, both plans can be chosen, and the help says it applies on save", async () => {
   const s = await mount();
   assert.deepEqual(planOptions(s), [{ value: "free", disabled: false }, { value: "paid", disabled: false }]);
   assert.match(s.$("#set-plan-note").textContent, /couldn't tell which plan your account is on/);
-  assert.match(s.$("#set-cloudflare_plan-help").textContent, /rate limiter switches at your next blog deploy/);
+  assert.match(s.$("#set-cloudflare_plan-help").textContent, /the rate limiter included, as soon as you save/);
 });
 
 test("plan: detected free disables Paid, says why with both Cloudflare links, and the paid value never shows", async () => {
