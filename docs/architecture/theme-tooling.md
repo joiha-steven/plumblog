@@ -20,5 +20,11 @@
 - The push document carries every text file outside `assets/` (TOML as JSON) and the one file below `assets/` the loader reads, the `fonts.faces` stylesheet (`pushed::document_assets`); all other assets, fonts included, ship only as static files. `blog theme check` loads that same document with the Worker's loader (`theme.push_document`), so anything the site would refuse fails there too.
 - A theme survives later deploys: every version uploads all its static files, so `blog deploy` reads the serving version's `PLUMBLOG_THEME` (`GET .../versions/<id>`) and uploads the same theme again: from the local copy `.blog/themes/<hash>/` (git-ignored, written by each push, newest 5 kept) when the serving version's deploy record names that hash and the copy verifies, else fetched from the site
   (public, no token; from its workers.dev address when it has a custom domain, whose cache rules could serve an old copy, with `Cache-Control: no-cache` and a `fresh=` query on every file) and verified file by file against `theme.json`. A theme that cannot be recovered refuses the deploy (`deploy.theme_unrecoverable`): push the folder again, or `blog deploy --theme-default` to drop it on purpose.
+- List pages (decision `2026-12-14-home-page-bytes`): a CSS rule that only a post body, a post page or a comment
+  thread can match sits between `/* post-only */` and `/* end post-only */`, in core sheets, `style.css` and styles.
+  `theme.list_css` is the sheet without those rules; `theme.css` is the whole sheet. Spring's `base.html` inlines it in
+  `{% block css %}`, and its templates for pages with no post body replace the block with `theme.list_css`. A template
+  that does not gets the whole sheet. A rule a list page can match stays outside the marks (checked by
+  `list_pages_leave_out_only_rules_that_cannot_match_them`). Plugin CSS is in both sheets.
 - The template variable reference is generated from Rust types, never written by hand: `blog guide contract`.
 - Owner-only admin page for colors, fonts, logo.

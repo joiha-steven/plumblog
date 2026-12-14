@@ -31,7 +31,7 @@ pub(crate) fn load_css(
         }
         (None, None) => String::new(),
     };
-    let style_css = css::minify(read("style.css")?);
+    let style_css = css::minify_marked(read("style.css")?);
     let mut styles = BTreeMap::new();
     for decl in schema.decls.values() {
         // Drafts are never chosen (a stored draft falls back), so their files may not

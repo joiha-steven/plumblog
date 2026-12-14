@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{%- block css %}{{ (theme.list_css or theme.css) | safe }}{% endblock %}
 {%- from "entry.html" import entry, pager %}
 {%- block title %}{{ t("post.page_title", title=t("tag.title", name=tag.name), site=site.title) }}{% endblock %}
 {% block main %}

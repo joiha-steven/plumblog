@@ -17,6 +17,7 @@
 .lay-column { box-sizing: content-box; max-width: var(--lay-measure); margin-inline: auto; padding-left: var(--lay-pad-l); padding-right: var(--lay-pad-r); } /* env() insets are physical: left stays left in RTL */
 
 /* Figures: the picture fills its box; the caption sits close under it. */
+/* post-only */
 :where(.prose) figure img { display: block; width: 100%; height: auto; }
 :where(.prose) figcaption { margin-top: .6em; }
 
@@ -27,26 +28,35 @@
 .prose > figure.full img { border-radius: 0; }
 .prose > figure:is(.wide, .full) > figcaption { max-width: var(--lay-col); margin-inline: auto; }
 html:has(.prose > figure:is(.wide, .full)) { overflow-x: clip; } /* 100vw counts a classic scrollbar */
+/* end post-only */
 @media (max-width: 40rem) {
+/* post-only */
   .prose > figure.wide { margin-inline: calc(50% - 50vw); }
   .prose > figure.wide img { border-radius: 0; }
+/* end post-only */
 }
 
 /* A `table.wide` (one that cannot wrap into the column, marked when the page is built) or a block
    of code with a long line scrolls inside a box that reaches --lay-x. The table's padding keeps
    its own edges on the column, so a narrow one does not move. */
+/* post-only */
 .prose > .table.wide { margin-inline: calc((100% - var(--lay-x)) / 2); padding-inline: calc((var(--lay-x) - 100%) / 2); }
 .prose > .code.wide { margin-inline: calc((100% - var(--lay-x)) / 2); }
 
 /* A breakout starts below anything floated beside the column (a theme's sidenote, whose margin
    box has no width), so its wide box never runs under it. Both sides: a float may be physical. */
 .prose > :is(figure.wide, figure.full, .table.wide, .code.wide) { clear: both; }
+/* end post-only */
 
 /* An unfolded foldable shows two screens with a hinge between: nothing crosses it. */
 @media (horizontal-viewport-segments: 2) {
+/* post-only */
   .prose > :is(figure.wide, figure.full, .table.wide, .code.wide) { margin-inline: 0; padding-inline: 0; }
   .prose > figure.full img { border-radius: inherit; }
+/* end post-only */
 }
 @media print {
+/* post-only */
   .prose > :is(figure.wide, figure.full, .table.wide, .code.wide) { margin-inline: 0; padding-inline: 0; }
+/* end post-only */
 }

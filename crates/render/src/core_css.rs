@@ -82,7 +82,7 @@ mod tests {
     use super::load;
     use crate::css;
 
-    /// `build.rs` minifies the sheets; what is served must be what `css::minify` makes of the
+    /// `build.rs` minifies the sheets; what post pages get must be what `css::minify` makes of the
     /// source, so a change to the build step cannot alter the reader's CSS unnoticed.
     #[test]
     fn the_build_time_minify_is_the_theme_loaders() {
@@ -104,7 +104,8 @@ mod tests {
         );
         for name in names {
             let (_, src) = sources.iter().find(|(n, _)| *n == name).expect(name);
-            assert_eq!(load(&[name.to_owned()]), css::minify(src), "{name}");
+            let sheet = load(&[name.to_owned()]);
+            assert_eq!(css::with_post_only(&sheet), css::minify(src), "{name}");
         }
     }
 }
