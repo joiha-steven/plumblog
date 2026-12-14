@@ -241,32 +241,56 @@ async fn log_line(
 }
 
 /// The lines leaving parts wrote during `uninstall` in a plugin Worker deploy, which ran no
-/// dispatch of the blog Worker's (`lines`: the jobs module's `logs`). Checked again here, as
-/// for `log` above: a bad level, code or plugin name is dropped, and each plugin keeps
-/// `MAX_LOGS_PER_EVENT`. Details never pass through, so anonymity mode has nothing to drop.
-pub(crate) async fn deploy_lines(store: &D1Store, scope: &Scope, lines: &serde_json::Value) {
-    let mut per: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+/// dispatch of the blog Worker's (`lines`: the jobs module's `logs`; `known`: the plugins
+/// still present, which get no `uninstall`). Checked again here, as for `log` above.
+/// Details never pass through, so anonymity mode has nothing to drop.
+pub(crate) async fn deploy_lines(
+    store: &D1Store,
+    scope: &Scope,
+    lines: &serde_json::Value,
+    known: &[String],
+) {
+    let (kept, dropped) = kept_lines(lines, known);
+    if dropped > 0 {
+        let id = scope.request_id().as_str();
+        console_error!("[{id}] plugin.deploy_lines: {dropped} dropped");
+    }
+    for (plugin, level, entry) in kept {
+        log::plugin_line(store, scope, plugin, level, entry, None).await;
+    }
+}
+
+/// The `(plugin, level, entry)` lines [`deploy_lines`] writes, and how many it drops: a plugin
+/// still present or badly named, a bad level or code, past `MAX_LOGS_PER_EVENT` a plugin.
+fn kept_lines<'a>(
+    lines: &'a serde_json::Value,
+    known: &[String],
+) -> (Vec<(&'a str, &'a str, &'a str)>, usize) {
+    let mut per: std::collections::HashMap<&str, u32> = std::collections::HashMap::new();
+    let (mut kept, mut dropped) = (Vec::new(), 0);
     for l in lines.as_array().map_or(&[][..], Vec::as_slice) {
         let field = |k: &str| l.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
         let (plugin, level, entry) = (field("plugin"), field("level"), field("entry"));
-        // The name the module took from the plugin's package: `code_ok`'s alphabet covers it.
-        let named = code_ok(plugin);
-        if !named || !["info", "warn", "error"].contains(&level) || !code_ok(entry) {
-            let id = scope.request_id().as_str();
-            console_error!("[{id}] plugin.deploy_line dropped: level={level:.8} entry={entry:.64}");
-            continue;
-        }
+        // A plugin name is within `code_ok`'s alphabet.
+        let leaving = code_ok(plugin) && !known.iter().any(|k| k == plugin);
         let n = per.entry(plugin).or_default();
         *n += 1;
-        if *n <= MAX_LOGS_PER_EVENT as usize {
-            log::plugin_line(store, scope, plugin, level, entry, None).await;
+        if leaving
+            && ["info", "warn", "error"].contains(&level)
+            && code_ok(entry)
+            && *n <= MAX_LOGS_PER_EVENT
+        {
+            kept.push((plugin, level, entry));
+        } else {
+            dropped += 1;
         }
     }
+    (kept, dropped)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{code_ok, cursor, page};
+    use super::{code_ok, cursor, kept_lines, page};
 
     #[test]
     fn cursors_limits_and_codes() {
@@ -277,5 +301,30 @@ mod tests {
         assert_eq!(page(None).ok(), Some(50));
         assert!(code_ok("feed.down_2") && !code_ok("Feed") && !code_ok(""));
         assert!(!code_ok(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn deploy_lines_keep_ten_a_plugin_and_drop_bad_ones() {
+        let line =
+            |p: &str, l: &str, e: &str| serde_json::json!({"plugin": p, "level": l, "entry": e});
+        let mut all: Vec<_> = (0..11)
+            .map(|i| line("gone", "warn", &format!("n.{i}")))
+            .collect();
+        all.push(line("other", "info", "ok"));
+        all.push(line("still", "info", "present"));
+        all.push(line("Bad Name", "info", "x"));
+        all.push(line("other", "shout", "x"));
+        all.push(line("other", "info", "Bad code!"));
+        let known = vec!["still".to_owned()];
+        let lines = serde_json::Value::Array(all);
+        let (kept, dropped) = kept_lines(&lines, &known);
+        let gone = kept.iter().filter(|k| k.0 == "gone").count();
+        assert_eq!(gone, 10, "the 11th of one plugin is dropped");
+        assert_eq!(
+            kept.iter().filter(|k| k.0 != "gone").collect::<Vec<_>>(),
+            vec![&("other", "info", "ok")]
+        );
+        assert_eq!(dropped, 1 + 4);
+        assert_eq!(kept_lines(&serde_json::Value::Null, &known), (vec![], 0));
     }
 }

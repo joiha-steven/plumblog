@@ -1,0 +1,1 @@
+- Anonymity mode: `blog deploy` now also turns off Cloudflare's logs and traces for the plugin Worker (`<name>-jobs`), not only for the blog Worker (#867).

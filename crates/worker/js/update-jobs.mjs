@@ -47,6 +47,8 @@ function within(promise, ms, what) {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
+/** Logpush, Workers Logs and traces off: in the upload metadata and the script-settings call. */
+export const LOGS_OFF = { logpush: false, observability: { enabled: false, logs: { enabled: false, invocation_logs: false }, traces: { enabled: false } } };
 const LEVELS = ["info", "warn", "error"];
 
 /** The handle a leaving part's `uninstall` gets: it answers `log` only (plugin-server.md, API v1). */
@@ -219,6 +221,9 @@ async function underLease(c, s, refuse, done) {
   }
   await stillLeased(c, "the upload");
   const metadata = { main_module: INDEX, compatibility_date: date, bindings: [{ type: "d1", name: "DB", id: db }], tags: [names.tag] };
+  // Anonymity mode: the upload itself already has logs off, so the new Worker never runs with
+  // them on, even before the PATCH below or when it is refused.
+  if (c.anonymous) Object.assign(metadata, LOGS_OFF);
   await cf.upload(names.worker, metadata, moduleList(c.runtime, ok));
   done.push("worker_uploaded");
   if (!bound) {
@@ -228,7 +233,7 @@ async function underLease(c, s, refuse, done) {
   if (c.anonymous) {
     // Anonymity mode: Cloudflare keeps no logs or traces of the plugin Worker either, after
     // every upload (the CLI's `blog deploy` does the same, crates/cli/src/anonymity.rs).
-    await cf.logsOff(names.worker);
+    await cf.logsOff(names.worker, LOGS_OFF);
     done.push("logs_off");
   }
   if (!bound) {

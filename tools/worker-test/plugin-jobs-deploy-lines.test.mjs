@@ -90,3 +90,21 @@ test("anonymity mode: the plugin Worker's logs and traces are switched off after
     anonymity(false);
   }
 });
+
+test("an anonymity setting that does not read deploys nothing and gives the lease back", async () => {
+  // A BLOB is no text: the read fails, as a broken row would.
+  w.exec("INSERT INTO settings (key, value_json, updated_at) VALUES ('anonymity', X'74727565', 0) ON CONFLICT (key) DO UPDATE SET value_json = X'74727565';");
+  try {
+    await leaving([]);
+    const from = fake.calls.length;
+    const r = await deploy();
+    assert.notEqual(r.status, 200, r.text);
+    assert.match(r.text, /update\.cloudflare_error/);
+    assert.ok(!fake.calls.slice(from).some((c) => c.method !== "GET"), JSON.stringify(fake.calls.slice(from).map((c) => `${c.method} ${c.path}`)));
+  } finally {
+    anonymity(false);
+  }
+  // The lease went back: the next deploy runs instead of answering update.run_busy.
+  const again = await deploy();
+  assert.equal(again.status, 200, again.text);
+});

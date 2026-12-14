@@ -680,6 +680,7 @@ markers_failed = "サイトでオンになっているプラグインの記録�
 key_moved = "ブログが自分用に作っていたキー{name}（Workerのシークレットがなかった間のものです）を、同じ値のままWorkerのシークレットに移しました。Webhookの署名とログイン制限は、これまでどおり使えます。"
 key_row_kept = "{name}はすでにWorkerのシークレットになっているため、サイトではそちらを使います。ブログが以前に自分用に作ったキーは、データベースに残しています。シークレットを設定する前に保存したWebhookは、このキーで暗号化されている可能性があるためです。配信が止まったWebhookがあれば、管理画面でそのシークレットをローテーションし、新しいものを受信側に渡してください。"
 anonymity_logs_off = "匿名モード：このWorkerのWorkers LogsとLogpushはオフです。"
+anonymity_jobs_logs_off = "匿名モード：プラグインWorkerのWorkers LogsとLogpushもオフです。"
 anonymity_tail_consumers = "警告：ログはまだ次のtail Workerに送られています：{services}。不要な場合は、Cloudflareで削除してください。"
 anonymity_workers_dev_off = "匿名モード：workers.devのアドレスとそのプレビューURLはオフです。サイトは{origin}でのみ応答します。"
 anonymity_no_domain = "匿名モード：独自ドメインがないため、サイトはworkers.devのアドレスでまだアクセスできます。blog setup --domain <host>でドメインを追加して、もう一度blog deployを実行してください。"

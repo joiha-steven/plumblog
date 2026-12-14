@@ -34,7 +34,7 @@ It runs from `POST /api/v1/plugins/jobs/deploy` (owner only). While updates from
    `info()` and the `uninstall`s together get 60 s (`UNINSTALL_BUDGET_MS`); they start only with that budget plus one call's 15 s left on the lease, and the lease is re-checked before each `uninstall` (lost: no further one is sent, `update.partial` if anything was written, else `update.run_busy`).
    Parts not reached are logged (`plugin.uninstall_deferred`), keep their install state and get `uninstall` on the next deploy.
 7. `PUT /scripts/<name>-jobs`: `plugin-worker/modules.mjs`'s module list, binding `DB`, the tag.
-   7a. Anonymity mode on (read with the step 3 reads; unread: nothing is deployed): `PATCH /scripts/<name>-jobs/script-settings` turns Logpush, Workers Logs and traces off (`logs_off`), after every upload.
+   7a. Anonymity mode on (read with the step 3 reads; unread: nothing is deployed): `PATCH /scripts/<name>-jobs/script-settings` turns Logpush, Workers Logs and traces off (`logs_off`), after every upload; the upload's metadata in step 7 already carries the same `logpush` and `observability`, so the new Worker never runs with them on.
 8. Only on a blog without `JOBS`: the plugin Worker's `workers.dev` address off, then one `PATCH` of the blog's `/settings` adding the service `JOBS` and the tag, secrets kept by type (`keep_bindings`). The binding list it sends is read again right before it; if that read fails, nothing is written.
 
 Errors are the updater's codes only (`update.token_*`, `update.account_mismatch`, `update.run_busy`, `update.needs_deploy`, `update.cloudflare_error`), plus `update.partial` for a failure after the first write (the new D1, an `uninstall`): its detail, also in the System log, lists what was done in order (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`, `logs_off`).
@@ -141,7 +141,8 @@ A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `pl
   `plugin.event_failed` {`event`, `reason`: the report's code}, `plugin.over_budget` {`event`, `allowance`}, `plugin.unavailable` {`event`, `reason`: `timeout` or `down`}, `plugin.log` {`level`, `entry`: the plugin's own code, `detail`},
   `plugin.install_failed` {`version`, `reason`, `failures`} (once per failing streak), and `plugin.changed` for install and uninstall of a part.
   A successful event writes one Worker console line, not a System log line. A blog with no plugin Worker bound as `JOBS` sends nothing and logs nothing.
-- Anonymity mode: `plugin.log` keeps `level` and `entry` and drops `detail` (plugin text could hold anything), and the plugin Worker's own Cloudflare logs are switched off with the blog's: `blog deploy` and the admin's deploy (step 7a) each send `<name>-jobs` the script-settings call that turns Logpush, Workers Logs and traces off.
+- Anonymity mode: `plugin.log` keeps `level` and `entry` and drops `detail` (plugin text could hold anything), and the plugin Worker's own Cloudflare logs are off too.
+  `blog deploy` (`crates/cli/src/anonymity.rs`) and the admin's deploy (step 7a) each send `<name>-jobs` the blog Worker's script-settings call after every deploy, so a redeploy never leaves them on.
 
 ## Failure
 

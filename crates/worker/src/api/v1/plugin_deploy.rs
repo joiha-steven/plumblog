@@ -512,7 +512,13 @@ async fn deploy_lines(env: &Env, input: &Object, out: &JsValue) {
     match env.d1("DB") {
         Ok(db) => {
             let scope = plumblog_syslog::Scope::new(id, None);
-            crate::plugin_events::deploy_lines(&D1Store::new(db), &scope, &lines).await;
+            let known = lazy_js::field(input, "known");
+            let known: Vec<String> = JSON::stringify(&known)
+                .ok()
+                .and_then(|s| s.as_string())
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            crate::plugin_events::deploy_lines(&D1Store::new(db), &scope, &lines, &known).await;
         }
         Err(e) => worker::console_error!("[{holder}] plugin.deploy_lines: DB: {e}"),
     }

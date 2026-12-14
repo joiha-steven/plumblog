@@ -84,11 +84,7 @@ export function jobsApi(base, s, token) {
     upload: (name, metadata, modules) => call("PUT", script(name), uploadForm(metadata, modules)),
     noAddress: (name) => call("POST", script(name, "/subdomain"), { enabled: false }),
     /** Logpush, Workers Logs and traces off (script-level settings, not part of a version). */
-    logsOff: (name) =>
-      call("PATCH", script(name, "/script-settings"), {
-        logpush: false,
-        observability: { enabled: false, logs: { enabled: false, invocation_logs: false }, traces: { enabled: false } },
-      }),
+    logsOff: (name, body) => call("PATCH", script(name, "/script-settings"), body),
     /** PATCH of the blog Worker's settings (a multipart `settings` part): a new version, deployed. */
     patchBlog(settings) {
       const form = new FormData();
