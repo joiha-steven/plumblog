@@ -76,6 +76,8 @@ fn site() -> Site {
         json_feed_url: "/feed.json".into(),
         icon_url: "data:,".into(),
         touch_icon_url: None,
+        logo: None,
+        logo_dark: None,
         image_url: None,
         author: None,
         footer: "Footer".into(),
@@ -770,6 +772,7 @@ fn whole_numbers_stored_as_floats_still_count() {
         lang: "en".into(),
         published_at: 0,
         pinned: false,
+        is_page: false,
         excerpt: None,
         body: Rendered {
             excerpt: "one two three four five six seven".into(),
@@ -1089,6 +1092,7 @@ fn sample_post() -> Post {
         lang: "en".into(),
         published_at: 1_772_668_800,
         pinned: false,
+        is_page: false,
         excerpt: None,
         body: Rendered {
             html: "<p>See <a href=\"https://example.org/x\">elsewhere</a>.</p>".into(),

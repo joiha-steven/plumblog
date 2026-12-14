@@ -9,7 +9,7 @@ import { h } from "./dom";
 import { loadArea, t } from "./i18n";
 import { chunkFailed, closePop, openPop } from "./ui";
 
-export type ImageKind = "icon" | "image";
+export type ImageKind = "icon" | "logo" | "logoDark" | "image";
 
 /** Longest value in bytes, as `SITE_IMAGE_MAX` in crates/model/src/site_image.rs. */
 const MAX_BYTES = 2048;
@@ -17,9 +17,33 @@ const MAX_BYTES = 2048;
 const FORBIDDEN = /[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"'<>\\]/;
 /** How long typing pauses before the preview follows. */
 const DEBOUNCE_MS = 300;
+/** What the Worker takes for a logo (`LOGO_MIMES`, crates/model/src/logo.rs), as stored names end. */
+const LOGO_SRC = /\.(svg|png|webp|jpg)$/i;
 
 /**
- * The Worker's rule for `site_icon` and `site_image` (`site_image_ok`, crates/model): a `/media/...`
+ * The library as the logo's picker sees it: only those types out of every kind, SVG (stored as a
+ * file) drawn like a picture. Here, not in the library, which is part of the shell.
+ */
+export function logoLibrary(api: Api): Api {
+  return {
+    ...api,
+    media: async (q) => {
+      const all = { ...q };
+      delete all.kind;
+      for (;;) {
+        const r = await api.media(all);
+        if (!r.ok) return r;
+        const media = r.value.media.filter((m) => LOGO_SRC.test(m.src)).map((m) => ({ ...m, kind: "picture" as const }));
+        // A page can hold none of those types: go on until one does or the library ends.
+        if (media.length || !r.value.next_cursor) return { ...r, value: { ...r.value, media } };
+        all.cursor = r.value.next_cursor;
+      }
+    },
+  };
+}
+
+/**
+ * The Worker's rule for `site_icon`, `site_logo`, `site_logo_dark` and `site_image` (`site_image_ok`, crates/model): a `/media/...`
  * path or an https URL that cannot leave the site or break out of an attribute. Run against the
  * same cases as the Rust test (crates/model/tests/site-image-cases.json). `v` is trimmed first.
  */
@@ -46,7 +70,7 @@ export function imageError(v: string): string | undefined {
  * shows the admin's usual chunk message in the popover: online, Retry reloads the page (a deploy
  * renamed the file); offline, it tries the load again.
  */
-export function chooseButton(api: Api, input: HTMLInputElement, offline: () => boolean): HTMLButtonElement {
+export function chooseButton(kind: ImageKind, api: Api, input: HTMLInputElement, offline: () => boolean): HTMLButtonElement {
   const btn = h("button", { class: "btn", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false" }, t("admin.settings.choose"));
   let loading = false;
   const open = (): void => {
@@ -58,8 +82,9 @@ export function chooseButton(api: Api, input: HTMLInputElement, offline: () => b
       .then(
         ([m]) => {
           // The editor's picture library, without its Upload choice: this is a pick, not an upload.
+          const logo = kind === "logo" || kind === "logoDark";
           const content = m.libraryContent({
-            api,
+            api: logo ? logoLibrary(api) : api,
             canUpload: false,
             onUpload: () => undefined,
             onPick: (item: MediaItem) => {
@@ -69,6 +94,7 @@ export function chooseButton(api: Api, input: HTMLInputElement, offline: () => b
               input.dispatchEvent(new Event("change", { bubbles: true }));
             },
           });
+          if (logo) content.classList.add("lib-logo");
           openPop(btn, content, t("admin.settings.choose"), { below: true });
         },
         (e: unknown) => {
@@ -90,15 +116,25 @@ export function chooseButton(api: Api, input: HTMLInputElement, offline: () => b
 
 /**
  * What `input` shows once its text settles: the icon at tab and app size on a light and a dark
- * tile (empty: the plumblog logo), or the social card at 1.91:1 (empty: a plain "no image" box).
+ * tile (empty: the plumblog logo), a logo on the background it is for (empty: a sentence), or
+ * the social card at 1.91:1 (empty: a plain "no image" box). A logo with a value has a Remove
+ * button when `canEdit`.
  * Says so in words when the picture does not load. The first pictures wait for `painted`: started
  * before the form's largest paint, the reader's `/icon.svg` (drawn by the Worker, slow) counted
  * toward the page's LCP in Lighthouse's estimate.
  */
-export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promise<void>): HTMLElement {
+export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promise<void>, canEdit: boolean, light?: HTMLInputElement): HTMLElement {
   const note = h("span", { class: "hint", "aria-live": "polite" });
-  const box = h("div", { class: kind === "icon" ? "img-tiles" : "img-card" });
-  const root = h("div", { class: "img-prev" }, box, note);
+  const logo = kind === "logo" || kind === "logoDark";
+  const box = h("div", { class: kind === "icon" || logo ? "img-tiles" : "img-card" });
+  const remove = logo && canEdit ? h("button", { class: "btn quiet flush", type: "button" }, t("admin.settings.remove_logo")) : undefined;
+  remove?.addEventListener("click", () => {
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.focus();
+  });
+  const root = h("div", { class: "img-prev" }, box, note, ...(remove ? [remove] : []));
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let held = true;
@@ -118,6 +154,8 @@ export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promi
       if (mine !== seq) return;
       console.error(`settings: the ${kind} preview did not load: ${src}`);
       note.textContent = t("admin.settings.preview_failed");
+      // A tile with a broken picture in it shows nothing: the sentence is the whole answer.
+      box.hidden = true;
     });
     return img;
   };
@@ -134,7 +172,21 @@ export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promi
     // Empty tiles or an empty card would read as a broken picture: the note (off-site) or the
     // field's own message (an address the rule refuses) says why instead.
     box.hidden = offsite || (v !== "" && !imageOk(v));
-    if (kind === "icon") {
+    if (remove) remove.hidden = v === "";
+    if (logo) {
+      // Empty needs no tile: the sentence says what shows instead.
+      box.hidden ||= v === "";
+      if (v === "") {
+        box.replaceChildren();
+        note.textContent = kind === "logo" ? t("admin.settings.preview_no_logo") : t("admin.settings.preview_same_logo");
+        return;
+      }
+      const [theme, label] = kind === "logo" ? (["t-light", t("admin.settings.tile_light")] as const) : (["t-dark", t("admin.settings.tile_dark")] as const);
+      box.replaceChildren(h("div", { class: `img-tile ${theme}`, role: "group", "aria-label": label }, ...(src ? [pic(src, "img-logo", mine)] : [])));
+      if (offsite) note.textContent = t("admin.settings.preview_offsite");
+      // Stored all the same, but no page shows a dark logo on its own.
+      else if (light && light.value.trim() === "") note.textContent = t("admin.settings.preview_dark_unused");
+    } else if (kind === "icon") {
       box.replaceChildren(
         ...(
           [
@@ -157,15 +209,18 @@ export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promi
     }
   };
 
-  input.addEventListener("input", () => {
-    clearTimeout(timer);
-    timer = setTimeout(draw, DEBOUNCE_MS);
-  });
-  // A pick or a paste then blur is final: no need to wait.
-  input.addEventListener("change", () => {
-    clearTimeout(timer);
-    draw();
-  });
+  // The dark logo's preview follows the light field too.
+  for (const field of light ? [input, light] : [input]) {
+    field.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(draw, DEBOUNCE_MS);
+    });
+    // A pick or a paste then blur is final: no need to wait.
+    field.addEventListener("change", () => {
+      clearTimeout(timer);
+      draw();
+    });
+  }
   draw();
   return root;
 }

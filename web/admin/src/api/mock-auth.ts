@@ -105,6 +105,11 @@ export async function auth<T>(params: URLSearchParams, method: Method, path: str
     if (params.get("sessions") === "error") return fail("network", 0);
     return done({ ended: params.get("sessions") === "0" ? 0 : 2 });
   }
+  if (path === "/api/auth/me" && method === "PATCH") {
+    if (params.get("name") === "error") return fail("network", 0);
+    me.user.display_name = String(body?.["display_name"] ?? "").trim();
+    return done(user);
+  }
   if (path === "/api/auth/me") return done({ ...user, passkeys: keyList(params) });
   if (path === "/api/auth/passkey" && method === "GET") return done({ passkeys: keyList(params) });
   if (path === "/api/auth/passkey/register/options") {

@@ -469,6 +469,7 @@ impl Theme {
             url: &post.url,
             lang: &post.lang,
             pinned: post.pinned,
+            is_page: post.is_page,
             excerpt,
             date_iso: format!("{year:04}-{month:02}-{day:02}"),
             date_display,

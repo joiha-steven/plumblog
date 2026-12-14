@@ -17,6 +17,8 @@ pub struct Sample {
     posts: Vec<(Post, i32)>,
     /// The specimen post in every language: served by address, in no list.
     specimens: Vec<Post>,
+    /// A static page (`/about`): served by address and found by search, in no list.
+    page: Post,
     per_page: usize,
     lang: String,
 }
@@ -76,6 +78,7 @@ fn make_post(name: &str, text: &str, site_lang: &str, own_lang: bool) -> (Post, 
         lang: lang.to_owned(),
         published_at: at,
         pinned: field(&f, "pinned") == "yes",
+        is_page: false,
         excerpt: (!excerpt.is_empty()).then(|| excerpt.to_owned()),
         body: plumblog_markdown::render(body, Options::default()),
         tags: field(&f, "tags")
@@ -135,6 +138,8 @@ impl Sample {
             // `data:,` keeps the browser from asking for /favicon.ico.
             icon_url: "data:,".to_owned(),
             touch_icon_url: None,
+            logo: None,
+            logo_dark: None,
             image_url: None,
             author: None,
             footer: field(&s, "footer").to_owned(),
@@ -154,10 +159,13 @@ impl Sample {
             languages: Vec::new(),
             mark_languages: true,
         };
+        let mut page = make_post("about.txt", include_str!("sample-page.txt"), &lang, false).0;
+        page.is_page = true;
         Self {
             site,
             posts,
             specimens,
+            page,
             per_page: field(&s, "per_page").parse().unwrap_or(5).max(1),
             lang,
         }
@@ -180,6 +188,7 @@ impl Sample {
         v.extend(["/tag", "/series", "/archive"].map(str::to_owned));
         v.push("/search".to_owned());
         v.push("/search?q=post".to_owned());
+        v.push(self.page.url.clone());
         v.push("/no-such-page".to_owned());
         v.push("/comments/subscription/confirm".to_owned());
         v
@@ -527,6 +536,7 @@ impl Route<'_> {
         } else {
             self.all()
                 .into_iter()
+                .chain([&self.sample.page])
                 .filter(|p| {
                     p.title.to_lowercase().contains(&needle)
                         || p.body.excerpt.to_lowercase().contains(&needle)
@@ -573,6 +583,15 @@ impl Route<'_> {
     fn post(&self, slug: &str) -> Option<Rendered> {
         if let Some(r) = self.specimen(slug) {
             return Some(r);
+        }
+        let page = &self.sample.page;
+        if page.url == format!("/{slug}") {
+            return Some(self.render(&Body::Post {
+                post: page,
+                prev: None,
+                next: None,
+                comments: None,
+            }));
         }
         let all = self.all();
         let i = all.iter().position(|p| p.url == format!("/{slug}"))?;
