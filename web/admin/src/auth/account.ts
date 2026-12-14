@@ -13,6 +13,7 @@ import { afterPaint, chunkFailed, closePop, empty, failed, loadingRows, openPop,
 import { type Passkey, addPasskey, listPasskeys, removePasskey, signOut, signOutOthers } from "./flows";
 import { reauthForm } from "./reauth";
 import { chars, field, message } from "./fields";
+import { youSection } from "./profile";
 
 const MAX_NAME = 64;
 
@@ -298,21 +299,8 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
 
   addBox.append(addBtn);
   const tokens = lazyTokens(me, api);
-  // i18n: admin.role.owner admin.role.writer
-  const role = t(`admin.role.${me.role}`);
   box.replaceChildren(
-    h(
-      "section",
-      { class: "sec", "aria-labelledby": "acct-you" },
-      h("h2", { id: "acct-you" }, t("admin.account.you")),
-      h(
-        "div",
-        { class: "acct-kv" },
-        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.name")), h("span", { class: "prow-v" }, me.display_name)),
-        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.login")), h("span", { class: "prow-v" }, me.login)),
-        h("div", { class: "prow" }, h("span", { class: "k" }, t("admin.account.role")), h("span", { class: "prow-v" }, role)),
-      ),
-    ),
+    youSection(me, api),
     h(
       "section",
       { class: "sec", "aria-labelledby": "acct-pk" },

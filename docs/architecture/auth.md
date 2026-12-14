@@ -93,6 +93,13 @@
   run `blog admin reset` again); one whose owner was demoted or disabled since gives nothing and
   answers
   `setup.invalid`.
+- Own name (issue #898): `PATCH /api/auth/me` `{display_name}` from the Account page's Change name
+  panel (`web/admin/src/auth/profile.ts`), session only like every `/api/auth/` route (an API token
+  gets 403, so no MCP tool). The name is trimmed, then 1-100 characters with no control character
+  (`fields::display_name`; the admin checks the same first and says which rule failed). A change logs
+  `user.changed` with `action` `display_name` and the user id, not the name; the same name again
+  writes nothing to the log. The `users` trigger bumps `content_version`, so cached bylines and author
+  pages show the new name on the next request; the shell's account entry renames in place.
 - Writers join through a one-time invite link the owner copies from the admin.
 - User admin (`/api/v1/users/{id}/role` `{role}`, `/api/v1/users/{id}/disabled` `{disabled}`, `DELETE /api/v1/users/{id}`, `/api/v1/invites` list, create `{role, expires_at?}` and `DELETE /api/v1/invites/{id}`): `user.manage` and session only (route `session_only`; any token, an owner one included, gets 403 `auth.forbidden`), since a leaked token must not mint owners or lock them out; so none is
   an MCP tool. An invite code is 32 random bytes in base64url, in the create answer only (the admin
