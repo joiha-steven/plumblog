@@ -9,6 +9,7 @@
 //! is `CAST(? AS INTEGER)`: SQLite would compare the text `'2'` with the integer 2 as unequal.
 //! The unit tests run these exact statements on SQLite with the real migrations and text params.
 
+use plumblog_model::logo::{LOGO_SETTINGS, LOGO_SIZE_SETTINGS};
 use serde_json::{Value, json};
 
 /// Prefix of every cleaned copy, and the bounds of its range on the `r2_key` index
@@ -190,7 +191,12 @@ fn rewrites(c: &Commit<'_>, back: bool) -> Vec<Sql> {
     };
     let (md, html, ex) = (r("markdown"), r("html"), r("excerpt"));
     let mut s = p.clone();
-    s.extend([SITE_ICON_KEY.to_owned(), SITE_IMAGE_KEY.to_owned()]);
+    let keys = [SITE_ICON_KEY, SITE_IMAGE_KEY]
+        .into_iter()
+        .chain(LOGO_SETTINGS)
+        // The size records name the path they were read from: renamed with it.
+        .chain(LOGO_SIZE_SETTINGS);
+    s.extend(keys.map(str::to_owned));
     vec![
         (
             format!(
@@ -224,10 +230,12 @@ fn rewrites(c: &Commit<'_>, back: bool) -> Vec<Sql> {
         ),
         (
             format!(
-                "UPDATE settings SET value_json = {} WHERE key IN (?{}, ?{}) AND {} AND {GUARD}",
+                "UPDATE settings SET value_json = {} WHERE key IN ({}) AND {} AND {GUARD}",
                 r("value_json"),
-                after,
-                after + 1,
+                (after..=s.len())
+                    .map(|i| format!("?{i}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 has("value_json")
             ),
             s,

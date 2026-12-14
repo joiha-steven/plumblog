@@ -35,9 +35,9 @@ pub use core_css::core_css_names;
 pub use core_js::core_js_len;
 pub use data::{
     Alternate, AuthorRef, Body, CommentItem, Comments, Image, ImageSource, IndexItem, LanguageLink,
-    Link, NavItem, PageInfo, Paging, PluginResult, PluginResults, Post, PrimaryTag, RelatedPost,
-    SectionLink, SeriesRef, Site, SiteIndexes, SiteLanguage, SubscriptionPage, UNSET_ORIGIN,
-    YearItem, comments_fields,
+    Link, Logo, NavItem, PageInfo, Paging, PluginResult, PluginResults, Post, PrimaryTag,
+    RelatedPost, SectionLink, SeriesRef, Site, SiteIndexes, SiteLanguage, SubscriptionPage,
+    UNSET_ORIGIN, YearItem, comments_fields,
 };
 mod inline_scripts;
 pub use images::{ImageVariant, PostImage, safe as safe_file_name};

@@ -19,3 +19,36 @@ pub fn site_image_ok(v: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || c.is_whitespace() || "\"'<>\\".contains(c))
 }
+
+/// A full address of this site's own media (`origin` + `/media/...`) as that path, so it counts
+/// as a use of the item, gets its size read and survives a change of domain. `None`: keep `v`.
+#[must_use]
+pub fn own_media_path<'a>(v: &'a str, origin: &str) -> Option<&'a str> {
+    let origin = origin.trim_end_matches('/');
+    let (head, path) = v.split_at_checked(origin.len())?;
+    (!origin.is_empty() && head.eq_ignore_ascii_case(origin) && path.starts_with("/media/"))
+        .then_some(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::own_media_path;
+
+    #[test]
+    fn only_our_own_media_address_becomes_a_path() {
+        let at = |v| own_media_path(v, "https://blog.test/");
+        assert_eq!(
+            at("https://blog.test/media/5/a.svg"),
+            Some("/media/5/a.svg")
+        );
+        assert_eq!(
+            at("HTTPS://Blog.Test/media/5/a.svg"),
+            Some("/media/5/a.svg")
+        );
+        assert_eq!(at("https://blog.test.evil/media/5/a.svg"), None);
+        assert_eq!(at("https://other.test/media/5/a.svg"), None);
+        assert_eq!(at("https://blog.test/logo.svg"), None);
+        assert_eq!(at("/media/5/a.svg"), None);
+        assert_eq!(own_media_path("/media/5/a.svg", ""), None);
+    }
+}

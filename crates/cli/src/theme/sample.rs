@@ -138,6 +138,8 @@ impl Sample {
             // `data:,` keeps the browser from asking for /favicon.ico.
             icon_url: "data:,".to_owned(),
             touch_icon_url: None,
+            logo: None,
+            logo_dark: None,
             image_url: None,
             author: None,
             footer: field(&s, "footer").to_owned(),

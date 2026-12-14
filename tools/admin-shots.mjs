@@ -80,6 +80,10 @@ const addForm = async (page) => {
   await page.click(".acct-add button");
   await page.waitForSelector(".acct-panel");
 };
+const nameForm = async (page) => {
+  await page.click(".acct-name-edit button");
+  await page.waitForSelector(".acct-name-edit .acct-panel");
+};
 const removeConfirm = async (page) => {
   await page.click(".pk .btn");
   await page.waitForSelector(".confirm");
@@ -1458,6 +1462,18 @@ const STATES = [
   ["account-empty", "/admin/account?passkeys=0", ".acct .empty"],
   ["account-add", "/admin/account", PASSKEYS, addForm],
   ["account-remove-confirm", "/admin/account", PASSKEYS, removeConfirm],
+  ["account-name", "/admin/account", PASSKEYS, nameForm],
+  [
+    "account-name-error",
+    "/admin/account?name=error",
+    PASSKEYS,
+    async (page) => {
+      await nameForm(page);
+      await page.fill("#acct-name", "L\u00ea Th\u1ecb Lan Nguy\u1ec5n, nh\u00e0 v\u0103n v\u00e0 nhi\u1ebfp \u1ea3nh gia \u1edf \u0110\u00e0 L\u1ea1t");
+      await page.click(".acct-name-edit button[type=submit]");
+      await page.waitForFunction(() => document.querySelector(".acct-name-edit .auth-alert")?.textContent);
+    },
+  ],
   [
     "account-remove-conflict",
     "/admin/account?auth=conflict",
