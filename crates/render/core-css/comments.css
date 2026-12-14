@@ -3,6 +3,7 @@
    .field, .btn, .hint and the form rows. Comment text is the compact context: one step
    smaller than post text, same leading, same measure. */
 /* --comment-gap: the space between comments; a theme sets it to its own section rhythm. */
+/* post-only */
 .comments { --comment-gap: var(--ty-line); }
 .comment-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--comment-gap); }
 /* The initial avatar: a round letter in one of six hues (oklch, so no hex), light or dark by scheme.
@@ -56,3 +57,4 @@
 .form-foot .link { margin-inline-start: 1.2em; }
 .comments-pages{display:flex;flex-wrap:wrap;gap:0 1.5em;justify-content:space-between;margin-top:.5em}
 .comments-pages a{padding-block:.5em}
+/* end post-only */

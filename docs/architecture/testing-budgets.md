@@ -40,6 +40,7 @@ Node.js is a contributor-only tool (wrangler, Playwright, Lighthouse). Users nev
 | Theme update check (daily), CPU of the pure work at its worst case: 8 indexes at the 64 KiB cap parsed and picked from, the cache merged and written (fetch and R2 I/O not counted; `package_updates_perf_daily_check`; measured 1.3 ms natively) | <= 5 ms natively |
 | Reader page JS | 0 KB by default, <= 5 KB with theme toggle and TOC |
 | Reader page CSS (inlined) | <= 15 KB |
+| Reader home page, HTML and its inline CSS, brotli (quality 4, `tools/home-bytes.mjs`; the default theme with ten sample posts, written by `the_home_page_is_written_for_the_byte_budget`; keys `home-html-br`, `home-css-br`; decision 2026-12-14-home-page-bytes) | HTML <= 11,900 B, CSS <= 9,150 B, plus `budgets/` |
 | Admin shell JS (every admin page: `app.js`, the chunks it imports statically and the largest core UI text module), gzip | <= 22.5 KB |
 | Admin UI text area (`i18n/<lang>/<area>-<hash>.js`, loaded with its lazy part), gzip, each | <= 110 KB (the chunk budget) |
 | Admin lazy chunk (editor, ...), gzip, each | <= 110 KB |

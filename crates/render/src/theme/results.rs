@@ -72,6 +72,7 @@ impl Theme {
             },
             theme: ThemeData {
                 css: &self.look.css,
+                list_css: &self.look.list_css,
                 js: &js,
                 preload,
                 colors: &self.look.colors,

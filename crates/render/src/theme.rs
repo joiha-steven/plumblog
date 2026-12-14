@@ -169,6 +169,8 @@ struct PluginInfo {
 #[derive(Clone)]
 pub(crate) struct Look {
     css: String,
+    /// `css` without the rules only a post or page body needs, for every other page.
+    list_css: String,
     /// A chosen value's `sizes`, replacing the theme's `image_sizes`.
     sizes: Option<String>,
     colors: Colors,
@@ -690,6 +692,12 @@ impl Theme {
     #[must_use]
     pub fn css(&self) -> &str {
         &self.look.css
+    }
+
+    /// The stylesheet of a page with no post body (`theme.list_css`), for the size budget.
+    #[must_use]
+    pub fn list_css(&self) -> &str {
+        &self.look.list_css
     }
 
     /// The `sizes` of this site's images: a chosen value's, else the theme's `image_sizes`.

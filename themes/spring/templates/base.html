@@ -65,8 +65,8 @@
 {%- endfor %}
 {#- Runs before first paint so a saved light/dark choice never flashes the other theme. #}
 <script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}document.documentElement.classList.add("js")</script>
-{#- theme.css is built by the renderer from theme files, never from user input. #}
-<style>{{ theme.css | safe }}</style>
+{#- theme.css is built from theme files, never user input. A template with no post body sets list_page to drop the post-only rules. #}
+<style>{{ (list_page and theme.list_css or theme.css) | safe }}</style>
 {%- for src in theme.js %}
 <script src="{{ src }}" defer></script>
 {%- endfor %}

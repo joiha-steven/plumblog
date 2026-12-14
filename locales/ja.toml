@@ -1474,6 +1474,7 @@ slot_twice = 'plugin.toml：スロット "{slot}" が2回書かれています�
 slot_not_known = 'slot("{slot}") はスロットではありません。使えるスロット：{known}。'
 slot_not_declared = 'slot("{slot}") が宣言されていません。theme.toml の `slots` に追加してください（宣言済み：{declared}）。'
 value_marker_missing = "{path} に値を入れる {marker} がありません。"
+post_only_unbalanced = '{path}: `/* post-only */` と `/* end post-only */` は同じファイル内で対にし、ルール全体を囲んでください。'
 plugin_name_invalid = "プラグイン名は小文字の英字・数字・- で、英字から始めてください。"
 plugin_name_mismatch = 'plugin.toml：名前 "{name}" はフォルダ名と一致させてください。'
 requires_invalid = 'plugin.toml：requires "{name}" は Worker バインディング名ではありません（A-Z、0-9、_ で、英字から始まる名前）。'

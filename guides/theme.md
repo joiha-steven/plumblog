@@ -27,7 +27,7 @@ write bumps the content version, so cached pages refresh at once. An option with
 
 ## Making or changing a theme
 
-A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets/`, `locales/`;
+A theme is a folder: `theme.toml`, `style.css`, `styles/`, `templates/`, `assets/`, `locales/`; CSS marked `/* post-only */` stays out of `theme.list_css` (see `base.html`).
 `blog guide contract` lists every rule. Work in the site folder, never in plumblog's `themes/`. Changing a
 theme someone else made? Its next update replaces your changes: give your copy its own `id` in `theme.toml`.
 
