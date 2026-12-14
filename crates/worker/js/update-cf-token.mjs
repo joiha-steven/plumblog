@@ -4,10 +4,9 @@
 // that text reaches an answer, a log line or R2. The wasm's twin is crates/worker/src/cf_token.rs. Named update-* so
 // that it ships and is counted with the updater (scripts/worker-entry).
 
-/** The Worker secret a remembered token is kept in. */
-export const TOKEN_SECRET = "UPDATE_TOKEN";
-/** The stats read token's secret (crates/model STATS_READ_TOKEN). */
-export const STATS_SECRET = "STATS_READ_TOKEN";
+import { TOKEN_SECRET } from "./cf-secrets.mjs";
+
+export { TOKEN_SECRET };
 // Error text kept for the log.
 const DETAIL_MAX = 300;
 
@@ -16,9 +15,6 @@ export const pasted = (fields) => (typeof fields?.token === "string" ? fields.to
 
 /** The token this Worker keeps, else "". */
 export const remembered = (env) => String(env[TOKEN_SECRET] ?? "").trim();
-
-/** Whether the stats read token is set (entry.mjs's cron gate). */
-export const hasStatsToken = (env) => Boolean(env[STATS_SECRET]);
 
 /** The header a Cloudflare token (or an upload's JWT) is sent in. */
 export const authorization = (token) => ({ authorization: `Bearer ${token}` });

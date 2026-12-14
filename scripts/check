@@ -56,7 +56,7 @@ PACKAGES_UPDATE_GZIP_BUDGET_BYTES=2546 # base; growth goes in budgets/. History:
 PACKAGES_REVERT_GZIP_BUDGET_BYTES=1144 # base; growth goes in budgets/. History: new in the theme Use guard (#813), split from packages-api.mjs
 # Installed theme files (crates/worker/js/packages.mjs): parsed by an isolate's first /_pkg/theme/ miss only.
 PKG_ASSETS_GZIP_BUDGET_BYTES=3208 # base; growth goes in budgets/. History: 2,669 B measured when it split from the admin API (#456 step 2a)
-# The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only on /api/v1/update*.
+# The admin updater (crates/worker/js/update-*.mjs, the sum of all): parsed only by the updater, the plugin Worker's deploy and their routes.
 UPDATE_JS_GZIP_BUDGET_BYTES=33577 # base; growth goes in budgets/ (key update-js). History: 12,233 B measured for the pure rules alone (decision 2026-12-07-update-js)
 # The guides MCP serves (guides-*.mjs, the sum): parsed only on an MCP resource call.
 GUIDES_JS_GZIP_BUDGET_BYTES=47495 # base; growth goes in budgets/ (key guides-js). History: 41,362 B measured when the guide text left the wasm (decision 2026-12-08-mcp-guides-lazy-module)
@@ -267,9 +267,11 @@ cap_ok wasm-raw "$raw" "${raw_cap_txt%% *}" "worker wasm" raw
 scripts/worker-entry target/worker-release || fail "worker entry (above)"
 # Shipped with its comments stripped (scripts/worker-entry): it must still parse.
 node --check target/worker-release/entry.mjs || fail "the shipped entry.mjs does not parse"
-size=$(gz target/worker-release/entry.mjs)
+# cf-secrets.mjs is its one static import, so every isolate parses that too.
+node --check target/worker-release/cf-secrets.mjs || fail "the shipped cf-secrets.mjs does not parse"
+size=$(($(gz target/worker-release/entry.mjs) + $(gz target/worker-release/cf-secrets.mjs)))
 cap_txt=$(scripts/budget --show entry "$ENTRY_GZIP_BUDGET_BYTES") || fail "size budget files (above)"
-echo "check: entry.mjs gzip = $size bytes (budget $cap_txt)"
+echo "check: entry.mjs + cf-secrets.mjs gzip = $size bytes, summed (budget $cap_txt)"
 cap_ok entry "$size" "${cap_txt%% *}" entry.mjs
 node --check target/worker-release/stats.mjs || fail "the shipped stats.mjs does not parse"
 size=$(gz target/worker-release/stats.mjs)

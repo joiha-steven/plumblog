@@ -11,8 +11,7 @@
 // ./stats.mjs, imported only for them (stats.test.mjs).
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { WorkerEntrypoint } from "cloudflare:workers";
-// The one static import of an update-*.mjs: small, and every secret's name stays in it.
-import { hasStatsToken } from "./update-cf-token.mjs";
+import { hasStatsToken } from "./cf-secrets.mjs";
 
 // A failed import is not retried: ES modules cache a failed evaluation, so a retry would get
 // the same error. Non-fast-path requests of this isolate fail (the runtime logs why) until

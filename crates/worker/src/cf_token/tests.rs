@@ -1,22 +1,43 @@
 use super::*;
 use std::path::Path;
 
-/// What only the two token modules may say: a secret's name or its constant (however it is
-/// read: `env.X`, `env["X"]`, destructuring, `env.secret(..)`), a Bearer header being built, and
-/// the probe for a token that can make tokens.
+/// What only the token modules may say: a secret's name or its constant, a Bearer header being
+/// built (`bearer`, any case) and the probe for a token that can make tokens.
 const NEEDLES: &[&str] = &[
     "UPDATE_TOKEN",
     "STATS_READ_TOKEN",
     "TOKEN_SECRET",
     "UPDATE_SECRET",
     "STATS_SECRET",
-    "Bearer ",
+    "bearer",
     "tokens/permission_groups",
 ];
+/// The names and constants that hold a token.
+const SECRETS: &[&str] = &[
+    "UPDATE_TOKEN",
+    "STATS_READ_TOKEN",
+    "TOKEN_SECRET",
+    "UPDATE_SECRET",
+    "STATS_SECRET",
+];
+/// How a secret is read, once quotes, spaces and paths are gone. No file but a module may, an
+/// allowed one included.
+const READS: &[&str] = &[
+    "env.", "env[", "env?.", "env?.[", "secret(", "var(", "get(", "{[",
+];
 /// The token modules themselves.
-const MODULES: &[&str] = &["src/cf_token.rs", "js/update-cf-token.mjs"];
+const MODULES: &[&str] = &[
+    "src/cf_token.rs",
+    "js/update-cf-token.mjs",
+    "js/cf-secrets.mjs",
+];
 /// Who else may say one of them: file, needle, why.
 const ALLOWED: &[(&str, &str, &str)] = &[
+    (
+        "src/api/mod.rs",
+        "bearer",
+        "the WWW-Authenticate challenge of the blog's own MCP",
+    ),
     (
         "js/update-token.mjs",
         "TOKEN_SECRET",
@@ -34,29 +55,65 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "src/api/principal.rs",
-        "Bearer ",
+        "bearer",
         "reads the blog's own API token, not a Cloudflare one",
     ),
 ];
 
-/// Every `file: needle` found in a code line of `files` (path from the crate, text) that neither
-/// is a token module nor is allowed to.
+/// `line` without the comments that open it; empty when it is all comment.
+fn code(line: &str) -> &str {
+    let mut l = line.trim_start();
+    if l.starts_with('*') {
+        match l.split_once("*/") {
+            Some((_, after)) => l = after.trim_start(),
+            None if l == "*" || l.starts_with("* ") => return "",
+            None => {}
+        }
+    }
+    while let Some(rest) = l.strip_prefix("/*") {
+        match rest.split_once("*/") {
+            Some((_, after)) => l = after.trim_start(),
+            None => return "",
+        }
+    }
+    if l.starts_with("//") { "" } else { l }
+}
+
+fn reads_a_secret(line: &str) -> bool {
+    let bare = line
+        .replace(['"', '\'', '`', ' ', '&'], "")
+        .replace("crate::", "")
+        .replace("cf_token::", "")
+        .replace("plumblog_model::", "");
+    SECRETS
+        .iter()
+        .any(|s| READS.iter().any(|r| bare.contains(&format!("{r}{s}"))))
+}
+
+/// What a code line of `files` (path from the crate, text) says that it may not: `file: needle`
+/// outside the allow-list, `file: reads a secret` anywhere but in a module.
 fn violations(files: &[(String, String)]) -> Vec<String> {
     let mut found = Vec::new();
     for (path, text) in files {
         if MODULES.contains(&path.as_str()) {
             continue;
         }
-        let code: Vec<&str> = text
-            .lines()
-            .map(str::trim_start)
-            .filter(|l| !["//", "/*", "*"].iter().any(|c| l.starts_with(c)))
-            .collect();
+        let lines: Vec<&str> = text.lines().map(code).collect();
         for needle in NEEDLES {
             let allowed = ALLOWED.iter().any(|(f, n, _)| f == path && n == needle);
-            if !allowed && code.iter().any(|l| l.contains(needle)) {
+            let said = |l: &&str| {
+                if *needle == "bearer" {
+                    l.to_lowercase().contains(needle)
+                } else {
+                    l.contains(needle)
+                }
+            };
+            if !allowed && lines.iter().any(said) {
                 found.push(format!("{path}: {needle}"));
             }
+        }
+        if lines.iter().any(|l| reads_a_secret(l)) {
+            found.push(format!("{path}: reads a secret"));
         }
     }
     found
@@ -93,10 +150,16 @@ fn no_other_file_handles_a_token() {
     assert_eq!(violations(&files), Vec::<String>::new());
     for (path, needle, why) in ALLOWED {
         assert!(
-            files.iter().any(|(p, t)| p == path && t.contains(needle)),
+            files
+                .iter()
+                .any(|(p, t)| p == path && t.to_lowercase().contains(&needle.to_lowercase())),
             "stale allow-list entry: {path} {needle} ({why})"
         );
     }
+}
+
+fn found(path: &str, line: &str) -> Vec<String> {
+    violations(&[(path.to_owned(), format!("  {line}"))])
 }
 
 #[test]
@@ -111,20 +174,50 @@ fn every_spelling_of_a_bypass_is_caught() {
         "let t = env.secret(\"STATS_READ_TOKEN\");",
         "let t = env.secret(cf_token::UPDATE_SECRET);",
         "let t = env.var(plumblog_model::STATS_READ_TOKEN);",
+        "/* x */ const t = env.UPDATE_TOKEN;",
+        " * x */ const t = env.UPDATE_TOKEN;",
         "const headers = { authorization: `Bearer ${token}` };",
-        "h.set(\"authorization\", &format!(\"Bearer {}\", token))?;",
+        "const value = \"Bearer\" + \" \" + token;",
+        "h.set(\"authorization\", &format!(\"bearer {}\", token))?;",
         "await call(\"GET\", `${base}/user/tokens/permission_groups`);",
     ] {
-        let file = [("js/new.mjs".to_owned(), format!("  {line}"))];
-        assert_eq!(violations(&file).len(), 1, "{line}");
+        assert!(!found("js/new.mjs", line).is_empty(), "{line}");
     }
-    let comment = [("js/new.mjs".to_owned(), "// env.UPDATE_TOKEN".to_owned())];
-    assert!(violations(&comment).is_empty());
+    for comment in [
+        "// env.UPDATE_TOKEN",
+        "/* env.UPDATE_TOKEN */",
+        "* env.UPDATE_TOKEN",
+    ] {
+        assert!(found("js/new.mjs", comment).is_empty(), "{comment}");
+    }
+}
+
+/// Being allowed to name a secret's constant is not being allowed to read it.
+#[test]
+fn an_allowed_file_may_not_read_a_secret() {
+    for (path, line) in [
+        ("js/update-token.mjs", "const t = c.env[TOKEN_SECRET];"),
+        ("js/update-api.mjs", "const t = env?.[TOKEN_SECRET];"),
+        ("js/update-api.mjs", "const { [TOKEN_SECRET]: t } = env;"),
+        (
+            "src/lazy_js.rs",
+            "env.secret(crate::cf_token::UPDATE_SECRET)",
+        ),
+    ] {
+        assert_eq!(found(path, line), [format!("{path}: reads a secret")]);
+    }
+    assert!(
+        found(
+            "js/update-token.mjs",
+            "await cf.putSecret(TOKEN_SECRET, given);"
+        )
+        .is_empty()
+    );
 }
 
 #[test]
 fn the_js_twin_names_the_same_secrets() {
-    let js = include_str!("../../js/update-cf-token.mjs");
+    let js = include_str!("../../js/cf-secrets.mjs");
     assert!(js.contains(&format!("TOKEN_SECRET = \"{UPDATE_SECRET}\"")));
     let stats = plumblog_model::STATS_READ_TOKEN;
     assert!(js.contains(&format!("STATS_SECRET = \"{stats}\"")));

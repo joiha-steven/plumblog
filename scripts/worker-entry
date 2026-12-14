@@ -36,7 +36,7 @@ strip() { awk '
 # backup-*.mjs: the weekly backup job, import()ed only by a cron run its gate names (docs/decisions/2026-12-10-weekly-backup.md).
 # jobs-api.mjs: the plugin Worker's deploy, a lazy module (update-jobs*.mjs do its work);
 # plugin-modules.mjs is plugin-worker/modules.mjs itself (the source file re-exports it).
-for f in entry stats packages packages-api packages-check packages-zip packages-update packages-revert jobs-api; do
+for f in entry cf-secrets stats packages packages-api packages-check packages-zip packages-update packages-revert jobs-api; do
   strip "crates/worker/js/$f.mjs" > "$dir/$f.mjs" || fail "stripping comments from crates/worker/js/$f.mjs"
 done
 # guides-*.mjs: the guides MCP serves, import()ed only for its resource calls; guides-text.mjs

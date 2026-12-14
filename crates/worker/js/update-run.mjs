@@ -71,10 +71,9 @@ function refuse(c, code, detail) {
   return { error: `update.${code}`, detail: clean(c, detail) };
 }
 
-function clean(c, text) {
-  const tokens = [c.token, remembered(c.env)];
-  // Cut only a text that could have held a token.
-  return tokens.some(Boolean) ? scrub(text, ...tokens) : String(text);
+/** Scrubbed and always cut: it goes to the reply, the System log and the run's record in R2. */
+export function clean(c, text) {
+  return scrub(text, c.token, remembered(c.env));
 }
 
 /** The pasted token, else the remembered one; the run's API calls use it. */

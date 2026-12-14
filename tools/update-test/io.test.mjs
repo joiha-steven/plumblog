@@ -8,7 +8,7 @@ import { context, handle } from "../../crates/worker/js/update-api.mjs";
 import { redact, scrub, tokenShaped } from "../../crates/worker/js/update-cf-token.mjs";
 import { classify, site } from "../../crates/worker/js/update-cloudflare.mjs";
 import { bases, downloadAllowed, PRODUCTION } from "../../crates/worker/js/update-fetch.mjs";
-import { record } from "../../crates/worker/js/update-run.mjs";
+import { clean, record } from "../../crates/worker/js/update-run.mjs";
 import { busy, canCancel, canDismiss, canRollBack, dropLease, holdsRestore, LEASE_MS, loadRun, publicRun, saveRun, STALL_MS, takeLease } from "../../crates/worker/js/update-state.mjs";
 
 test("production bases unless the wasm handed over a test origin", () => {
@@ -169,4 +169,10 @@ test("what a run allows is computed from its facts, never from the step's positi
   assert.equal(canDismiss(r({ status: "rolled_back", step: "health" })), true);
   const stuck = r({ step: "upload_version", bookmark: "bm", moved_at: 0 });
   assert.deepEqual([publicRun(stuck, STALL_MS + 1).can_abandon, publicRun(stuck, STALL_MS + 1, STALL_MS + 2).can_abandon, publicRun(stuck, STALL_MS).can_abandon], [true, false, false], "stalled; leased; fresh");
+});
+
+test("a run's error text is cut even when there is no token to take out: it goes to the reply, the System log and R2", () => {
+  const page = "<html>".repeat(200);
+  assert.equal(clean({ token: "", env: {} }, page).length, 300);
+  assert.equal(clean({ token: "secret-one", env: {} }, `secret-one ${page}`).slice(0, 8), "[token] ");
 });
