@@ -4,6 +4,12 @@
 
 Home, pagination, tag/author/series pages, yearly archive, search (accent-insensitive; Vietnamese `d-stroke (U+0111)` normalised to `d`), related posts by tag, RSS/Atom/JSON Feed per language, sitemap, `robots.txt`, `llms.txt`, full SEO (meta, JSON-LD, hreflang, canonical), friendly 404 with suggestions, light/dark toggle.
 
+Header logo (decision `2026-12-14-site-logo`): core stores `site_logo` and `site_logo_dark` and
+hands themes `site.logo` and `site.logo_dark` (`url`, `width`, `height`, `alt` = the site name;
+`width`/`height` none for SVG or when unknown). A theme decides where and how big (spring: `--logo-h`, the dark
+one following the light/dark switch) and shows `site.title` when there is none. Core also names the
+logo as the JSON-LD publisher's `logo`.
+
 Navigation feels instant without JS frameworks: Speculation Rules prefetch, cross-document View Transitions.
 
 Security headers on every answer, set by the JS entry (`crates/worker/js/entry.mjs`, `secure`) so Cache API and R2 hits carry them like wasm answers, 304s and 404s included: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'`, and over https
@@ -77,6 +83,9 @@ browser reports (ICU's `Asia/Saigon`) is named from `web/admin/src/api/zone-alia
 the value. No zone database ships in the wasm: the table holds each zone's current rule as a POSIX TZ string (with its code +11 KB gzip in the wasm, generated from jiff-tzdb by `scripts/zone-table`; a test fails when it is stale and checks every zone against jiff for four years from the day after its last explicit change (2026 at the earliest), except Africa/Casablanca, Africa/El_Aaiun, Asia/Gaza
 and Asia/Hebron, whose Ramadan shifts a rule cannot say), so a date before a zone's last rule change may be an hour off near midnight. A time in the hour clocks skip is moved forward by the gap, a time that happens twice is the earlier one (the same rule in `crates/model/src/zone` and `web/admin/src/zone-clock.ts`). The admin reads and types times in the site's zone when it has one, else in the
 browser's own (Intl, never sent or stored): the schedule picker and the publish confirmation name the zone and its offset. Anonymity mode deletes the row and refuses it (409 `settings.anonymity_on`) while on; the reader ignores a surviving row; the whole site is then UTC (below, Anonymity mode).
+
+A static page shows no publish date in the default theme, on its own page or in a search row (the theme reads `post.is_page`): after a move from another blog every page would show the import day.
+Its meta tags and JSON-LD still state the date.
 
 Posts and pages are read from D1 (`pages/reader_db.rs`); the sample site (`crates/worker/sample/`) is built only into tests and `/__seed`, never the Worker. The store keeps one excerpt per post (written or automatic), so the theme always cuts it to `excerpt_words`. Pages carry an `ETag` of content version plus engine version, so a returning reader gets a 304; 404 pages are never cached. Feeds:
 `/feed.xml` (Atom), `/rss.xml`, `/feed.json` (JSON Feed 1.1), 20 newest posts with full content and absolute links, default language at the root and others under `/<lang>/`; plus `/sitemap.xml` (hreflang alternates with `x-default` for translations; at most 50,000 URLs, logged when cut until a sitemap index exists), `/robots.txt`, `/llms.txt`, all through the versioned cache. Public URLs

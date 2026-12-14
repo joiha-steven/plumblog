@@ -48,6 +48,8 @@ fn site() -> Site {
         json_feed_url: "/feed.json".into(),
         icon_url: "data:,".into(),
         touch_icon_url: None,
+        logo: None,
+        logo_dark: None,
         image_url: None,
         author: None,
         footer: String::new(),
@@ -71,6 +73,7 @@ fn post(lang: &str, slug: &str, others: &[&str]) -> Post {
         lang: lang.into(),
         published_at: APRIL_18,
         pinned: false,
+        is_page: false,
         excerpt: None,
         body: Rendered {
             html: "<p>Words.</p>".into(),

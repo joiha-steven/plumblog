@@ -63,7 +63,10 @@ pub use log::{
     Counted, DayCap, LogEntry, LogQuery, LogStore, RETENTION_JOB, SESSIONS_JOB, SESSIONS_PER_RUN,
     WriteSlot, day_cap_of, kinds_at_least, retention_job, sessions_job,
 };
-pub use media::{MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia};
+pub use media::{
+    MEDIA_BY_IDS_MAX, Media, MediaQuery, MediaStore, NewMedia, SITE_IMAGE_SETTINGS, media_in_use,
+    settings_naming,
+};
 pub use media_upload::{MediaUpload, MediaUploadStore, NewMediaUpload, UploadPart, sizes_ok};
 pub use plugin_results::{PluginResultRow, PluginResultStore};
 pub use posts::{

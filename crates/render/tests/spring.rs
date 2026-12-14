@@ -4,6 +4,7 @@
 mod common;
 mod css_cap;
 mod list_css;
+mod page_date;
 mod paging;
 mod rtl;
 mod sections;
@@ -78,6 +79,8 @@ fn site() -> Site {
         json_feed_url: "/feed.json".into(),
         icon_url: "data:,".into(),
         touch_icon_url: None,
+        logo: None,
+        logo_dark: None,
         image_url: None,
         author: None,
         footer: "Footer".into(),
@@ -100,6 +103,7 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
         lang: "en".into(),
         published_at: at,
         pinned,
+        is_page: false,
         excerpt: None,
         body: Rendered {
             html: "<p>Some words <em>here</em> &amp; there.</p>".into(),

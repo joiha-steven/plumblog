@@ -42,10 +42,25 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn publisher(&self) -> J {
+        // A logo's URL must be absolute: none while the site has no origin.
+        let logo = self
+            .site
+            .logo
+            .as_ref()
+            .filter(|_| self.page.origin != UNSET_ORIGIN)
+            .map(|l| {
+                J::obj(vec![
+                    ("@type", Some(J::s("ImageObject"))),
+                    ("url", Some(J::s(abs(&self.page.origin, &l.url)))),
+                    ("width", l.width.map(|w| J::Int(w.into()))),
+                    ("height", l.height.map(|h| J::Int(h.into()))),
+                ])
+            });
         J::obj(vec![
             ("@type", Some(J::s("Organization"))),
             ("name", Some(J::s(self.site.title.clone()))),
             ("url", Some(J::s(self.home.clone()))),
+            ("logo", logo),
         ])
     }
 

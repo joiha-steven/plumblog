@@ -58,9 +58,11 @@ function mount(answer) {
     calls.push({ method, path, body });
     return answer(body);
   };
-  const shell = document.createElement("b");
-  shell.setAttribute("data-me-name", "");
-  shell.textContent = me.display_name;
+  // The shell's account entry: <span class="who"><b>name</b>...</span>.
+  const shell = document.createElement("span");
+  shell.className = "who";
+  shell.append(document.createElement("b"));
+  shell.firstChild.textContent = me.display_name;
   const box = document.createElement("div");
   const { row, edit } = m.mountName(me, { call });
   box.append(row, edit);
@@ -101,6 +103,10 @@ test("empty, too long and control-character names are refused before any request
     ["   ", "admin.account.err_display_name_empty"],
     ["x".repeat(101), "admin.account.err_display_name_long"],
     ["Lan\tLan", "admin.account.err_display_name_chars"],
+    ["\u200b", "admin.account.err_display_name_empty"],
+    [" \u200b\u200d\ufeff\u00ad ", "admin.account.err_display_name_empty"],
+    ["Lan\u202e", "admin.account.err_display_name_chars"],
+    ["\u2066Lan\u2069", "admin.account.err_display_name_chars"],
   ]) {
     const input = await s.save(value);
     assert.equal(s.alert(), en[key].replace("{max}", "100"), JSON.stringify(value));
@@ -113,6 +119,15 @@ test("empty, too long and control-character names are refused before any request
   assert.equal(s.calls.length, 1);
 });
 
+test("on the demo the read-only toast is the only message", async () => {
+  const s = mount(() => ({ ok: false, error: { code: "demo.read_only", status: 403 } }));
+  const input = await s.save("Lan B");
+  assert.equal(s.alert(), "");
+  assert.equal(input.getAttribute("aria-invalid"), null);
+  assert.ok(s.box.querySelector("form"));
+  assert.equal(s.shown(), "Lan");
+});
+
 test("the same name closes the panel without a request", async () => {
   const s = mount(ok);
   await s.save(" Lan ");
@@ -122,7 +137,9 @@ test("the same name closes the panel without a request", async () => {
 
 test("a refused or offline save keeps the panel and the old name, with a plain message", async () => {
   for (const [error, key] of [
-    [{ code: "auth.forbidden", status: 403 }, "admin.auth.err_bad_response"],
+    // An expired session and a refusal each say what to do, not "the blog answered oddly".
+    [{ code: "auth.unauthenticated", status: 401 }, "admin.account.err_name_signed_out"],
+    [{ code: "auth.forbidden", status: 403 }, "admin.account.err_name_forbidden"],
     [{ code: "input.invalid", status: 400 }, "admin.auth.err_input"],
     [{ code: "network", status: 0 }, "admin.auth.err_network"],
   ]) {

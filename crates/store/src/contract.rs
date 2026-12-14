@@ -132,6 +132,7 @@ cases! {
     uploads::media_uploads_delete_and_cascade,
     library::media_usage_tracks_saves,
     library::media_in_use_cannot_be_deleted,
+    library::media_named_by_a_setting_cannot_be_deleted,
     library::public_media_follows_live_posts,
     library::reader_post_media_lists_body_media,
     library::taxonomy_paging,

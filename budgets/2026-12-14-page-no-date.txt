@@ -1,0 +1,3 @@
+# why: the is_page field themes use to leave the date off static pages (#895); growth measured by CI on 692dbbb8
+wasm-gzip 371
+wasm-raw 416

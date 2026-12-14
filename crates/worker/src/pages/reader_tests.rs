@@ -12,6 +12,7 @@ use plumblog_store::{
 };
 
 mod icon;
+mod logo;
 
 fn get(db: &MemoryStore, path: &str) -> (u16, String) {
     match run(render(&Db(db), &Db(db), &Db(db), path, "")).unwrap() {

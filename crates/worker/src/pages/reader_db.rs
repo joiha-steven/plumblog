@@ -19,6 +19,7 @@ use super::{core_text, warn};
 use crate::api::body::json_string;
 use crate::keys;
 use plumblog_model::api::Multilang;
+use plumblog_model::logo::{LOGO_SETTINGS, LOGO_SIZE_SETTINGS, recorded_size};
 use plumblog_model::zone::Zone;
 use plumblog_model::{PostId, Result, TagId};
 use plumblog_store::{
@@ -60,6 +61,30 @@ pub const SITE_IMAGE_KEY: &str = "site_image";
 pub(crate) const DEFAULT_LANG: &str = "en";
 const DEFAULT_PER_PAGE: usize = 10;
 const MAX_PER_PAGE: usize = 50;
+
+/// The header logo and its dark variant, each with the size read when it was saved.
+fn logos(text: &impl Fn(&str) -> Option<String>, alt: &str) -> [Option<plumblog_render::Logo>; 2] {
+    let read = |i: usize| {
+        let url = image_url(LOGO_SETTINGS[i], text(LOGO_SETTINGS[i]))?;
+        Some(logo(url, text(LOGO_SIZE_SETTINGS[i]), alt))
+    };
+    let light = read(0);
+    // A dark variant of no logo has nothing to vary.
+    let dark = light.as_ref().and_then(|_| read(1));
+    [light, dark]
+}
+
+/// Out of line: inlined per variant it doubled.
+#[inline(never)]
+fn logo(url: String, record: Option<String>, alt: &str) -> plumblog_render::Logo {
+    let size = record.and_then(|r| recorded_size(&r, &url));
+    plumblog_render::Logo {
+        url,
+        width: size.map(|s| s.0),
+        height: size.map(|s| s.1),
+        alt: alt.to_owned(),
+    }
+}
 
 /// [`Settings`] from the `(key, value_json)` rows; a missing or malformed value falls back
 /// to its default (the bad ones are logged), so no stored value can break a page.
@@ -140,13 +165,15 @@ pub fn parse_settings(rows: &[(String, String)]) -> Settings {
                 Zone::UTC
             })
         });
+    let title = text(SITE_TITLE_KEY)
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| core_text(&lang, keys::SITE_TITLE_FALLBACK));
     Settings {
         anonymous,
         this_year: raw(plumblog_model::api::THIS_YEAR_SETTING).and_then(|v| v.trim().parse().ok()),
         plan: plumblog_model::plan::Plan::from_value_json(raw(plumblog_model::plan::PLAN_SETTING)),
-        title: text(SITE_TITLE_KEY)
-            .filter(|t| !t.trim().is_empty())
-            .unwrap_or_else(|| core_text(&lang, keys::SITE_TITLE_FALLBACK)),
+        logo: logos(&text, &title),
+        title,
         description: text(SITE_DESCRIPTION_KEY).unwrap_or_default(),
         footer: text(SITE_FOOTER_KEY).unwrap_or_default(),
         lang,

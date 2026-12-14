@@ -6,6 +6,7 @@ pub mod api;
 pub mod cloudflare;
 pub mod image;
 pub mod image_strip;
+pub mod logo;
 pub mod media_types;
 pub mod package;
 pub mod package_auto;
