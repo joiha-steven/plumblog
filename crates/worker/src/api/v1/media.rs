@@ -119,8 +119,15 @@ async fn site_uses(ctx: &Ctx, id: MediaId) -> Result<Vec<&'static str>> {
 
 /// `"settings"` as the answers carry it; nothing when no setting names the item.
 fn settings_field(settings: &[&str]) -> Option<(&'static str, Out)> {
-    let names: Vec<String> = settings.iter().map(|k| format!("\"{k}\"")).collect();
-    (!names.is_empty()).then(|| ("settings", Out::Raw(format!("[{}]", names.join(",")))))
+    let mut list = String::new();
+    for key in settings {
+        list.push_str(if list.is_empty() { "[\"" } else { "\",\"" });
+        list.push_str(key);
+    }
+    (!list.is_empty()).then(|| {
+        list.push_str("\"]");
+        ("settings", Out::Raw(list))
+    })
 }
 
 fn media_object(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>, settings: &[&str]) -> String {
@@ -275,10 +282,11 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             let usage = ctx.store.media_usage(m.id).await?;
             let settings = site_uses(ctx, m.id).await?;
             worker::console_warn!(
-                "[{}] media {} in use by {} posts and settings {settings:?}",
+                "[{}] media {} in use by {} posts and {} settings",
                 ctx.request_id.as_str(),
                 m.id.0,
-                usage.len()
+                usage.len(),
+                settings.len()
             );
             let mut body = vec![
                 ("error", Out::Str(ErrorCode::Conflict.as_str().to_owned())),

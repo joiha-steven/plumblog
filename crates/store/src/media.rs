@@ -1,5 +1,6 @@
 //! The media catalogue (`media`). Bytes live in R2.
 
+use plumblog_model::logo::media_id;
 use plumblog_model::{Error, ErrorCode, MediaId, PostId, Result, UserId};
 
 /// The settings whose media the site shows itself: public to readers, and in use while named.
@@ -10,35 +11,37 @@ pub const SITE_IMAGE_SETTINGS: [&str; 4] =
 /// order (`SettingsStore::get_settings`).
 #[must_use]
 pub fn settings_naming(values: &[Option<String>], id: MediaId) -> Vec<&'static str> {
-    let path = format!("/media/{}/", id.0);
-    SITE_IMAGE_SETTINGS
-        .into_iter()
-        .zip(values)
-        .filter_map(|(key, value)| {
-            let value = value.as_deref()?.strip_prefix('"')?.strip_suffix('"')?;
-            format!("{value}/").starts_with(&path).then_some(key)
-        })
-        .collect()
+    let mut found = Vec::new();
+    for (key, value) in SITE_IMAGE_SETTINGS.into_iter().zip(values) {
+        let path = value
+            .as_deref()
+            .and_then(|v| v.strip_prefix('"')?.strip_suffix('"'));
+        if path.and_then(media_id) == Some(id.0) {
+            found.push(key);
+        }
+    }
+    found
 }
 
 /// The `Conflict` of deleting media that posts or site image settings still use.
 #[must_use]
 pub fn media_in_use(id: MediaId, posts: &[PostId], settings: &[&str]) -> Error {
-    let mut by = Vec::new();
-    if !posts.is_empty() {
-        let list: Vec<String> = posts.iter().map(|p| p.0.to_string()).collect();
-        by.push(format!("posts {}", list.join(", ")));
+    let mut by = String::new();
+    for p in posts {
+        by.push_str(if by.is_empty() { "posts " } else { ", " });
+        by.push_str(&p.0.to_string());
     }
-    if !settings.is_empty() {
-        by.push(format!("settings {}", settings.join(", ")));
+    for (i, key) in settings.iter().enumerate() {
+        by.push_str(match (i, by.is_empty()) {
+            (0, true) => "settings ",
+            (0, false) => " and settings ",
+            _ => ", ",
+        });
+        by.push_str(key);
     }
     Error::new(
         ErrorCode::Conflict,
-        format!(
-            "media {} is used by {}; remove it from them first",
-            id.0,
-            by.join(" and ")
-        ),
+        format!("media {} is used by {by}; remove it from them first", id.0),
     )
 }
 

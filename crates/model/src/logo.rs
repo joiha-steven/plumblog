@@ -37,88 +37,103 @@ pub fn recorded_size(record: &str, value: &str) -> Option<(u32, u32)> {
 }
 
 /// The size an SVG states on its root element: `width` and `height` in pixels, else the
-/// `viewBox`. Only the ratio matters (themes set the height), so fractions are scaled up before
-/// rounding. `None` when the file states neither.
+/// `viewBox`. Only the ratio matters (themes set the height), so fractions are kept as
+/// hundredths. `None` when the file states neither. Bytes and whole numbers on purpose: the
+/// text and float routines cost the Worker about 4 KB.
 #[must_use]
 pub fn svg_size(head: &[u8]) -> Option<(u32, u32)> {
-    let text = String::from_utf8_lossy(head);
-    let tag = root_tag(&text)?;
-    let length = |name: &str| {
-        let v = attribute(tag, name)?.trim();
-        positive(v.strip_suffix("px").unwrap_or(v))
+    let tag = root_tag(head)?;
+    let length = |name: &[u8]| {
+        let v = attribute(tag, name)?.trim_ascii();
+        hundredths(v.strip_suffix(b"px").unwrap_or(v))
     };
-    let (w, h) = if let (Some(w), Some(h)) = (length("width"), length("height")) {
+    let (w, h) = if let (Some(w), Some(h)) = (length(b"width"), length(b"height")) {
         (w, h)
     } else {
-        let mut parts = attribute(tag, "viewBox")?
-            .split([' ', ',', '\t', '\n', '\r'])
+        let mut parts = attribute(tag, b"viewBox")?
+            .split(|b| b.is_ascii_whitespace() || *b == b',')
             .filter(|p| !p.is_empty())
             .skip(2);
-        (positive(parts.next()?)?, positive(parts.next()?)?)
+        (hundredths(parts.next()?)?, hundredths(parts.next()?)?)
     };
-    let whole = w.fract() == 0.0 && h.fract() == 0.0;
-    let scale = if whole { 1.0 } else { 100.0 };
-    Some((pixels(w * scale)?, pixels(h * scale)?))
+    let unit = if w % 100 == 0 && h % 100 == 0 { 100 } else { 1 };
+    Some((pixels(w / unit)?, pixels(h / unit)?))
 }
 
-fn positive(v: &str) -> Option<f64> {
-    v.trim()
-        .parse::<f64>()
-        .ok()
-        .filter(|n| n.is_finite() && *n > 0.0)
-}
-
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // range checked
-fn pixels(v: f64) -> Option<u32> {
-    let v = v.round();
-    (1.0..=1_000_000.0).contains(&v).then_some(v as u32)
-}
-
-/// The attributes of the first `<svg` element that is not inside a comment.
-fn root_tag(text: &str) -> Option<&str> {
-    let mut rest = text;
-    loop {
-        let at = rest.find('<')?;
-        rest = &rest[at..];
-        if let Some(comment) = rest.strip_prefix("<!--") {
-            rest = &comment[comment.find("-->")? + 3..];
-            continue;
-        }
-        if let Some(tag) = rest.strip_prefix("<svg")
-            && tag.starts_with(|c: char| c.is_ascii_whitespace() || c == '>')
-        {
-            let mut quote = None;
-            for (i, c) in tag.char_indices() {
-                match (quote, c) {
-                    (None, '"' | '\'') => quote = Some(c),
-                    (Some(q), c) if c == q => quote = None,
-                    (None, '>') => return Some(&tag[..i]),
-                    _ => {}
+/// A plain positive decimal, times 100 and rounded; `None` for anything else.
+fn hundredths(v: &[u8]) -> Option<u64> {
+    let (mut n, mut after) = (0_u64, None);
+    for &b in v {
+        match b {
+            b'0'..=b'9' => {
+                let digit = u64::from(b - b'0');
+                match after {
+                    None => n = n.saturating_mul(10).saturating_add(digit * 100),
+                    Some(0) => n = n.saturating_add(digit * 10),
+                    Some(1) => n = n.saturating_add(digit),
+                    Some(2) => n = n.saturating_add(u64::from(digit >= 5)),
+                    Some(_) => {}
                 }
+                after = after.map(|a: u8| a.saturating_add(1));
             }
-            return None;
+            b'.' if after.is_none() => after = Some(0),
+            _ => return None,
         }
-        rest = &rest[1..];
     }
+    (n > 0).then_some(n)
 }
 
-/// The value of attribute `name` in `tag`, whole names only (`width`, not `stroke-width`).
-fn attribute<'t>(tag: &'t str, name: &str) -> Option<&'t str> {
-    let mut from = 0;
-    while let Some(at) = tag[from..].find(name) {
-        let start = from + at;
-        from = start + name.len();
-        if !tag[..start].ends_with(|c: char| c.is_ascii_whitespace()) {
-            continue;
+fn pixels(v: u64) -> Option<u32> {
+    u32::try_from(v)
+        .ok()
+        .filter(|n| (1..=1_000_000).contains(n))
+}
+
+/// The inside of the first `<svg ...>` tag that is not inside a comment.
+fn root_tag(mut rest: &[u8]) -> Option<&[u8]> {
+    while !rest.is_empty() {
+        if rest.starts_with(b"<!--") {
+            let end = rest.windows(3).position(|w| w == b"-->")?;
+            rest = &rest[end + 3..];
+        } else if let Some(tag) = rest.strip_prefix(b"<svg")
+            && tag
+                .first()
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
+        {
+            let mut quote = 0;
+            let end = tag.iter().position(|&b| {
+                if quote == 0 && (b == b'"' || b == b'\'') {
+                    quote = b;
+                } else if b == quote {
+                    quote = 0;
+                }
+                quote == 0 && b == b'>'
+            })?;
+            return Some(&tag[..end]);
+        } else {
+            rest = &rest[1..];
         }
-        let Some(value) = tag[from..].trim_start().strip_prefix('=') else {
-            continue;
-        };
-        let value = value.trim_start();
-        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-        return value[1..].split(quote).next();
     }
     None
+}
+
+/// The value of attribute `name` in `tag`: a walk over `name="value"` pairs, so only a whole
+/// name matches (`width`, not `stroke-width`) and nothing inside another value does.
+fn attribute<'t>(mut tag: &'t [u8], name: &[u8]) -> Option<&'t [u8]> {
+    loop {
+        let eq = tag.iter().position(|b| *b == b'=')?;
+        let found = tag[..eq].trim_ascii();
+        let value = tag[eq + 1..].trim_ascii_start();
+        let (&quote, value) = value.split_first()?;
+        if quote != b'"' && quote != b'\'' {
+            return None;
+        }
+        let end = value.iter().position(|b| *b == quote)?;
+        if found == name {
+            return Some(&value[..end]);
+        }
+        tag = &value[end + 1..];
+    }
 }
 
 #[cfg(test)]

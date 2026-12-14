@@ -64,19 +64,26 @@ const MAX_PER_PAGE: usize = 50;
 
 /// The header logo and its dark variant, each with the size read when it was saved.
 fn logos(text: &impl Fn(&str) -> Option<String>, alt: &str) -> [Option<plumblog_render::Logo>; 2] {
-    let [light, dark] = [0, 1].map(|i| {
+    let read = |i: usize| {
         let url = image_url(LOGO_SETTINGS[i], text(LOGO_SETTINGS[i]))?;
-        let size = text(LOGO_SIZE_SETTINGS[i]).and_then(|r| recorded_size(&r, &url));
-        Some(plumblog_render::Logo {
-            url,
-            width: size.map(|s| s.0),
-            height: size.map(|s| s.1),
-            alt: alt.to_owned(),
-        })
-    });
+        Some(logo(url, text(LOGO_SIZE_SETTINGS[i]), alt))
+    };
+    let light = read(0);
     // A dark variant of no logo has nothing to vary.
-    let dark = dark.filter(|_| light.is_some());
+    let dark = light.as_ref().and_then(|_| read(1));
     [light, dark]
+}
+
+/// Out of line: inlined per variant it doubled.
+#[inline(never)]
+fn logo(url: String, record: Option<String>, alt: &str) -> plumblog_render::Logo {
+    let size = record.and_then(|r| recorded_size(&r, &url));
+    plumblog_render::Logo {
+        url,
+        width: size.map(|s| s.0),
+        height: size.map(|s| s.1),
+        alt: alt.to_owned(),
+    }
 }
 
 /// [`Settings`] from the `(key, value_json)` rows; a missing or malformed value falls back
