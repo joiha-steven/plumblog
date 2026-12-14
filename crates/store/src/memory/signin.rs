@@ -2,8 +2,8 @@ use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 
 use super::{MemoryStore, conflict, count, invalid};
 use crate::{
-    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, LoginLimitStore, MAX_FAILURE_KEYS,
-    NewSession, NewUser, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
+    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, GrowingLock, LockCount, LoginLimitStore,
+    MAX_FAILURE_KEYS, NewSession, NewUser, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
     OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS,
     OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, ProfileUpdate, Proof, Recorded,
     SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore, setup_hash_json,
@@ -19,6 +19,40 @@ fn window_ended(window_start: i64, now: i64, window_ms: i64) -> bool {
     reason = "in-memory stand-in for async D1 storage"
 )]
 impl LoginLimitStore for MemoryStore {
+    async fn count_toward_lock(
+        &self,
+        key_hash: &str,
+        now: i64,
+        lock: GrowingLock,
+    ) -> Result<LockCount> {
+        self.write(|s| {
+            let live = s
+                .login_failures
+                .get(key_hash)
+                .copied()
+                .filter(|&(_, start)| !window_ended(start, now, lock.window_ms));
+            if let Some((n, start)) = live
+                && lock.lock_ms(n).is_some()
+                && lock.mark(start) > now
+            {
+                return Ok(LockCount {
+                    count: n,
+                    until: lock.mark(start),
+                    counted: false,
+                });
+            }
+            let n = live.map_or(1, |(n, _)| n + 1);
+            let until = now.saturating_add(lock.lock_ms(n).unwrap_or(0));
+            s.login_failures
+                .insert(key_hash.to_owned(), (n, lock.stamp(until)));
+            Ok(LockCount {
+                count: n,
+                until,
+                counted: true,
+            })
+        })
+    }
+
     async fn record_failure(
         &self,
         key_hash: &str,

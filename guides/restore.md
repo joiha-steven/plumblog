@@ -43,7 +43,9 @@ rows than the file in a table the site never prunes is `restore.count_mismatch`;
 migration fails, give the owner the undo command it prints (deploy names the same one). Last, it
 signs everyone out and revokes every token, invite and code; if that fails or a run dies, run `blog
 restore --reset-credentials --yes`. The owner signs in again, makes new tokens, redoes password,
-passkey and user changes since the backup, and checks webhooks. Any commenter the owner trusted
+passkey and user changes since the backup, and checks webhooks.
+Recovery codes are deleted; the run names each user with two-step on (lost phone: `blog admin two-step-off --login <login>`).
+Another site's backup turns two-step off for everyone (its codes need that site's key) and names them. Any commenter trusted
 since the backup is new again (approve their next comment); any commenter browser the owner blocked
 since then is unblocked (block it again). Passwords and passkeys are as they were then, passkey
 counters too: sign in once with each passkey, and remove any the owner does not recognise.

@@ -7,9 +7,9 @@ use plumblog_model::{Error, ErrorCode, Result};
 use plumblog_store::{
     CHALLENGE_TRIES, Proof, TwoStepChallenge, TwoStepStore as _, User, UserStore as _,
 };
-use plumblog_syslog::EventKind;
 
 use super::two_step_codes::{self, Code};
+use super::two_step_lock;
 use crate::api::body::{Fields, Out, object};
 use crate::api::limit::{self, Keys};
 use crate::api::{Ctx, Principal, Reply, demo};
@@ -88,8 +88,8 @@ async fn put_back(ctx: &Ctx, hash: &str, c: TwoStepChallenge) {
 
 /// `POST /api/auth/login/two-step {challenge, code}`: the challenge is taken first (single
 /// use, so two requests with it cannot both pass), then the sign-in limiter counts the
-/// attempt under the address and `twostep:<user id>`; a wrong code puts the challenge back
-/// with one try more, until [`CHALLENGE_TRIES`].
+/// attempt under the address and the user's own lock ([`two_step_lock`]); a wrong code puts
+/// the challenge back with one try more, until [`CHALLENGE_TRIES`].
 pub async fn finish(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let f = Fields::parse(body, &["challenge", "code", "turnstile_token"])?;
     let code = Code::parse(f.req("code")?)?;
@@ -102,11 +102,18 @@ pub async fn finish(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         limit::failed(ctx, &attempt, None, "two-step code").await;
         return Err(expired("challenge unknown, used or timed out"));
     };
-    let keys = Keys::two_step(ctx, taken.user_id).await?;
-    let attempt = match limit::check(ctx, &keys, turnstile).await {
-        Ok(a) => a,
+    let keys = Keys::address(ctx).await?;
+    let counted = match limit::check(ctx, &keys, turnstile).await {
+        Ok(a) => two_step_lock::count(ctx, taken.user_id)
+            .await
+            .map(|c| (a, c)),
+        Err(e) => Err(e),
+    };
+    let (attempt, counted) = match counted {
+        Ok(both) => both,
         Err(e) => {
-            // Locked or Turnstile needed: the challenge stays for a retry with a token.
+            // Locked or Turnstile needed: the challenge stays for a retry (with a token, or
+            // once the lock is over).
             put_back(ctx, &hash, taken).await;
             return Err(e);
         }
@@ -122,11 +129,7 @@ pub async fn finish(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     };
     if !two_step_codes::check(ctx, user.id, &row, &code).await? {
         limit::failed(ctx, &attempt, Some(user.id), "two-step code").await;
-        ctx.syslog(
-            ctx.event(EventKind::SignInFailed, Some(user.id))
-                .subject("two-step code"),
-        )
-        .await;
+        two_step_lock::wrong(ctx, &counted, "sign_in").await;
         let tries = taken.tries + 1;
         if tries >= CHALLENGE_TRIES {
             return Err(expired("too many wrong codes"));
@@ -135,6 +138,7 @@ pub async fn finish(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
         return Err(Error::new(ErrorCode::TwoStepWrong, "wrong two-step code"));
     }
     limit::succeeded(ctx, &keys).await?;
+    two_step_lock::correct(ctx, &counted).await?;
     let (shown, _) = demo::elevate(demo::enabled(&ctx.env), user);
     super::sign_in(
         ctx,

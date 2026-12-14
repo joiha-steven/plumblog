@@ -166,9 +166,67 @@ impl Recorded {
     }
 }
 
+/// A lock that grows with failures in a row on one `login_failures` key (wrong two-step codes):
+/// every `every`-th failure (at least 2) starts a lock of `first_ms`, doubling each time up to
+/// `max_ms`. The row keeps `count` (failures in a row) and, as `window_start`, the mark (the
+/// lock's end, else the last failure) plus `keep_ms - window_ms`: the shared reads and sweep,
+/// which use `window_ms`, then keep the row until `keep_ms` after the mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GrowingLock {
+    pub every: i64,
+    pub first_ms: i64,
+    pub max_ms: i64,
+    pub keep_ms: i64,
+    pub window_ms: i64,
+}
+
+impl GrowingLock {
+    /// The lock the `count`-th failure in a row starts, if any.
+    #[must_use]
+    pub fn lock_ms(&self, count: i64) -> Option<i64> {
+        if count <= 0 || count % self.every != 0 {
+            return None;
+        }
+        let shift = (count / self.every - 1).min(20);
+        Some(self.first_ms.saturating_mul(1 << shift).min(self.max_ms))
+    }
+
+    /// The stored `window_start` of a row whose mark is `mark`.
+    #[must_use]
+    pub fn stamp(&self, mark: i64) -> i64 {
+        mark.saturating_add(self.keep_ms - self.window_ms)
+    }
+
+    /// The mark of a stored `window_start`.
+    #[must_use]
+    pub fn mark(&self, window_start: i64) -> i64 {
+        window_start.saturating_sub(self.keep_ms - self.window_ms)
+    }
+}
+
+/// One failure counted toward a [`GrowingLock`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LockCount {
+    /// Failures in a row after this one, or the stored count when it was not counted.
+    pub count: i64,
+    /// The mark: the end of the lock this one started or met, else this failure's time.
+    pub until: i64,
+    /// `false`: a lock held, nothing was written.
+    pub counted: bool,
+}
+
 // Workers are single-threaded, so futures need not be `Send` (see plumblog_auth::Crypto).
 #[allow(async_fn_in_trait)]
 pub trait LoginLimitStore {
+    /// Counts one failure toward `lock` for `key_hash` in one atomic upsert, before the secret
+    /// is checked: of parallel attempts each gets its own count. While a lock holds nothing is
+    /// written (`counted: false`). A row whose kept time ended restarts at 1.
+    async fn count_toward_lock(
+        &self,
+        key_hash: &str,
+        now: i64,
+        lock: GrowingLock,
+    ) -> Result<LockCount>;
     /// Counts one attempt for `key_hash` in one atomic upsert. A window covers
     /// `[window_start, window_start + window_ms)`: an attempt at or after its end restarts it
     /// at count 1 with `window_start = now`; otherwise the count goes up by one, unless it
@@ -321,6 +379,22 @@ pub trait SetupStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_growing_lock_doubles_to_its_cap() {
+        let lock = GrowingLock {
+            every: 5,
+            first_ms: 15,
+            max_ms: 100,
+            keep_ms: 1000,
+            window_ms: 10,
+        };
+        let locks: Vec<_> = (1..=40).filter_map(|n| lock.lock_ms(n)).collect();
+        assert_eq!(locks, [15, 30, 60, 100, 100, 100, 100, 100]);
+        assert_eq!(lock.lock_ms(0), None);
+        assert_eq!(lock.lock_ms(i64::MAX - 2), Some(100));
+        assert_eq!(lock.mark(lock.stamp(7)), 7);
+    }
 
     #[test]
     fn the_backup_record_is_internal_and_the_site_id_is_not() {

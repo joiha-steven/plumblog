@@ -8,6 +8,7 @@ mod recipient;
 mod sealed;
 mod site_backup;
 mod tag_order;
+mod two_step;
 
 use super::{GOOD, TempDir, client};
 use crate::deploy::{FakeClock, make_bundle, write_migrations};

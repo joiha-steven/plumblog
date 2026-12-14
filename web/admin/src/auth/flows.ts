@@ -152,6 +152,8 @@ export interface TwoStepState {
   on: boolean;
   recovery_left: number;
   has_password: boolean;
+  /** Wrong codes since this user's last sign-in with a code; absent from an older Worker. */
+  wrong_since_sign_in?: number;
 }
 
 /** The answer to starting two-step setup: `qr.path` is an SVG path in module units inside a `size` square (quiet zone included). */

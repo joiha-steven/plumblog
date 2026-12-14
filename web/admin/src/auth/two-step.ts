@@ -16,6 +16,11 @@ import { codeField, startSetup } from "./two-step-setup";
 /** At or under this many left, the line warns. */
 const LOW = 3;
 
+/** Someone with the password may be guessing codes: say so while it matters, from the first. */
+function wrongLine(n: number): HTMLElement[] {
+  return n > 0 ? [h("p", { class: "ts-wrong ts-warn" }, t("admin.account.two_step_wrong_since", { count: n }))] : [];
+}
+
 export function mountTwoStep(me: Me, api: Api): HTMLElement {
   const body = h("div", { class: "ts" });
   const section = h("section", { class: "sec", "aria-labelledby": "acct-two-step" }, h("h2", { id: "acct-two-step" }, t("admin.account.two_step")), body);
@@ -56,6 +61,7 @@ export function mountTwoStep(me: Me, api: Api): HTMLElement {
     body.replaceChildren(
       h("p", { class: "ts-status" }, t("admin.account.two_step_on")),
       h("p", { class: `ts-left${low ? " ts-warn" : ""}` }, low ? t("admin.account.two_step_left_low", { count: s.recovery_left }) : t("admin.account.two_step_left", { count: s.recovery_left })),
+      ...wrongLine(s.wrong_since_sign_in ?? 0),
       h("div", { class: "btn-row" }, fresh, off),
       slot,
     );

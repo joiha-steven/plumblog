@@ -8,6 +8,7 @@ use plumblog_store::{SettingsStore as _, TwoStep, TwoStepStore as _, User};
 use plumblog_syslog::EventKind;
 
 use super::two_step_codes::{self, Code};
+use super::two_step_lock;
 use super::two_step_qr::qr_path;
 use crate::api::body::{Fields, Out, json_string, object};
 use crate::api::limit::{self, Keys};
@@ -45,10 +46,17 @@ pub(super) async fn status_json(ctx: &Ctx, user: &User) -> Result<String> {
     let left = row
         .filter(|t| t.enabled_at.is_some())
         .map_or(0, |t| t.recovery_left);
+    // Read only with two-step on: other accounts have no codes to guess.
+    let wrong = if on {
+        two_step_lock::wrong_so_far(ctx, user.id).await?
+    } else {
+        0
+    };
     Ok(object(&[
         ("on", Out::Bool(on)),
         ("recovery_left", Out::Int(i64::from(left))),
         ("has_password", Out::Bool(user.password_hash.is_some())),
+        ("wrong_since_sign_in", Out::Int(wrong)),
     ]))
 }
 
@@ -188,8 +196,9 @@ async fn enable(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
 }
 
 /// The password and then a current code (a recovery code used here is spent), for turning
-/// off and new recovery codes. Wrong codes count under `twostep:<user id>`, as at sign-in.
-async fn prove(ctx: &Ctx, user: &User, body: &[u8]) -> Result<TwoStep> {
+/// off and new recovery codes (`during`, for the log). Wrong codes count per address and under
+/// the user's own lock, as at sign-in.
+async fn prove(ctx: &Ctx, user: &User, body: &[u8], during: &str) -> Result<TwoStep> {
     let f = Fields::parse(body, &["current_password", "code", "turnstile_token"])?;
     let code = Code::parse(f.req("code")?)?;
     let row = ctx.store.two_step(user.id).await?;
@@ -197,18 +206,16 @@ async fn prove(ctx: &Ctx, user: &User, body: &[u8]) -> Result<TwoStep> {
         return Err(conflict("two-step is off"));
     };
     require_current(ctx, user, &f).await?;
-    let keys = Keys::two_step(ctx, user.id).await?;
+    let keys = Keys::address(ctx).await?;
     let attempt = limit::check_signed_in(ctx, &keys, f.opt("turnstile_token")?).await?;
+    let counted = two_step_lock::count(ctx, user.id).await?;
     if two_step_codes::check(ctx, user.id, &row, &code).await? {
         limit::succeeded(ctx, &keys).await?;
+        two_step_lock::correct(ctx, &counted).await?;
         return Ok(row);
     }
     limit::failed(ctx, &attempt, Some(user.id), "two-step code").await;
-    ctx.syslog(
-        ctx.event(EventKind::SignInFailed, Some(user.id))
-            .subject("two-step code"),
-    )
-    .await;
+    two_step_lock::wrong(ctx, &counted, during).await;
     Err(wrong_code())
 }
 
@@ -216,7 +223,7 @@ async fn prove(ctx: &Ctx, user: &User, body: &[u8]) -> Result<TwoStep> {
 /// old ones stop working.
 async fn recovery(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let user = p.session_user()?;
-    prove(ctx, user, body).await?;
+    prove(ctx, user, body, "recovery_codes").await?;
     let (codes, hashes) = two_step_codes::new_recovery_codes(ctx).await?;
     if !ctx.store.replace_recovery_codes(user.id, &hashes).await? {
         return Err(conflict("two-step was turned off meanwhile"));
@@ -231,7 +238,7 @@ async fn recovery(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
 /// `POST /api/auth/two-step/disable {current_password, code}`: off; ends no session.
 async fn disable(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let user = p.session_user()?;
-    prove(ctx, user, body).await?;
+    prove(ctx, user, body, "off").await?;
     if !ctx.store.disable_two_step(user.id).await? {
         return Err(conflict("two-step was turned off meanwhile"));
     }

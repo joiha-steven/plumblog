@@ -62,7 +62,7 @@ function wrongCode(secret) {
 }
 
 // --- the Worker ----------------------------------------------------------------------------
-const S = { olga: tok(), olga2: tok(), lena: tok(), pia: tok(), kim: tok() };
+const S = { olga: tok(), olga2: tok(), lena: tok(), pia: tok(), kim: tok(), rosa: tok() };
 const TOKEN = `plb_${tok()}`;
 const PW = {};
 const passkey = generateKeyPairSync("ed25519");
@@ -73,7 +73,7 @@ const nextIp = () => `198.51.${Math.floor(++ipSeq / 250)}.${(ipSeq % 250) + 1}`;
 const seen = { secrets: [], codes: [] };
 
 before(async () => {
-  for (const login of ["olga", "lena", "pia"]) PW[login] = await stretch(login, `${login} pass`);
+  for (const login of ["olga", "lena", "pia", "rosa"]) PW[login] = await stretch(login, `${login} pass`);
   const jwk = passkey.publicKey.export({ format: "jwk" });
   w = await startWorker({
     seedSql: (url) => `
@@ -83,11 +83,12 @@ before(async () => {
         (1, 'olga', 'olga', 'Olga', '', 'owner', ${sq(serverHash(PW.olga))}, NULL, ${T}, ${T}),
         (2, 'lena', 'lena', 'Lena', '', 'writer', ${sq(serverHash(PW.lena))}, NULL, ${T}, ${T}),
         (3, 'pia', 'pia', 'Pia', '', 'writer', ${sq(serverHash(PW.pia))}, NULL, ${T}, ${T}),
-        (4, 'kim', 'kim', 'Kim', '', 'writer', NULL, NULL, ${T}, ${T});
+        (4, 'kim', 'kim', 'Kim', '', 'writer', NULL, NULL, ${T}, ${T}),
+        (5, 'rosa', 'rosa', 'Rosa', '', 'writer', ${sq(serverHash(PW.rosa))}, NULL, ${T}, ${T});
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
         ('${sha256hex(S.olga)}', 1, ${T}, ${T + DAY}), ('${sha256hex(S.olga2)}', 1, ${T}, ${T + DAY}),
         ('${sha256hex(S.lena)}', 2, ${T}, ${T + DAY}), ('${sha256hex(S.pia)}', 3, ${T}, ${T + DAY}),
-        ('${sha256hex(S.kim)}', 4, ${T}, ${T + DAY});
+        ('${sha256hex(S.kim)}', 4, ${T}, ${T + DAY}), ('${sha256hex(S.rosa)}', 5, ${T}, ${T + DAY});
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at)
         VALUES (1, 1, 'cli', '${sha256hex(TOKEN)}', 'owner', ${T}, NULL, NULL);
       INSERT INTO passkeys (user_id, credential_id, public_key, sign_count, name, created_at)
@@ -153,7 +154,7 @@ test("setup refuses: missing or wrong password, passkey-only account, no setup t
   isError(await api("POST", "/api/auth/two-step/enable", { cookie: S.lena, body: { code: "123456" } }), 409, "store.conflict");
   isError(await api("POST", "/api/auth/two-step/setup", { body: { current_password: PW.lena } }), 401, "auth.unauthenticated");
   const me = await api("GET", "/api/auth/me", { cookie: S.kim });
-  assert.deepEqual(me.json.two_step, { on: false, recovery_left: 0, has_password: false });
+  assert.deepEqual(me.json.two_step, { on: false, recovery_left: 0, has_password: false, wrong_since_sign_in: 0 });
 });
 
 test("the whole life: on, code step, replay, wrong code, recovery codes, off", async () => {
@@ -170,7 +171,7 @@ test("the whole life: on, code step, replay, wrong code, recovery codes, off", a
     assert.equal((await api("GET", "/api/auth/me", { cookie: old })).status, 401);
   }
   let me = await api("GET", "/api/auth/me", { cookie: on.cookie });
-  assert.deepEqual(me.json.two_step, { on: true, recovery_left: 10, has_password: true });
+  assert.deepEqual(me.json.two_step, { on: true, recovery_left: 10, has_password: true, wrong_since_sign_in: 0 });
   isError(await api("POST", "/api/auth/two-step/setup", { cookie: on.cookie, body: { current_password: PW.olga } }), 409, "store.conflict");
 
   const ip = nextIp();
@@ -228,9 +229,52 @@ test("a challenge dies after five wrong codes, then wrong codes lock the account
   const ch2 = await challengeFor("lena", ip2);
   isError(await code(ch2, totp(on.secret, on.s + 1), ip2), 429, "auth.locked");
   assert.equal(w.query("SELECT COUNT(*) AS n FROM system_log WHERE kind = 'auth.sign_in_locked' AND actor_id = 2")[0].n, 1);
-  const failed = w.query("SELECT detail FROM system_log WHERE kind = 'auth.sign_in_failed' AND actor_id = 2");
-  // Five wrong codes, and the wrong current password of the first test.
-  assert.equal(failed.filter((r) => /two-step code/.test(r.detail)).length, 5, JSON.stringify(failed));
+  // Each wrong code has its own entry for the owner; the fifth says the account locked.
+  const failed = w.query("SELECT detail FROM system_log WHERE kind = 'auth.two_step_failed' AND actor_id = 2 ORDER BY id");
+  assert.equal(failed.length, 5, JSON.stringify(failed));
+  assert.match(failed[4].detail, /locked_minutes/, JSON.stringify(failed));
+});
+
+test("wrong codes lock the account on their own, from any address, longer each time; a correct code resets", async () => {
+  const MIN = 60_000;
+  const on = await turnOn("rosa", S.rosa);
+  const right = totp(on.secret, on.s + 1);
+  // Ends every open limiter window and lock by moving stored times back (fresh addresses too).
+  const ago = (ms) => w.exec(`UPDATE login_failures SET window_start = window_start - ${ms}`);
+  ago(16 * MIN);
+  const wrongFive = async () => {
+    const ch = await challengeFor("rosa");
+    for (let i = 0; i < 4; i++) isError(await code(ch, wrongCode(on.secret)), 401, "auth.two_step_wrong");
+    isError(await code(ch, wrongCode(on.secret)), 401, "auth.two_step_expired");
+  };
+  const refused = async () => isError(await code(await challengeFor("rosa"), right), 429, "auth.locked");
+  const wrongSince = async (cookie) => (await api("GET", "/api/auth/me", { cookie })).json.two_step.wrong_since_sign_in;
+
+  await wrongFive(); // each from its own address: no address is near its own limit
+  await refused(); // the sixth, right and from a new address
+  assert.equal(await wrongSince(on.cookie), 5);
+  ago(15 * MIN + 1000); // the first lock (15 min) is over
+  await wrongFive();
+  await refused();
+  ago(15 * MIN + 1000);
+  await refused(); // the second lock is longer: 30 min
+  assert.equal(await wrongSince(on.cookie), 10);
+  ago(15 * MIN);
+  const ok = await code(await challengeFor("rosa"), on.codes[0]);
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(await wrongSince(ok.session), 0, "a sign-in starts the count again");
+
+  // The correct code reset the lock: five wrong codes lock for 15 minutes again, not 60.
+  await wrongFive();
+  await refused();
+  ago(15 * MIN + 1000);
+  const again = await code(await challengeFor("rosa"), on.codes[1]);
+  assert.equal(again.status, 200, again.text);
+
+  const log = w.query("SELECT detail FROM system_log WHERE kind = 'auth.two_step_failed' AND actor_id = 5 ORDER BY id");
+  assert.equal(log.length, 15, JSON.stringify(log));
+  assert.deepEqual(log.map((r) => /locked_minutes/.test(r.detail)), Array.from({ length: 15 }, (_, i) => i % 5 === 4));
+  assert.match(log[9].detail, /locked_minutes.{0,4}30/, log[9].detail);
 });
 
 test("an expired challenge is refused; two requests with one challenge sign in once", async () => {

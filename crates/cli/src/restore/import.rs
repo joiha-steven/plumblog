@@ -171,18 +171,24 @@ pub(super) fn check_counts(
     run: &mut Run,
     db: &Database,
     (counts, reconciled): (&[(String, u64)], &[String]),
-    deleted: Option<&[(String, u64)]>,
+    (deleted, other_site): (Option<&[(String, u64)]>, bool),
     undo: &str,
 ) -> Result<(), Stopped> {
     // The import's own reset deleted rows the dump wrote: subtract them, or, when its log row
-    // cannot be read, only warn for the tables it touches.
+    // cannot be read, only warn for the tables it touches (`two_step` only for another site's
+    // backup, the one restore that deletes it).
+    let extra = if other_site {
+        super::reset::OTHER_SITE_RESET
+    } else {
+        &[]
+    };
     let expected = |t: &str, want: u64| match deleted {
         Some(d) => want.saturating_sub(d.iter().find(|(x, _)| x == t).map_or(0, |(_, n)| *n)),
         None => want,
     };
     let lenient = |t: &str| {
         SELF_PRUNING.contains(&t)
-            || (deleted.is_none() && CREDENTIAL_RESET.iter().any(|(x, _)| *x == t))
+            || (deleted.is_none() && CREDENTIAL_RESET.iter().chain(extra).any(|(x, _)| *x == t))
     };
     let (mut pruned, mut dropped) = (Vec::new(), Vec::new());
     for chunk in counts.chunks(50) {

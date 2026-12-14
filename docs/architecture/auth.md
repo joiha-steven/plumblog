@@ -107,7 +107,8 @@
   off need the password and a code. With it on, a right password answers `{two_step, challenge}` and
   no cookie; `/api/auth/login/two-step` takes the challenge once (5 min, 5 wrong codes) and writes the
   session with the password as its proof. A code's time step is never accepted twice (`last_step`).
-  Wrong codes count in the sign-in limiter (address and `twostep:<user id>`). Passkey sign-in, API
+  Wrong codes count in the sign-in limiter per address, and per user under a growing lock (5 in a
+  row lock 15 min, doubling to 24 h; docs/architecture/rate-limits.md). Passkey sign-in, API
   tokens and MCP keys skip it. The secret is sealed in D1 under a key derived from `WEBHOOK_KEY`.
   Lost phone and codes: `blog admin two-step-off --login <login> --yes`; `blog admin reset` clears
   the owner's too. Tables `two_step`, `two_step_recovery`, `two_step_challenges` (migration 0053).

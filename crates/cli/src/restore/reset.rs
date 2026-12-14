@@ -36,6 +36,23 @@ pub(super) const CREDENTIAL_RESET: &[(&str, &str)] = &[
     ("settings", ""),
 ];
 
+/// Added to [`CREDENTIAL_RESET`] for an allowed restore of another site's backup. A two-step
+/// secret is sealed under a key derived from that site's `WEBHOOK_KEY`, which no backup holds
+/// (a Worker secret, or a `generated_keys` row the dump leaves out) and which this CLI cannot
+/// read: here it never opens, and with the recovery codes gone its user could not sign in with
+/// a password. So two-step goes off for everyone in the import itself, and the run says so
+/// (docs/decisions/2026-12-14-two-step-sign-in.md). This site's own backup keeps it: its key
+/// never changes once made.
+pub(super) const OTHER_SITE_RESET: &[(&str, &str)] = &[("two_step", "DELETE FROM two_step")];
+
+/// Subject of the log row naming, one per line after it, the users whose two-step the import
+/// turned off ([`two_step_off_logins`]).
+const TWO_STEP_OFF_SUBJECT: &str = "restore: two-step turned off (another site's backup)";
+
+fn two_step_off_id(now_ms: i64) -> String {
+    request_id("restore-two-step", now_ms).as_str().to_string()
+}
+
 /// Settings rows a restore removes: the one-time codes (every owner reset key and the setup
 /// code, which only works while no user exists; `blog setup` makes a new one), the device key
 /// (a known-device cookie an attacker holds would stay valid; the next sign-in makes a new key,
@@ -65,16 +82,18 @@ pub(super) fn reset_settings() -> Vec<&'static str> {
 /// this exact SQL (crates/cli/tests/restore writes it to a fixture).
 #[must_use]
 pub fn credential_reset_statements(present: &[&str], now: &str) -> Vec<(String, Vec<String>)> {
-    reset_statements(present, now, &reset_settings())
+    reset_statements(present, now, &reset_settings(), &[])
 }
 
 pub(super) fn reset_statements(
     present: &[&str],
     now: &str,
     keys: &[&str],
+    extra: &[(&'static str, &'static str)],
 ) -> Vec<(String, Vec<String>)> {
     CREDENTIAL_RESET
         .iter()
+        .chain(extra)
         .filter(|(t, _)| present.contains(t))
         .map(|(table, sql)| match *table {
             "api_tokens" => ((*sql).to_string(), vec![now.to_string()]),
@@ -113,11 +132,13 @@ pub(super) fn literal(v: &str) -> String {
 /// moment exists when the backup's sessions and tokens work. Only the tables the dump creates
 /// (`present`); step 8 repeats it for tables later migrations add. First a `system_log` row
 /// counting what each delete removes, then the statements of
-/// [`credential_reset_statements`] with their parameters inlined.
+/// [`credential_reset_statements`] with their parameters inlined; for `other_site`, also
+/// [`OTHER_SITE_RESET`], after a log row naming whom it turns two-step off for.
 #[must_use]
-pub fn import_reset_sql(present: &[&str], now_ms: i64) -> String {
+pub fn import_reset_sql(present: &[&str], now_ms: i64, other_site: bool) -> String {
     let keys = recipient::import_reset(reset_settings());
-    let stmts: Vec<String> = reset_statements(present, &now_ms.to_string(), &keys)
+    let extra = if other_site { OTHER_SITE_RESET } else { &[] };
+    let stmts: Vec<String> = reset_statements(present, &now_ms.to_string(), &keys, extra)
         .into_iter()
         .map(|(sql, params)| {
             let mut params = params.iter();
@@ -135,7 +156,20 @@ pub fn import_reset_sql(present: &[&str], now_ms: i64) -> String {
         })
         .collect();
     let mut out = String::from("\n-- plumblog restore: credential reset\n");
-    if present.contains(&"system_log") {
+    let logged = present.contains(&"system_log");
+    if other_site && logged && ["two_step", "users"].iter().all(|t| present.contains(t)) {
+        let _ = writeln!(
+            out,
+            "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, detail) \
+             VALUES ({now_ms}, {}, {}, NULL, NULL, {} || coalesce((SELECT group_concat(l, '') \
+             FROM (SELECT char(10) || u.login AS l FROM two_step t JOIN users u ON u.id = \
+             t.user_id WHERE t.enabled_at IS NOT NULL ORDER BY u.login)), ''));",
+            literal(&two_step_off_id(now_ms)),
+            literal(EventKind::Migration.as_str()),
+            literal(TWO_STEP_OFF_SUBJECT),
+        );
+    }
+    if logged {
         let mut detail = literal(IMPORT_RESET_SUBJECT);
         for sql in &stmts {
             let Some(rest) = sql.strip_prefix("DELETE FROM ") else {
@@ -181,6 +215,31 @@ pub(super) fn import_reset_counts(db: &Database, now_ms: i64) -> Option<Vec<(Str
             Some((t.to_string(), n.parse().ok()?))
         })
         .collect()
+}
+
+/// The users whose two-step the import turned off, from its log row; `None` without that row
+/// (the dump had no `two_step` table, so nobody had it on).
+///
+/// # Errors
+/// The D1 read.
+pub(super) fn two_step_off_logins(
+    db: &Database,
+    now_ms: i64,
+) -> Result<Option<Vec<String>>, ApiError> {
+    let rows = db.rows(
+        "SELECT detail FROM system_log WHERE request_id = ? ORDER BY id DESC LIMIT 1",
+        &[&two_step_off_id(now_ms)],
+    )?;
+    let detail = rows
+        .first()
+        .and_then(|r| r.get("detail"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut lines = detail.split('\n');
+    if lines.next() != Some(TWO_STEP_OFF_SUBJECT) {
+        return Ok(None);
+    }
+    Ok(Some(lines.map(str::to_string).collect()))
 }
 
 /// Makes every credential from the backup unusable, in one D1 request after reading which

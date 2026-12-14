@@ -322,7 +322,7 @@ fn replace(
     db: &Database,
     site: &Site,
     clock: &dyn Clock,
-    (bytes, dump): (&[u8], &Dump),
+    (bytes, dump, other_site): (&[u8], &Dump, bool),
     version_before: Option<i64>,
     (mark, undo, date): (&str, &str, &str),
 ) -> Result<(), Stopped> {
@@ -337,7 +337,7 @@ fn replace(
     let present: Vec<&str> = dump.counts.iter().map(|(t, _)| t.as_str()).collect();
     let mut sql =
         crate::generated_keys::restore_sql(db, drops, bytes).map_err(|e| api("failed", run, &e))?;
-    sql.extend_from_slice(import_reset_sql(&present, run.cx.now_ms).as_bytes());
+    sql.extend_from_slice(import_reset_sql(&present, run.cx.now_ms, other_site).as_bytes());
     let keep = recipient::keep_sql(db).map_err(|e| api("failed", run, &e))?;
     sql.extend_from_slice(keep.as_bytes());
     let reply = match import(run, site, clock, &sql, undo) {
@@ -360,7 +360,7 @@ fn replace(
         run,
         db,
         (&dump.counts, &dump.reconciled),
-        deleted.as_deref(),
+        (deleted.as_deref(), other_site),
         undo,
     );
     raise_sequences(run, db, &sequences, &dump.sequences);
@@ -597,7 +597,7 @@ pub fn run(
         &db,
         &site,
         clock,
-        (&bytes, &dump),
+        (&bytes, &dump, other_site),
         version_before,
         (&mark, &undo, &date),
     );

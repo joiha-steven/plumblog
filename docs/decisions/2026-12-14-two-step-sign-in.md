@@ -27,6 +27,14 @@ setup, and never logged or returned after.
 - If the key changes anyway (someone replaces the secret by hand), codes stop verifying and the
   sign-in says the code is wrong; recovery codes (stored as SHA-256, not sealed) still work, and
   `blog admin two-step-off` clears it. Accepted: the same change already breaks webhook secrets.
+- A restore keeps the target's key (`generated_keys` rows are re-added, the secret is the
+  Worker's), never the backup's: no backup holds it and the CLI cannot read a Worker secret. So
+  this site's own backup keeps two-step on (same key) and the run names each user with it on and
+  `blog admin two-step-off`, the recovery codes being gone. Another site's backup
+  (`--allow-other-site`, different or no site id) has secrets that cannot open here and, with no
+  recovery codes, would lock those users out: the import deletes every `two_step` row and the
+  run names whom it turned off. Carrying the key sealed in the backup was rejected: it would put
+  a second copy of the webhook master in every backup file.
 - Recovery codes carry 80 bits: their plain SHA-256 is in every backup, and 50 bits fall to one
   GPU in hours; 2^80 does not, so no key is needed and they still work if `WEBHOOK_KEY` changes.
 - Written in `crates/auth/src/totp.rs` (SHA-1, HMAC, HOTP, base32: about 150 lines with the RFC
@@ -43,7 +51,11 @@ setup, and never logged or returned after.
   the code route, which then writes the session with that password as its proof (a reset in
   between creates nothing). Nothing in the browser grants access until then.
 - A code's step is recorded and never accepted twice (`last_step`, written only if still lower).
-- Wrong codes count in the sign-in limiter per address and under `twostep:<user id>`.
+- Wrong codes count in the sign-in limiter per address, and per user under a lock that grows:
+  every 5th wrong code in a row locks 15 minutes, doubling up to 24 hours; a correct code clears
+  it. The sign-in limit (20 a window) let someone with the password try ~1,900 codes a day, each
+  covering 3 steps: about 0.5% a day, half the accounts in four months. Per user, so new
+  addresses do not help; it now takes years. Kept in a `login_failures` row (no migration).
 - Turning on needs one valid code; it ends every other session. Turning off and new recovery
   codes need the password and a current code (or a recovery code).
 - `blog admin reset` clears the owner's two-step too: whoever took the account over may have

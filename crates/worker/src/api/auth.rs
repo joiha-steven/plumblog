@@ -21,6 +21,7 @@ use super::{Ctx, Principal, Reply, demo, fields, passkey};
 mod first_run;
 pub mod two_step;
 mod two_step_codes;
+mod two_step_lock;
 mod two_step_login;
 mod two_step_qr;
 

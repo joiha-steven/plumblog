@@ -25,6 +25,9 @@ const en = {};
     if (s) section = s[1];
     const kv = /^(\w+) = "((?:[^"\\]|\\.)*)"$/.exec(line);
     if (kv) en[`${section}.${kv[1]}`] = kv[2].replace(/\\"/g, '"');
+    // A plural message: `key = { one = "...", other = "..." }` gives `key.one` and `key.other`.
+    const pl = /^(\w+) = \{(.*)\}$/.exec(line);
+    if (pl) for (const [, form, text] of pl[2].matchAll(/(\w+) = "((?:[^"\\]|\\.)*)"/g)) en[`${section}.${pl[1]}.${form}`] = text;
   }
 }
 
@@ -189,6 +192,16 @@ test("on: status, codes left (a warning at three or fewer) and the two buttons",
   const low = await section(on(3));
   assert.ok(low.q(".ts-left").classList.contains("ts-warn"));
   assert.ok(low.q(".ts-left").textContent.startsWith("Recovery codes left: 3"));
+});
+
+test("on: wrong codes since the last sign-in get a warning line, none get no line", async () => {
+  assert.equal((await section(on(7))).q(".ts-wrong"), null);
+  assert.equal((await section({ ...on(7), wrong_since_sign_in: 0 })).q(".ts-wrong"), null);
+  const one = await section({ ...on(7), wrong_since_sign_in: 1 });
+  assert.equal(one.q(".ts-wrong").textContent, "1 wrong code was entered since the last correct code. If that wasn't you, change your password.");
+  assert.ok(one.q(".ts-wrong").classList.contains("ts-warn"));
+  const many = await section({ ...on(7), wrong_since_sign_in: 12 });
+  assert.equal(many.q(".ts-wrong").textContent, "12 wrong codes were entered since the last correct code. If that wasn't you, change your password.");
 });
 
 test("new recovery codes: the password and a code, then the new codes once", async () => {
