@@ -285,14 +285,21 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     lazy_js::answer(ctx, p, &out, 200, &secrets).await
 }
 
-/// `cloudflare::ONE_TOKEN_GROUPS` as `[{group, required}]`, for the token view's lights: the
-/// module has no copy of its own.
+/// `cloudflare::ONE_TOKEN_GROUPS` as `[{group, required, probe_method, probe_path, probe_body,
+/// used_when}]`, for the token view's probes and lights: the module has no copy of its own.
 fn needed() -> JsValue {
     let list = worker::js_sys::Array::new();
     for g in plumblog_model::cloudflare::ONE_TOKEN_GROUPS {
         let o = Object::new();
         set(&o, "group", &g.group.into());
         set(&o, "required", &g.required.into());
+        let (method, path, body) = g.probe;
+        set(&o, "probe_method", &method.into());
+        set(&o, "probe_path", &path.into());
+        if let Some(b) = body {
+            set(&o, "probe_body", &b.into());
+        }
+        set(&o, "used_when", &g.used.name().into());
         list.push(&o);
     }
     list.into()

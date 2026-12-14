@@ -41,9 +41,10 @@ const TOKEN_PROPS: &[Prop] = &[
 /// `POST /api/v1/update/token/view`: the stored token masked (`token_start`, `token_end`: its
 /// first and last 4 characters, never more; null when none is stored), the permission groups
 /// Cloudflare lists for it (`permissions`, null when they could not be read, and
-/// `permissions_unread` says why: `refused`, `inactive` or `unreachable`), each group of
-/// `cloudflare::ONE_TOKEN_GROUPS` with whether it is there (`present` null when unread), and the
-/// groups it has beyond them (`extra`).
+/// `permissions_unread` says why: `refused`, `inactive` or `unreachable`;
+/// `list_needs_tokens_read` when it was `refused`), each group of `cloudflare::ONE_TOKEN_GROUPS`
+/// with whether it is there, and the groups it has beyond them (`extra`). `lights_read_only`:
+/// the lights come from read probes alone, and a read cannot tell Read from Edit.
 const TOKEN_VIEW_PROPS: &[Prop] = &[
     p("stored", Ty::Bool),
     nullable("token_start", Ty::Str),
@@ -56,12 +57,19 @@ const TOKEN_VIEW_PROPS: &[Prop] = &[
         null: true,
     },
     nullable("permissions_unread", Ty::Str),
+    p("list_needs_tokens_read", Ty::Bool),
+    p("lights_read_only", Ty::Bool),
     list("needed", Ty::Shape("update_token_need")),
     list("extra", Ty::Str),
 ];
+/// One needed group: `used` (stats and Turnstile only where the blog uses them), `probe` (its
+/// read: `present`, `missing` on 401/403, `unknown` on anything else; null when not used or no
+/// token) and `present` (the token's own list where readable, else the probe; null when unknown).
 const TOKEN_NEED_PROPS: &[Prop] = &[
     p("group", Ty::Str),
     p("required", Ty::Bool),
+    nullable("used", Ty::Bool),
+    nullable("probe", Ty::Str),
     nullable("present", Ty::Bool),
 ];
 

@@ -3694,6 +3694,7 @@ token_kept = "古いトークンはまだ無効にできていません。次に
 tokens_page = "CloudflareのAPIトークン"
 token_needs_d1 = "何も変更していません。このトークンにはD1 Editの権限がありません。"
 token_needs_analytics = "何も変更していません。このトークンにはAccount Analytics Readの権限がありません。"
+token_list_hidden = "Cloudflare がトークンの権限一覧をすべて表示するのは、そのトークンに API Tokens Read がある場合だけです。ない場合、追加の権限は一覧にできません。"
 token_empty = "先にCloudflareトークンを貼り付けてください。"
 remember_label = "アップデート用にトークンを記憶する"
 remember_hint = "デフォルトではオフです。オンにすると、次回からトークンを貼り付ける手間が省けます。"

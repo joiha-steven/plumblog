@@ -771,12 +771,16 @@ export interface UpdateTokenView {
   token_length: number | null;
   permissions: string[] | null;
   permissions_unread: string | null;
+  list_needs_tokens_read: boolean;
+  lights_read_only: boolean;
   needed: UpdateTokenNeed[];
   extra: string[];
 }
 export interface UpdateTokenNeed {
   group: string;
   required: boolean;
+  used: boolean | null;
+  probe: string | null;
   present: boolean | null;
 }
 export interface BackupStatus {
@@ -1514,12 +1518,16 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "token_length": "integer|null",
     "permissions": "string[]|null",
     "permissions_unread": "string|null",
+    "list_needs_tokens_read": "boolean",
+    "lights_read_only": "boolean",
     "needed": "shape:update_token_need[]",
     "extra": "string[]",
   },
   "update_token_need": {
     "group": "string",
     "required": "boolean",
+    "used": "boolean|null",
+    "probe": "string|null",
     "present": "boolean|null",
   },
   "backup_status": {

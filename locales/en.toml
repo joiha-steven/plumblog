@@ -3696,6 +3696,7 @@ token_kept = "The old token could not be revoked yet. The next save tries again.
 tokens_page = "Cloudflare API tokens"
 token_needs_d1 = "Nothing was changed. This token is missing the D1 Edit permission."
 token_needs_analytics = "Nothing was changed. This token is missing the Account Analytics Read permission."
+token_list_hidden = "Cloudflare only shows a token's full list when it has API Tokens Read. Without it, extra permissions can't be listed."
 token_empty = "Paste your Cloudflare token first."
 remember_label = "Remember the token for updates"
 remember_hint = "Off by default. Turn it on to skip pasting the token next time."

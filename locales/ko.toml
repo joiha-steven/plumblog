@@ -3694,6 +3694,7 @@ token_kept = "이전 토큰을 아직 폐기하지 못했습니다. 다음에 �
 tokens_page = "Cloudflare API 토큰"
 token_needs_d1 = "변경된 것은 없습니다. 이 토큰에는 D1 Edit 권한이 없습니다."
 token_needs_analytics = "변경된 것은 없습니다. 이 토큰에는 Account Analytics Read 권한이 없습니다."
+token_list_hidden = "Cloudflare는 토큰에 API Tokens Read 권한이 있을 때만 전체 권한 목록을 보여 줍니다. 이 권한이 없으면 추가 권한을 나열할 수 없습니다."
 token_empty = "먼저 Cloudflare 토큰을 붙여 넣어 주세요."
 remember_label = "업데이트용 토큰 기억하기"
 remember_hint = "기본값은 꺼짐이에요. 켜면 다음에 토큰을 다시 붙여 넣지 않아도 돼요."

@@ -25,7 +25,7 @@ const STATS_ON = "plugins/on/stats";
  * (STATS_ACCOUNT_ID, or the old read token). An unreadable marker counts as on: refusing a token
  * that lacks Analytics is the safer mistake than silently breaking stats.
  */
-async function statsUsed(c, names) {
+export async function statsUsed(c, names) {
   if (names.includes(STATS_ACCOUNT) || names.includes(STATS_SECRET)) return true;
   try {
     return Boolean(await c.env.MEDIA.head(STATS_ON));

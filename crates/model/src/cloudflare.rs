@@ -63,6 +63,27 @@ pub const UPDATER_TOKEN_PERMISSIONS: &[Permission] =
 /// The same two, as the API names their groups.
 pub const UPDATER_TOKEN_GROUPS: &[&str] = &["Workers Scripts Write", "D1 Write"];
 
+/// When the blog uses a [`NeededGroup`], so the token view probes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsedWhen {
+    Always,
+    /// Stats reads with the token (the save's `statsUsed` rule).
+    Stats,
+    /// The Worker has the `TURNSTILE_SECRET` secret.
+    Turnstile,
+}
+
+impl UsedWhen {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::Stats => "stats",
+            Self::Turnstile => "turnstile",
+        }
+    }
+}
+
 /// A permission group the Worker uses the owner's one token (`CLOUDFLARE_TOKEN`, #908) for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NeededGroup {
@@ -70,28 +91,68 @@ pub struct NeededGroup {
     pub group: &'static str,
     /// Without it the updater and the plugin deploy fail; an optional one turns one thing off.
     pub required: bool,
+    /// The token view's probe: one read under `/accounts/{id}`, `(method, path, body)`. A read
+    /// cannot tell Read from Edit; it writes nothing.
+    pub probe: (&'static str, &'static str, Option<&'static str>),
+    pub used: UsedWhen,
 }
 
-/// What the Worker does with the one token, as permission groups: the updater's two
-/// ([`UPDATER_TOKEN_GROUPS`]), then statistics' read and the revoking of the narrow tokens `blog`
-/// minted before #908. The admin's token view lights each one; the one list.
+const fn get(
+    group: &'static str,
+    required: bool,
+    path: &'static str,
+    used: UsedWhen,
+) -> NeededGroup {
+    NeededGroup {
+        group,
+        required,
+        probe: ("GET", path, None),
+        used,
+    }
+}
+
+/// What the Worker and the blog's setup do with the one token, as permission groups: the
+/// updater's two ([`UPDATER_TOKEN_GROUPS`]), the media bucket, Turnstile (where set up),
+/// statistics' read, and the revoking of the narrow tokens `blog` minted before #908. No KV:
+/// the blog binds none. The admin's token view lights each one; the one list.
 pub const ONE_TOKEN_GROUPS: &[NeededGroup] = &[
-    NeededGroup {
-        group: UPDATER_TOKEN_GROUPS[0],
-        required: true,
-    },
-    NeededGroup {
-        group: UPDATER_TOKEN_GROUPS[1],
-        required: true,
-    },
+    get(
+        UPDATER_TOKEN_GROUPS[0],
+        true,
+        "/workers/scripts?per_page=1",
+        UsedWhen::Always,
+    ),
+    get(
+        UPDATER_TOKEN_GROUPS[1],
+        true,
+        "/d1/database?per_page=1",
+        UsedWhen::Always,
+    ),
+    get(
+        "Workers R2 Storage Write",
+        false,
+        "/r2/buckets?per_page=1",
+        UsedWhen::Always,
+    ),
+    get(
+        "Turnstile Sites Write",
+        false,
+        "/challenges/widgets?per_page=1",
+        UsedWhen::Turnstile,
+    ),
     NeededGroup {
         group: STATS_TOKEN_GROUPS[0],
         required: false,
+        // The one read the SQL API has; the save checks with the same query.
+        probe: ("POST", "/analytics_engine/sql", Some("SHOW TABLES")),
+        used: UsedWhen::Stats,
     },
-    NeededGroup {
-        group: "Account API Tokens Write",
-        required: false,
-    },
+    get(
+        "Account API Tokens Write",
+        false,
+        "/tokens?per_page=1",
+        UsedWhen::Always,
+    ),
 ];
 
 #[cfg(test)]
@@ -126,5 +187,20 @@ mod tests {
                 .iter()
                 .any(|g| g.group == STATS_TOKEN_GROUPS[0])
         );
+    }
+
+    #[test]
+    fn every_probe_is_a_read() {
+        for g in ONE_TOKEN_GROUPS {
+            let (method, path, body) = g.probe;
+            assert!(path.starts_with('/'), "{}", g.group);
+            // The SQL API answers reads by POST only; its query is a read.
+            assert!(
+                method == "GET" && body.is_none()
+                    || (method, body) == ("POST", Some("SHOW TABLES")),
+                "{}",
+                g.group
+            );
+        }
     }
 }

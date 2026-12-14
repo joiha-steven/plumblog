@@ -201,6 +201,7 @@ export async function startFake() {
       res.writeHead(200, { "content-type": "application/octet-stream", "content-length": file.length });
       return res.end(file);
     }
+    if (probeRoutes(state.cf, req, url, json)) return;
     if (tokenRoutes(state.cf, req, p, json)) return;
     if (permissionRoutes(state.cf, req, p, body, json)) return;
     if (assetsRoutes(state.cf, req, url, body, json)) return;
@@ -314,6 +315,21 @@ function permissionRoutes(cf, req, p, body, json) {
   if (cf.permDown) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] }), true;
   if ((d1 && cf.noD1) || (ae && cf.noAnalytics)) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }), true;
   if (ae) return json(200, { meta: [], data: [], rows: 0, query: body }), true;
+  return json(200, { success: true, result: [] }), true;
+}
+
+/**
+ * The token view's read probes (update-token-view.mjs): one item of an account list.
+ * `cf.probeRefused` names the lists ("workers", "d1", "r2", "challenges") that answer 403 (10000),
+ * `cf.probeDown` those that answer 500. The token list's probe is tokenRoutes'.
+ */
+function probeRoutes(cf, req, url, json) {
+  const m = url.pathname.match(/^\/client\/v4\/accounts\/[^/]+\/(workers\/scripts|d1\/database|r2\/buckets|challenges\/widgets)$/);
+  if (!m || req.method !== "GET" || url.search !== "?per_page=1") return false;
+  const name = m[1].split("/")[0];
+  if (req.headers.authorization !== `Bearer ${cf.token}`) return json(401, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }), true;
+  if (cf.probeDown?.includes(name)) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] }), true;
+  if (cf.probeRefused?.includes(name)) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }), true;
   return json(200, { success: true, result: [] }), true;
 }
 
