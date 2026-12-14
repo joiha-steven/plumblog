@@ -2,7 +2,7 @@
 // pack's manifest, then send the files Cloudflare asks for, a batch per request (5 files on the
 // Free plan, a whole bucket on Paid), each body streamed from the staged blob's byte ranges.
 
-import { scrub } from "./update-cf-token.mjs";
+import { authorization, scrub } from "./update-cf-token.mjs";
 import { api, classify, CfError, site } from "./update-cloudflare.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 import {
@@ -74,7 +74,7 @@ async function sendBatch(c, run, files) {
   const plan = assetsBody(files, boundary);
   const { readable, writable } = new FixedLengthStream(bodyLength(plan));
   const url = `${c.bases.cloudflare}/accounts/${s.account}/workers/assets/upload?${ASSETS_QUERY.join("=")}`;
-  const headers = { authorization: `Bearer ${run.assets_jwt}`, "content-type": plan.content_type };
+  const headers = { ...authorization(run.assets_jwt), "content-type": plan.content_type };
   let res, raw;
   try {
     [res] = await Promise.all([send("POST", url, headers, readable), writeBody(c.env.MEDIA, stagedKey(run, BLOB_FILE), plan, writable)]);

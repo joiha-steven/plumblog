@@ -11,6 +11,8 @@
 // ./stats.mjs, imported only for them (stats.test.mjs).
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { WorkerEntrypoint } from "cloudflare:workers";
+// The one static import of an update-*.mjs: small, and every secret's name stays in it.
+import { hasStatsToken } from "./update-cf-token.mjs";
 
 // A failed import is not retried: ES modules cache a failed evaluation, so a retry would get
 // the same error. Non-fast-path requests of this isolate fail (the runtime logs why) until
@@ -299,7 +301,7 @@ async function due(t, env, c) {
   // The stats rollup's runs (stats::rollup) once `blog stats connect` ran; the wasm checks the
   // plugin and missing days itself (one D1 query). The gate still makes its one query then, so
   // the wasm knows whether a comment notice is due and spends nothing of the rollup's share on it.
-  const stats = m >= 20 && m < 90 && env.STATS_READ_TOKEN;
+  const stats = m >= 20 && m < 90 && hasStatsToken(env);
   // Plugin server parts (plugin_events::cron) run only with a JOBS binding, never in the auto slot.
   const plugins = !!env.JOBS && !(m >= 200 && m < 210);
   const id = env.CF_VERSION_METADATA?.id;

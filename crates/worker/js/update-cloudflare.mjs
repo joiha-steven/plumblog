@@ -1,9 +1,9 @@
 // The Cloudflare API about this Worker, with the owner's token (decision
-// 2026-12-07-update-js). The token only ever goes in the Authorization header (and, for the
-// secret it is stored as, the request body); every error text is scrubbed of it before it
-// reaches an answer, a log line or R2.
+// 2026-12-07-update-js). The token goes in the request's header (and, for the secret it is
+// stored as, the request body), and every error text is scrubbed of it before it reaches an
+// answer, a log line or R2; the token's own handling is update-cf-token.mjs.
 
-import { scrub } from "./update-cf-token.mjs";
+import { authorization, managesTokens, scrub } from "./update-cf-token.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 import { ACCOUNT_BINDING, SCRIPT_BINDING } from "./update-plan.mjs";
 
@@ -53,7 +53,7 @@ export function api(base, s, token) {
   const scriptUrl = (rest) => `${base}/accounts/${s.account}/workers/scripts/${s.script}${rest}`;
   /** One JSON call; the answer's `result`. Throws CfError. */
   async function call(method, url, body) {
-    const headers = { authorization: `Bearer ${token}` };
+    const headers = authorization(token);
     if (body !== undefined) headers["content-type"] = "application/json";
     let res, raw;
     try {
@@ -77,23 +77,8 @@ export function api(base, s, token) {
     call,
     scriptUrl,
     check,
-    /**
-     * Whether the token may read, so also might create, API tokens of this account or of its
-     * user: such a token is never stored (decision 2026-12-14-one-token). Cloudflare answers
-     * 401 or 403, or its code 1000 or 9109 (an account token asking about the user), when it
-     * may not; anything else it says throws, so "cannot tell" refuses.
-     */
-    async managesTokens() {
-      for (const owner of [`accounts/${s.account}`, "user"]) {
-        try {
-          await call("GET", `${base}/${owner}/tokens/permission_groups`);
-          return true;
-        } catch (e) {
-          if (e.status !== 401 && e.status !== 403 && !e.cfCodes.some((c) => c === 1000 || c === 9109)) throw e;
-        }
-      }
-      return false;
-    },
+    /** Whether this token could make more API tokens (update-cf-token.mjs). */
+    managesTokens: () => managesTokens(call, base, s.account),
     /**
      * `{ newest, live }`: the newest uploaded version's id and the version deployed alone at
      * 100% (null when the deployment is split or unreadable). Cloudflare's secrets API makes a

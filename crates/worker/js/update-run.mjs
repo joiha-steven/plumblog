@@ -72,7 +72,9 @@ function refuse(c, code, detail) {
 }
 
 function clean(c, text) {
-  return scrub(text, c.token, remembered(c.env));
+  const tokens = [c.token, remembered(c.env)];
+  // Cut only a text that could have held a token.
+  return tokens.some(Boolean) ? scrub(text, ...tokens) : String(text);
 }
 
 /** The pasted token, else the remembered one; the run's API calls use it. */

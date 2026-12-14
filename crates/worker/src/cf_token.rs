@@ -34,6 +34,11 @@ pub(crate) fn remembered(env: &Env) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
+/// The header a Cloudflare token is sent in.
+pub(crate) fn authorization(token: &str) -> String {
+    format!("Bearer {token}")
+}
+
 /// `text` with every one of `secrets` replaced by `[token]`.
 pub(crate) fn scrub(text: &str, secrets: &[String]) -> String {
     secrets
@@ -42,51 +47,4 @@ pub(crate) fn scrub(text: &str, secrets: &[String]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn the_js_twin_names_the_same_secret() {
-        let js = include_str!("../js/update-cf-token.mjs");
-        assert!(js.contains(&format!("TOKEN_SECRET = \"{UPDATE_SECRET}\"")));
-    }
-
-    fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                sources(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs" || e == "mjs") {
-                let name = path.file_name().unwrap().to_string_lossy().into_owned();
-                out.push((name, std::fs::read_to_string(&path).unwrap()));
-            }
-        }
-    }
-
-    /// A token is read through this module or its JS twin, never beside them.
-    #[test]
-    fn no_other_file_reads_a_token() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut files = Vec::new();
-        sources(&root.join("src"), &mut files);
-        sources(&root.join("js"), &mut files);
-        let reads = [
-            "env.UPDATE_TOKEN",
-            "secret(\"UPDATE_TOKEN",
-            "var(\"UPDATE_TOKEN",
-            "get(plumblog_model::STATS_",
-        ];
-        let found: Vec<String> = files
-            .iter()
-            .filter(|(name, _)| name != "cf_token.rs" && name != "update-cf-token.mjs")
-            .flat_map(|(name, text)| {
-                reads
-                    .iter()
-                    .filter(|r| text.contains(**r))
-                    .map(move |r| format!("{name}: {r}"))
-            })
-            .collect();
-        assert!(files.len() > 50 && found.is_empty(), "{found:?}");
-    }
-}
+mod tests;

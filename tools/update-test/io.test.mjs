@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { context, handle } from "../../crates/worker/js/update-api.mjs";
-import { scrub, tokenShaped } from "../../crates/worker/js/update-cf-token.mjs";
+import { redact, scrub, tokenShaped } from "../../crates/worker/js/update-cf-token.mjs";
 import { classify, site } from "../../crates/worker/js/update-cloudflare.mjs";
 import { bases, downloadAllowed, PRODUCTION } from "../../crates/worker/js/update-fetch.mjs";
 import { record } from "../../crates/worker/js/update-run.mjs";
@@ -58,6 +58,7 @@ test("Cloudflare errors never carry the token, and are sorted", () => {
   assert.equal(classify(400, notDeployed, "x").code, "rollback_first");
   assert.equal(classify(500, notDeployed, "x").code, "cloudflare_error", "only Cloudflare's 400 means that");
   assert.equal(scrub("a".repeat(400), "").length, 300);
+  assert.equal(redact(`${"x".repeat(400)} first-token`, "first-token"), `${"x".repeat(400)} [token]`, "an internal error keeps its whole stack");
   // Every token goes before the cut, so the cut never leaves half of one.
   assert.equal(scrub(`${"x".repeat(290)}first-token second-token`, "first-token", "second-token"), `${"x".repeat(290)}[token] [t`);
 });

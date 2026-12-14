@@ -150,7 +150,7 @@ impl Client {
     async fn post(&self, sql: &str) -> Result<(u16, String), String> {
         let js = |e: JsValue| format!("{e:?}");
         let h = Headers::new().map_err(js)?;
-        h.set("authorization", &format!("Bearer {}", self.token))
+        h.set("authorization", &cf_token::authorization(&self.token))
             .map_err(js)?;
         h.set("content-type", "text/plain").map_err(js)?;
         let init = RequestInit::new();

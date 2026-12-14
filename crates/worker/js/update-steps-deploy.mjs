@@ -3,7 +3,7 @@
 // applies whole or not at all), the new version uploaded with the running version's bindings,
 // then deployed at 0% next to the old one at 100%. From `migrate` on, a run is not cancelled.
 
-import { scrub } from "./update-cf-token.mjs";
+import { authorization, scrub } from "./update-cf-token.mjs";
 import { classify, CfError } from "./update-cloudflare.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 import {
@@ -134,7 +134,7 @@ const refusedForGood = (e) =>
 /** One multipart POST with the owner's token, the body streamed at its exact length; the answer's `result`. Throws CfError. */
 async function streamJson(c, url, plan, blobKey) {
   const { readable, writable } = new FixedLengthStream(bodyLength(plan));
-  const headers = { authorization: `Bearer ${c.token}`, "content-type": plan.content_type };
+  const headers = { ...authorization(c.token), "content-type": plan.content_type };
   let res, raw;
   try {
     [res] = await Promise.all([send("POST", url, headers, readable), writeBody(c.env.MEDIA, blobKey, plan, writable)]);
