@@ -69,8 +69,8 @@ pub async fn refused(req: &Request, env: &Env, path: &str) -> Result<Option<Resp
     if limits::allows_first(env, SEARCH, &key, rid).await {
         return Ok(None);
     }
-    // Over the free numbers: a paid site has more, and only now is the plan worth a D1 read.
-    let paid = RateLimit::search(stored_plan(env, rid).await);
+    // Over the free numbers: a paid site has more, and only now is the plan worth knowing.
+    let paid = RateLimit::search(cached_plan(env, rid).await);
     if limits::allows_over(env, paid, &key, rid).await {
         return Ok(None);
     }
@@ -95,6 +95,32 @@ pub async fn refused(req: &Request, env: &Env, path: &str) -> Result<Option<Resp
     h.set("content-language", &lang)?;
     let body = core_text(&lang, keys::SEARCH_RATE_LIMITED);
     Ok(Some(Response::ok(body)?.with_status(429).with_headers(h)))
+}
+
+/// How long an isolate trusts the plan it read: a flood over the limit costs one D1 read per
+/// isolate per period, and a plan chosen in Settings applies within it.
+const PLAN_TTL_MS: i64 = 10_000;
+
+thread_local! {
+    static PLAN: std::cell::Cell<Option<(Plan, i64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The plan read at `read_at`, while it may still be used at `now`.
+fn fresh(cached: Option<(Plan, i64)>, now: i64) -> Option<Plan> {
+    cached
+        .filter(|(_, read_at)| (0..PLAN_TTL_MS).contains(&(now - read_at)))
+        .map(|(plan, _)| plan)
+}
+
+/// [`stored_plan`], read at most once per [`PLAN_TTL_MS`] in this isolate.
+async fn cached_plan(env: &Env, rid: &str) -> Plan {
+    let now = now_ms();
+    if let Some(plan) = fresh(PLAN.get(), now) {
+        return plan;
+    }
+    let plan = stored_plan(env, rid).await;
+    PLAN.set(Some((plan, now)));
+    plan
 }
 
 /// The stored plan; a failed read is logged and means free, the lower limit.

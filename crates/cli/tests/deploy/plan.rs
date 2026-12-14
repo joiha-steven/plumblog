@@ -95,3 +95,27 @@ fn a_refusal_in_unknown_words_says_the_free_numbers_are_a_fallback() {
     assert!(r.out.contains("switched off"), "{}", r.out);
     assert_eq!(stored(&fake), (None, None));
 }
+
+#[test]
+fn a_free_account_without_rate_limiting_is_asked_twice_and_ships_without_either() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.state().refuse_ratelimit = true;
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert_eq!(stored(&fake), both("free"));
+    let meta = metadata(&fake, V2);
+    assert!(meta.get("limits").is_none(), "{meta}");
+    let bindings = meta["bindings"].as_array().unwrap();
+    assert!(bindings.iter().all(|b| b["type"] != "ratelimit"), "{meta}");
+}
+
+#[test]
+fn a_server_error_while_asking_stops_the_deploy_and_says_nothing_about_the_plan() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.state().cpu_limits = CpuLimits::Paid;
+    fake.fail_on(&format!("POST {WORKERS}/versions"), Failure::Status(500));
+    let r = deploy(&fake, &dir, &bundle);
+    assert!(r.result.is_err(), "{}", r.out);
+    assert!(!r.out.contains("Cloudflare plan:"), "{}", r.out);
+    assert_eq!(stored(&fake), (None, None));
+}

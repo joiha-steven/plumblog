@@ -28,7 +28,6 @@ const PERMISSIONS: &[&str] = &[
     "Account | Workers Scripts | Edit",
     "Account | Workers R2 Storage | Edit",
     "Account | Turnstile | Edit",
-    "Account | Billing | Read",
     "Zone | Zone | Read",
 ];
 

@@ -120,6 +120,7 @@ export async function startFake() {
     counter: { mode: "off", slowMs: 6500, tag: null, calls: [] },
     cf: {
       token: null,
+      plan: "paid",
       account: "00000000000000000000000000000000",
       script: "plumblog-dev",
       secrets: {},
@@ -340,6 +341,8 @@ function deployRoutes(cf, req, url, body, json) {
     // `bindings_inherit=strict`: an inherited name the running version lacks fails the upload.
     const lost = (metadata?.bindings ?? []).find((b) => b.type === "inherit" && !cf.bindings.some((r) => r.name === b.name));
     if (lost) return json(400, { success: false, errors: [{ code: 10021, message: `binding ${lost.name} could not be inherited` }] }), true;
+    // Workers Free refuses a CPU limit, before the completion token is spent.
+    if (metadata?.limits && cf.plan === "free") return json(400, { success: false, errors: [{ code: 100328, message: "CPU limits are not supported for the Free plan." }] }), true;
     cf.spent.add(jwt);
     if (cf.failUpload) {
       const status = cf.failUpload === true ? 500 : cf.failUpload;

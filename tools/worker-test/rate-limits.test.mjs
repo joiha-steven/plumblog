@@ -222,15 +222,31 @@ describe("the Paid plan chosen in the admin, no deploy (#901)", () => {
   const paid = () => w.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('cloudflare_plan', '"paid"', ${T})`);
   const unset = () => w.exec("DELETE FROM settings WHERE key = 'cloudflare_plan'");
   after(unset);
+  // Past the isolate's memory of the plan (search_limit.rs, PLAN_TTL_MS).
+  const forgotten = () => new Promise((done) => setTimeout(done, 10_500));
 
   test("one address gets 60 uncached searches a minute, the 61st is 429; back on Free the next address gets 30", async () => {
+    await forgotten();
     await freshWindow(40);
     paid();
     for (let i = 0; i < 60; i++) assert.equal((await search(`mug ${i}`, "198.51.100.90")).status, 200, `search ${i + 1}`);
     assert.equal((await search("mug 60", "198.51.100.90")).status, 429);
     unset();
+    await forgotten();
+    await freshWindow(30);
     for (let i = 0; i < 30; i++) assert.equal((await search(`cup ${i}`, "198.51.100.91")).status, 200, `search ${i + 1}`);
     assert.equal((await search("cup 30", "198.51.100.91")).status, 429);
+  });
+
+  test("over the free numbers the plan is read at most once in ten seconds per isolate, not on every request", async () => {
+    await forgotten();
+    await freshWindow(40);
+    unset();
+    for (let i = 0; i < 30; i++) await search(`pot ${i}`, "198.51.100.92");
+    assert.equal((await search("pot 30", "198.51.100.92")).status, 429);
+    paid();
+    // The plan this isolate read a moment ago still holds.
+    assert.equal((await search("pot 31", "198.51.100.92")).status, 429);
   });
 
   test("one user's tokens get 600 reads a minute, the 601st is 429", async () => {

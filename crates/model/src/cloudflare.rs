@@ -27,8 +27,6 @@ pub enum Permission {
     TurnstileEdit,
     /// Make and remove the narrow tokens the blog holds (statistics, the admin's updater).
     ApiTokensEdit,
-    /// Only to read which Workers plan the account is on (`blog setup`, `blog deploy`); without
-    /// it the plan stays as it is and a warning says so.
     /// Only with a custom domain: find the domain's zone.
     ZoneRead,
 }

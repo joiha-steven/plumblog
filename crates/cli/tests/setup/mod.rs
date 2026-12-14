@@ -327,8 +327,8 @@ fn fresh_setup_writes_what_the_worker_reads_and_keeps_secrets_out_of_files() {
         (NOW + 24 * 3600 * 1000).to_string()
     );
     // Writing origin, Turnstile key and site language moves the content version (the CLI's own
-    // bump and, since migration 0039, the settings triggers: how far is not the point). The
-    // plan is not detected here (no subscriptions), so none is stored.
+    // bump and, since migration 0039, the settings triggers: how far is not the point). Setup
+    // uploads no version it could learn the plan from, so none is stored.
     let v = fake.sql("db-1", "SELECT content_version FROM site WHERE id = 1");
     assert!(v[0]["content_version"].as_i64().unwrap() > 1, "{v:?}");
     // The Worker's create_first_owner guard accepts this code now, and not after expiry.

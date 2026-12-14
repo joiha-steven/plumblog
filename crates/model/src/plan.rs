@@ -2,8 +2,8 @@
 //! plan is read from (decision 2026-12-06-plan-profile).
 //!
 //! The site stores which plan it runs on (`cloudflare_plan`, `free` or `paid`; no row is
-//! free, the safe side). `blog setup` and `blog deploy` detect it through the Cloudflare API and
-//! also store what they saw (`cloudflare_plan_detected`, written only by the CLI). Nothing else
+//! free, the safe side). `blog deploy` and the admin's update learn it from the upload's answer
+//! and also store what they saw (`cloudflare_plan_detected`). Nothing else
 //! in the code keeps a number that differs between the plans: it calls [`Plan::limits`].
 //!
 //! Sources, checked 2026-12-06:
@@ -15,8 +15,8 @@
 
 /// Setting: the plan the site is tuned for, a JSON string, `"free"` or `"paid"`.
 pub const PLAN_SETTING: &str = "cloudflare_plan";
-/// Setting: what the last `blog setup` or `blog deploy` read from Cloudflare (`"free"` or
-/// `"paid"`; no row when it never could). Only the CLI writes it. While it says `free`, the API
+/// Setting: what the last upload said about the account (`"free"` or `"paid"`; no row when it
+/// never could). Written by `blog deploy` and the admin's update. While it says `free`, the API
 /// refuses `paid` in [`PLAN_SETTING`]: the account cannot spend more than the free plan allows.
 pub const PLAN_DETECTED_SETTING: &str = "cloudflare_plan_detected";
 

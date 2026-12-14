@@ -28,8 +28,12 @@ updater copies the running version's bindings, so an owner who never uses the te
 them until a second update; a second key needs no configuration at all.
 
 Consequences:
-- A site whose last deploy declared paid numbers (before this change) allows twice the paid numbers
-  until its next `blog deploy`; an admin update keeps the old bindings.
+- A site whose limiter bindings were declared with paid numbers (a paid `blog deploy` before this
+  change) allows twice the paid numbers until its next `blog deploy`, however long that is: an admin
+  update copies the bindings as they are.
 - Paid must stay a whole multiple of free in the limits table.
-- The admin still refuses Paid while the last upload read free: after upgrading the account, run
-  `blog deploy` once.
+- The admin's update asks the same question on its own upload and stores the answer. It runs in the
+  version being replaced, so it starts with the update after the one that ships this.
+- While the last upload read free the admin refuses Paid: after upgrading the account, the next
+  `blog deploy` or admin update lifts it.
+- Over the free search numbers an isolate reads the plan at most once in ten seconds.

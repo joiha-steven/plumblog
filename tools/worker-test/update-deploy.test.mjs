@@ -91,6 +91,9 @@ function storedRun() {
 }
 const proofRow = () => d1Sql(w.state, "SELECT value_json FROM settings WHERE key = 'update_probe'");
 const applied = () => d1Sql(w.state, "SELECT name FROM d1_migrations WHERE name LIKE '%upd%' ORDER BY name").map((r) => r.name);
+const planRows = () => Object.fromEntries(d1Sql(w.state, "SELECT key, value_json FROM settings WHERE key LIKE 'cloudflare_plan%'").map((r) => [r.key, r.value_json]));
+const setPlan = (plan, detected) =>
+  d1Sql(w.state, `INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('cloudflare_plan', '"${plan}"', ${T}), ('cloudflare_plan_detected', '"${detected}"', ${T})`);
 const tableExists = (name) => d1Sql(w.state, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${name}'`).length === 1;
 
 /** Stores `r` as run.json (R2 is written by wrangler only while no Worker runs: stop, put, start on the same state). */
@@ -138,9 +141,15 @@ test("free plan: bookmark, migrations, version upload, canary, health proof, pro
   assert.ok(tableExists("upd_b"));
 
   // The version: running bindings kept, secrets inherited, account and script set, strict.
+  // Workers Free refuses the CPU limit, so it ships without it and the site is stored as free.
+  setPlan("paid", "paid");
+  fake.state.cf.plan = "free";
   r = ok(await step());
+  fake.state.cf.plan = "paid";
   assert.equal(r.step, "deploy_canary");
-  const [v] = fake.state.cf.versions;
+  const [asked, v] = fake.state.cf.versions;
+  assert.deepEqual([asked.metadata.limits, v.metadata.limits], [{ cpu_ms: 30000 }, undefined]);
+  assert.deepEqual(planRows(), { cloudflare_plan: '"free"', cloudflare_plan_detected: '"free"' });
   assert.equal(v.query, "?bindings_inherit=strict");
   const byName = Object.fromEntries(v.metadata.bindings.map((b) => [b.name, b]));
   for (const b of fake.state.cf.bindings.filter((b) => b.type !== "secret_text")) assert.deepEqual(byName[b.name], b);
@@ -266,8 +275,12 @@ test("a spent completion JWT, then a canary that answers 5xx: health_failed and 
   fake.state.cf.failUpload = true;
   refused(await step(), 502, "update.cloudflare_error");
   assert.equal(storedRun().completion_jwt, null, "a sent JWT is not used again");
+  // A paid owner who chose free in Settings: the upload takes the limit, the choice stays.
+  setPlan("free", "paid");
   let r = ok(await step());
   assert.equal(r.step, "deploy_canary");
+  assert.deepEqual(fake.state.cf.versions.at(-1).metadata.limits, { cpu_ms: 30000 });
+  assert.deepEqual(planRows(), { cloudflare_plan: '"free"', cloudflare_plan_detected: '"paid"' });
   const jwts = fake.state.cf.versions.slice(-2).map((v) => v.metadata.assets.jwt);
   assert.ok(jwts[0] !== jwts[1] && jwts[1].startsWith("session-"), `a fresh session's JWT: ${jwts}`);
 
