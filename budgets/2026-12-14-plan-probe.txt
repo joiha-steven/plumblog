@@ -1,0 +1,3 @@
+# why: the search limiter reads the chosen plan and counts a second key on paid (#901); measured wasm-raw 4820747, wasm-gzip 1870615 by CI on a merge with main f2f76d8a (main: 4818332, 1869596)
+wasm-raw 2418
+wasm-gzip 1022
