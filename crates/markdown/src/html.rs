@@ -3,6 +3,7 @@
 
 mod code;
 mod image;
+mod lines;
 
 use crate::link::{self, Embed};
 use crate::marks;
@@ -25,12 +26,22 @@ pub fn render(src: &str, options: Options) -> Rendered {
         | Ext::ENABLE_GFM
         | Ext::ENABLE_YAML_STYLE_METADATA_BLOCKS;
     let src = &*math::escape_prices(src, ext);
-    let parsed = Parser::new_ext(src, ext).into_offset_iter().collect();
+    let parsed: Vec<_> = Parser::new_ext(src, ext).into_offset_iter().collect();
+    let mut lines = options
+        .source_lines
+        .then(|| lines::Lines::new(src, &parsed));
     let events: Vec<Event> = TextMergeStream::new(marks::apply(src, parsed).into_iter()).collect();
     let mut w = Writer::new(&events);
     let mut i = 0;
     while i < events.len() {
-        i = w.event(&events, i) + 1;
+        if let Some(l) = &mut lines {
+            l.before(&events[i], &w.bufs);
+        }
+        let last = w.event(&events, i);
+        if let Some(l) = &mut lines {
+            l.after(&events, i, last, &mut w.bufs, w.note_depth > 0);
+        }
+        i = last + 1;
     }
     w.finish(options)
 }

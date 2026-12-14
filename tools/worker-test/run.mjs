@@ -10,9 +10,9 @@ import { spec, tap } from "node:test/reporters";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseShard, shardMap, timeOf } from "./shards.mjs";
 
-// Measured on CI (4 cores, concurrency 3): the files sum to about 6900 s (2026-12-09); the run is
-// CPU-bound, so CI splits it in ten jobs with WORKER_TEST_SHARD=k/10 (shards.mjs): shard 1 none
-// (it runs the rest of scripts/check), shards 2 to 10 about 1200 s of files each (#288).
+// Measured on CI (4 cores, concurrency 3): the files sum to about 5200 s (2026-12-14); the run is
+// CPU-bound, so CI splits it in seven jobs with WORKER_TEST_SHARD=k/7 (shards.mjs): shard 1 none
+// (it runs the rest of scripts/check), shards 2 to 7 about 860 s of files each (#288).
 // Hang guards, not speed gates: a hang is normally caught much sooner by the per-test timer, so
 // these only backstop what that cannot see. STALL: no file has finished for this long (the
 // slowest file took 279 s on a slow runner). TOTAL: the hard end of a shard, 18 min, so this

@@ -1,0 +1,9 @@
+# why: preview source-line marks, scroll sync script and 5 locale keys in 7 languages; CI's growth block on a merge with main ebbbcb5f07
+wasm-gzip 2035
+# why: as above (CI measured +3713 B, covered)
+wasm-raw 3719
+# why: the editor's split view (true size, divider, scroll sync) in the lazy editor chunk and its CSS; CI's growth block, same merge
+chunk 4
+shell 10
+editor-load 2134
+css 229

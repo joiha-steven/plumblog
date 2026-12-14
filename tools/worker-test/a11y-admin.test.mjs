@@ -132,8 +132,12 @@ for (const scheme of SCHEMES) {
       await visit(page, full, "editor", editor, ".cm-content", scheme);
       // Its preview: the theme's page in a sandboxed frame; axe goes into that frame too (a11y-lib.mjs).
       await page.locator("button", { hasText: new RegExp(`^${tx("admin.editor.mode.preview")}$`) }).first().click();
-      await page.locator("iframe.pv-frame").waitFor({ timeout: 15_000 });
-      await page.waitForLoadState("networkidle");
+      // The frame on show and none still loading, then its own document. Not the page's
+      // "networkidle": with the preview's sandboxed frame it once never came (30 s, CI run 49338599925).
+      await page.locator("iframe.pv-frame:not([data-wait])").waitFor({ timeout: 15_000 });
+      await page.locator("iframe.pv-frame[data-wait]").waitFor({ state: "detached", timeout: 15_000 });
+      const preview = await (await page.locator("iframe.pv-frame").elementHandle()).contentFrame();
+      await preview.waitForFunction(() => document.readyState === "complete" && document.fonts.status === "loaded", null, { timeout: 15_000 });
       const shot = await scan(page, "editor-preview", `${scheme} | ${page.viewportSize().width}`);
       assert.ok(shot.frames > 0 && shot.checked > 0, "axe judged the preview frame");
       g.add(shot);
