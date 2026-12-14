@@ -20,6 +20,7 @@
 .site-head::after{display:none}
 .site-head .tools{grid-row:1;justify-self:end}
 .site-head .site-name{display:block;flex:none;max-width:100%;overflow:visible;white-space:normal;text-overflow:clip;text-align:center;font-family:var(--ty-head-font);font-weight:700;font-size:clamp(2.4rem, 1.2rem + 5.4vw, 5.2rem);line-height:1.05;margin:.1em 0 .15em}
+.site-head .has-logo{display:flex;justify-content:center;width:100%;height:auto;--logo-at:center;--logo-h:clamp(3rem, 2rem + 4vw, 4.5rem)}
 .site-name { letter-spacing: -.045em; } /* tracking only on selectors the CJK reset names (style.css) */
 .standing{margin:0 0 1.25rem;max-width:46em;text-align:center;font:500 var(--t-xs)/1.5 var(--label);letter-spacing:.03em;color:var(--c-text-2)}
 .sections{justify-self:stretch;display:flex;flex-wrap:wrap;justify-content:center;gap:0 1.75rem;padding-inline:1rem;border-block:3px double var(--c-text)}

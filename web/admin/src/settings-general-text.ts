@@ -7,8 +7,12 @@ import { lang, langs, t } from "./i18n";
 import { editHref } from "./router";
 import { failed, limitText } from "./ui";
 
-export const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "anonymity", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan"] as const;
+export const KEYS = ["site_title", "site_description", "site_footer", "site_icon", "site_logo", "site_logo_dark", "site_image", "site_lang", "site_languages", "multilang", "site_per_page", "site_timezone", "anonymity", "upload_daily_bytes", "media_file_max_bytes", "cloudflare_plan"] as const;
 export type Key = (typeof KEYS)[number];
+/** The settings that name a picture, checked by one rule (`imageError`). */
+export const IMAGE_KEYS = ["site_icon", "site_logo", "site_logo_dark", "site_image"] as const;
+export type ImageKey = (typeof IMAGE_KEYS)[number];
+export const isImageKey = (key: string): key is ImageKey => (IMAGE_KEYS as readonly string[]).includes(key);
 export type Values = Record<Key, string>;
 
 /** What the Worker reads when `site_lang` is absent. */
@@ -34,6 +38,8 @@ export function toText(stored: Record<string, unknown>): Values {
     site_footer: str("site_footer"),
     site_icon: str("site_icon"),
     site_image: str("site_image"),
+    site_logo: str("site_logo"),
+    site_logo_dark: str("site_logo_dark"),
     site_lang: str("site_lang") || DEFAULT_LANG,
     site_languages: [...new Set(Array.isArray(stored["site_languages"]) ? stored["site_languages"].filter((c): c is string => typeof c === "string") : [])].sort().join(","),
     // No row reads as off, as the Worker does.
@@ -115,6 +121,8 @@ export function explain(e: ApiError, image = false, key?: Key, turningOff = fals
       return t("admin.settings.err_forbidden");
     case "input.invalid":
       if (key === "cloudflare_plan") return t("admin.settings.err_plan");
+      // A logo is refused for its file type too, which the general image message does not say.
+      if (e.field === "value" && (key === "site_logo" || key === "site_logo_dark")) return t("admin.settings.err_logo");
       return e.field === "value" && image ? t("admin.settings.err_image") : t("admin.settings.err_invalid");
     case "api.rate_limited":
       return t("admin.settings.err_rate_limited", { secs: String(waitSecs(e.retry_after)) });

@@ -674,8 +674,8 @@ test("the Worker refusing the address shows the same message on the field", asyn
 test("Choose from Media lists the library and puts the picked path in the field", async () => {
   const item = { id: 1, src: "/media/1/heron.png", mime: "image/png", bytes: 1, width: 10, height: 10, alt: "A heron", variants: [], uploaded_by: 1, created_at: 1 };
   const s = await mount({ library: [item] });
-  assert.equal(chooseButtons(s).length, 2, "one per field");
-  chooseButtons(s)[1].dispatchEvent(new win.Event("click", { bubbles: true }));
+  assert.equal(chooseButtons(s).length, 4, "one per field: icon, logo, dark logo, social image");
+  chooseButtons(s)[3].dispatchEvent(new win.Event("click", { bubbles: true }));
   for (let i = 0; i < 20 && !document.querySelector(".libpop .covers button"); i++) await tick();
   assert.equal(document.querySelector(".libpop .covers button").getAttribute("aria-label"), "A heron");
   assert.equal([...document.querySelectorAll(".libpop button")].some((b) => /Upload/.test(b.textContent)), false, "a pick, not an upload");
@@ -874,6 +874,42 @@ test("an address the rule refuses shows no picture", async () => {
   await settle();
   assert.equal(s.$(".img-tile img") === null, true);
   assert.equal(s.$(".img-tile")?.closest("[hidden]") != null, true, "no empty tiles either: the field's message says why");
+});
+
+test("the logo fields: what an empty one says, the picked logo on its background, Remove, and the save", async () => {
+  const s = await mount({ settings: { ...STORED, site_logo: "/media/3/logo.svg" } });
+  await settle();
+  const field = (key) => s.$(`#set-${key}`).closest(".field");
+  const shown = (key) => field(key).querySelector("img")?.getAttribute("src") ?? null;
+  const remove = (key) => [...field(key).querySelectorAll("button")].find((b) => b.textContent === en["admin.settings.remove"]);
+  assert.equal(shown("site_logo"), "/media/3/logo.svg");
+  assert.equal(field("site_logo").querySelector(".img-tile").classList.contains("t-light"), true);
+  assert.equal(shown("site_logo_dark"), null);
+  assert.ok(field("site_logo_dark").textContent.includes(en["admin.settings.preview_same_logo"]));
+  assert.equal(remove("site_logo_dark").hidden, true, "nothing to remove");
+
+  s.type("site_logo_dark", "/media/4/night.svg");
+  await settle();
+  assert.equal(field("site_logo_dark").querySelector(".img-tile").classList.contains("t-dark"), true);
+  assert.equal(shown("site_logo_dark"), "/media/4/night.svg");
+
+  remove("site_logo").dispatchEvent(new win.Event("click", { bubbles: true }));
+  await settle();
+  assert.equal(s.$("#set-site_logo").value, "");
+  assert.equal(shown("site_logo"), null);
+  assert.ok(field("site_logo").textContent.includes(en["admin.settings.preview_no_logo"]));
+  await s.submit();
+  assert.deepEqual(s.writes(), [
+    { method: "DELETE", path: "/api/v1/settings/site_logo", body: undefined },
+    { method: "PUT", path: "/api/v1/settings/site_logo_dark", body: { value: "/media/4/night.svg" } },
+  ]);
+});
+
+test("a logo the server refuses says which pictures work", async () => {
+  const s = await mount({ fail: { site_logo: { code: "input.invalid", status: 400, field: "value" } } });
+  s.type("site_logo", "/media/1/doc.pdf");
+  await s.submit();
+  assert.equal(s.$("#set-site_logo-err").textContent, en["admin.settings.err_logo"]);
 });
 
 test("an icon sync failure shows next to the icon field as well as under Save", async () => {

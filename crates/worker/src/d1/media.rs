@@ -145,7 +145,9 @@ impl MediaStore for D1Store {
     async fn public_media(&self, id: MediaId) -> Result<Option<Media>> {
         let s = self.stmt(
             "public_media",
-            &format!("SELECT {MEDIA_COLS} FROM media WHERE id = ?1 AND ({ON_PUBLISHED})"),
+            &format!(
+                "SELECT {MEDIA_COLS} FROM media WHERE id = ?1 AND ({ON_PUBLISHED} OR {ON_SITE})"
+            ),
             &[bound(id.0)],
         )?;
         self.row(s)
@@ -290,6 +292,13 @@ impl MediaStore for D1Store {
 pub(super) const ON_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_media pm JOIN posts p ON p.id = pm.post_id \
      WHERE pm.media_id = ?1 AND p.status = 'published') \
      OR EXISTS (SELECT 1 FROM posts WHERE cover_media_id = ?1 AND status = 'published')";
+
+/// SQL true while a site image setting names `?1`: the icon, the social card and the logos
+/// show on reader pages, so anonymous readers must be able to fetch them.
+const ON_SITE: &str = "EXISTS (SELECT 1 FROM settings WHERE \
+     key IN ('site_icon', 'site_image', 'site_logo', 'site_logo_dark') AND \
+     instr(CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END || '/', \
+           '/media/' || CAST(?1 AS INTEGER) || '/') = 1)";
 
 /// SQL true while a post uses `media.id` in its body or as cover.
 const IN_USE: &str = "EXISTS (SELECT 1 FROM post_media WHERE media_id = media.id) \

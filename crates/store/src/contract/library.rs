@@ -1396,7 +1396,22 @@ pub async fn public_media_follows_live_posts<S: Store>(db: &S) -> Check {
     save(db, off).await?;
     eq!("unpublished: body", public(body).await?, None)?;
     eq!("unpublished: cover", public(cover).await?, None)?;
-    eq!("unpublished: shared", public(later).await?, None)
+    eq!("unpublished: shared", public(later).await?, None)?;
+
+    // The site's own pictures are public for as long as the setting names them.
+    for key in ["site_icon", "site_image", "site_logo", "site_logo_dark"] {
+        let value = format!("\"/media/{}/a.svg\"", unused.0);
+        ok("put_setting", db.put_setting(key, &value, T0).await)?;
+        eq!(key, public(unused).await?, Some(unused))?;
+        ok("delete_setting", db.delete_setting(key).await)?;
+        eq!("unset again", public(unused).await?, None)?;
+    }
+    let bare = format!("\"/media/{}\"", unused.0);
+    ok("put_setting", db.put_setting("site_logo", &bare, T0).await)?;
+    eq!("no file name", public(unused).await?, Some(unused))?;
+    ok("put_setting", db.put_setting("site_title", &bare, T0).await)?;
+    ok("delete_setting", db.delete_setting("site_logo").await)?;
+    eq!("another setting's text", public(unused).await?, None)
 }
 
 /// `reader_post_media`: the rows of the media a post body uses, by id; the cover and other

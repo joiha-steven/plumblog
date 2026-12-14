@@ -9,7 +9,7 @@ import { h } from "./dom";
 import { loadArea, t } from "./i18n";
 import { chunkFailed, closePop, openPop } from "./ui";
 
-export type ImageKind = "icon" | "image";
+export type ImageKind = "icon" | "logo" | "logoDark" | "image";
 
 /** Longest value in bytes, as `SITE_IMAGE_MAX` in crates/model/src/site_image.rs. */
 const MAX_BYTES = 2048;
@@ -19,7 +19,7 @@ const FORBIDDEN = /[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u2
 const DEBOUNCE_MS = 300;
 
 /**
- * The Worker's rule for `site_icon` and `site_image` (`site_image_ok`, crates/model): a `/media/...`
+ * The Worker's rule for `site_icon`, `site_logo`, `site_logo_dark` and `site_image` (`site_image_ok`, crates/model): a `/media/...`
  * path or an https URL that cannot leave the site or break out of an attribute. Run against the
  * same cases as the Rust test (crates/model/tests/site-image-cases.json). `v` is trimmed first.
  */
@@ -90,15 +90,25 @@ export function chooseButton(api: Api, input: HTMLInputElement, offline: () => b
 
 /**
  * What `input` shows once its text settles: the icon at tab and app size on a light and a dark
- * tile (empty: the plumblog logo), or the social card at 1.91:1 (empty: a plain "no image" box).
+ * tile (empty: the plumblog logo), a logo on the background it is for (empty: a sentence), or
+ * the social card at 1.91:1 (empty: a plain "no image" box). A logo with a value has a Remove
+ * button when `canEdit`.
  * Says so in words when the picture does not load. The first pictures wait for `painted`: started
  * before the form's largest paint, the reader's `/icon.svg` (drawn by the Worker, slow) counted
  * toward the page's LCP in Lighthouse's estimate.
  */
-export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promise<void>): HTMLElement {
+export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promise<void>, canEdit: boolean): HTMLElement {
   const note = h("span", { class: "hint", "aria-live": "polite" });
-  const box = h("div", { class: kind === "icon" ? "img-tiles" : "img-card" });
-  const root = h("div", { class: "img-prev" }, box, note);
+  const logo = kind === "logo" || kind === "logoDark";
+  const box = h("div", { class: kind === "icon" || logo ? "img-tiles" : "img-card" });
+  const remove = logo && canEdit ? h("button", { class: "btn quiet flush", type: "button" }, t("admin.settings.remove")) : undefined;
+  remove?.addEventListener("click", () => {
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.focus();
+  });
+  const root = h("div", { class: "img-prev" }, box, note, ...(remove ? [remove] : []));
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let held = true;
@@ -134,7 +144,19 @@ export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promi
     // Empty tiles or an empty card would read as a broken picture: the note (off-site) or the
     // field's own message (an address the rule refuses) says why instead.
     box.hidden = offsite || (v !== "" && !imageOk(v));
-    if (kind === "icon") {
+    if (remove) remove.hidden = v === "";
+    if (logo) {
+      // Empty needs no tile: the sentence says what shows instead.
+      box.hidden ||= v === "";
+      if (v === "") {
+        box.replaceChildren();
+        note.textContent = kind === "logo" ? t("admin.settings.preview_no_logo") : t("admin.settings.preview_same_logo");
+        return;
+      }
+      const [theme, label] = kind === "logo" ? (["t-light", t("admin.settings.tile_light")] as const) : (["t-dark", t("admin.settings.tile_dark")] as const);
+      box.replaceChildren(h("div", { class: `img-tile ${theme}`, role: "group", "aria-label": label }, ...(src ? [pic(src, "img-logo", mine)] : [])));
+      if (offsite) note.textContent = t("admin.settings.preview_offsite");
+    } else if (kind === "icon") {
       box.replaceChildren(
         ...(
           [

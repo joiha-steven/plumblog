@@ -62,6 +62,17 @@ pub struct LanguageLink {
     pub notice: bool,
 }
 
+/// `site.logo` and `site.logo_dark`. `width` and `height` are the picture's own, `None` when
+/// unknown (an address on another website, or an SVG that states no size).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Logo {
+    pub url: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// The site's name: the logo stands in for the title.
+    pub alt: String,
+}
+
 /// Site-wide values every page gets as `site`.
 #[derive(Clone, Debug, Serialize)]
 pub struct Site {
@@ -79,6 +90,10 @@ pub struct Site {
     /// The iOS home screen icon (`/apple-touch-icon.png`), only while one is stored for the
     /// current icon; themes link it as `apple-touch-icon`.
     pub touch_icon_url: Option<String>,
+    /// The owner's header logo; a theme shows it, or the title while `None`.
+    pub logo: Option<Logo>,
+    /// The logo for dark color schemes; `None` when the owner has one logo (or none).
+    pub logo_dark: Option<Logo>,
     /// Social card image when a page has no cover; site-relative or absolute.
     pub image_url: Option<String>,
     /// Named as the author in feeds and JSON-LD; the site itself when `None`.

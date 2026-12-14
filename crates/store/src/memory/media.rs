@@ -114,7 +114,7 @@ impl MediaStore for MemoryStore {
 
     async fn public_media(&self, id: MediaId) -> Result<Option<Media>> {
         Ok(self.read(|s| {
-            s.on_published(id)
+            (s.on_published(id) || s.on_site(id))
                 .then(|| s.media.get(&id).cloned())
                 .flatten()
         }))
@@ -244,6 +244,16 @@ impl State {
         self.on_published(id)
             || self.settings.values().any(|(v, _)| v.contains(&path))
             || self.options.values().any(|(v, _)| v.contains(&path))
+    }
+
+    /// A site image setting names the item (the D1 twin: `ON_SITE`).
+    fn on_site(&self, id: MediaId) -> bool {
+        let path = format!("/media/{}/", id.0);
+        ["site_icon", "site_image", "site_logo", "site_logo_dark"]
+            .iter()
+            .filter_map(|k| self.settings.get(*k))
+            .filter_map(|(v, _)| v.strip_prefix('"')?.strip_suffix('"'))
+            .any(|v| format!("{v}/").starts_with(&path))
     }
 
     fn on_published(&self, id: MediaId) -> bool {

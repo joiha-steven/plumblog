@@ -1,0 +1,3 @@
+# why: the logo pickers in Settings and the header logo rules in spring; local measure, to be replaced by CI numbers
+appjs 4
+theme-css 200
