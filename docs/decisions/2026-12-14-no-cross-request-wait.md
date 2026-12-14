@@ -15,5 +15,10 @@ Keeping the single fetch and having waiters poll on a timer was rejected: a requ
 mid-fetch never finishes and never says so, so the waiters would need their own give-up rule to
 save one asset read.
 
-What is kept in the isolate for later requests is finished values (`OnceLock`, `thread_local`
-caches), never a future or a waker.
+The rule: never await a promise or future whose I/O another request started. What later requests
+read from the isolate is finished values (`OnceLock`, `thread_local` caches).
+
+Allowed, and in use: work queued but not yet started (`plugin_events/save.rs` `PENDING`,
+`theme_log.rs`), which whichever request finishes first hands to its own `wait_until`. It holds
+no open I/O of the request that queued it (bindings, the log scope and plain values), so
+its I/O belongs to the request that runs it, and no request awaits it.

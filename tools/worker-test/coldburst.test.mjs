@@ -15,19 +15,21 @@ after(async () => {
 });
 
 const page = async (path) => {
-  const res = await fetch(`${worker.url}${path}`, { signal: AbortSignal.timeout(5000) }).catch((e) => ({ status: String(e.name), arrayBuffer: () => null }));
+  const res = await fetch(`${worker.url}${path}`, { signal: AbortSignal.timeout(15000) }).catch((e) => ({ status: String(e.name), arrayBuffer: () => null }));
   await res.arrayBuffer();
   return res.status;
 };
 
-test("requests are answered while the first one is still loading the languages", async () => {
+// The burst is the isolate's first work (the harness waits on /healthz, which loads no wasm), so
+// it also covers the entry's one shared `import("./index.js")`.
+test("a burst on a cold isolate is answered while one request is still loading the languages", async () => {
   worker.exec("CREATE TABLE test_pause (point TEXT PRIMARY KEY, holder TEXT, released INTEGER NOT NULL DEFAULT 0); INSERT INTO test_pause (point) VALUES ('locales:before_fetch');");
-  const first = page("/");
-  const claimed = () => worker.query("SELECT holder FROM test_pause")[0].holder !== null;
-  for (let i = 0; i < 200 && !claimed(); i++) await new Promise((ok) => setTimeout(ok, 25));
-  assert.ok(claimed(), "the first request holds mid-load");
-  const others = await Promise.all(Array.from({ length: 20 }, (_, i) => page(i % 2 ? `/search?q=a${i}` : "/")));
-  assert.deepEqual(others, others.map(() => 200));
+  const answered = [];
+  const all = Array.from({ length: 21 }, (_, i) => page(i % 2 ? `/search?q=a${i}` : "/").then((status) => (answered.push(status), status)));
+  // One of them holds mid-load; the other 20 must not wait for it.
+  for (let i = 0; i < 200 && answered.length < 20; i++) await new Promise((ok) => setTimeout(ok, 25));
+  assert.deepEqual(answered, Array(20).fill(200));
+  assert.notEqual(worker.query("SELECT holder FROM test_pause")[0].holder, null, "one request holds mid-load");
   worker.exec("UPDATE test_pause SET released = 1");
-  assert.equal(await first, 200);
+  assert.deepEqual(await Promise.all(all), Array(21).fill(200));
 });

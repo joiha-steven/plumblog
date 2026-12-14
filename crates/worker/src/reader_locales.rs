@@ -181,6 +181,27 @@ fn settle(fetched: Fetched) -> Settled {
     }
 }
 
+/// Puts `fetch`'s answer into `slot`. `None` when the copy is in: this request's, or one another
+/// request's load put there meanwhile (then this answer is not parsed). Else the problem, and
+/// whether it is final.
+async fn fill(
+    slot: &OnceLock<ReaderLocales>,
+    fetch: impl Future<Output = Fetched>,
+) -> Option<(String, bool)> {
+    let fetched = fetch.await;
+    if slot.get().is_some() {
+        return None;
+    }
+    match settle(fetched) {
+        Settled::Loaded(r) => {
+            let _ = slot.set(r);
+            None
+        }
+        Settled::Final(e) => Some((e, true)),
+        Settled::Retry(e) => Some((e, false)),
+    }
+}
+
 /// Fetches the asset until this isolate has it. True when there is nothing more to wait for:
 /// the asset is in ([`locales_ready`]) or cannot be had (final, logged once, never fetched
 /// again). A network failure is logged once per isolate and leaves nothing set: false, and the
@@ -207,22 +228,12 @@ async fn fetch_and_settle(env: &Env) -> bool {
         "locales:before_fetch",
     )
     .await;
-    let fetched = fetch_asset(env, ASSET_PATH).await;
-    // Another request's copy arrived meanwhile: not parsed twice.
-    if LOADED.get().is_some() {
+    let Some((problem, done)) = fill(&LOADED, fetch_asset(env, ASSET_PATH)).await else {
         return true;
-    }
-    let (problem, done) = match settle(fetched) {
-        Settled::Loaded(r) => {
-            let _ = LOADED.set(r);
-            return true;
-        }
-        Settled::Final(e) => {
-            GAVE_UP.store(true, Ordering::Relaxed);
-            (e, true)
-        }
-        Settled::Retry(e) => (e, false),
     };
+    if done {
+        GAVE_UP.store(true, Ordering::Relaxed);
+    }
     log_once(
         LogKind::ReaderLocales,
         &format!(
@@ -361,6 +372,37 @@ mod tests {
         // Loaded: nothing waits.
         assert!(!super::waits_for_in(true, &site(&["en", "ja"])));
         set_test_langs(None);
+    }
+
+    /// A fetch that answers `body` once `gate` opens.
+    async fn gated(gate: &std::cell::Cell<bool>, body: &str) -> Fetched {
+        std::future::poll_fn(|_| {
+            if gate.get() {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+        Fetched::Body(body.into())
+    }
+
+    #[test]
+    fn overlapping_loads_each_fetch_but_parse_once() {
+        use std::task::{Context, Poll, Waker};
+        let mut cx = Context::from_waker(Waker::noop());
+        let slot = std::sync::OnceLock::new();
+        let (one, two) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+        let mut first = Box::pin(super::fill(&slot, gated(&one, "{}")));
+        // Parsing this one would report a broken document.
+        let mut second = Box::pin(super::fill(&slot, gated(&two, "nope")));
+        assert!(first.as_mut().poll(&mut cx).is_pending());
+        assert!(second.as_mut().poll(&mut cx).is_pending(), "its own fetch");
+        one.set(true);
+        assert_eq!(first.as_mut().poll(&mut cx), Poll::Ready(None));
+        two.set(true);
+        assert_eq!(second.as_mut().poll(&mut cx), Poll::Ready(None));
+        assert!(slot.get().is_some());
     }
 
     #[test]
