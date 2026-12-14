@@ -1,0 +1,1 @@
+- The editor's split view shows your post at its real size (a new Fit size, now the default), and scrolling either side brings the other to the same paragraph. Drag the line between them to make one side wider. Phone, Tablet and Desktop are still there to check a device.

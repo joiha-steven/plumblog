@@ -86,9 +86,21 @@ fn excerpt_leaves_display_math_out() {
 fn excerpt_takes_paragraph_text_only() {
     let src = "## Heading words\n\nFirst *para* with `code`.\n\n```\nnot this\n```\n\n\
                Second para[^1] here.\n\n[^1]: Footnote text.\n";
-    let r = render(src, Options { excerpt_words: 5 });
+    let r = render(
+        src,
+        Options {
+            excerpt_words: 5,
+            ..Options::default()
+        },
+    );
     assert_eq!(r.excerpt, "First para with code. Second\u{2026}");
-    let all = render(src, Options { excerpt_words: 100 });
+    let all = render(
+        src,
+        Options {
+            excerpt_words: 100,
+            ..Options::default()
+        },
+    );
     assert_eq!(all.excerpt, "First para with code. Second para here.");
 }
 

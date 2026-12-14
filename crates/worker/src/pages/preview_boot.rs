@@ -2,9 +2,11 @@
 //!
 //! The frame is an opaque-origin sandbox that runs the theme's scripts, so the editor cannot read
 //! its document. A small block first in `<head>` posts `ready`, `scroll` and `script-error` to the
-//! editor and takes `init` and `scheme` back. Every message carries the frame's nonce, which the
+//! editor and takes `init`, `scheme` and `goto` back. Every message carries the frame's nonce, which the
 //! editor made for that one frame and sent in the form; only the parent window is listened to.
-//! `init` applies the scheme and reading position, then `applied` is sent once the theme's fonts are
+//! `goto` (and `init`, side by side) puts a Markdown source line at a height in the frame, read
+//! off the `data-src-line` marks the preview render adds, and interpolated between them; the same
+//! map turns the reader's own scroll back into a line. `init` applies the scheme and reading position, then `applied` is sent once the theme's fonts are
 //! in (at most 1.5 s), so the frame is shown without a font swap. A storage call throws a
 //! `SecurityError` only in this opaque frame, so a script error carries `s` to be told apart from a
 //! real failure. The script is written compactly on purpose: it is embedded in the wasm, whose raw
