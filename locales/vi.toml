@@ -576,7 +576,9 @@ workers_dev_skipped = "Địa chỉ workers.dev: bỏ qua (tài khoản này ch�
 secret = "Khoá bí mật {name} của Worker: {status}"
 turnstile = "Widget Turnstile {name}: {status}"
 turnstile_off = "Lưu ý: Turnstile đang tắt. Không có nó, kẻ xấu gửi dồn dập mật khẩu sai có thể làm mọi người không đăng nhập được, mỗi lần 15 phút, và phần bình luận cũng tắt. Chạy lại `blog setup` không kèm --no-turnstile để bật."
-turnstile_host_missing = "Lưu ý: widget Turnstile {name} chưa có {host}. Hãy thêm tên miền đó vào widget trên trang quản trị Cloudflare (mục Turnstile), nếu không bước kiểm tra khi đăng nhập sẽ lỗi."
+turnstile_host_added = "Widget Turnstile {name}: đã thêm {host}"
+turnstile_host_missing = "Lưu ý: widget Turnstile {name} chưa có {host}. Hãy thêm tên miền đó vào widget trên trang quản trị Cloudflare (mục Turnstile), nếu không bước kiểm tra khi đăng nhập sẽ lỗi. Cloudflare trả lời: {error}"
+turnstile_hosts_unread = "Lưu ý: Cloudflare không trả danh sách tên miền của widget Turnstile {name} nên widget được giữ nguyên. Hãy thêm {host} vào widget trong bảng điều khiển Cloudflare (Turnstile), nếu không bước kiểm khi đăng nhập sẽ lỗi."
 domain = "Tên miền riêng {host}: {status}"
 alias_removed = "Tên thêm {host}: {status}"
 status_detached = "đã gỡ"
@@ -1182,6 +1184,7 @@ analytics_sql = "đọc số liệu thống kê"
 turnstile_create = "tạo widget Turnstile"
 turnstile_list = "liệt kê widget Turnstile"
 turnstile_get = "đọc widget Turnstile"
+turnstile_update = "sửa widget Turnstile"
 
 [cli.warn]
 env_readable = "Cảnh báo: .env chứa token Cloudflare của bạn và người dùng khác trên máy này đọc hoặc sửa được nó. Chạy `chmod 600 .env` để chỉ mình bạn truy cập được."

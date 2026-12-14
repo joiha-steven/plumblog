@@ -2009,8 +2009,35 @@ fn route_turnstile(
         }
         ("GET", ["accounts", _, "challenges", "widgets", key]) => {
             match st.widgets.iter().find(|w| w.sitekey == *key) {
-                Some(w) => ok(&json!({"sitekey": w.sitekey, "secret": w.secret,
-                                  "name": w.name, "domains": w.domains, "mode": w.mode})),
+                Some(w) => {
+                    let mut got = json!({"sitekey": w.sitekey, "secret": w.secret,
+                        "name": w.name, "mode": w.mode, "region": "world"});
+                    // A widget set up with no hostnames answers without the field.
+                    if !w.domains.is_empty() {
+                        got["domains"] = json!(w.domains);
+                    }
+                    ok(&got)
+                }
+                None => err(404, 10404, "widget not found"),
+            }
+        }
+        ("PUT", ["accounts", _, "challenges", "widgets", key]) => {
+            let body: Value = serde_json::from_str(&req.body).unwrap_or_default();
+            let domains: Vec<String> =
+                serde_json::from_value(body["domains"].clone()).unwrap_or_default();
+            let (Some(name), Some(mode)) = (body["name"].as_str(), body["mode"].as_str()) else {
+                return err(400, 10001, "name and mode are required");
+            };
+            if domains.is_empty() || domains.len() > 10 {
+                return err(400, 10001, "domains: 1 to 10");
+            }
+            match st.widgets.iter_mut().find(|w| w.sitekey == *key) {
+                Some(w) => {
+                    w.name = name.to_string();
+                    w.mode = mode.to_string();
+                    w.domains = domains;
+                    ok(&json!({"sitekey": w.sitekey, "domains": w.domains}))
+                }
                 None => err(404, 10404, "widget not found"),
             }
         }

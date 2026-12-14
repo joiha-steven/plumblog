@@ -589,7 +589,9 @@ workers_dev_skipped = "workers.dev 地址：已跳过（这个账号没有 worke
 secret = "Worker 密钥 {name}：{status}"
 turnstile = "Turnstile 组件 {name}：{status}"
 turnstile_off = "警告：Turnstile 已关闭。没有它，大量错误的登录尝试可能让所有人每 15 分钟一轮地无法登录，评论也会保持关闭。不加 --no-turnstile 再运行一次 `blog setup` 即可开启。"
-turnstile_host_missing = "警告：Turnstile 组件 {name} 的主机名列表中没有 {host}。请在 Cloudflare 控制台（Turnstile）中把这个主机名加到组件里，否则登录验证会失败。"
+turnstile_host_added = "Turnstile 组件 {name}：已添加 {host}"
+turnstile_host_missing = "警告：Turnstile 组件 {name} 的主机名列表中没有 {host}。请在 Cloudflare 控制台（Turnstile）中把这个主机名加到组件里，否则登录验证会失败。Cloudflare 的答复：{error}"
+turnstile_hosts_unread = "警告：Cloudflare 未列出 Turnstile 组件 {name} 的主机名，因此未做改动。请在 Cloudflare 控制台（Turnstile）中把 {host} 添加到该组件，否则登录验证会失败。"
 domain = "自定义域名 {host}：{status}"
 alias_removed = "别名 {host}：{status}"
 status_detached = "已解除"
@@ -1199,6 +1201,7 @@ analytics_sql = "读取统计数据"
 turnstile_create = "创建 Turnstile 小组件"
 turnstile_list = "列出 Turnstile 小组件"
 turnstile_get = "读取 Turnstile 小组件"
+turnstile_update = "修改 Turnstile 组件"
 
 [cli.warn]
 env_readable = "警告：.env 中有你的 Cloudflare 令牌，而这台电脑上的其他用户可以读取或修改它。请运行 `chmod 600 .env`，让只有你能访问。"

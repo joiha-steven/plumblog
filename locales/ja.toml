@@ -589,7 +589,9 @@ workers_dev_skipped = "workers.devのアドレス：スキップしました（�
 secret = "Workerのシークレット{name}：{status}"
 turnstile = "Turnstileウィジェット{name}：{status}"
 turnstile_off = "警告：Turnstileがオフです。オフのままだと、誤ったログインが大量に送られたときに、15分単位でログインが全員できなくなることがあり、コメントもオフのままです。オンにするには、--no-turnstileを付けずに`blog setup`をもう一度実行してください。"
-turnstile_host_missing = "警告：Turnstileウィジェット{name}に{host}が登録されていません。Cloudflareのダッシュボード（Turnstile）でウィジェットにそのホスト名を追加してください。追加しないと、ログインのチャレンジが失敗します。"
+turnstile_host_added = "Turnstileウィジェット{name}：{host}を追加しました"
+turnstile_host_missing = "警告：Turnstileウィジェット{name}に{host}が登録されていません。Cloudflareのダッシュボード（Turnstile）でウィジェットにそのホスト名を追加してください。追加しないと、ログインのチャレンジが失敗します。Cloudflareの応答：{error}"
+turnstile_hosts_unread = "警告：Cloudflare が Turnstile ウィジェット {name} のホスト名を返さなかったため、変更していません。Cloudflare のダッシュボード（Turnstile）で {host} をウィジェットに追加してください。追加しないとサインインの確認に失敗します。"
 domain = "独自ドメイン{host}：{status}"
 alias_removed = "エイリアス{host}：{status}"
 status_detached = "切り離しました"
@@ -1199,6 +1201,7 @@ analytics_sql = "統計を読み取る"
 turnstile_create = "Turnstileウィジェットを作成する"
 turnstile_list = "Turnstileウィジェットを一覧表示する"
 turnstile_get = "Turnstileウィジェットを読み取る"
+turnstile_update = "Turnstileウィジェットを変更する"
 
 [cli.warn]
 env_readable = "警告: .env にCloudflareのトークンがあり、このコンピューターの他のユーザーも読み取りや変更ができます。`chmod 600 .env` を実行して、自分だけがアクセスできるようにしてください。"

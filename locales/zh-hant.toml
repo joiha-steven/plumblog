@@ -589,7 +589,9 @@ workers_dev_skipped = "workers.dev 位址：已略過（這個帳號沒有 worke
 secret = "Worker 金鑰 {name}：{status}"
 turnstile = "Turnstile 小工具 {name}：{status}"
 turnstile_off = "警告：Turnstile 已關閉。沒有它的話，大量錯誤登入可能會以每 15 分鐘為單位，讓所有人都無法登入，且留言功能會維持關閉。請不加 --no-turnstile 再執行一次 `blog setup` 來開啟。"
-turnstile_host_missing = "警告：Turnstile 小工具 {name} 沒有列出 {host}。請到 Cloudflare 儀表板（Turnstile）把這個主機名稱加進小工具，否則登入驗證會失敗。"
+turnstile_host_added = "Turnstile 小工具 {name}：已加入 {host}"
+turnstile_host_missing = "警告：Turnstile 小工具 {name} 沒有列出 {host}。請到 Cloudflare 儀表板（Turnstile）把這個主機名稱加進小工具，否則登入驗證會失敗。Cloudflare 的回覆：{error}"
+turnstile_hosts_unread = "警告：Cloudflare 未列出 Turnstile 元件 {name} 的主機名稱，因此未做變更。請在 Cloudflare 控制台（Turnstile）中把 {host} 加入該元件，否則登入驗證會失敗。"
 domain = "自訂網域 {host}：{status}"
 alias_removed = "別名 {host}：{status}"
 status_detached = "已解除附加"
@@ -1199,6 +1201,7 @@ analytics_sql = "讀取統計資料"
 turnstile_create = "建立 Turnstile 小工具"
 turnstile_list = "列出 Turnstile 小工具"
 turnstile_get = "讀取 Turnstile 小工具"
+turnstile_update = "修改 Turnstile 小工具"
 
 [cli.warn]
 env_readable = "警告：.env 中有你的 Cloudflare 權杖，而這台電腦上的其他使用者可以讀取或修改它。請執行 `chmod 600 .env`，讓只有你能存取。"

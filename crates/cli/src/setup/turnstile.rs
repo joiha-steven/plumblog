@@ -1,6 +1,6 @@
 use super::{
     ApiError, Call, Client, Code, Database, Endpoint, Failure, Run, TURNSTILE_SECRET,
-    TURNSTILE_SITE_KEY, WidgetItem, WidgetSecret, d1, json, key, printable, put_secret,
+    TURNSTILE_SITE_KEY, Value, WidgetItem, WidgetSecret, d1, json, key, printable, put_secret,
     secret_line,
 };
 
@@ -8,8 +8,18 @@ pub(super) fn turnstile(
     run: &mut Run,
     worker: &str,
     host: &str,
+    subdomain: Option<&str>,
     secrets: &[String],
 ) -> Result<(), Failure> {
+    // Every host that serves pages: the origin, and a kept workers.dev address (aliases and a
+    // redirected workers.dev never show a form).
+    let mut hosts = vec![host.to_string()];
+    if let Some(sub) = subdomain.filter(|_| run.state.keep_workers_dev) {
+        let dev = format!("{worker}.{sub}.workers.dev");
+        if dev != host {
+            hosts.push(dev);
+        }
+    }
     let widget_name = format!("plumblog-{worker}");
     let all: Vec<WidgetItem> = run
         .client
@@ -49,9 +59,9 @@ pub(super) fn turnstile(
         |c, ()| {
             let made: WidgetSecret = c.call_as(
                 &Call::new(Endpoint::TurnstileCreate)
-                    .json(json!({"name": widget_name, "domains": [host], "mode": "managed"})),
+                    .json(json!({"name": widget_name, "domains": &hosts, "mode": "managed"})),
             )?;
-            Ok((made, vec![host.to_string()]))
+            Ok((made, hosts.clone()))
         },
     )?;
     let (w, domains) = widget;
@@ -60,11 +70,13 @@ pub(super) fn turnstile(
         key!("cli.setup.turnstile"),
         &[("name", widget_name.clone()), ("status", s)],
     );
-    if !domains.iter().any(|d| d == host) {
-        run.line(
-            key!("cli.setup.turnstile_host_missing"),
-            &[("name", widget_name), ("host", host.to_string())],
-        );
+    let missing: Vec<String> = hosts
+        .iter()
+        .filter(|h| !domains.contains(h))
+        .cloned()
+        .collect();
+    if !missing.is_empty() {
+        add_hosts(run, &w.sitekey, widget_name, &missing);
     }
     // A newly created widget has a new secret, so an existing TURNSTILE_SECRET is stale.
     let has = secrets.iter().any(|s| s == TURNSTILE_SECRET);
@@ -75,6 +87,62 @@ pub(super) fn turnstile(
         secret_line(run, TURNSTILE_SECRET, true);
     }
     run.update(|s| s.turnstile_site_key = Some(w.sitekey))
+}
+
+/// The fields of a widget an update may send back; a `PUT` without one resets it.
+const KEPT_FIELDS: [&str; 7] = [
+    "name",
+    "mode",
+    "bot_fight_mode",
+    "clearance_level",
+    "ephemeral_id",
+    "offlabel",
+    "region",
+];
+
+/// Adds `missing` to the widget's hostnames, keeping those there and its other settings. A
+/// refusal (a full list, say), or a widget read without its hostnames, is a warning naming the
+/// hosts to add by hand, never a stop.
+fn add_hosts(run: &mut Run, sitekey: &str, name: String, missing: &[String]) {
+    let one = |e: Endpoint| Call::new(e).param("sitekey", sitekey.to_string());
+    // false: the hostnames there are unknown, and a PUT of ours alone would drop them.
+    let put = || -> Result<bool, ApiError> {
+        let got = run.client.call(&one(Endpoint::TurnstileGet))?;
+        let Some(there) = got["domains"].as_array() else {
+            return Ok(false);
+        };
+        let mut body = serde_json::Map::new();
+        for field in KEPT_FIELDS {
+            if let Some(v) = got.get(field) {
+                body.insert(field.to_string(), v.clone());
+            }
+        }
+        let mut domains = there.clone();
+        domains.extend(missing.iter().map(|h| json!(h)));
+        body.insert("domains".to_string(), Value::Array(domains));
+        run.client
+            .call(&one(Endpoint::TurnstileUpdate).json(Value::Object(body)))?;
+        Ok(true)
+    };
+    let done = put();
+    let hosts = ("host", missing.join(", "));
+    match done {
+        Ok(true) => run.line(
+            key!("cli.setup.turnstile_host_added"),
+            &[("name", name), hosts],
+        ),
+        Ok(false) => run.line(
+            key!("cli.setup.turnstile_hosts_unread"),
+            &[("name", name), hosts],
+        ),
+        Err(e) => {
+            let error = ("error", e.message(run.cx.text));
+            run.line(
+                key!("cli.setup.turnstile_host_missing"),
+                &[("name", name), hosts, error],
+            );
+        }
+    }
 }
 
 /// `--no-turnstile --yes-i-understand` on a site that had Turnstile: the setting goes (with

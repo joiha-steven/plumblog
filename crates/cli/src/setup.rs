@@ -707,7 +707,7 @@ pub fn run(
 
     // 7. Turnstile.
     if opts.turnstile == Turnstile::On {
-        turnstile(&mut run, &name, &host, &secrets)?;
+        turnstile(&mut run, &name, &host, subdomain.as_deref(), &secrets)?;
     } else {
         turnstile_off(&mut run, &name, &database, &secrets)?;
     }
