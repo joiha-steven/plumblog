@@ -195,6 +195,14 @@ export async function startFake() {
       res.writeHead(200, { "content-type": "application/octet-stream", "content-length": file.length });
       return res.end(file);
     }
+    // Cloudflare answers these only for a token that may read or create API tokens; 403
+    // (9109) otherwise, seen on real user tokens (2026-12-14).
+    if (/^\/client\/v4\/(user|accounts\/[^/]+)\/tokens\/permission_groups$/.test(p)) {
+      const bearer = String(req.headers.authorization ?? "").slice("Bearer ".length);
+      if (state.cf.tokensDown) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] });
+      if (state.cf.tokenMakers?.includes(bearer)) return json(200, { success: true, result: [] });
+      return json(403, { success: false, errors: [{ code: 9109, message: "Unauthorized to access requested resource" }] });
+    }
     if (assetsRoutes(state.cf, req, url, body, json)) return;
     if (deployRoutes(state.cf, req, url, body, json)) return;
     if (jobsRoutes(state.cf, req, url, json)) return;

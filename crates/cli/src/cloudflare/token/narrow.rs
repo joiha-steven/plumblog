@@ -19,6 +19,8 @@ pub struct Minted {
 struct Named {
     id: String,
     name: String,
+    #[serde(default)]
+    status: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +62,28 @@ pub fn mint(
     Ok(Minted { id: made.id, value })
 }
 
+/// Whether the account still has the token `id`, switched on.
+///
+/// # Errors
+/// The API's.
+pub fn alive(client: &Client, id: &str) -> Result<bool, ApiError> {
+    let listed = client.call_all(&Call::new(Endpoint::TokenList), PER_PAGE, None)?;
+    Ok(listed
+        .into_iter()
+        .filter_map(|item| serde_json::from_value::<Named>(item).ok())
+        .any(|t| t.id == id && t.status.is_none_or(|s| s == "active")))
+}
+
+/// Deletes the one token `id`.
+///
+/// # Errors
+/// The API's.
+pub fn revoke(client: &Client, id: &str) -> Result<(), ApiError> {
+    client
+        .call(&Call::new(Endpoint::TokenDelete).param("token_id", id.to_string()))
+        .map(drop)
+}
+
 /// Deletes the account's tokens named `name`, except `keep`.
 ///
 /// # Errors
@@ -71,7 +95,7 @@ pub fn retire(client: &Client, name: &str, keep: Option<&str>) -> Result<(), Api
             continue;
         };
         if token.name == name && Some(token.id.as_str()) != keep {
-            client.call(&Call::new(Endpoint::TokenDelete).param("token_id", token.id))?;
+            revoke(client, &token.id)?;
         }
     }
     Ok(())

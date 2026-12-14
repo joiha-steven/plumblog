@@ -61,4 +61,28 @@ impl Permission {
 /// statistics with.
 pub const STATS_TOKEN_GROUPS: &[&str] = &["Account Analytics Read"];
 /// Of the token the admin's one-click update holds: the calls in `crates/worker/js/update-*.mjs`.
+pub const UPDATER_TOKEN_PERMISSIONS: &[Permission] =
+    &[Permission::WorkersScriptsEdit, Permission::D1Edit];
+
+/// The same two, as the API names their groups.
 pub const UPDATER_TOKEN_GROUPS: &[&str] = &["Workers Scripts Write", "D1 Write"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_updaters_group_names_are_its_permissions() {
+        let named: Vec<String> = UPDATER_TOKEN_PERMISSIONS
+            .iter()
+            .map(|p| {
+                let (_, group, access) = p.parts();
+                format!(
+                    "{group} {}",
+                    if access == "Edit" { "Write" } else { access }
+                )
+            })
+            .collect();
+        assert_eq!(named, UPDATER_TOKEN_GROUPS);
+    }
+}

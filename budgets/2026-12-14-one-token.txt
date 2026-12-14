@@ -1,0 +1,2 @@
+# why: the updater panel names its permissions from the model and can refuse a token that makes tokens; local build, CI confirms
+appjs 44

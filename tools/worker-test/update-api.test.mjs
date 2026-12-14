@@ -232,6 +232,18 @@ test("remember checks the token against this account and script, then stores it 
   fake.state.cf.account = "00000000000000000000000000000000";
   assert.deepEqual(fake.state.cf.secrets, {}, "nothing stored by a refused token");
 
+  // A token that could make tokens is the owner's key to the account: never stored. Nor is
+  // one Cloudflare cannot be asked about.
+  fake.state.cf.tokenMakers = [CF_TOKEN];
+  const strong = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
+  assert.deepEqual([strong.status, strong.json.error], [400, "update.token_too_strong"]);
+  fake.state.cf.tokenMakers = [];
+  fake.state.cf.tokensDown = true;
+  const unsure = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
+  assert.deepEqual([unsure.status, unsure.json.error], [502, "update.cloudflare_error"]);
+  fake.state.cf.tokensDown = false;
+  assert.deepEqual(fake.state.cf.secrets, {}, "nothing stored by a refused token");
+
   const ok = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
   assert.equal(ok.status, 200, ok.text);
   assert.deepEqual(ok.json, { remember_token: true });

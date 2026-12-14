@@ -90,6 +90,22 @@ export function api(base, s, token) {
     scriptUrl,
     check,
     /**
+     * Whether the token may read, so also might create, API tokens of this account or of its
+     * user: such a token is never stored (decision 2026-12-14-one-token). Cloudflare answers
+     * 401 or 403 when it may not; anything else it says throws, so "cannot tell" refuses.
+     */
+    async managesTokens() {
+      for (const owner of [`accounts/${s.account}`, "user"]) {
+        try {
+          await call("GET", `${base}/${owner}/tokens/permission_groups`);
+          return true;
+        } catch (e) {
+          if (e.status !== 401 && e.status !== 403) throw e;
+        }
+      }
+      return false;
+    },
+    /**
      * `{ newest, live }`: the newest uploaded version's id and the version deployed alone at
      * 100% (null when the deployment is split or unreadable). Cloudflare's secrets API makes a
      * version from the newest upload and deploys it, and refuses (10215) when that upload is not

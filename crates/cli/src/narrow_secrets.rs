@@ -3,8 +3,8 @@
 //! `blog deploy` bring them up to date, so the owner makes one token, once.
 
 use crate::admin;
-use crate::cloudflare::Client;
 use crate::cloudflare::token::narrow;
+use crate::cloudflare::{ApiError, Client};
 use crate::d1::Database;
 use crate::deploy::{self, Lock, Site};
 use crate::setup::{self, Context, Failure, Run};
@@ -14,6 +14,10 @@ use plumblog_model::cloudflare::{STATS_TOKEN_GROUPS, UPDATER_TOKEN_GROUPS};
 use plumblog_model::{STATS_ACCOUNT_ID, STATS_PLUGIN, STATS_READ_TOKEN};
 use serde_json::Value;
 use std::io::Write;
+
+/// The setting that names the stats token `blog` made, so one deleted on Cloudflare is made
+/// again while a token the owner connected themselves is left alone.
+const STATS_MARKER: &str = "stats_token_id";
 
 /// The Worker secret of the admin's updater (`crates/worker/js/update-cloudflare.mjs`).
 pub const UPDATE_SECRET: &str = "UPDATE_TOKEN";
@@ -108,10 +112,14 @@ fn bring_up_to_date(run: &mut Run, site: &Site) -> Result<(), Failure> {
         .unwrap_or_default();
     let has = |name: &str| secrets.iter().any(|s| s == name);
     let mut wanted = Vec::new();
-    if stats_on && !(has(STATS_READ_TOKEN) && has(STATS_ACCOUNT_ID)) {
+    if stats_on
+        && (!(has(STATS_READ_TOKEN) && has(STATS_ACCOUNT_ID)) || made_one_is_gone(run, site)?)
+    {
         wanted.push(Use::STATS);
     }
-    if updates_on && !has(UPDATE_SECRET) {
+    // A secret cannot be read back, so what it holds may be a pasted or deleted token: every
+    // run stores a fresh one.
+    if updates_on {
         wanted.push(Use::UPDATER);
     }
     let drop_updater = !updates_on && has(UPDATE_SECRET);
@@ -128,6 +136,36 @@ fn bring_up_to_date(run: &mut Run, site: &Site) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Whether the stats token `blog` made for this site is no longer on Cloudflare.
+fn made_one_is_gone(run: &Run, site: &Site) -> Result<bool, Failure> {
+    let db = Database::new(run.client, site.db_id.clone());
+    let rows = db
+        .rows(
+            "SELECT value_json FROM settings WHERE key = ?",
+            &[STATS_MARKER],
+        )
+        .map_err(|e| run.api(&e))?;
+    let id = rows
+        .first()
+        .and_then(|r| r.get("value_json").and_then(Value::as_str))
+        .and_then(|v| serde_json::from_str::<String>(v).ok());
+    match id {
+        Some(id) => narrow::alive(run.client, &id)
+            .map(|a| !a)
+            .map_err(|e| run.api(&e)),
+        None => Ok(false),
+    }
+}
+
+/// Forgets which stats token `blog` made: the secret now holds the owner's own.
+///
+/// # Errors
+/// The API's.
+pub(crate) fn forget_made_stats_token(db: &Database) -> Result<(), ApiError> {
+    db.rows("DELETE FROM settings WHERE key = ?", &[STATS_MARKER])
+        .map(drop)
+}
+
 /// Never put a secret on a Worker of the same name that is not this folder's site.
 fn check_ours(run: &Run, site: &Site) -> Result<(), Failure> {
     let db = Database::new(run.client, site.db_id.clone());
@@ -138,19 +176,32 @@ fn store(run: &mut Run, site: &Site, what: &Use) -> Result<(), Failure> {
     let name = what.token_name(site);
     let token =
         narrow::mint(run.client, &site.account, &name, what.groups).map_err(|e| run.api(&e))?;
-    let mut put = setup::put_secret(run, &site.worker, what.secret, token.value.expose());
-    if put.is_ok() && what.secret == STATS_READ_TOKEN {
-        // The SQL API's URL names the account; the Worker cannot learn it any other way.
-        put = setup::put_secret(run, &site.worker, STATS_ACCOUNT_ID, &site.account);
-    }
-    if let Err(f) = put {
-        // A token nothing holds is not left behind; the next run makes another.
-        let _ = narrow::retire(run.client, &name, None);
+    if let Err(f) = put(run, site, what, &token) {
+        // Only the new one: the Worker may still hold an older token of this name.
+        let _ = narrow::revoke(run.client, &token.id);
         return Err(f);
     }
     narrow::retire(run.client, &name, Some(&token.id)).map_err(|e| run.api(&e))?;
     run.line(what.stored, &[("name", name)]);
     Ok(())
+}
+
+fn put(run: &mut Run, site: &Site, what: &Use, token: &narrow::Minted) -> Result<(), Failure> {
+    if what.secret == STATS_READ_TOKEN {
+        // Written first: should the secret not arrive, the next run finds this id gone.
+        let db = Database::new(run.client, site.db_id.clone());
+        let id = serde_json::Value::from(token.id.as_str()).to_string();
+        db.rows(
+            "INSERT INTO settings (key, value_json, updated_at) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (key) DO UPDATE SET value_json = ?2, updated_at = ?3",
+            &[STATS_MARKER, &id, &run.cx.now_ms.to_string()],
+        )
+        .map_err(|e| run.api(&e))?;
+        // The SQL API's URL names the account. Before the token, so a failure between the
+        // two leaves the token the Worker already had working.
+        setup::put_secret(run, &site.worker, STATS_ACCOUNT_ID, &site.account)?;
+    }
+    setup::put_secret(run, &site.worker, what.secret, token.value.expose())
 }
 
 fn remove_updater(run: &mut Run, site: &Site) -> Result<(), Failure> {

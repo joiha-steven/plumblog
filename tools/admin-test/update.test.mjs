@@ -34,7 +34,7 @@ test("shows the running and the new version with its date and notes; the form is
   assert.equal(f.type, "password");
   assert.equal(f.getAttribute("autocomplete"), "off");
   assert.equal(f.getAttribute("spellcheck"), "false");
-  assert.match(s.box.textContent, /Workers Scripts Edit and D1 Edit/);
+  assert.match(s.box.textContent, /Account \| Workers Scripts \| Edit; Account \| D1 \| Edit/);
   assert.equal($(s.box, 'a[href="https://dash.cloudflare.com/profile/api-tokens"]').getAttribute("rel"), "noopener noreferrer");
   assert.deepEqual(helpProblems(s.box), []);
   assert.equal($(s.box, "#upd-remember").checked, false, "remember is off by default");

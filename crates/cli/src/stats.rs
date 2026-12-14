@@ -128,6 +128,9 @@ pub fn connect(
     }
     run.line(key!("cli.stats.checked"), &[("var", TOKEN_VAR.to_string())]);
 
+    // The owner's own from here on: a made token that is gone must not replace it.
+    let db = Database::new(run.client, site.db_id.clone());
+    crate::narrow_secrets::forget_made_stats_token(&db).map_err(|e| run.api(&e))?;
     setup::put_secret(&mut run, &site.worker, STATS_READ_TOKEN, token.expose())?;
     // The SQL API's URL names the account; the Worker cannot learn it any other way.
     setup::put_secret(&mut run, &site.worker, STATS_ACCOUNT_ID, &site.account)?;

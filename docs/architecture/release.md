@@ -74,7 +74,8 @@ Owners never need Rust or Node: they download `blog`, and `blog` downloads the r
 - Release notes: the version's `CHANGELOG.md` section, in fixed groups (New, Improved, Fixed, Before you update, Known issues, For contributors), checked by `scripts/check-changelog` (decision `2026-12-07-release-notes-format`). Until the release, each bullet is its own file `changes/<group>/YYYY-MM-DD-<slug>.md`, so parallel PRs never edit one section; `scripts/changelog-assemble` builds the
   version's section from them and deletes them (decision `2026-12-07-changelog-fragments`).
   While the owner's switch is on, `blog setup` and `blog deploy` also keep a minted token (Workers Scripts Write and D1 Write on this account) in the secret `UPDATE_TOKEN`;
-  switched off, the next deploy removes the secret and the token (`crates/cli/src/narrow_secrets.rs`).
+  each such deploy stores a new one, and switched off, the next deploy removes the secret and the token (`crates/cli/src/narrow_secrets.rs`).
+  Remembering a pasted token first asks Cloudflare for the token permission groups of the account and of the user: any answer but 401 or 403 refuses it (`update.token_too_strong`, or `update.cloudflare_error` when it cannot tell).
 
 ## Client compatibility
 

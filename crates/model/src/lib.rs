@@ -242,7 +242,8 @@ stable_codes! {
         // The admin updater (docs/decisions/2026-12-07-update-js.md). `token_missing`: remember
         // asked without a token; `token_invalid`: not a token's shape; `token_rejected`:
         // Cloudflare says the token is not valid; `account_mismatch`: valid, but not for this
-        // Worker's account or script; `cloudflare_error`: the Cloudflare API failed otherwise
+        // Worker's account or script; `token_too_strong`: it can manage API tokens, so the
+        // blog never stores it; `cloudflare_error`: the Cloudflare API failed otherwise
         // (the log has its scrubbed text); `needs_deploy`: the Worker lacks `CF_ACCOUNT_ID` /
         // `CF_SCRIPT_NAME`, run `blog deploy` once; `run_busy`: an update is running;
         // `state_unreadable`: the updater's R2 state could not be read; `not_ready`: this build
@@ -261,6 +262,7 @@ stable_codes! {
         UpdateTokenInvalid => "update.token_invalid",
         UpdateTokenRejected => "update.token_rejected",
         UpdateAccountMismatch => "update.account_mismatch",
+        UpdateTokenTooStrong => "update.token_too_strong",
         UpdateCloudflareError => "update.cloudflare_error",
         UpdateNeedsDeploy => "update.needs_deploy",
         UpdateRunBusy => "update.run_busy",
@@ -752,6 +754,7 @@ mod tests {
         (ErrorCode::UpdateTokenInvalid, "update.token_invalid"),
         (ErrorCode::UpdateTokenRejected, "update.token_rejected"),
         (ErrorCode::UpdateAccountMismatch, "update.account_mismatch"),
+        (ErrorCode::UpdateTokenTooStrong, "update.token_too_strong"),
         (ErrorCode::UpdateCloudflareError, "update.cloudflare_error"),
         (ErrorCode::UpdateNeedsDeploy, "update.needs_deploy"),
         (ErrorCode::UpdateRunBusy, "update.run_busy"),

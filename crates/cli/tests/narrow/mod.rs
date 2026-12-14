@@ -118,6 +118,19 @@ fn the_updater_token_follows_the_owners_switch() {
     assert!(secret(&fake, UPDATE_SECRET).is_some());
     hidden(&fake, &dir, &out);
 
+    // Every deploy stores a fresh one, so whatever the secret held before is gone.
+    let first = secret(&fake, UPDATE_SECRET).unwrap();
+    fake.state()
+        .scripts
+        .get_mut("plumblog")
+        .unwrap()
+        .secrets
+        .insert(UPDATE_SECRET.into(), "pasted-by-the-owner".into());
+    sync(&fake, &dir);
+    let now = secret(&fake, UPDATE_SECRET).unwrap();
+    assert_eq!(Some(&now), fake.state().made.first().map(|t| &t.value));
+    assert!(now != first && made(&fake).len() == 1, "{:?}", made(&fake));
+
     fake.exec(DB, UPDATES_OFF);
     let out = sync(&fake, &dir);
     assert_eq!(secret(&fake, UPDATE_SECRET), None);
@@ -152,6 +165,64 @@ fn a_token_that_could_not_be_stored_is_deleted() {
     assert!(made(&fake).is_empty(), "{:?}\n{out}", made(&fake));
     assert_eq!(secret(&fake, "STATS_READ_TOKEN"), None);
     hidden(&fake, &dir, &out);
+}
+
+#[test]
+fn a_stats_token_deleted_on_cloudflare_is_made_again() {
+    let (fake, dir) = set_up(ALL);
+    fake.exec(DB, STATS_ON);
+    sync(&fake, &dir);
+    let first = secret(&fake, "STATS_READ_TOKEN").unwrap();
+    fake.state().made.clear();
+    sync(&fake, &dir);
+    let now = secret(&fake, "STATS_READ_TOKEN").unwrap();
+    assert!(now != first && made(&fake).len() == 1, "{:?}", made(&fake));
+}
+
+#[test]
+fn a_stats_token_the_owner_set_is_left_alone() {
+    let (fake, dir) = set_up(ALL);
+    fake.exec(DB, STATS_ON);
+    for name in ["STATS_READ_TOKEN", "STATS_ACCOUNT_ID"] {
+        fake.state()
+            .scripts
+            .get_mut("plumblog")
+            .unwrap()
+            .secrets
+            .insert(name.into(), "the-owners-own".into());
+    }
+    assert_eq!(sync(&fake, &dir), "");
+    assert!(made(&fake).is_empty());
+}
+
+#[test]
+fn a_failed_store_keeps_the_token_the_worker_holds() {
+    let (fake, dir) = set_up(ALL);
+    fake.exec(DB, UPDATES_ON);
+    sync(&fake, &dir);
+    let held = secret(&fake, UPDATE_SECRET).unwrap();
+    fake.fail_body("\"UPDATE_TOKEN\"", Failure::Status(400));
+    let out = sync(&fake, &dir);
+    assert_eq!(secret(&fake, UPDATE_SECRET).as_ref(), Some(&held));
+    let left: Vec<String> = fake.state().made.iter().map(|t| t.value.clone()).collect();
+    assert_eq!(left, [held], "{out}");
+}
+
+/// The account id is stored, the token is not (refused, or its reply lost): the next deploy
+/// ends with a token that exists, and no other.
+#[test]
+fn a_half_stored_stats_pair_heals_on_the_next_deploy() {
+    for failure in [Failure::Status(400), Failure::DropAfter] {
+        let (fake, dir) = set_up(ALL);
+        fake.exec(DB, STATS_ON);
+        fake.fail_body("\"STATS_READ_TOKEN\"", failure);
+        sync(&fake, &dir);
+        assert!(made(&fake).is_empty(), "{:?}", made(&fake));
+        sync(&fake, &dir);
+        let value = fake.state().made.first().map(|t| t.value.clone());
+        assert_eq!(secret(&fake, "STATS_READ_TOKEN"), value, "{failure:?}");
+        assert_eq!(made(&fake).len(), 1);
+    }
 }
 
 #[test]

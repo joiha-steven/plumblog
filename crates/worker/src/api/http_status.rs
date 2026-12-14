@@ -26,7 +26,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateTokenInvalid
         // Cloudflare refused the pasted token: the owner must paste another one.
         | ErrorCode::UpdateTokenRejected
-        | ErrorCode::UpdateAccountMismatch => 400,
+        | ErrorCode::UpdateAccountMismatch
+        | ErrorCode::UpdateTokenTooStrong => 400,
         ErrorCode::Unauthenticated | ErrorCode::InvalidCredentials => 401,
         // A signed-in user must prove it again (adding or removing a passkey): not a dead
         // session, so not 401.
