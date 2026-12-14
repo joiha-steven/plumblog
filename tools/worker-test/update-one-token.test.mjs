@@ -1,13 +1,16 @@
 // One Cloudflare token (issue #908): PUT /api/v1/update/token stores the owner's token as
 // CLOUDFLARE_TOKEN, then revokes the narrow tokens `blog` minted before (UPDATE_TOKEN,
 // STATS_READ_TOKEN) by id, never by name, and keeps any it could not revoke for the next save.
-// Real Worker over HTTP against tools/worker-test/fake-update.mjs.
+// Real Worker over HTTP against tools/worker-test/fake-update.mjs; the stats marker cases run the
+// module in-process, since a real R2 cannot be made to fail one read.
 
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 
 import * as gen from "../../web/admin/src/api/model.gen.ts";
+import { hasStatsToken } from "../../crates/worker/js/cf-secrets.mjs";
+import { token as tokenCall } from "../../crates/worker/js/update-token.mjs";
 import { checkShape } from "../shape-check.mjs";
 import { makeKey, startFake } from "./fake-update.mjs";
 import { d1Exec, d1Sql, startWorkers } from "./harness.mjs";
@@ -88,7 +91,7 @@ const bearerOf = (c) => String(c.headers.authorization).slice("Bearer ".length);
 test("save stores one secret, then revokes exactly the two minted ids, by id, with the new token", async () => {
   const r = await save(old);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: null });
+  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: null, stats_stopped: false });
   assert.deepEqual(checkShape(SHAPES, lists, "update_token", r.json), []);
   assert.deepEqual(fake.state.cf.secrets, { STATS_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_TOKEN: ONE });
   assert.deepEqual(fake.state.cf.revoked.sort(), ["stats-id", "upd-id"]);
@@ -165,7 +168,7 @@ test("a failed STATS_ACCOUNT_ID write leaves the token unstored", async () => {
 test("forget keeps the old stats read token: a blog from before #908 keeps its statistics", async () => {
   fake.state.cf.secrets = { STATS_READ_TOKEN: OLD_STATS };
   const r = await call(fresh, { token: ONE, remember: false });
-  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], r.text);
+  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null, stats_stopped: false }], r.text);
   assert.deepEqual(fake.state.cf.secrets, { STATS_READ_TOKEN: OLD_STATS });
   assert.deepEqual(fake.state.cf.revoked, []);
 });
@@ -173,17 +176,28 @@ test("forget keeps the old stats read token: a blog from before #908 keeps its s
 test("forget on an unmigrated blog: its updater token goes, never revoked by itself; stats stays", async () => {
   fake.state.cf.token = OLD_UPD;
   const r = await call(old, { remember: false });
-  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], r.text);
+  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null, stats_stopped: false }], r.text);
   assert.deepEqual(fake.state.cf.secrets, { STATS_READ_TOKEN: OLD_STATS, STATS_ACCOUNT_ID: ACCOUNT });
   assert.deepEqual(fake.state.cf.revoked, []);
   assert.deepEqual(marker(old), ['"stats-id"'], "the stats token's id stays for the next save");
+  assert.ok(hasStatsToken(fake.state.cf.secrets), "the stats cron gate stays open");
+});
+
+test("forget on a migrated blog with stats: stats_stopped, and the stats cron gate closes", async () => {
+  fake.state.cf.secrets = { CLOUDFLARE_TOKEN: ONE, STATS_ACCOUNT_ID: ACCOUNT };
+  assert.ok(hasStatsToken(fake.state.cf.secrets));
+  const r = await call(one, { remember: false });
+  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null, stats_stopped: true }], r.text);
+  assert.deepEqual(checkShape(SHAPES, lists, "update_token", r.json), []);
+  assert.deepEqual(fake.state.cf.secrets, { STATS_ACCOUNT_ID: ACCOUNT });
+  assert.ok(!hasStatsToken(fake.state.cf.secrets), "the stats cron gate is closed");
 });
 
 test("forget a token that may not revoke: the minted updater is named for the owner to delete", async () => {
   fake.state.cf.secrets = { CLOUDFLARE_TOKEN: ONE, UPDATE_TOKEN: OLD_UPD };
   fake.state.cf.tokenEditors = [];
   const r = await call(one, { remember: false });
-  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: "plumblog plumblog-dev updater" }], r.text);
+  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: "plumblog plumblog-dev updater", stats_stopped: false }], r.text);
   assert.deepEqual(fake.state.cf.secrets, {}, "forgotten all the same");
   assert.deepEqual(fake.state.cf.revoked, []);
 });
@@ -204,7 +218,7 @@ test("a stats token id under another name (a restored row) is never revoked, and
   fake.state.cf.tokens[OLD_STATS].name = "plumblog other-blog stats";
   const r = await save(old);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: "plumblog other-blog stats" });
+  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: "plumblog other-blog stats", stats_stopped: false });
   assert.deepEqual(fake.state.cf.revoked, ["upd-id"]);
   assert.ok(fake.state.cf.tokens[OLD_STATS], "still on Cloudflare");
   assert.equal(fake.state.cf.secrets.STATS_READ_TOKEN, undefined);
@@ -226,7 +240,7 @@ test("a token that may not edit tokens: saved, old ones kept and reported, the n
   const from = old.log().length;
   const r = await save(old);
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: ["updater", "stats"], old_token_left: null });
+  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: ["updater", "stats"], old_token_left: null, stats_stopped: false });
   assert.equal(fake.state.cf.secrets.CLOUDFLARE_TOKEN, ONE);
   assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, OLD_UPD);
   assert.equal(fake.state.cf.secrets.STATS_READ_TOKEN, OLD_STATS);
@@ -282,7 +296,7 @@ test("a failed write revokes nothing; an inactive new token is refused before an
 test("no old tokens and no stats: one secret stored, nothing to revoke, nothing said", async () => {
   fake.state.cf.secrets = {};
   const r = await save(fresh);
-  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: null });
+  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: null, stats_stopped: false });
   // No account id: it would make every later replace ask for Analytics on a blog without stats.
   assert.deepEqual(fake.state.cf.secrets, { CLOUDFLARE_TOKEN: ONE });
   assert.ok(tokenCalls().every((c) => bearerOf(c) === ONE && c.method === "GET"), JSON.stringify(tokenCalls().map((c) => c.path)));
@@ -300,13 +314,48 @@ test("the one token is read first, the old one is the fallback; the module is ha
   const from = one.log().length;
   fake.state.cf.secrets = { CLOUDFLARE_TOKEN: ONE, UPDATE_TOKEN: OLD_UPD, STATS_READ_TOKEN: OLD_STATS };
   const forget = await call(one, { remember: false });
-  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], forget.text);
+  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null, stats_stopped: false }], forget.text);
   assert.deepEqual(fake.state.cf.secrets, { STATS_READ_TOKEN: OLD_STATS }, "remove deletes the updater's token secrets, not the old stats one");
   assert.deepEqual(fake.state.cf.revoked, ["upd-id"], "remove revokes the updater token blog minted, as a save does");
   assert.ok(fake.calls.filter((c) => c.path.includes("/secrets")).every((c) => bearerOf(c) === ONE), "the one token, not the old one");
   assert.match(one.log().slice(from), /env=CF_ACCOUNT_ID,CF_SCRIPT_NAME,CLOUDFLARE_TOKEN,DB,MEDIA,UPDATE_TOKEN$/m);
   const legacy = await call(old, null, "GET", "/update");
   assert.equal(legacy.json.remember_token, true, "an old blog's updater token still counts");
+});
+
+/** The save or forget in-process with a stats marker whose `head` is `head`; the fake Cloudflare answers. */
+async function direct(fields, head) {
+  const cf = fake.state.cf;
+  const bucket = { get: async () => null, put: async () => ({ etag: "e" }), head };
+  const env = { CF_ACCOUNT_ID: ACCOUNT, CF_SCRIPT_NAME: cf.script, MEDIA: bucket };
+  const out = await tokenCall({ env, fields, requestId: "r", now: Date.now(), log: "[t]", bases: { cloudflare: `${fake.url}/client/v4` } });
+  answers.push(JSON.stringify(out));
+  return out;
+}
+const writes = () => fake.calls.filter((c) => c.method !== "GET" && !c.path.endsWith("/analytics_engine/sql"));
+const on = async (key) => (key === "plugins/on/stats" ? { key } : null);
+const broken = async () => {
+  throw new Error("R2 down");
+};
+
+test("stats plugin on, not connected yet: a save without Analytics is refused, nothing changed", async () => {
+  Object.assign(fake.state.cf, { secrets: {}, noAnalytics: true });
+  const out = await direct({ token: ONE, remember: true }, on);
+  assert.equal(out.error, "update.token_needs_analytics", JSON.stringify(out));
+  assert.deepEqual(fake.state.cf.secrets, {});
+  assert.deepEqual(writes(), [], "nothing written or revoked");
+});
+
+test("stats marker unreadable: a save is refused, even with Analytics; forget still works", async () => {
+  fake.state.cf.secrets = {};
+  const out = await direct({ token: ONE, remember: true }, broken);
+  assert.equal(out.error, "update.state_unreadable", JSON.stringify(out));
+  assert.deepEqual(fake.state.cf.secrets, {});
+  assert.deepEqual(writes(), [], "nothing written or revoked");
+  fake.state.cf.secrets = { CLOUDFLARE_TOKEN: ONE, STATS_ACCOUNT_ID: ACCOUNT };
+  const gone = await direct({ token: ONE, remember: false }, broken);
+  assert.deepEqual(gone.body, { remember_token: false, old_tokens_kept: [], old_token_left: null, stats_stopped: true }, JSON.stringify(gone));
+  assert.deepEqual(fake.state.cf.secrets, { STATS_ACCOUNT_ID: ACCOUNT });
 });
 
 test("no token in any answer, log line or log row", () => {

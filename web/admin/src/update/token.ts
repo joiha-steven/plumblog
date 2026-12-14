@@ -61,6 +61,8 @@ function refusal(code: string): string {
   if (code === "update.admin_disabled") return t("admin.update.err_admin_disabled");
   if (code === "update.token_needs_d1") return t("admin.update.token_needs_d1");
   if (code === "update.token_needs_analytics") return t("admin.update.token_needs_analytics");
+  // R2 did not answer (the lease, the run, or the stats marker a save must read): nothing changed.
+  if (code === "update.state_unreadable") return t("admin.update.token_state_unreadable");
   // A failed or rolled back canary is the newest upload: Cloudflare would deploy it with the secret.
   if (code === "update.rollback_first") return t("admin.update.token_rollback_first");
   return t("admin.update.err_call", { code });
@@ -240,7 +242,9 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
       fields: { remember: false },
       ended: (r) => {
         saved = r.remember_token;
-        found.replaceChildren(...oldTokens(r));
+        // Stats was connected and its only token is gone: said where it stays, not in a toast.
+        const stopped = r.stats_stopped ? [h("p", { class: "hint" }, t("admin.update.forget_stats_stopped"))] : [];
+        found.replaceChildren(...stopped, ...oldTokens(r));
         paint();
         toast(t("admin.update.forget_toast"));
         o.forgotten?.();

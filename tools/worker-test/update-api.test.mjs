@@ -244,7 +244,7 @@ test("remember checks the token against this account and script, then stores it 
   // The one token (#908): a token that can make tokens is stored like any other.
   const ok = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
   assert.equal(ok.status, 200, ok.text);
-  assert.deepEqual(ok.json, { remember_token: true, old_tokens_kept: [], old_token_left: null });
+  assert.deepEqual(ok.json, { remember_token: true, old_tokens_kept: [], old_token_left: null, stats_stopped: false });
   assert.deepEqual(checkShape(SHAPES, lists, "update_token", ok.json), []);
   assert.equal(fake.state.cf.secrets.CLOUDFLARE_TOKEN, CF_TOKEN);
   const put = fake.calls.findLast((c) => c.method === "PUT" && c.body.includes("CLOUDFLARE_TOKEN"));
@@ -255,7 +255,7 @@ test("remember checks the token against this account and script, then stores it 
   // Forget on a Worker with nothing stored: nothing to delete, no call.
   const n = fake.calls.length;
   const forget = await call("PUT", "/update/token", { body: { remember: false } });
-  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }]);
+  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null, stats_stopped: false }]);
   assert.equal(fake.calls.length, n);
 
   const log = d1Sql(w.state, "SELECT kind, detail FROM system_log WHERE detail LIKE '%update.token%'");
@@ -300,7 +300,7 @@ test("a secret change is refused while the newest upload is not the version live
   fake.state.cf.secrets.UPDATE_TOKEN = STORED_TOKEN;
   fake.state.cf.token = STORED_TOKEN;
   const forget = await call("PUT", "/update/token", { on: remembered, body: { remember: false } });
-  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], forget.text);
+  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null, stats_stopped: false }], forget.text);
   assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, undefined);
   fake.state.cf.token = CF_TOKEN;
 });

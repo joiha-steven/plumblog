@@ -377,6 +377,23 @@ test("forget sends remember false and brings the field back", async () => {
   assert.equal($(s.box, "#upd-token").closest("[hidden]"), null);
 });
 
+test("forget says up front that statistics may stop, and afterwards when they did", async () => {
+  for (const stopped of [false, true]) {
+    const s = await ready({ i: info({ remember_token: true }), forgetAnswer: { stats_stopped: stopped } });
+    btn(s.box, T("forget")).click();
+    await settle();
+    assert.ok(document.body.textContent.includes(T("forget_body")), "the confirm names statistics");
+    await confirmIt();
+    assert.equal($(s.box, ".upd-note").textContent.includes(T("forget_stats_stopped")), stopped, `stats_stopped ${stopped}`);
+  }
+});
+
+test("storage unreadable: the refusal says nothing changed, in plain words", async () => {
+  const s = await ready({ refuse: "update.state_unreadable" });
+  await remember(s);
+  assert.equal($(document.body, ".confirm .auth-alert").textContent, T("token_state_unreadable"));
+});
+
 test("while a run goes, leaving the page asks first; once it ends it does not", async () => {
   const s = await ready();
   paste(s);

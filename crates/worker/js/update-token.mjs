@@ -20,22 +20,29 @@ const STATS_ACCOUNT = "STATS_ACCOUNT_ID";
 // The stats plugin's R2 "on" marker (plumblog_model::PLUGIN_ON_PREFIX, as stats.mjs reads it).
 const STATS_ON = "plugins/on/stats";
 
-/**
- * Whether stats reads with the token being saved: the plugin is on, or stats was connected
- * (STATS_ACCOUNT_ID, or the old read token). An unreadable marker counts as on: refusing a token
- * that lacks Analytics is the safer mistake than silently breaking stats.
- */
-export async function statsUsed(c, names) {
-  if (names.includes(STATS_ACCOUNT) || names.includes(STATS_SECRET)) return true;
+/** Stats was connected: STATS_ACCOUNT_ID (what the stats reads need), or the old read token. */
+const connected = (names) => names.includes(STATS_ACCOUNT) || names.includes(STATS_SECRET);
+
+/** Whether the stats plugin's marker is present; null when R2 could not be read (logged). */
+async function statsMarker(c) {
   try {
     return Boolean(await c.env.MEDIA.head(STATS_ON));
   } catch (e) {
-    console.error(`${c.log} update: stats marker unreadable, Analytics is checked: ${e}`);
-    return true;
+    console.error(`${c.log} update: stats marker unreadable: ${e}`);
+    return null;
   }
 }
 
-/** `{ body: { remember_token, old_tokens_kept, old_token_left } }` and its log record, or `{ error, detail }` (an `update.*` code; detail token-free). */
+/**
+ * Whether stats reads with the token being saved: the plugin is on, or stats was connected.
+ * The view's lights count an unreadable marker as on; a save refuses instead (`change`), since
+ * neither guess is safe for a write: one breaks stats, the other refuses a good token.
+ */
+export async function statsUsed(c, names) {
+  return connected(names) || (await statsMarker(c)) !== false;
+}
+
+/** `{ body: { remember_token, old_tokens_kept, old_token_left, stats_stopped } }` and its log record, or `{ error, detail }` (an `update.*` code; detail token-free). */
 export async function token(c) {
   const refuse = (code, detail) => ({ error: `update.${code}`, detail });
   const bucket = c.env.MEDIA;
@@ -90,8 +97,8 @@ async function change(c, refuse) {
   if (!s) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
   const given = pasted(c.fields);
   if (given && !tokenShaped(given)) return refuse("token_invalid", "not a token's shape");
-  const done = (on, { kept, left } = { kept: [], left: null }) => ({
-    body: { remember_token: on, old_tokens_kept: kept, old_token_left: left },
+  const done = (on, { kept, left } = { kept: [], left: null }, stopped = false) => ({
+    body: { remember_token: on, old_tokens_kept: kept, old_token_left: left, stats_stopped: stopped },
     logs: [{ kind: "settings.changed", subject: TOKEN_SECRET, fields: [["action", on ? "update.token_remember" : "update.token_forget"]] }],
   });
   /** The refusal when the newest upload is not the version live alone at 100%, else null. */
@@ -106,7 +113,8 @@ async function change(c, refuse) {
       const names = await cf.secretNames();
       const ownId = await activeId(cf.call, c.bases.cloudflare, s.account);
       if (!ownId) return refuse("token_rejected", "the token is not active");
-      const stats = await statsUsed(c, names);
+      const stats = connected(names) || (await statsMarker(c));
+      if (stats === null) return refuse("state_unreadable", "the stats plugin's marker is unreadable, so whether the token needs Analytics is unknown");
       const missing = await lacking(c, s, cf, stats);
       if (missing) return refuse(missing, `the token cannot do what the old ones did: ${missing}`);
       const no = await unsafe(cf);
@@ -130,7 +138,10 @@ async function change(c, refuse) {
  * token being forgotten), then its secrets go. The stats read token from before #908 stays, so
  * an old blog's statistics keep working; the next save revokes it. An updater token that could
  * not be revoked is still forgotten here (keeping it would keep a token), and named in
- * `old_token_left` so the owner can delete it in Cloudflare.
+ * `old_token_left` so the owner can delete it in Cloudflare. `stats_stopped`: stats was connected
+ * (STATS_ACCOUNT_ID, which every stats read needs) and no old read token is left, so the stats
+ * cron gate (cf-secrets.mjs hasStatsToken) closes. The marker is not read: forgetting must work
+ * while R2 does not answer.
  */
 async function forget(c, s, given, done, unsafe) {
   const using = given || remembered(c.env);
@@ -147,5 +158,5 @@ async function forget(c, s, given, done, unsafe) {
   else if (oldUpdater(c.env) && oldUpdater(c.env) !== using) console.error(`${c.log} update: forget: the token is not active, the old updater token cannot be revoked`);
   const left = found.kept.includes("updater") ? mintedUpdaterName(s.script) : found.left;
   for (const name of FORGOTTEN_SECRETS.filter((n) => names.includes(n))) await cf.deleteSecret(name);
-  return done(false, { kept: [], left });
+  return done(false, { kept: [], left }, names.includes(STATS_ACCOUNT) && !names.includes(STATS_SECRET));
 }

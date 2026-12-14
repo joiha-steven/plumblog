@@ -151,6 +151,18 @@ test("a token that may not read its own policies: lights from the probes alone, 
   assert.ok(fake.calls.every((c) => c.method === "GET" || c.path.endsWith("/analytics_engine/sql")));
 });
 
+test("a stored token shorter than 20 characters: only its length, never its ends", async () => {
+  const short = `cfut_${randomBytes(7).toString("hex")}`;
+  assert.equal(short.length, 19);
+  const b = await direct(short);
+  assert.deepEqual(checkShape(SHAPES, lists, "update_token_view", b), []);
+  assert.deepEqual([b.stored, b.token_start, b.token_end, b.token_length], [true, null, null, 19]);
+  const edge = `cfut_${randomBytes(8).slice(0, 7).toString("hex")}x`;
+  assert.equal(edge.length, 20);
+  const e = await direct(edge);
+  assert.deepEqual([e.token_start, e.token_end, e.token_length], [edge.slice(0, 4), edge.slice(-4), 20]);
+});
+
 test("a refusal is missing, any other answer unknown; Turnstile and stats are probed only where used", async () => {
   Object.assign(fake.state.cf, { probeRefused: ["d1"], probeDown: ["r2"], noAnalytics: true });
   const b = await direct(fresh(), { secrets: { TURNSTILE_SECRET: "x" }, marker: { key: "plugins/on/stats" } });

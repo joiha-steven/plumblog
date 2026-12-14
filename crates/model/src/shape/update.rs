@@ -31,15 +31,18 @@ const LATEST_PROPS: &[Prop] = &[
 /// `PUT /api/v1/update/token`. `old_tokens_kept`: the narrow tokens from before #908
 /// (`updater`, `stats`) a save could not revoke; their secrets stay until a save can.
 /// `old_token_left`: the name of an old updater token this save did not revoke because `blog`
-/// did not give it that name.
+/// did not give it that name. `stats_stopped`: a forget left stats connected but with no token
+/// to read with, so statistics stop until a token is saved again (always false on a save).
 const TOKEN_PROPS: &[Prop] = &[
     p("remember_token", Ty::Bool),
     list("old_tokens_kept", Ty::Str),
     nullable("old_token_left", Ty::Str),
+    p("stats_stopped", Ty::Bool),
 ];
 
 /// `POST /api/v1/update/token/view`: the stored token masked (`token_start`, `token_end`: its
-/// first and last 4 characters, never more; null when none is stored), the permission groups
+/// first and last 4 characters, never more; null when none is stored or it is shorter than 20,
+/// then only `token_length` is said), the permission groups
 /// Cloudflare lists for it (`permissions`, null when they could not be read, and
 /// `permissions_unread` says why: `refused`, `inactive` or `unreachable`;
 /// `list_needs_tokens_read` when it was `refused`), each group of `cloudflare::ONE_TOKEN_GROUPS`

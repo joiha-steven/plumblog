@@ -12,6 +12,9 @@ import { statsUsed } from "./update-token.mjs";
 
 // Characters shown at each end: with 20 the shortest token, 12 stay hidden.
 const SHOWN = 4;
+// Shorter than this (a token stored by hand, not Cloudflare's), only the length is shown: the
+// ends of a short secret would give away too much of it.
+const MASK_MIN = 20;
 // A read is kept this long per isolate, so reopening the view asks Cloudflare nothing.
 const CACHE_MS = 60_000;
 const CACHE_MAX = 16;
@@ -140,11 +143,12 @@ export async function tokenView(c) {
   const has = list.groups ?? null;
   const known = new Set(needed.map((g) => g.group));
   const chars = [...token];
+  const ends = chars.length >= MASK_MIN;
   return {
     body: {
       stored: true,
-      token_start: chars.slice(0, SHOWN).join(""),
-      token_end: chars.slice(-SHOWN).join(""),
+      token_start: ends ? chars.slice(0, SHOWN).join("") : null,
+      token_end: ends ? chars.slice(-SHOWN).join("") : null,
       token_length: chars.length,
       permissions: has,
       permissions_unread: list.unread ?? null,

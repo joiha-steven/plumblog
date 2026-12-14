@@ -113,7 +113,7 @@ const runAt = (i, over = {}) => ({
  * version; `probeLost`: no probe answers; `probeBroken`: the new version answers every probe 500.
  * `reauth`: the auth error code the token routes answer with even when a proof is sent.
  */
-function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false, tokenAnswer = {}, reauth = null } = {}) {
+function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false, tokenAnswer = {}, forgetAnswer = {}, reauth = null } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
@@ -148,7 +148,7 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
         if (reauth) return { ok: false, error: { code: reauth, status: reauth === "auth.invalid_credentials" ? 401 : 403 } };
         if (refuse) return { ok: false, error: { code: refuse, status: 409 } };
         remembered = body.remember;
-        return { ok: true, value: { remember_token: remembered, old_tokens_kept: [], old_token_left: null, ...(body.remember ? tokenAnswer : {}) } };
+        return { ok: true, value: { remember_token: remembered, old_tokens_kept: [], old_token_left: null, stats_stopped: false, ...(body.remember ? tokenAnswer : forgetAnswer) } };
       }
       if (key === `POST ${PROBE.path}`) {
         if (probeLost) return { ok: false, error: { code: "network", status: 0 } };
