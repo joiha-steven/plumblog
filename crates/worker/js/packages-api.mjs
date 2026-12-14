@@ -173,6 +173,13 @@ async function pooled(items, limit, fn) {
   return out;
 }
 
+/** `held` without the token marks of plugins that are off: nothing redeploys, so none waits for a click. */
+async function withoutOff(DB, held) {
+  const { results } = await DB.prepare("SELECT id FROM plugins WHERE enabled = 1").all();
+  const on = new Set(results.map((r) => r.id));
+  return new Set([...held].filter((e) => !e.endsWith("!token") || on.has(e.slice(e.indexOf("/") + 1, e.indexOf("@")))));
+}
+
 /**
  * The list: plugin rows add `hosts`, one cached read per distinct document, a few at a time; the
  * row an update was found for adds `update` (one read of the update cache).
@@ -188,7 +195,8 @@ async function listJson(DB, MEDIA) {
     const f = facts.get(r.hash);
     return { ...rowJson(r), hosts: f?.hosts ?? null, ...(f?.server ? { server: f.server } : {}) };
   });
-  return { packages: withAuto(withUpdates(listed, cache, held), auto) };
+  const waiting = [...held].some((e) => e.endsWith("!token"));
+  return { packages: withAuto(withUpdates(listed, cache, waiting ? await withoutOff(DB, held) : held), auto) };
 }
 
 // System log lines the wasm writes (crates/syslog EventKind::ThemeChanged, PluginChanged), as

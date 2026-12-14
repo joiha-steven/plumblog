@@ -143,6 +143,20 @@ test("an update that adds a background part is put back when its redeploy fails,
   assert.equal(active("plain"), "1.0.2");
 });
 
+test("switched off, a held plugin is no longer marked and updates itself again", async () => {
+  assert.equal((await call("PUT", "/settings/package_auto_update", { value: ["plugin:test/later", "plugin:test/mailer"] }, { session: true })).status, 204);
+  // mailer was held before its download, later after a put-back install.
+  for (const name of ["mailer", "later"]) {
+    assert.equal((await offerOf(name)).held_token, true);
+    assert.equal((await call("PUT", `/plugins/${name}`, { enabled: false, ...CF })).status, 204);
+    assert.equal((await offerOf(name)).held_token, undefined, `${name}: the list stops saying it waits`);
+  }
+  await release([["mailer", "1.0.1", true], ["later", "1.0.1", true]]);
+  await auto();
+  assert.equal(active("mailer"), "1.0.1", "off redeploys nothing: the switch's promise holds");
+  assert.equal(active("later"), "1.0.0", "a version already tried still waits for a click");
+});
+
 test("the run's subrequests stay inside its budget", () => {
   assertWithinBudget(jobRuns(w, "package_updates.auto"), "package_updates.auto");
 });

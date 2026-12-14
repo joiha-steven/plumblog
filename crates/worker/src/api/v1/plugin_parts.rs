@@ -71,6 +71,8 @@ pub(super) struct Running {
 /// What `name` was before a change: the version in use and its running server part.
 pub(super) struct Before {
     pub(super) version: Option<String>,
+    /// Switched on (a row in `plugins` with `enabled`).
+    on: bool,
     running: Option<Running>,
 }
 
@@ -106,7 +108,11 @@ pub(super) async fn before(ctx: &Ctx, name: &str) -> Result<Before> {
             version,
             paid: p.declared.is_some_and(|m| m.plan == PluginPlan::Paid),
         });
-    Ok(Before { version, running })
+    Ok(Before {
+        version,
+        on,
+        running,
+    })
 }
 
 /// Rebuilds the jobs Worker when the running server part of `name` is not what it was.
@@ -153,7 +159,8 @@ pub(super) async fn refuse_if_busy(ctx: &Ctx, name: &str, was: &Before) -> Resul
 /// Whether the scheduled run must leave the update of plugin package `id` to `version` for the
 /// owner's click, before it downloads anything: its background part is switched on, so the update
 /// redeploys the plugin Worker, and the run has no Cloudflare token of its own
-/// (`Remembered::for_principal`); or a run already failed that redeploy (`held_token`).
+/// (`Remembered::for_principal`); or a run already failed that redeploy (`held_token`). A plugin
+/// that is off redeploys nothing, so an earlier mark does not hold it.
 ///
 /// # Errors
 /// A failed read of the theme or the plugin list.
@@ -162,8 +169,9 @@ pub(super) async fn needs_click(ctx: &Ctx, id: &str, version: &str) -> Result<bo
         return Ok(false);
     }
     let name = id.split_once('/').map_or(id, |(_, n)| n);
-    if before(ctx, name).await?.running.is_some() {
-        return Ok(true);
+    let now = before(ctx, name).await?;
+    if now.running.is_some() || !now.on {
+        return Ok(now.on);
     }
     let held = ctx.store.get_setting(package_auto::HELD_SETTING).await?;
     Ok(package_auto::held_token(held.as_deref(), id, version))
