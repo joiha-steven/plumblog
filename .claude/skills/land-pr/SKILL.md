@@ -87,7 +87,7 @@ For a conflict in code, resolve it by reading both sides. If tests change meanin
 
 ## 6. worker-test hit its cap
 
-`worker-test: FAIL: no test file finished in 420 s` or `run exceeded 1200 s` (1800 s for a whole local run), then
+`worker-test: FAIL: no test file finished in 420 s` or `run exceeded 1080 s` (1800 s for a whole local run), then
 `waiting for: <file> (running N s)`: a bound of `tools/worker-test/run.mjs` cut the run. The bounds are hang
 guards, not speed gates; the `AbortError` that follows is the cut itself.
 

@@ -98,3 +98,19 @@ test("a download that never completes gives up at its limit and says what it wai
     /gave up downloading \(limit 1\.5 s\); attempt 2 for http.*darwin\.tar\.gz failed after .* s: terminated/,
   );
 });
+
+test("a 404 whose body cannot be cancelled is still final: one attempt", async () => {
+  let attempts = 0;
+  const stubbed = globalThis.fetch;
+  globalThis.fetch = async () => {
+    attempts++;
+    const body = new ReadableStream({ cancel: () => Promise.reject(new TypeError("terminated")) });
+    return new Response(body, { status: 404 });
+  };
+  try {
+    await assert.rejects(download("https://example.invalid/gone", { totalMs: 1500 }), /could not download: HTTP 404 from https:\/\/example\.invalid\/gone/);
+    assert.equal(attempts, 1);
+  } finally {
+    globalThis.fetch = stubbed;
+  }
+});

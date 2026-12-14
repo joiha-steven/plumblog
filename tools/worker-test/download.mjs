@@ -12,7 +12,9 @@ export async function download(url, { totalMs = TOTAL_MS, attemptMs = ATTEMPT_MS
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(attemptMs) });
       if (res.status === 200) return Buffer.from(await res.arrayBuffer());
-      await res.body?.cancel();
+      // The status is the answer: a connection that drops while the unread body is thrown
+      // away must not turn a 404 into a network error.
+      await res.body?.cancel().catch(() => {});
       failure = { why: `HTTP ${res.status}`, final: res.status < 500 && res.status !== 429 };
     } catch (e) {
       failure = { why: e.cause ? `${e.message} (${e.cause.message})` : e.message, final: false };

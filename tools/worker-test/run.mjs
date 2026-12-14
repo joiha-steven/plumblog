@@ -15,13 +15,14 @@ import { parseShard, shardMap, timeOf } from "./shards.mjs";
 // (it runs the rest of scripts/check), shards 2 to 9 about 1000 s of files each (#288).
 // Hang guards, not speed gates: a hang is normally caught much sooner by the per-test timer, so
 // these only backstop what that cannot see. STALL: no file has finished for this long (the
-// slowest file took 279 s on a slow runner). TOTAL: the hard end, under CI's 30 min job timeout
-// with the build before it. One 600 s clock for the whole shard cut a healthy slow run with 24 of
+// slowest file took 279 s on a slow runner). TOTAL: the hard end of a shard, 18 min, so this
+// message comes before GitHub kills the job: its 30 min, less about 5 min of setup and build and
+// up to 4 more when cold, leaves 3 min spare. One 600 s clock for the whole shard cut a healthy slow run with 24 of
 // 25 files done (#886). shards.test.mjs still holds each shard's measured time under 450 s.
 // WORKER_TEST_STALL_MS, _TOTAL_MS, _DIR and _REPORTER exist for run.test.mjs only.
 const shard = parseShard(process.env.WORKER_TEST_SHARD);
 const STALL_MS = Number(process.env.WORKER_TEST_STALL_MS ?? 420_000);
-const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? (shard === undefined ? 1_800_000 : 1_200_000));
+const TOTAL_MS = Number(process.env.WORKER_TEST_TOTAL_MS ?? (shard === undefined ? 1_800_000 : 1_080_000));
 
 // WORKER_TEST_ONLY=a.test.mjs,b.test.mjs (scripts/worker-test --only=...) runs just those.
 const only = process.env.WORKER_TEST_ONLY ? process.env.WORKER_TEST_ONLY.split(",") : undefined;
