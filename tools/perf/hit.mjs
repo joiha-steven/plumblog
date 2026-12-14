@@ -16,7 +16,8 @@ if (!SRC.includes(IMPORT)) throw new Error("entry.mjs no longer imports WorkerEn
 const dir = mkdtempSync(join(tmpdir(), "plumblog-perf-hit-"));
 const file = join(dir, "entry.mjs");
 writeFileSync(file, SRC.replace(IMPORT, STUB));
-// entry.mjs import()s the analytics module from its own folder.
+// entry.mjs imports the secrets' names at start, and the analytics module, from its own folder.
+writeFileSync(join(dir, "cf-secrets.mjs"), readFileSync(new URL("../../crates/worker/js/cf-secrets.mjs", import.meta.url)));
 writeFileSync(join(dir, "stats.mjs"), readFileSync(new URL("../../crates/worker/js/stats.mjs", import.meta.url)));
 
 const cache = new Map();

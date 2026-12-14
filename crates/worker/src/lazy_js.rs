@@ -34,7 +34,7 @@ pub const MODULES: &[(&str, &[&str])] = &[
         &[
             "MEDIA",
             "DB",
-            "UPDATE_TOKEN",
+            crate::cf_token::UPDATE_SECRET,
             "CF_ACCOUNT_ID",
             "CF_SCRIPT_NAME",
         ],
@@ -297,7 +297,10 @@ mod tests {
             .iter()
             .find(|(m, _)| *m == "jobs")
             .expect("jobs is listed");
-        assert!(!names.contains(&"UPDATE_TOKEN"), "{names:?}");
+        assert!(
+            !names.contains(&crate::cf_token::UPDATE_SECRET),
+            "{names:?}"
+        );
     }
 
     /// entry.mjs imports exactly the listed modules, each from `<name>-api.mjs`.

@@ -1,0 +1,3 @@
+# why: the Worker's token code moved to its own modules, update-cf-token.mjs and cf-secrets.mjs, which entry.mjs loads at start (#891); measured entry 6213 and update-js 38726 by CI on a merge with main ed9eba03
+entry 135
+update-js 216

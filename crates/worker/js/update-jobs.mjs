@@ -8,7 +8,8 @@
 // made, which the next deploy finds and reuses.
 
 import { INDEX, moduleList, partsProblem } from "./plugin-modules.mjs";
-import { api, CfError, scrub, site, tokenShaped } from "./update-cloudflare.mjs";
+import { scrub, tokenShaped } from "./update-cf-token.mjs";
+import { api, CfError, site } from "./update-cloudflare.mjs";
 import { TIMEOUT_MS } from "./update-fetch.mjs";
 import { blogPatch, JOBS_BINDING, jobsApi, jobsNames } from "./update-jobs-cf.mjs";
 import { busy, dropLease, holdsLease, holdsRestore, loadRun, takeLease } from "./update-state.mjs";
