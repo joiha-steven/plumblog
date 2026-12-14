@@ -680,6 +680,7 @@ markers_failed = "无法更新站点标记为开启的插件（{error}）。在�
 key_moved = "这个站点在没有同名 Worker 密钥时自己生成了 {name}，现已把它按原值存为真正的 Worker 密钥。Webhook 签名和登录限制照常有效。"
 key_row_kept = "{name} 已经是 Worker 密钥，站点会使用它。博客之前自己生成的那把密钥仍保留在数据库中：在设置这个 Worker 密钥之前保存的 Webhook 可能是用它加密的。如果某个 Webhook 不再送达，请在管理后台轮换它的密钥，并把新密钥交给接收方。"
 anonymity_logs_off = "匿名模式：这个 Worker 的 Workers Logs 和 Logpush 已关闭。"
+anonymity_jobs_logs_off = "匿名模式：插件 Worker 的 Workers Logs 和 Logpush 也已关闭。"
 anonymity_tail_consumers = "警告：日志仍会发送到这些 tail Worker：{services}。如果不想这样，请在 Cloudflare 中移除它们。"
 anonymity_workers_dev_off = "匿名模式：workers.dev 地址及其预览链接已关闭；站点只通过 {origin} 响应。"
 anonymity_no_domain = "匿名模式：站点仍可通过它的 workers.dev 地址访问，因为还没有自定义域名。请用 blog setup --domain <host> 添加一个，然后再运行一次 blog deploy。"

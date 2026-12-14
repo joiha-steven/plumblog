@@ -53,7 +53,7 @@ pub const LIMIT_KEY: &str = "LIMIT_KEY";
 const LIMIT_KEY_CARRY_MS: i64 = 20 * 60 * 1000;
 pub const TURNSTILE_SECRET: &str = "TURNSTILE_SECRET";
 /// Cloudflare's "script not found" (wrangler: `WORKER_NOT_FOUND_ERR_CODE`).
-const SCRIPT_NOT_FOUND: i64 = 10007;
+pub(crate) const SCRIPT_NOT_FOUND: i64 = 10007;
 /// Readable setup code alphabet: no 0/O, 1/I. 32 letters, so one byte & 31 is uniform.
 const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_GROUPS: usize = 4;
