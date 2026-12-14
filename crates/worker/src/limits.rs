@@ -27,9 +27,25 @@ fn warned(limit: RateLimit) -> &'static AtomicBool {
     }
 }
 
-/// Whether `limit` lets one more call under `key` through. `false` only when the binding
-/// answered `success: false`; `rid` names the request in the log lines.
+/// Whether `limit` lets one more call under `key` through: its first key, else (on a plan with
+/// more than the binding declares) one of the others. `rid` names the request in the log lines.
 pub async fn allows(env: &Env, limit: RateLimit, key: &str, rid: &str) -> bool {
+    allows_first(env, limit, key, rid).await || allows_over(env, limit, key, rid).await
+}
+
+/// The caller's other keys (`RateLimit::buckets`), asked once its first one is full; `false`
+/// when the plan has none.
+pub async fn allows_over(env: &Env, limit: RateLimit, key: &str, rid: &str) -> bool {
+    for bucket in 2..=limit.buckets() {
+        if allows_first(env, limit, &format!("{key}#{bucket}"), rid).await {
+            return true;
+        }
+    }
+    false
+}
+
+/// The caller's first key alone. `false` only when the binding answered `success: false`.
+pub async fn allows_first(env: &Env, limit: RateLimit, key: &str, rid: &str) -> bool {
     let binding =
         Reflect::get(env, &JsValue::from_str(limit.binding)).unwrap_or(JsValue::UNDEFINED);
     if binding.is_undefined() || binding.is_null() {

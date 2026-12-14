@@ -347,7 +347,7 @@ pub fn command(
         ));
     }
     let mut seen = 0u64;
-    let budget = day_budget(crate::plan::stored_only(&db).plan);
+    let budget = day_budget(crate::plan::stored_plan(&db));
     let total = run_batches(&db, dry_run, budget, |b| {
         seen += b.read;
         run.line(
