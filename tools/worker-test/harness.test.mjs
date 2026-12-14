@@ -258,10 +258,19 @@ test("a failing batch leaves nothing half applied", async () => {
   assert.deepEqual(w.query("SELECT COUNT(*) AS n FROM settings WHERE key = 'half'"), [{ n: 0 }]);
 });
 
-// Starts copy one migrated database (harness.mjs migratedState); a later one must be as whole.
-test("every start has every migration applied, whether it migrated or copied", async () => {
-  const want = readdirSync(join(HERE, "../../migrations")).filter((f) => f.endsWith(".sql")).sort();
-  for (const w of [await start(), await start()]) {
-    assert.deepEqual(d1Query(w.state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), want);
+// A start with the dev config copies the run's migrated database (harness.mjs migratedState);
+// one with another config runs `migrations apply` itself. Both must end up whole.
+test("a copied and a freshly migrated database both have every migration", async () => {
+  const root = join(HERE, "../..");
+  const want = readdirSync(join(root, "migrations")).filter((f) => f.endsWith(".sql")).sort();
+  const dir = mkdtempSync(join(tmpdir(), "plumblog-config-"));
+  const config = join(dir, "wrangler.toml");
+  writeFileSync(config, readFileSync(join(root, "tools/wrangler.dev.toml"), "utf8").replaceAll('"../', `"${root}/`));
+  try {
+    for (const w of [await start(), await start({ config })]) {
+      assert.deepEqual(d1Query(w.state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), want);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

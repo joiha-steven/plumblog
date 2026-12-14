@@ -21,7 +21,8 @@ chmod +x "$tmp"/bin/*
 
 echo "deb https://packages.microsoft.com/repos/azure-cli noble main" > "$tmp/apt/sources.list.d/azure-cli.list"
 printf 'Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\n' > "$tmp/apt/sources.list.d/microsoft-prod.sources"
-echo "Types: deb" > "$tmp/apt/sources.list.d/ubuntu.sources"
+# Only a comment names Microsoft: the file stays.
+printf '# was: deb https://packages.microsoft.com/x\nTypes: deb\n' > "$tmp/apt/sources.list.d/ubuntu.sources"
 printf 'deb http://archive.ubuntu.com/ubuntu noble main\ndeb https://packages.microsoft.com/x noble main\n' > "$tmp/apt/sources.list"
 
 APT_ETC="$tmp/apt" PATH="$tmp/bin:$PATH" scripts/ci-apt-sources > "$tmp/out" 2>&1 || fail "a failing Microsoft source still fails the job"

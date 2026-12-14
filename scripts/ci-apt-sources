@@ -13,7 +13,7 @@ etc=${APT_ETC:-/etc/apt}
 drop_third_party() {
   local f
   for f in "$etc"/sources.list.d/*.list "$etc"/sources.list.d/*.sources; do
-    [ -f "$f" ] && grep -q 'packages\.microsoft\.com' "$f" || continue
+    [ -f "$f" ] && grep -q '^[^#]*packages\.microsoft\.com' "$f" || continue
     sudo mv "$f" "$f.disabled"
     echo "ci-apt-sources: switched off $f"
   done
