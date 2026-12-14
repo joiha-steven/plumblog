@@ -65,8 +65,9 @@ pub(super) fn deploy(run: &mut Run, site: &Site, env: &Env, on: &[String]) -> Re
         site_api::CALL_TIMEOUT,
     )
     .and_then(|api| {
-        let body = json!({"token": run.client.token().expose()});
-        api.post(ROUTE, Some(&body))
+        let cf = run.client.token().expose();
+        let body = json!({"token": cf});
+        api.hide(cf).post(ROUTE, Some(&body))
     });
     match answer {
         Ok(v) => {
@@ -155,8 +156,12 @@ fn deployed(run: &Run, owner: &str, v: &Value) -> Result<Args, String> {
         v.get("parts").and_then(Value::as_array),
         v.get("skipped").and_then(Value::as_array),
     ) else {
-        let excerpt: String = v.to_string().chars().take(120).collect();
-        return Err(shown(run, owner, &format!("200: {excerpt}")));
+        // Scrubbed whole, then cut: a cut first could keep half of a token.
+        let excerpt: String = shown(run, owner, &v.to_string())
+            .chars()
+            .take(120)
+            .collect();
+        return Err(format!("200: {excerpt}"));
     };
     let parts: Vec<String> = parts
         .iter()

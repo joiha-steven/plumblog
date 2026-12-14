@@ -369,3 +369,27 @@ fn a_blog_without_the_route_and_a_plugin_that_needs_it_fails_and_says_update() {
     let m = incomplete(&deploy_old_blog(true, Some((405, ""))));
     assert!(m.contains("(405: ") && m.contains("`blog update`"), "{m}");
 }
+
+/// A body echoing `secret` so a 120-character excerpt would end in the middle of it.
+fn cut_inside(secret: &str, json: bool) -> String {
+    let start = 120 - secret.len() / 2;
+    if json {
+        // `{"x":"` is 6 characters of the answer as `blog` shows it.
+        format!(r#"{{"x":"{}{secret}"}}"#, "p".repeat(start - 6))
+    } else {
+        format!("{}{secret} tail", "p".repeat(start))
+    }
+}
+
+#[test]
+fn an_echoed_token_cut_by_the_excerpt_never_shows_even_in_part() {
+    for secret in [GOOD.to_string(), owner_token()] {
+        let half = &secret[..secret.len() / 2];
+        // Not JSON, then JSON of the wrong shape: both are shown as an excerpt.
+        for (status, json) in [(502, false), (200, true)] {
+            let (_, r) = deploy_answered(status, &cut_inside(&secret, json));
+            let m = incomplete(&r);
+            assert!(!m.contains(half) && !r.out.contains(half), "{status}: {m}");
+        }
+    }
+}

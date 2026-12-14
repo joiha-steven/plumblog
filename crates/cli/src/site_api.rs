@@ -180,6 +180,8 @@ pub struct SiteApi {
     agent: ureq::Agent,
     base: String,
     token: ApiTokenSecret,
+    /// Other secrets this caller sends (a Cloudflare token in the body): never in an error.
+    hidden: Vec<String>,
 }
 
 impl fmt::Debug for SiteApi {
@@ -203,7 +205,32 @@ impl SiteApi {
         timeout: Duration,
     ) -> Result<Self, SiteError> {
         let (agent, base) = connect(origin, base_override, timeout)?;
-        Ok(Self { agent, base, token })
+        Ok(Self {
+            agent,
+            base,
+            token,
+            hidden: Vec::new(),
+        })
+    }
+
+    /// `secret` is replaced in every answer before any of it is parsed, cut or kept.
+    #[must_use]
+    pub fn hide(mut self, secret: &str) -> Self {
+        if !secret.is_empty() {
+            self.hidden.push(secret.to_string());
+        }
+        self
+    }
+
+    /// The answer with this client's secrets replaced: the whole text, so an excerpt cut
+    /// afterwards can never hold part of one.
+    fn scrubbed(&self, text: &str) -> String {
+        let bearer = self.token.as_str();
+        self.hidden
+            .iter()
+            .map(String::as_str)
+            .chain((!bearer.is_empty()).then_some(bearer))
+            .fold(text.to_string(), |t, s| t.replace(s, "[hidden]"))
     }
 
     /// `GET <path>` (`path` starts with `/api/v1/`), the JSON answer of a 2xx.
@@ -286,6 +313,7 @@ impl SiteApi {
             .into_body()
             .read_to_string()
             .map_err(|e| SiteError::Network(format!("reading the reply: {e}")))?;
+        let text = self.scrubbed(&text);
         if !(200..300).contains(&status) {
             return Err(parse_error(status, &text));
         }
