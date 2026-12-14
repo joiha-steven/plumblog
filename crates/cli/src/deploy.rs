@@ -460,7 +460,8 @@ pub(crate) fn release(
         .any(|p| p == plumblog_model::STATS_PLUGIN);
     let optional = upload::Optional {
         stats,
-        jobs: flow.make_jobs,
+        jobs: flow.jobs != PluginWorker::BindOnly,
+        quiet_logs: flow.jobs == PluginWorker::MakeQuiet,
     };
     let (version, previous) = ship(run, site, b, rec, optional, flow.seen.plan)?;
     switch(run, site, rec, &version)?;
@@ -493,9 +494,19 @@ pub(crate) struct Flow<'a> {
     pub(crate) plugins_on: Vec<String>,
     /// The Cloudflare plan this run uses (rate limit bindings) and what it saw of the account.
     pub(crate) seen: crate::plan::Seen,
-    /// `blog deploy` makes the plugin Worker and its D1 when missing; `blog theme push` only
-    /// binds one that exists.
-    pub(crate) make_jobs: bool,
+    /// What happens to the plugin Worker before the new version.
+    pub(crate) jobs: PluginWorker,
+}
+
+/// `blog deploy` makes the plugin Worker and its D1 when missing; `blog theme push` only binds
+/// one that exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PluginWorker {
+    BindOnly,
+    Make,
+    /// Anonymity mode was on before this run ([`crate::anonymity::on`]): one made now keeps no
+    /// log from its first request.
+    MakeQuiet,
 }
 
 /// What a new version is made from, read once the folder is locked.
@@ -669,7 +680,11 @@ pub fn run(
             export: opts.export,
             plugins_on,
             seen,
-            make_jobs: true,
+            jobs: if anonymous {
+                PluginWorker::MakeQuiet
+            } else {
+                PluginWorker::Make
+            },
         };
         // Every version uploads all its static files: the pushed theme must come along,
         // found before the database or anything on Cloudflare changes.

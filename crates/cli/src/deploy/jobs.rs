@@ -40,14 +40,27 @@ fn runtime_only_modules(runtime: &str) -> Vec<(&'static str, String)> {
 /// `PUT .../scripts/<name>-jobs`: multipart as the blog's placeholder upload sends it. One
 /// binding, its own D1 as `DB`; no route, no cron; the tag ties it to its blog.
 /// <https://developers.cloudflare.com/workers/configuration/multipart-upload-metadata/>
-fn upload_runtime_only(client: &Client, names: &Names, db_id: &str) -> Result<(), ApiError> {
-    let metadata = json!({
+/// With `quiet` (anonymity mode on) its logs are off from the first request: the settings
+/// edit `blog deploy` sends afterwards would leave a window with them on.
+fn upload_runtime_only(
+    client: &Client,
+    names: &Names,
+    db_id: &str,
+    quiet: bool,
+) -> Result<(), ApiError> {
+    let mut metadata = json!({
         "main_module": INDEX,
         "compatibility_date": COMPATIBILITY_DATE,
         "bindings": [{"type": "d1", "name": "DB", "id": db_id}],
         "tags": [names.tag],
-    })
-    .to_string();
+    });
+    if quiet
+        && let (Some(m), Value::Object(off)) =
+            (metadata.as_object_mut(), crate::anonymity::logs_off())
+    {
+        m.extend(off);
+    }
+    let metadata = metadata.to_string();
     let modules = runtime_only_modules(RUNTIME_SOURCE);
     let mut parts = vec![Part {
         name: "metadata",
@@ -75,7 +88,12 @@ fn upload_runtime_only(client: &Client, names: &Names, db_id: &str) -> Result<()
 
 /// Makes the plugin Worker when it is missing and keeps its workers.dev address off, saying
 /// which. An existing one keeps its code (see the module comment).
-pub(crate) fn ensure_worker(run: &mut Run, names: &Names, db_id: &str) -> Result<(), Failure> {
+pub(crate) fn ensure_worker(
+    run: &mut Run,
+    names: &Names,
+    db_id: &str,
+    quiet: bool,
+) -> Result<(), Failure> {
     let client = run.client;
     let script = &names.jobs_worker;
     let exists = setup::script_secrets(client, script)
@@ -85,7 +103,7 @@ pub(crate) fn ensure_worker(run: &mut Run, names: &Names, db_id: &str) -> Result
     if exists {
         run.line(key!("cli.setup.jobs_worker_kept"), &args);
     } else {
-        upload_runtime_only(client, names, db_id).map_err(|e| run.api(&e))?;
+        upload_runtime_only(client, names, db_id, quiet).map_err(|e| run.api(&e))?;
         run.line(key!("cli.setup.jobs_worker_created"), &args);
     }
     // Checked on an existing one too: a lost reply to the switch-off must not leave a public
@@ -134,7 +152,13 @@ fn tag_blog(client: &Client, names: &Names) -> Result<(), ApiError> {
 /// binds `JOBS` only then (Cloudflare refuses a binding to a missing Worker). With `create`
 /// (`blog deploy`) its D1 and Worker are made when missing and the blog Worker is tagged;
 /// without (`blog theme push`) nothing is made or changed, only looked up.
-pub(super) fn before_version(run: &mut Run, site: &Site, create: bool) -> Result<bool, Failure> {
+/// `quiet`: anonymity mode is on, for a plugin Worker made here.
+pub(super) fn before_version(
+    run: &mut Run,
+    site: &Site,
+    create: bool,
+    quiet: bool,
+) -> Result<bool, Failure> {
     let names = Names::of(&site.worker);
     if !create {
         let found = setup::script_secrets(run.client, &names.jobs_worker);
@@ -150,7 +174,7 @@ pub(super) fn before_version(run: &mut Run, site: &Site, create: bool) -> Result
             &[("name", names.jobs_d1.clone()), ("status", s)],
         );
     }
-    ensure_worker(run, &names, &db)?;
+    ensure_worker(run, &names, &db, quiet)?;
     // The tag only groups the two Workers in the dashboard; the binding works without it.
     if let Err(e) = tag_blog(run.client, &names) {
         let error = run.api(&e).message;

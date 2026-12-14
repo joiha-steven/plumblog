@@ -143,6 +143,7 @@ A refusal is `{"result": "error", "code": ...}`: `plugin.permission_denied`, `pl
   `plugin.install_failed` {`version`, `reason`, `failures`} (once per failing streak), and `plugin.changed` for install and uninstall of a part.
   A successful event writes one Worker console line, not a System log line. A blog with no plugin Worker bound as `JOBS` sends nothing and logs nothing.
 - Anonymity mode: `plugin.log` keeps `level` and `entry` and drops `detail` (plugin text could hold anything), and the plugin Worker's own Cloudflare logs are switched off with the blog's: `blog deploy` sends `<name>-jobs` the same script-settings call as the blog Worker after each deploy while the mode is on (`crates/cli/src/anonymity.rs`), so a redeploy never leaves them on.
+  A plugin Worker that `blog setup` or `blog deploy` makes while the mode is on is uploaded with those settings already in its metadata, so it keeps no log even before that call.
 
 ## Failure
 
