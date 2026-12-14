@@ -1,0 +1,5 @@
+title: About
+date: 2026-01-15
+
+A static page, not a post: it is in no list and shows no date. `blog theme check` renders
+it so a theme also draws the page branch of its templates.

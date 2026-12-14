@@ -112,6 +112,7 @@ pub(super) fn to_render(p: &StoredPost, settings: &Settings) -> Post {
         lang: p.lang.clone(),
         published_at: p.published_at,
         pinned: p.pinned,
+        is_page: p.is_page,
         excerpt: p.excerpt.clone(),
         body: p.body.clone(),
         tags: p
