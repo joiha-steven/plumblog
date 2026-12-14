@@ -3,7 +3,7 @@
 // names the runs) and the shards made from it by rebalance.mjs: shard 1 runs the rest of
 // scripts/check and scripts/perf, so it gets no file and scripts/worker-test skips its build
 // there; shards 2 to n split the files so each one's wall time (rebalance.mjs wallTime) stays
-// under 75% of the 600 s cap (shards.test.mjs fails past that). A new test file needs no entry:
+// under 75% of a 600 s budget (shards.test.mjs fails past that). A new test file needs no entry:
 // it runs on the lightest test shard (shardMap) until the PM runs
 // `node tools/worker-test/rebalance.mjs --run <green CI run id>`, the only writer of shards.json;
 // past 75% even then, add a shard.

@@ -12,6 +12,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import { TARGET_DIR } from "../target-dir.mjs";
+import { download } from "./download.mjs";
 import { ASSETS_DIR, startWorker, wrangler } from "./harness.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -75,24 +76,18 @@ function cliTarget() {
 
 /**
  * A signed release asset, downloaded once into the cache (CI keeps it with actions/cache,
- * keyed on releases.json) and checked against the pinned sha256 every time. A failed download
- * or a wrong hash is an error, never a skip. Returns the archive's path.
+ * keyed on releases.json) and checked against the pinned sha256 every time. A download that
+ * still fails after retries (download.mjs) or a wrong hash is an error, never a skip. Returns the archive's path.
  */
 async function asset(version, name, sha256) {
   const cache = process.env.PLUMBLOG_RELEASE_CACHE ?? join(homedir(), ".cache/plumblog-releases");
   const archive = join(cache, `${sha256}-${name}`);
   if (!existsSync(archive)) {
     const url = `https://github.com/${REPO}/releases/download/v${version}/${name}`;
-    let res;
-    try {
-      res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-    } catch (e) {
-      throw new Error(`could not download ${name} from ${url}: ${e.message}`, { cause: e });
-    }
-    if (res.status !== 200) throw new Error(`could not download ${name}: HTTP ${res.status} from ${url}`);
+    const bytes = await download(url);
     mkdirSync(cache, { recursive: true });
     const tmp = `${archive}.${process.pid}.tmp`;
-    writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+    writeFileSync(tmp, bytes);
     renameSync(tmp, archive);
   }
   const got = sha256hex(readFileSync(archive));
