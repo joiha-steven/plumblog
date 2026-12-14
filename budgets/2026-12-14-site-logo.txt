@@ -1,0 +1,5 @@
+# why: the header logo (settings, theme data, spring rules, pickers); measured by CI (growth block, land-pr 6b) on a merge with main ede93182c
+theme-css 156
+wasm-gzip 5406
+wasm-raw 14708
+guides-js 163

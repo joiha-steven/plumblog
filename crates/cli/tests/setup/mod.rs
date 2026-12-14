@@ -17,7 +17,6 @@ pub(crate) const ALL: &[&str] = &[
     "Account | Workers Scripts | Edit",
     "Account | Workers R2 Storage | Edit",
     "Account | Turnstile | Edit",
-    "Account | Billing | Read",
     "Zone | Zone | Read",
     "Account | Account API Tokens | Edit",
 ];
@@ -328,8 +327,8 @@ fn fresh_setup_writes_what_the_worker_reads_and_keeps_secrets_out_of_files() {
         (NOW + 24 * 3600 * 1000).to_string()
     );
     // Writing origin, Turnstile key and site language moves the content version (the CLI's own
-    // bump and, since migration 0039, the settings triggers: how far is not the point). The
-    // plan is not detected here (no subscriptions), so none is stored.
+    // bump and, since migration 0039, the settings triggers: how far is not the point). Setup
+    // uploads no version it could learn the plan from, so none is stored.
     let v = fake.sql("db-1", "SELECT content_version FROM site WHERE id = 1");
     assert!(v[0]["content_version"].as_i64().unwrap() > 1, "{v:?}");
     // The Worker's create_first_owner guard accepts this code now, and not after expiry.
@@ -1871,123 +1870,6 @@ fn rotating_the_limit_key_moves_the_epoch_and_never_touches_the_secret() {
         limit,
         "the secret is never rotated here"
     );
-}
-
-fn workers_paid() -> Value {
-    json!({"state": "Paid", "rate_plan": {"id": "workers_paid", "public_name": "Workers Paid"}})
-}
-
-fn workers_free() -> Value {
-    json!({"state": "Provisioned", "rate_plan": {"id": "workers_free", "public_name": "Workers Free"}})
-}
-
-#[test]
-fn a_known_free_subscription_is_stored_as_free() {
-    let mut st = site(ALL);
-    st.subscriptions.push(workers_free());
-    let fake = Fake::start(st);
-    let dir = TempDir::new();
-    let r = run(&fake, &dir, &Options::default());
-    ok(&r);
-    assert!(r.out.contains("Cloudflare plan: free"), "{}", r.out);
-    assert_eq!(
-        setting(&fake, "cloudflare_plan").as_deref(),
-        Some("\"free\"")
-    );
-    assert_eq!(
-        setting(&fake, "cloudflare_plan_detected").as_deref(),
-        Some("\"free\"")
-    );
-}
-
-#[test]
-fn an_empty_list_or_an_unknown_shape_is_not_a_guess() {
-    // Empty: nothing stored, one plain line, the free limits.
-    let (fake, _dir, r) = fresh();
-    assert!(r.out.contains("could not be detected"), "{}", r.out);
-    assert!(r.out.contains("free limits"), "{}", r.out);
-    assert!(!r.out.contains("not recognised"), "{}", r.out);
-    assert_eq!(setting(&fake, "cloudflare_plan"), None);
-    assert_eq!(setting(&fake, "cloudflare_plan_detected"), None);
-    // A shape we do not know: the same, and the rate plan ids it saw are printed.
-    let mut st = site(ALL);
-    st.subscriptions
-        .push(json!({"state": "Paid", "rate_plan": {"id": "workers_standard"}}));
-    let fake = Fake::start(st);
-    let dir = TempDir::new();
-    let r = run(&fake, &dir, &Options::default());
-    ok(&r);
-    assert!(r.out.contains("not recognised"), "{}", r.out);
-    assert!(r.out.contains("workers_standard"), "{}", r.out);
-    assert_eq!(setting(&fake, "cloudflare_plan"), None);
-}
-
-#[test]
-fn a_paid_account_is_stored_as_paid_and_the_owner_may_stay_lower() {
-    let mut st = site(ALL);
-    st.subscriptions.push(workers_paid());
-    let fake = Fake::start(st);
-    let dir = TempDir::new();
-    let r = run(&fake, &dir, &Options::default());
-    ok(&r);
-    assert!(r.out.contains("Cloudflare plan: paid"), "{}", r.out);
-    assert_eq!(
-        setting(&fake, "cloudflare_plan").as_deref(),
-        Some("\"paid\"")
-    );
-    // The owner chose free on purpose; a rerun that sees the same account keeps it.
-    fake.sql(
-        "db-1",
-        "UPDATE settings SET value_json = '\"free\"' WHERE key = 'cloudflare_plan'",
-    );
-    let r = run(&fake, &dir, &Options::default());
-    ok(&r);
-    assert!(r.out.contains("stays on free"), "{}", r.out);
-    assert_eq!(
-        setting(&fake, "cloudflare_plan").as_deref(),
-        Some("\"free\"")
-    );
-}
-
-#[test]
-fn an_account_that_dropped_to_free_cannot_keep_paid() {
-    let mut st = site(ALL);
-    st.subscriptions.push(workers_paid());
-    let fake = Fake::start(st);
-    let dir = TempDir::new();
-    ok(&run(&fake, &dir, &Options::default()));
-    fake.state().subscriptions.clear();
-    fake.state().subscriptions.push(workers_free());
-    ok(&run(&fake, &dir, &Options::default()));
-    assert_eq!(
-        setting(&fake, "cloudflare_plan").as_deref(),
-        Some("\"free\"")
-    );
-    assert_eq!(
-        setting(&fake, "cloudflare_plan_detected").as_deref(),
-        Some("\"free\"")
-    );
-}
-
-#[test]
-fn a_token_without_billing_says_so_and_keeps_the_plan() {
-    let no_billing: Vec<&'static str> = ALL
-        .iter()
-        .copied()
-        .filter(|p| !p.contains("Billing"))
-        .collect();
-    let mut st = site(&no_billing);
-    st.subscriptions.push(workers_paid());
-    let fake = Fake::start(st);
-    let dir = TempDir::new();
-    let r = run(&fake, &dir, &Options::default());
-    ok(&r);
-    assert!(r.out.contains("could not be detected"), "{}", r.out);
-    assert!(r.out.contains("the token cannot read billing"), "{}", r.out);
-    assert!(r.out.contains("Account | Billing | Read"), "{}", r.out);
-    assert!(r.out.contains("free limits"), "{}", r.out);
-    assert_eq!(setting(&fake, "cloudflare_plan"), None);
-    assert_eq!(setting(&fake, "cloudflare_plan_detected"), None);
 }
 
 fn in_region(region: &str) -> Options {

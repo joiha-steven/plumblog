@@ -3,7 +3,10 @@ use std::cmp::Reverse;
 use plumblog_model::{MediaId, PostId, Result, UserId};
 
 use super::{MemoryStore, State, conflict, invalid, next_seq, not_found};
-use crate::{Media, MediaQuery, MediaStore, NewMedia, PostStatus, probe_len};
+use crate::{
+    Media, MediaQuery, MediaStore, NewMedia, PostStatus, SITE_IMAGE_SETTINGS, media_in_use,
+    probe_len, settings_naming,
+};
 
 #[expect(
     clippy::unused_async_trait_impl,
@@ -114,7 +117,7 @@ impl MediaStore for MemoryStore {
 
     async fn public_media(&self, id: MediaId) -> Result<Option<Media>> {
         Ok(self.read(|s| {
-            s.on_published(id)
+            (s.on_published(id) || s.on_site(id))
                 .then(|| s.media.get(&id).cloned())
                 .flatten()
         }))
@@ -131,7 +134,9 @@ impl MediaStore for MemoryStore {
                         .kinds
                         .is_none_or(|k| k.contains(plumblog_model::media_types::kind_of(&m.mime)))
                 })
-                .filter(|m| !query.unused_only || s.media_usage(m.id).is_empty())
+                .filter(|m| {
+                    !query.unused_only || (s.media_usage(m.id).is_empty() && !s.on_site(m.id))
+                })
                 .filter(|m| query.before.is_none_or(|b| (m.created_at, m.id) < b))
                 .collect();
             rows.sort_by_key(|m| Reverse((m.created_at, m.id)));
@@ -202,9 +207,10 @@ impl MediaStore for MemoryStore {
                 return Err(not_found("media", id.0));
             }
             // post_media.media_id and posts.cover_media_id are ON DELETE RESTRICT.
-            let users = s.media_usage(id);
-            if !users.is_empty() {
-                return Err(media_in_use(id, &users));
+            // Or named by a site image setting.
+            let (users, settings) = (s.media_usage(id), s.site_uses(id));
+            if !users.is_empty() || !settings.is_empty() {
+                return Err(media_in_use(id, &users, &settings));
             }
             // media_uploads.media_id is ON DELETE CASCADE.
             s.drop_media_uploads(|u| u.media_id == Some(id));
@@ -246,6 +252,16 @@ impl State {
             || self.options.values().any(|(v, _)| v.contains(&path))
     }
 
+    /// The site image settings naming the item (the D1 twin: `ON_SITE`).
+    fn site_uses(&self, id: MediaId) -> Vec<&'static str> {
+        let values = SITE_IMAGE_SETTINGS.map(|k| self.settings.get(k).map(|(v, _)| v.clone()));
+        settings_naming(&values, id)
+    }
+
+    fn on_site(&self, id: MediaId) -> bool {
+        !self.site_uses(id).is_empty()
+    }
+
     fn on_published(&self, id: MediaId) -> bool {
         self.media_usage(id).into_iter().any(|p| {
             self.posts
@@ -253,14 +269,4 @@ impl State {
                 .is_some_and(|p| p.status == PostStatus::Published)
         })
     }
-}
-
-/// The `Conflict` of deleting media that posts still use.
-fn media_in_use(id: MediaId, users: &[PostId]) -> plumblog_model::Error {
-    let list: Vec<String> = users.iter().map(|p| p.0.to_string()).collect();
-    conflict(format!(
-        "media {} is used by posts {}; remove it from them first",
-        id.0,
-        list.join(", ")
-    ))
 }

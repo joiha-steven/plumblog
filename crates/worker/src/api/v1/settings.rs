@@ -4,8 +4,8 @@
 //! except plugin options, which may hold a plugin's secrets. The origin is session only.
 //! Values are JSON, stored as re-serialised from the strict parse.
 
+use plumblog_model::logo::{LOGO_SETTINGS, LOGO_SIZE_SETTINGS};
 use plumblog_model::plan;
-use plumblog_model::site_image::site_image_ok;
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
 use plumblog_render::PluginMeta;
 use plumblog_store::{
@@ -16,6 +16,7 @@ use plumblog_store::{anonymity, comment};
 use plumblog_syslog::EventKind;
 use std::fmt::Write as _;
 
+mod logo;
 mod plugins;
 #[cfg(test)]
 use plugins::{PluginRow, merge_plugins};
@@ -79,6 +80,8 @@ fn writable_key(key: &str) -> Result<()> {
         // The calendar's, kept by the daily job: a hand-set year would hide the wrong one.
         || key == api::THIS_YEAR_SETTING
         || api::ICON_PNG_SETTINGS.contains(&key)
+        // Read from the logo itself on save; a hand-set size would misshape it.
+        || LOGO_SIZE_SETTINGS.contains(&key)
     {
         return Err(invalid("key", "not writable"));
     }
@@ -158,12 +161,8 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
         site::parse(&text).map_err(|why| invalid("value", &why))?;
     }
-    if key == SITE_ICON_KEY || key == SITE_IMAGE_KEY {
-        // The rule the reader reads them with, so what is stored is always shown.
-        let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
-        if !site_image_ok(&text) {
-            return Err(invalid("value", "a /media/... path or an https URL"));
-        }
+    if key == SITE_ICON_KEY || key == SITE_IMAGE_KEY || LOGO_SETTINGS.contains(&key) {
+        value = logo::image_value(ctx, &value).await?;
     }
     if key == plan::PLAN_SETTING {
         let word = json_string(&value)
@@ -209,6 +208,8 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     super::mail_settings::check(ctx, key, &value).await?;
     // Last check before the write: a language change that does not fit today writes nothing.
     super::lang_guard::check(ctx, p, key, Some(&value)).await?;
+    // Before the logo itself, so its write is the one that moves the content version last.
+    logo::record_size(ctx, key, &value).await?;
     ctx.store
         .put_setting(key, &value, ctx.now)
         .await
@@ -248,6 +249,7 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     session_only(p, key)?;
     super::lang_guard::check(ctx, p, key, None).await?;
     ctx.store.delete_setting(key).await?;
+    logo::forget_size(ctx, key).await?;
     changed(ctx, p, "setting.delete", key).await;
     super::mail_settings::dropped(ctx, key).await?;
     Ok(Reply::empty())

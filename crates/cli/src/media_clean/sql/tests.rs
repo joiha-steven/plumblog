@@ -39,7 +39,7 @@ fn db() -> Connection {
          INSERT INTO post_media (post_id, media_id) VALUES (1, 7); \
          INSERT INTO revisions (post_id, title, markdown, created_at) VALUES (1, 't', 'old ![x](/media/7/heron.jpg)', 0); \
          INSERT INTO posts_fts (rowid, title, body) VALUES (1, 't', 'see /media/7/heron.jpg'); \
-         INSERT INTO settings (key, value_json, updated_at) VALUES ('site_icon', '\"/media/7/heron.jpg\"', 0), ('site_title', '\"/media/7/heron.jpg\"', 0); \
+         INSERT INTO settings (key, value_json, updated_at) VALUES ('site_icon', '\"/media/7/heron.jpg\"', 0), ('site_logo', '\"/media/7/heron.jpg\"', 0), ('site_logo_size', '\"240x60 /media/7/heron.jpg\"', 0), ('site_title', '\"/media/7/heron.jpg\"', 0); \
          INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('theme', 'spring', 'logo', '\"/media/7/heron-480-aa.avif\"', 0);",
     )
     .unwrap();
@@ -313,7 +313,22 @@ fn a_commit_moves_the_row_and_rewrites_every_name_once() {
             "SELECT value_json FROM settings WHERE key = 'site_title'"
         ),
         "\"/media/7/heron.jpg\"",
-        "only site_icon and site_image hold media paths"
+        "only the site image settings hold media paths"
+    );
+    assert_eq!(
+        one(
+            &c,
+            "SELECT value_json FROM settings WHERE key = 'site_logo'"
+        ),
+        "\"/media/7/0123456789abcdef.jpg\""
+    );
+    assert_eq!(
+        one(
+            &c,
+            "SELECT value_json FROM settings WHERE key = 'site_logo_size'"
+        ),
+        "\"240x60 /media/7/0123456789abcdef.jpg\"",
+        "the size still names the renamed file"
     );
     assert_eq!(
         one(&c, "SELECT value_json FROM extension_options"),

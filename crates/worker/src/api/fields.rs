@@ -16,11 +16,40 @@ fn plain_text(field: &str, value: &str, max: usize, multiline: bool) -> Result<(
     if value.chars().count() > max {
         return Err(invalid(field, "too long"));
     }
-    let bad = |c: char| c.is_control() && !(multiline && (c == '\n' || c == '\t'));
+    let bad = |c: char| {
+        (c.is_control() && !(multiline && (c == '\n' || c == '\t'))) || is_bidi_control(c)
+    };
     if value.chars().any(bad) {
         return Err(invalid(field, "control character"));
     }
     Ok(())
+}
+
+/// Bidi embeddings, overrides and isolates (U+202A-202E, U+2066-2069): they flip the text
+/// shown after them, so a name could read as something else around it.
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Characters that draw nothing: whitespace, zero-width and other format characters
+/// (soft hyphen, ZWSP..RLM, word joiner.., BOM) and the Hangul and grapheme fillers.
+fn is_invisible(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{34f}'
+                | '\u{61c}'
+                | '\u{115f}'
+                | '\u{1160}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{3164}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+        )
 }
 
 /// A login: 1-64 characters, no control characters and no surrounding whitespace (it is
@@ -57,7 +86,8 @@ pub fn slug(value: &str) -> Result<()> {
 ///
 /// `InvalidInput` naming the field.
 pub fn display_name(value: &str) -> Result<()> {
-    if value.trim().is_empty() {
+    // A name of only invisible characters would show an empty byline.
+    if value.chars().all(is_invisible) {
         return Err(invalid("display_name", "empty"));
     }
     plain_text("display_name", value, MAX_DISPLAY_NAME, false)
@@ -107,6 +137,24 @@ mod tests {
             assert!(slug(bad).is_err(), "{bad:?}");
         }
         assert!(display_name("Alice").is_ok());
+    }
+
+    /// Issue #898 review: a byline must show something and never flip the text around it.
+    #[test]
+    fn display_name_refuses_invisible_and_bidi() {
+        for bad in [
+            "\u{200b}",
+            "\u{200b}\u{200d}\u{feff}",
+            "\u{2060}\u{ad}",
+            "\u{3164}",
+            "Mai\u{202e}",
+            "\u{2066}Mai\u{2069}",
+        ] {
+            assert!(display_name(bad).is_err(), "{bad:?}");
+        }
+        // A joiner inside a visible name (an emoji sequence) is fine.
+        assert!(display_name("Mai \u{1f469}\u{200d}\u{1f4bb}").is_ok());
+        assert!(bio("a\u{202e}b").is_err());
     }
 
     #[test]

@@ -25,18 +25,17 @@ with the defaults. A malformed value falls back to its default.
 | `site_per_page` | integer 1-50 | 10 |
 | `site_timezone` | IANA zone name (`Asia/Ho_Chi_Minh`; an alias is stored canonical; `GET /api/v1/timezones` lists them): the day readers see and where archive years start, and the admin's scheduling clock. Feeds, sitemap, JSON-LD and API times stay UTC; no page names the zone | none: UTC |
 | `site_icon` | `/media/...` path of an uploaded image, or an https URL (no spaces, quotes, `..` or `%` in a site path, at most 2048 bytes; `PUT` refuses anything else with `input.invalid`; also a field in Settings > General): the site icon and installed-app icon | the plumblog logo |
+| `site_logo`, `site_logo_dark` | same rule; an upload must be SVG, PNG, WebP or JPEG (also in Settings > General): the header shows it in place of the title, `_dark` in dark mode. Not the icon, which stays square | none: the title |
 | `site_image` | same forms and rule (also a field in Settings > General): the social card of pages without a cover (needs `origin`) | none |
 | `site_comments` | `true` or `false` | `true` |
 | `anonymity` | `true` or `false`: no sign-in log, passkey names, revoked tokens or time zone are kept, public dates show the day only, uploads lose all metadata and get random names, the system log keeps 7 days; `site_timezone` is refused while on (409 `settings.anonymity_on`); a signed-in owner only, never a token (403); switching off brings nothing back. Older images: `blog guide media-clean`; `blog deploy` also turns off Workers Logs and Logpush | `false` |
-| `cloudflare_plan` | `"free"` or `"paid"`: the plan the limits are tuned for; `blog setup` and `blog deploy` detect the account's plan, and `"paid"` is refused while it reads as free; a signed-in owner only | `"free"` |
+| `cloudflare_plan` | `"free"` or `"paid"`: the plan the limits are tuned for; `blog deploy` detects the account's plan, and `"paid"` is refused while it reads as free; a signed-in owner only | `"free"` |
 | `upload_daily_bytes` | integer 0 to 2^40: bytes of uploads a UTC day; a signed-in owner only, never a token (403) | 2147483648 (2 GiB) |
 | `media_file_max_bytes` | integer 20 MiB to 5 GiB: the largest file one upload takes; files over 20 MiB go in parts (`blog guide media-files`); owner (a token with `settings.manage` too) | 524288000 (500 MiB) |
 | `write_daily_rows` | integer 0 to 1000000: database rows one user's API tokens and non-owner sessions together may write a UTC day (each write reserves 40 first); a signed-in owner only, never a token (403) | 25000 |
 
-Without a `site_icon`, tabs and home screens show the plumblog logo. With one, its PNG home screen
-icons (iOS `apple-touch-icon`, 192 and 512 for install prompts) are drawn by the admin: they appear
-after the owner opens Settings in the admin once, and again after a theme color change. Backups do
-not carry them, so open Settings after a restore too.
+Without a `site_icon`, tabs and home screens show the plumblog logo. With one, its PNG home screen icons (iOS `apple-touch-icon`, 192 and 512 for install prompts)
+are drawn by the admin: they appear after the owner opens Settings in the admin once, and again after a theme color change. Backups do not carry them, so open Settings after a restore too.
 
 `site_comments: false` hides the comment form on every post and refuses new comments (approved ones
 stay visible; moderation still works). Changing a setting changes the public site at once. Set

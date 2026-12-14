@@ -39,7 +39,8 @@ const CF_TOKEN = `cfut_${randomBytes(24).toString("hex")}`;
 const WINDOW_MS = 6000;
 const STALL_MS = 600_000; // update-state.mjs STALL_MS
 // What the test release's migrations add; every other difference fails.
-const ADDED = { "post upd_note": "the first test release adds this column (NULL on every row)", "post upd_note_2": "the second one adds this" };
+const ADDED = { "post upd_note": "the first test release adds this column (NULL on every row)", "post upd_note_2": "the second one adds this",
+  ...Object.fromEntries(["cloudflare_plan", "cloudflare_plan_detected"].map((k) => [`setting ${k}`, "the update records the plan its upload was answered with (#901)"])) };
 const migrations = (n) => ({
   [`9${n}01_upd_interrupt_a.sql`]: `ALTER TABLE posts ADD COLUMN ${n === 1 ? "upd_note" : "upd_note_2"} TEXT;\n`,
   [`9${n}02_upd_interrupt_b.sql`]: `CREATE TABLE upd_interrupt_${n} (id INTEGER PRIMARY KEY, note TEXT);\n`,

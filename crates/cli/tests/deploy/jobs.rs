@@ -3,7 +3,7 @@
 //! as `JOBS`; a plugin Worker that exists is never uploaded again (it may carry parts).
 
 use super::{P, V2, WORKERS, active, body_json, calls, code, deploy, load, metadata, ok, set_up};
-use crate::fake_cf::{Failure, Fake};
+use crate::fake_cf::{CpuLimits, Failure, Fake};
 use plumblog_cli::migrations;
 use plumblog_cli::state;
 use plumblog_cli::text::Code;
@@ -37,6 +37,8 @@ fn writes(fake: &Fake, skip: usize) -> Vec<String> {
 #[test]
 fn a_one_worker_blog_gets_the_plugin_worker_first_then_a_version_that_binds_it() {
     let (fake, dir, bundle) = one_worker_blog(&["mine"]);
+    // A paid account takes the upload's CPU limit, so no second upload for that.
+    fake.state().cpu_limits = CpuLimits::Paid;
     let region = load(&dir).region;
     let skip = fake.requests().len();
     let r = deploy(&fake, &dir, &bundle);

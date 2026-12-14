@@ -75,6 +75,41 @@ async function isApplied(db, name) {
   }
 }
 
+// `blog deploy`'s plan probe (crates/cli plan.rs): only Workers Paid takes a CPU limit, and
+// this one is the paid plan's own default.
+const PROBE_LIMITS = { cpu_ms: 30_000 };
+const FREE_REFUSAL = 100_328;
+const limitRefused = (e) =>
+  e instanceof CfError && e.status >= 400 && e.status < 500 && e.status !== 429 &&
+  (e.cfCodes.includes(FREE_REFUSAL) || /cpu limit/i.test(e.message));
+
+/**
+ * Stores what the upload said, as `blog deploy` does: free is what the account says; paid is
+ * taken on the first sighting or when the account just moved up, after that the owner's lower
+ * choice stays. A failed write is logged, never a failed update.
+ */
+async function recordPlan(c, detected) {
+  if (!detected) return;
+  const db = c.env.DB;
+  try {
+    const { results } = await db.prepare("SELECT key, value_json FROM settings WHERE key IN ('cloudflare_plan', 'cloudflare_plan_detected')").all();
+    const stored = (key) => results.find((r) => r.key === key)?.value_json;
+    const [old, seen, now] = [stored("cloudflare_plan"), stored("cloudflare_plan_detected"), JSON.stringify(detected)];
+    const plan = detected === "free" || old === undefined || seen !== '"paid"' ? now : old;
+    const writes = [["cloudflare_plan_detected", now, seen], ["cloudflare_plan", plan, old]].filter(([, value, was]) => value !== was);
+    if (!writes.length) return;
+    const put = db.prepare(
+      "INSERT INTO settings (key, value_json, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+    );
+    await db.batch([
+      db.prepare("UPDATE site SET content_version = content_version + 1 WHERE id = 1"),
+      ...writes.map(([key, value]) => put.bind(key, value, c.now)),
+    ]);
+  } catch (e) {
+    console.error(`${c.log} update: plan not stored: ${e?.message ?? e}`);
+  }
+}
+
 /**
  * `upload_version`: the pack's modules as a new version of this Worker, with the running
  * version's bindings (secrets inherited, `bindings_inherit=strict`) and the assets' completion
@@ -98,11 +133,22 @@ export async function uploadVersion(c, run) {
   }
   const meta = metadata(index, run.bindings ?? [], s.account, s.script, jwt);
   if (meta.error) throw new Fail("cloudflare_error", `running version: ${meta.error} ${meta.type ?? ""} ${meta.name ?? ""}`.trim());
-  const plan = versionBody(index, meta.ok, crypto.randomUUID().replaceAll("-", ""));
+  const url = cf.scriptUrl(`/versions?${UPLOAD_QUERY.join("=")}`);
+  const send = (metadata) =>
+    streamJson(c, url, versionBody(index, metadata, crypto.randomUUID().replaceAll("-", "")), stagedKey(run, BLOB_FILE));
   const sent = { ...run, completion_jwt: null };
   let out;
+  // The answer to the CPU limit says the plan; null: refused in words we do not know.
+  let detected = "paid";
   try {
-    out = await streamJson(c, cf.scriptUrl(`/versions?${UPLOAD_QUERY.join("=")}`), plan, stagedKey(run, BLOB_FILE));
+    try {
+      out = await send({ ...meta.ok, limits: PROBE_LIMITS });
+    } catch (e) {
+      if (!limitRefused(e)) throw e;
+      detected = e.cfCodes.includes(FREE_REFUSAL) ? "free" : null;
+      if (!detected) console.log(`${c.log} update: plan not detected: ${e.message}`);
+      out = await send(meta.ok);
+    }
   } catch (e) {
     if (!(e instanceof CfError || e instanceof Halt)) throw e;
     if (refusedForGood(e)) throw new Fail("cloudflare_error", `version upload: ${e.message}`);
@@ -113,14 +159,16 @@ export async function uploadVersion(c, run) {
   }
   const id = out?.id;
   if (typeof id !== "string" || !ID.test(id)) throw new Fail("cloudflare_error", "version upload answered without an id");
+  await recordPlan(c, detected);
   return advance({ ...sent, new_version_id: id }, "deploy_canary");
 }
 
 // Statuses a retry may fix: a request timeout and a rate limit.
 const TRANSIENT_4XX = [408, 429];
 // A completion JWT already spent or unknown (a request that sent it died before saving the run):
-// the retry opens a fresh assets session, so it is not a final refusal. Codes as the fake has them.
-const SPENT_JWT = [10200, 10201];
+// the retry opens a fresh assets session, so it is not a final refusal. 100312 is what Cloudflare
+// answers for a spent one (measured 2026-12-14); the other two are kept.
+const SPENT_JWT = [10200, 10201, 100312];
 
 /**
  * A 4xx Cloudflare will answer again to the same upload (a bundle over the plan's size limit,

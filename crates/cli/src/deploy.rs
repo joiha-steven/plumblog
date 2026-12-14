@@ -437,7 +437,6 @@ fn steps(
     migrated.inspect_err(|_| rec.outcome = "migration_failed".into())?;
     put_record(run, rec)?;
     crate::generated_keys::for_deploy(run, &site.worker, db)?;
-    crate::plan::save(run, db, flow.seen);
     crate::markers::reconcile_with(run, site, &flow.plugins_on);
     release(run, site, b, rec, flow)?;
     // After the site is switched, so the hint is the last thing the owner reads.
@@ -463,7 +462,11 @@ pub(crate) fn release(
         jobs: flow.jobs != PluginWorker::BindOnly,
         quiet_logs: flow.jobs == PluginWorker::MakeQuiet,
     };
-    let (version, previous) = ship(run, site, b, rec, optional, flow.seen.plan)?;
+    let (version, previous, plan) = ship(run, site, b, rec, optional)?;
+    // Before the switch: the new version reads the plan from its first request.
+    let client = run.client;
+    let db = Database::new(client, site.db_id.clone());
+    crate::plan::record(run, &db, &plan);
     switch(run, site, rec, &version)?;
     // The theme on record is the one this version must serve: a push's, the one a deploy
     // carries, or none (the default).
@@ -492,8 +495,6 @@ pub(crate) struct Flow<'a> {
     pub(crate) export: bool,
     /// Plugins enabled in D1, read once before anything changed ([`Ready::plugins_on`]).
     pub(crate) plugins_on: Vec<String>,
-    /// The Cloudflare plan this run uses (rate limit bindings) and what it saw of the account.
-    pub(crate) seen: crate::plan::Seen,
     /// What happens to the plugin Worker before the new version.
     pub(crate) jobs: PluginWorker,
 }
@@ -666,11 +667,6 @@ pub fn run(
         rec.bookmark = Some(mark.clone());
         run.update(|s| push_capped(&mut s.deploys, rec.clone()))?;
         run.line(key!("cli.deploy.bookmark"), &[("bookmark", mark)]);
-        let seen = crate::plan::see(run, &db);
-        run.line(
-            key!("cli.plan.limiter"),
-            &[("plan", seen.plan.as_str().to_owned())],
-        );
         let flow = Flow {
             rt,
             targets,
@@ -679,7 +675,6 @@ pub fn run(
             pending,
             export: opts.export,
             plugins_on,
-            seen,
             jobs: if anonymous {
                 PluginWorker::MakeQuiet
             } else {

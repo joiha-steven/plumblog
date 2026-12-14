@@ -60,7 +60,7 @@
 {%- if byline and n == 1 and layout == "magazine" and post.author %}
 <p class="lead-by" dir="auto">{{ t("post.by") }} {{ post.author.name }}</p>
 {%- endif %}
-<p class="meta"><time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>
+<p class="meta">{% if not post.is_page %}<time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>{% endif %}
 {#- i18n: lang_short.en lang_short.vi lang_short.fr lang_short.de lang_short.es lang_short.pt lang_short.it lang_short.ja lang_short.ko lang_short.zh lang_short.zh-hans lang_short.zh-hant lang_short.ru #}
 {%- if marked and not post.versions %}{% set short = t("lang_short." ~ post.lang) %}<span class="lang-badge" lang="{{ post.lang }}">{{ post.lang | upper if short == "lang_short." ~ post.lang else short }}</span>{% endif -%}
 {#- Pinned means something on the home page only, where pinned posts lead. #}

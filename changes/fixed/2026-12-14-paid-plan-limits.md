@@ -1,0 +1,1 @@
+- A paid Cloudflare account is now recognised by `blog deploy` and the admin's update themselves, with no billing permission, and choosing the plan in the admin changes the rate limits at once, without another deploy (#901).

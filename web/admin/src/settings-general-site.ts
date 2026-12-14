@@ -4,7 +4,10 @@ import { h } from "./dom";
 import { t } from "./i18n";
 import { zoneField } from "./settings-zone";
 import { type Ctx } from "./settings-general-ctx";
-import { type Key, MAX_PER_PAGE } from "./settings-general-text";
+import { type ImageKey, type Key, MAX_PER_PAGE } from "./settings-general-text";
+import type { ImageKind } from "./settings-image";
+
+const KIND: Record<ImageKey, ImageKind> = { site_icon: "icon", site_logo: "logo", site_logo_dark: "logoDark", site_image: "image" };
 
 /** The title, pictures, time zone and per-page fields' controls. */
 export function sitePart(c: Ctx) {
@@ -31,12 +34,14 @@ export function sitePart(c: Ctx) {
   // The previews' pictures start once the form has painted (below, with the usage line and the icons).
   let paint = (): void => undefined;
   const painted = new Promise<void>((r) => (paint = r));
-  const image = (key: "site_icon" | "site_image"): { input: HTMLInputElement; choose: HTMLButtonElement | undefined; below: HTMLElement } => {
+  const image = (key: ImageKey, light?: HTMLInputElement): { input: HTMLInputElement; choose: HTMLButtonElement | undefined; below: HTMLElement } => {
     const input = h("input", { class: canEdit ? "input fill" : "input", type: "text", value: initial[key], placeholder: t("admin.settings.image_placeholder"), autocomplete: "off", spellcheck: false, maxlength: 2100 });
     input.addEventListener("change", () => setError(key, img.imageError(input.value)));
-    return { input, choose: canEdit ? img.chooseButton(api, input, offline) : undefined, below: img.preview(key === "site_icon" ? "icon" : "image", input, painted) };
+    return { input, choose: canEdit ? img.chooseButton(KIND[key], api, input, offline) : undefined, below: img.preview(KIND[key], input, painted, canEdit, light) };
   };
   const icon = image("site_icon");
+  const logo = image("site_logo");
+  const logoDark = image("site_logo_dark", logo.input);
   const social = image("site_image");
   const { tz, tzNote, fill } = zoneField(initial.site_timezone);
   const tzAnon = h("p", { class: "hint" }, t("admin.settings.timezone_anon_hint"));
@@ -47,5 +52,5 @@ export function sitePart(c: Ctx) {
   };
   tz.addEventListener("change", showTzNote);
   const per = h("input", { class: "input num-f", type: "number", inputmode: "numeric", min: 1, max: MAX_PER_PAGE, step: 1, value: initial.site_per_page, placeholder: "10" });
-  return { icon, social, tz, tzNote, fill, showTzNote, tzAnon, per, text, area, paint, iconBeside };
+  return { icon, logo, logoDark, social, tz, tzNote, fill, showTzNote, tzAnon, per, text, area, paint, iconBeside };
 }

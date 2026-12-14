@@ -74,6 +74,8 @@ pub(super) fn site(s: &Settings, lang: &str, year: &str) -> Site {
         icon_url: s.icon.clone().unwrap_or_else(|| routes::ICON.to_owned()),
         // Needs the theme's colors: `route` sets it.
         touch_icon_url: None,
+        logo: s.logo[0].clone(),
+        logo_dark: s.logo[1].clone(),
         footer: s.footer.clone(),
         zone: s.zone,
         day_only: s.anonymous,
@@ -112,6 +114,7 @@ pub(super) fn to_render(p: &StoredPost, settings: &Settings) -> Post {
         lang: p.lang.clone(),
         published_at: p.published_at,
         pinned: p.pinned,
+        is_page: p.is_page,
         excerpt: p.excerpt.clone(),
         body: p.body.clone(),
         tags: p

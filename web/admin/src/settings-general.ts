@@ -6,7 +6,7 @@ import { h } from "./dom";
 import { lang, loadArea, t } from "./i18n";
 import { getOnce } from "./early";
 import { followDiscard, saveBar } from "./settings-savebar";
-import { type ImageParts, type Key, type PlanInfo, type Plans, type Values, MAX_PER_PAGE, toText, loadUsage, same, KEYS } from "./settings-general-text";
+import { type ImageParts, type Key, type PlanInfo, type Plans, type Values, MAX_PER_PAGE, toText, loadUsage, same, KEYS, IMAGE_KEYS } from "./settings-general-text";
 import { chunkFailed, failed, loadingRows } from "./ui";
 
 import { type Icons, type Parts, makeCtx } from "./settings-general-ctx";
@@ -62,7 +62,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   const c = makeCtx(api, initial, offline, img, canEdit, plan, icons);
   const { base, cur, field, toggle, setError, status, save } = c;
   const s = sitePart(c);
-  const { icon, social, tz, tzNote, showTzNote, tzAnon, per, text, area } = s;
+  const { icon, logo, logoDark, social, tz, tzNote, showTzNote, tzAnon, per, text, area } = s;
   const lim = m.limitsPart(c);
   const { capField, fileMaxField } = lim;
   const pl = m.planPart(c);
@@ -83,7 +83,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
     multi.box.disabled = locked;
     anon.box.disabled = locked;
     for (const r of rows) r.cb.disabled = locked;
-    for (const b of [icon.choose, social.choose]) if (b) b.disabled = c.saving || offline();
+    for (const b of [icon.choose, logo.choose, logoDark.choose, social.choose]) if (b) b.disabled = c.saving || offline();
     for (const b of c.askButtons) b.disabled = c.saving;
   };
 
@@ -103,6 +103,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
       field("site_description", t("admin.settings.description"), t("admin.settings.description_hint"), area("site_description", ""), { help: { text: t("admin.settings.help_site_description"), guide: "site" } }),
       field("site_footer", t("admin.settings.footer"), t("admin.settings.footer_hint"), area("site_footer", "")),
       field("site_icon", t("admin.settings.icon"), t("admin.settings.icon_hint"), icon.input, { help: { text: t("admin.settings.help_site_icon"), guide: "site" }, ...(icon.choose && { beside: icon.choose }), below: icon.below }),
+      field("site_logo", t("admin.settings.logo"), t("admin.settings.logo_hint"), logo.input, { help: { text: t("admin.settings.help_site_logo"), guide: "site" }, ...(logo.choose && { beside: logo.choose }), below: logo.below }),
+      field("site_logo_dark", t("admin.settings.logo_dark"), t("admin.settings.logo_dark_hint"), logoDark.input, { ...(logoDark.choose && { beside: logoDark.choose }), below: logoDark.below }),
       field("site_image", t("admin.settings.image"), t("admin.settings.image_hint"), social.input, { help: { text: t("admin.settings.help_site_image"), guide: "site" }, ...(social.choose && { beside: social.choose }), below: social.below }),
       half(field("site_per_page", t("admin.settings.per_page"), t("admin.settings.per_page_hint", { max: MAX_PER_PAGE }), per, { help: { text: t("admin.settings.help_site_per_page"), guide: "site" } })),
       half(field("site_timezone", t("admin.settings.timezone"), t("admin.settings.timezone_hint"), tz, { help: { text: t("admin.settings.help_site_timezone") }, below: h("div", {}, tzAnon, tzNote) })),
@@ -128,7 +130,7 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
   c.idle();
   // A value stored before the rule existed (an old dump) is named at once, so the owner sees why
   // the site ignores it; Save still works for every other field.
-  for (const k of ["site_icon", "site_image"] as const) setError(k, img.imageError(initial[k]));
+  for (const k of IMAGE_KEYS) setError(k, img.imageError(initial[k]));
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
