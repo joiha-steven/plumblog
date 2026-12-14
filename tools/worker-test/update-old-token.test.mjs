@@ -6,10 +6,12 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { makeKey, startFake } from "./fake-update.mjs";
-import { startWorkers } from "./harness.mjs";
+import { startWorker, startWorkers, wrangler } from "./harness.mjs";
 import { cron, gate } from "./subreq.mjs";
 
 const ACCOUNT = "00000000000000000000000000000000";
@@ -21,12 +23,12 @@ const OLD_STATS = tok();
 const MINTED = "plumblog plumblog-dev updater";
 const MINTED_STATS = "plumblog plumblog-dev stats";
 
-let fake, both, onlyOne, stats;
+let fake, both, onlyOne, stats, vars;
 const runs = { both: 0, onlyOne: 0, stats: 0 };
 
 before(async () => {
   fake = await startFake();
-  const vars = { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: makeKey().pub };
+  vars = { PLUMBLOG_TEST_UPDATE_BASE: fake.url, PLUMBLOG_TEST_RELEASE_KEY: makeKey().pub };
   [both, onlyOne, stats] = await startWorkers([
     { vars: { ...vars, CLOUDFLARE_TOKEN: ONE, UPDATE_TOKEN: OLD_UPD } },
     { vars: { ...vars, CLOUDFLARE_TOKEN: ONE } },
@@ -162,4 +164,65 @@ test("the cron retires the old stats token only once the one token reads Analyti
   assert.equal(fake.state.cf.secrets.STATS_READ_TOKEN, undefined);
   assert.deepEqual(rows(stats).at(-1), [null, "old stats outcome left"]);
   assert.ok(!JSON.stringify(rows(stats)).includes(OLD_STATS));
+});
+
+/** Restarts `w` on its state with the updater's run object set to `run` (null: removed); R2 is written while no Worker holds it. */
+async function withRun(w, run) {
+  const state = w.state;
+  await w.stop({ keepState: true });
+  const key = "plumblog-dev/_plumblog/update/run.json";
+  const file = join(state, "run.json");
+  writeFileSync(file, JSON.stringify(run));
+  wrangler(run ? ["r2", "object", "put", key, "--file", file, "--local", "--persist-to", state] : ["r2", "object", "delete", key, "--local", "--persist-to", state]);
+  return startWorker({ state, vars: w.vars });
+}
+
+test("the cron changes no secret and revokes nothing while an update runs or the newest upload is not live alone, and says nothing", async () => {
+  const workerVars = { ...vars, CLOUDFLARE_TOKEN: ONE, UPDATE_TOKEN: OLD_UPD };
+  let w = await startWorker({ vars: workerVars });
+  w.vars = workerVars;
+  const cf = fake.state.cf;
+  const writes = () => fake.calls.filter((c) => c.method !== "GET" && (c.path.includes("/secrets") || /\/tokens\/[^/]+$/.test(c.path)) && !c.path.endsWith("/verify"));
+  const untouched = (why) => {
+    assert.deepEqual(writes(), [], `${why}: no secret written or deleted, no token revoked`);
+    assert.equal(cf.secrets.UPDATE_TOKEN, OLD_UPD, why);
+    assert.deepEqual(rows(w), [], `${why}: no system log row`);
+    assert.ok(!/old updater token/.test(w.log()), `${why}: no console line`);
+  };
+  try {
+    // A run in progress: its next step would redeploy the version from before a secret change.
+    w = await withRun(w, { id: "r1", version: "9.9.9", from_version: "0.0.1", step: "upload_assets", status: "running", detail: {}, error: null, bookmark: null, previous_version_id: "v-old" });
+    w.vars = workerVars;
+    account(MINTED);
+    await cron(w);
+    untouched("run in progress");
+    // A failed run past its canary: it holds its rollback.
+    w = await withRun(w, { id: "r2", version: "9.9.9", from_version: "0.0.1", step: "deploy_canary", status: "failed", detail: {}, error: "x", bookmark: null, previous_version_id: "v-old" });
+    w.vars = workerVars;
+    account(MINTED);
+    await cron(w);
+    untouched("failed run holding its rollback");
+    w = await withRun(w, null);
+    w.vars = workerVars;
+    // A split deployment: a canary at 0% next to the live version.
+    account(MINTED);
+    cf.deployments.push({ strategy: "percentage", versions: [{ percentage: 100, version_id: cf.baseVersionId }, { percentage: 0, version_id: "c" }] });
+    await cron(w);
+    cf.deployments.pop();
+    untouched("split deployment");
+    // The newest upload is not the one serving (a rolled back canary).
+    account(MINTED);
+    cf.versions.push({ id: "0bad0bad-0000-4000-8000-0000000000aa" });
+    await cron(w);
+    cf.versions.pop();
+    untouched("newest upload not live");
+    // Nothing in the way: the next tick retires it.
+    account(MINTED);
+    await cron(w);
+    assert.deepEqual(cf.revoked, ["upd-id"]);
+    assert.equal(cf.secrets.UPDATE_TOKEN, undefined);
+    assert.deepEqual(rows(w), [[null, "old updater outcome revoked"]]);
+  } finally {
+    await w.stop();
+  }
 });

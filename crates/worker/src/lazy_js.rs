@@ -27,23 +27,9 @@ const HOOK: &str = "__plumblogLazy";
 pub const MODULES: &[(&str, &[&str])] = &[
     // The guides MCP serves (guides-api.mjs): text only, no binding.
     ("guides", &[]),
-    // The admin updater (update-api.mjs): its state and migrations, the one token and the old
-    // updater token (its fallback, and asked its own id when the one replaces it), the old stats
-    // token and its account id (the cron retires that token: update-old-token.mjs), and this
-    // Worker's account and script.
-    (
-        "update",
-        &[
-            "MEDIA",
-            "DB",
-            crate::cf_token::TOKEN_SECRET,
-            crate::cf_token::UPDATE_SECRET,
-            plumblog_model::STATS_READ_TOKEN,
-            plumblog_model::STATS_ACCOUNT_ID,
-            "CF_ACCOUNT_ID",
-            "CF_SCRIPT_NAME",
-        ],
-    ),
+    // The admin updater (update-api.mjs): the list lives in the token module, since it names
+    // the token secrets (cf_token::UPDATE_BINDINGS).
+    ("update", crate::cf_token::UPDATE_BINDINGS),
     // Theme packages (packages-api.mjs): the packages table and site row, and the files.
     ("packages", &["DB", "MEDIA"]),
     // The weekly backup's status (backup-api.mjs): its state and the plugin's switch.

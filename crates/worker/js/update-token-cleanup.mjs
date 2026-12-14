@@ -8,7 +8,7 @@
 // row restored from another blog's backup carries that blog's id. The one just stored is never revoked. A revoke or verify that fails for any reason but "already gone" keeps that old
 // secret and id, so the next save tries again; the answer names it and the log says why.
 
-import { activeId, mintedStatsName, mintedUpdaterName, oldUpdater, revoke, scrub, STATS_SECRET, tokenName, UPDATE_SECRET } from "./update-cf-token.mjs";
+import { activeId, mintedStatsName, mintedUpdaterName, oldStats, oldUpdater, revoke, scrub, STATS_SECRET, tokenName, UPDATE_SECRET } from "./update-cf-token.mjs";
 import { api } from "./update-cloudflare.mjs";
 
 const MARKER = "stats_token_id";
@@ -44,6 +44,16 @@ export async function retire(c, s, cf, given, ownId, { secret, old, minted, time
   await cf.deleteSecret(secret);
   // Only once its secret is gone: until then the next try looks again.
   return { outcome, left };
+}
+
+/** The old tokens held for the cron's cleanup (update-old-token.mjs): `[["updater" | "stats", token]]`. */
+export const oldHeld = (env) => [["updater", oldUpdater(env)], ["stats", oldStats(env)]].filter(([, t]) => t);
+
+/** `retire` for the cron: old token `which` ("updater" | "stats", from `oldHeld`), its secret and minted name. */
+export function retireOld(c, s, cf, given, ownId, [which, old], timeoutMs) {
+  const stats = which === "stats";
+  const minted = (stats ? mintedStatsName : mintedUpdaterName)(s.script);
+  return retire(c, s, cf, given, ownId, { secret: stats ? STATS_SECRET : UPDATE_SECRET, old, minted, timeoutMs });
 }
 
 /**

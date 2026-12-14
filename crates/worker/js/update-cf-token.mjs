@@ -26,6 +26,12 @@ export const remembered = (env) => kept(env, TOKEN_SECRET) || kept(env, UPDATE_S
 /** The old updater token, else "": only the cleanup uses it, to ask Cloudflare its own id. */
 export const oldUpdater = (env) => kept(env, UPDATE_SECRET);
 
+/** The old stats read token from before #908, else "": the cron's cleanup retires it. */
+export const oldStats = (env) => kept(env, STATS_SECRET);
+
+/** The one token alone (no fallback to the updater's), else "". */
+export const oneToken = (env) => kept(env, TOKEN_SECRET);
+
 /** The header a Cloudflare token (or an upload's JWT) is sent in. */
 export const authorization = (token) => ({ authorization: `Bearer ${token}` });
 

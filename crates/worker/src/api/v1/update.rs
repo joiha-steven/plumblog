@@ -182,9 +182,10 @@ pub const OLD_TOKEN_JOB: &str = "update.old_token";
 /// The cron's cleanup of the narrow tokens `blog` minted before #908 (update-old-token.mjs):
 /// only while `CLOUDFLARE_TOKEN` is stored next to `UPDATE_TOKEN` or `STATS_READ_TOKEN`, else
 /// nothing at all (no call, no JS). One try per run; a failure waits for the next run. The JS
-/// says which outcomes are new; for each, while a call is left after the run's `used`, one
-/// `job.run` row naming the `token`: its `outcome`, or the failure's code and `reason`. Returns
-/// the calls counted here (the rows, 0 to 2).
+/// gets the calls left after the run's `used` (`fields.calls_left`) and says which outcomes are
+/// new, at most that many, marking each as said before it answers (so one never marked is never
+/// lost to a missing call); for each, one `job.run` row naming the `token`: its `outcome`, or the
+/// failure's code and `reason`. Returns the calls counted here (the rows, 0 to 2).
 async fn old_token(
     env: &worker::Env,
     store: &crate::d1::D1Store,
@@ -206,6 +207,10 @@ async fn old_token(
     set(&handed, "route", &"old_token".into());
     set(&handed, "request_id", &request_id.into());
     set(&handed, "release_key", &key.into());
+    let fields = Object::new();
+    let left = crate::webhooks::SUBREQUESTS.saturating_sub(used);
+    set(&fields, "calls_left", &left.into());
+    set(&handed, "fields", &fields);
     set_test(&handed, test);
     let results = match lazy_js::call(env, "update", &handed, None).await {
         Ok(out) => lazy_js::field(&lazy_js::field(&out, "body"), "results"),

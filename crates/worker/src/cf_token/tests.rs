@@ -57,11 +57,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "the module's binding list",
     ),
     (
-        "js/update-api.mjs",
-        "UPDATE_SECRET",
-        "the module's binding list",
-    ),
-    (
         "js/update-token-cleanup.mjs",
         "UPDATE_SECRET",
         "deletes the old updater token's secret once revoked",
@@ -74,12 +69,12 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "src/lazy_js.rs",
         "TOKEN_SECRET",
-        "the module's binding list",
+        "its test that the jobs module never gets the token",
     ),
     (
         "src/lazy_js.rs",
         "UPDATE_SECRET",
-        "the module's binding list",
+        "its test that the jobs module never gets the token",
     ),
     (
         "src/api/principal.rs",
