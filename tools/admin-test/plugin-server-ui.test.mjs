@@ -142,6 +142,8 @@ test("before the blog runs any background part, the row says when it starts, and
   assert.doesNotMatch(box.textContent, /blog deploy.*computer|Worker/);
 });
 
+/** What the switch row announces as errors; the uploaded plugins below have their own. */
+const rowAlerts = (box) => [...box.querySelector(".pk.ext").querySelectorAll("[role=alert]")].filter((e) => !e.hidden && e.textContent);
 const noToken = (code) => (body) => (body.token ? { ok: true } : { ok: false, error: { code, status: 409 } });
 const until = async (find) => {
   for (let i = 0; i < 50 && !find(); i++) await new Promise((r) => setTimeout(r, 10));
@@ -404,9 +406,9 @@ test("a switch-off whose redeploy failed stays off, says the plugin no longer ru
   await flip();
   assert.equal(sw.checked, false);
   assert.deepEqual(sent, [{ enabled: false }]);
-  const said = box.querySelector(".err[role=alert]");
-  assert.equal(said.hidden, false);
-  assert.equal(said.textContent, en["admin.options.plugin_off_left"].replace("{name}", "Mailer"));
+  const alerts = rowAlerts(box);
+  assert.deepEqual(alerts.map((e) => [e.className, e.textContent]), [["auth-alert", en["admin.options.plugin_off_left"].replace("{name}", "Mailer")]], "one red box, saying it once");
+  const [said] = alerts;
   const retry = [...box.querySelectorAll(".pk-token button")].find((b) => b.textContent === en["admin.state.retry"]);
   assert.ok(retry, "Retry is offered");
   retry.click();
@@ -414,6 +416,27 @@ test("a switch-off whose redeploy failed stays off, says the plugin no longer ru
   assert.deepEqual(posts, [["/api/v1/plugins/jobs/deploy", {}]], "Retry redeploys; it never switches the plugin again");
   assert.equal(sent.length, 1);
   assert.equal(said.hidden, true, "a redeploy that worked clears the line");
+});
+
+test("a switch-off whose redeploy failed never says that nothing changed, whatever the reason", async () => {
+  for (const [code, reason] of [["update.partial", ""], ["update.run_busy", "admin.options.server_busy_retry"], ["update.admin_disabled", "admin.options.server_admin_off"]]) {
+    const { box, flip } = await mount(plugin(part(), true), { ok: true, value: { redeploy: { error: code } } });
+    await flip();
+    const alerts = rowAlerts(box);
+    const left = en["admin.options.plugin_off_left"].replace("{name}", "Mailer");
+    assert.deepEqual(alerts.map((e) => e.textContent), [[left, reason && en[reason]].filter(Boolean).join(" ")], code);
+    assert.ok([...box.querySelectorAll(".pk-token button")].some((b) => b.textContent === en["admin.state.retry"]), code);
+  }
+});
+
+test("a switch-off that needs the token states it plainly; the token field alone carries the error", async () => {
+  const { box, flip } = await mount(plugin(part(), true), { ok: true, value: { redeploy: { error: "update.token_missing" } } });
+  await flip();
+  await until(() => box.querySelector(".pk-token #upd-token"));
+  const left = box.querySelector(".pk.ext .hint[role=alert]");
+  assert.equal(left.textContent, en["admin.options.plugin_off_left"].replace("{name}", "Mailer"));
+  assert.equal(box.querySelector(".pk.ext .auth-alert:not(:empty)"), null);
+  assert.doesNotMatch(box.querySelector(".pk-token").textContent, /this update/);
 });
 
 test("a plugin gone from the build but still on keeps its switch, which only switches it off", async () => {

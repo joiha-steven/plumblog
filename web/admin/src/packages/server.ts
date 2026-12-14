@@ -72,14 +72,28 @@ export function deployFailure(code: string): string {
 /** A redeploy that changed some things on Cloudflare before it failed: running it again finishes it. */
 const stoppedPartway = (code: string): boolean => code === "update.partial";
 
+/**
+ * What to add to "the plugin is off" about a redeploy that failed after the switch-off stood: only what says more than
+ * that and is still true, so never "nothing changed".
+ */
+export function offReason(code: string): string {
+  if (code === "update.run_busy") return t("admin.options.server_busy_retry");
+  return code === "update.admin_disabled" ? t("admin.options.server_admin_off") : "";
+}
+
+const retryRow = (slot: HTMLElement, again: () => void): HTMLElement =>
+  h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => (slot.replaceChildren(), again()) }, t("admin.state.retry")));
+
+/** A button alone in the slot, for a row that already says what went wrong. */
+export const retryKey = (slot: HTMLElement, again: () => void): void => slot.replaceChildren(retryRow(slot, again));
+
 /** Says so in the row's `.pk-token` slot, with a button that makes the same change again. */
 export function retryLine(slot: HTMLElement, text: string, again: () => void): void {
-  const retry = h("button", { class: "btn", type: "button", onclick: () => (slot.replaceChildren(), again()) }, t("admin.state.retry"));
-  slot.replaceChildren(h("p", { class: "auth-alert", role: "alert" }, text), h("div", { class: "btn-row end" }, retry));
+  slot.replaceChildren(h("p", { class: "auth-alert", role: "alert" }, text), retryRow(slot, again));
 }
 
 /** Whether the refusal is one a pasted token answers (token-ask.ts). */
-const wantsToken = (code: string): boolean => /^update\.(token_missing|token_invalid|token_rejected|account_mismatch)$/.test(code);
+export const wantsToken = (code: string): boolean => /^update\.(token_missing|token_invalid|token_rejected|account_mismatch)$/.test(code);
 
 /**
  * A refused redeploy answered in the row's `.pk-token` slot: Try again after one that stopped partway, the token prompt

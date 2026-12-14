@@ -897,13 +897,13 @@ test("Plugins: one hint under the list names the folder and the deploy command; 
   assert.ok([...e.box.querySelectorAll("p.hint")].some((p) => /blog deploy/.test(p.textContent)));
 });
 
-test("Plugins: a plugin removed from the build has no switch, only the note that its settings are kept", async () => {
+test("Plugins: a plugin removed from the build keeps a switch only while on, and says its settings are kept", async () => {
   const gone = { name: "old", version: null, description: null, author: null, enabled: true, disabled_reason: null, updated_at: 5, available: false, missing: [] };
   const gone2 = { ...gone, name: "older", enabled: false };
   const s = await mount("plugins", { plugins: [PLUGINS[0], gone, gone2], pluginDecls: PDECLS });
   const rows = [...s.box.querySelectorAll("section.sec .pk")];
   assert.match(rows[1].textContent, /old.*Removed from this build\. Its settings, and whether it was on, are kept/);
-  assert.equal(rows[1].querySelector("input"), null, "stored on, still nothing to switch");
+  assert.ok(rows[1].querySelector("input.sw"), "stored on: it can still be switched off");
   assert.equal(rows[2].querySelector("input"), null);
   assert.equal(rows[0].querySelectorAll("input.sw").length, 1, "a plugin in the build keeps its switch");
   assert.equal(s.$(".seg.wrap"), null, "removed plugins are not in the options picker");

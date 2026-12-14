@@ -9,7 +9,7 @@ import type { Api } from "../api/client";
 import type { PluginInfo, PluginList } from "../api/model.gen";
 import { h } from "../dom";
 import { getOnce, listPath } from "../early";
-import { answerInRow, busyText, deployFailure, retryLine, serverBlock } from "../packages/server";
+import { answerInRow, busyText, deployFailure, offReason, retryKey, serverBlock, wantsToken } from "../packages/server";
 import { loadArea, t } from "../i18n";
 import { seg } from "../seg";
 import { tabs } from "./tabs";
@@ -120,7 +120,8 @@ function serverLine({ p, busy }: Switch): string {
 /**
  * A switch-off that stood while its redeploy failed (decision 2026-12-14-plugin-off-always-works): the plugin no longer
  * runs, as the blog sends nothing to a part that is off, but the background Worker keeps its code until a deploy works.
- * Said in `err`, with Retry (or the token prompt) in `slot`, which redeploys only.
+ * Said once, in `err`: as the error, with Retry (which redeploys only) in `slot`; or plainly when the token prompt
+ * goes there, which shows the refusal itself.
  */
 function offLeft(api: Api, slot: HTMLElement, err: HTMLElement, name: string, offline: () => boolean, code: string, token?: string): void {
   const again = (pasted?: string): void => {
@@ -130,11 +131,16 @@ function offLeft(api: Api, slot: HTMLElement, err: HTMLElement, name: string, of
       (e: unknown) => (console.error("admin: the plugin Worker redeploy failed unexpectedly", e), offLeft(api, slot, err, name, offline, "internal", pasted)),
     );
   };
-  err.textContent = t("admin.options.plugin_off_left", { name });
-  err.hidden = false;
-  const inRow = answerInRow(slot, api, code, offline, again, token);
-  if (!inRow) retryLine(slot, deployFailure(code), () => again(token));
-  else void inRow.catch((e: unknown) => (console.error("admin: the token prompt failed to load", e), retryLine(slot, deployFailure(code), () => again(token))));
+  const say = (tone: "auth-alert" | "hint", ...words: string[]): void => {
+    err.className = tone;
+    err.textContent = words.filter(Boolean).join(" ");
+    err.hidden = false;
+  };
+  const off = t("admin.options.plugin_off_left", { name });
+  const failed = (): void => (say("auth-alert", off, offReason(code)), retryKey(slot, () => again(token)));
+  if (!wantsToken(code)) return failed();
+  say("hint", off);
+  void answerInRow(slot, api, code, offline, again, token)?.catch((e: unknown) => (console.error("admin: the token prompt failed to load", e), failed()));
 }
 
 /** One plugin's row with its switch; `follow` sets every switch's disabled state again. */
@@ -142,7 +148,7 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
   const { p, sw } = me;
   // Only the exceptional states get a line; on/off is the switch itself.
   const state = h("div", { class: "pk-meta", id: `pks-${p.name}` });
-  const err = h("span", { class: "err", role: "alert" });
+  const err = h("div", { class: "err", role: "alert" });
   err.hidden = true;
   // Where a change that needs the Cloudflare token asks for it.
   const prompt = h("div", { class: "pk-token" });
@@ -168,6 +174,7 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
     me.busy = true;
     sw.checked = want;
     err.hidden = true;
+    err.className = "err";
     prompt.replaceChildren();
     follow();
     paint();
