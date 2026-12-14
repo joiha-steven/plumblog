@@ -179,7 +179,7 @@ pub async fn handle(
     if id == RouteId::PackageThemeActivate {
         worker::console_log!("package.use_calls start={}", crate::subrequests::total());
     }
-    let token = super::plugin_parts::token(p, input)?;
+    let token = super::plugin_parts::token(input);
     // The plugin a Use switches: a changed server part rebuilds the jobs Worker.
     let used = match input
         .json("id")

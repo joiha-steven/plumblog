@@ -6,7 +6,7 @@
 import type { Api } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
-import { answerInRow, busyText, retryLine } from "./server";
+import { answerInRow, busyText, deployFailure, retryLine } from "./server";
 
 export interface Cleanup {
   api: Api;
@@ -32,6 +32,8 @@ export function clearBackground(c: Cleanup, token?: string): void {
       c.slot.replaceChildren();
       if (x.ok) return c.done();
       console.error(`admin packages: the jobs deploy after removing ${c.id} failed: ${x.error.code} (${x.error.status})`);
+      // The plugin is gone already; say what has to be switched on before trying again.
+      if (x.error.code === "update.admin_disabled") return retryLine(c.slot, deployFailure(x.error.code), () => again(token));
       return answerInRow(c.slot, c.api, x.error.code, c.offline, again, token) ?? failed();
     })
     .catch((e: unknown) => {

@@ -13,6 +13,9 @@ const T = Date.now();
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const TOK = `plb_${randomBytes(32).toString("base64url")}`;
 const KEY = minisignKey();
+const SESSION = randomBytes(32).toString("base64url");
+// An API token sends its own Cloudflare token with every change that redeploys (test value).
+const CF = { token: `cfut_${randomBytes(24).toString("hex")}` };
 /** `PushedPlugin::hash_input`: lengths in bytes, paths in order. */
 function hashOf(files) {
   const parts = [Buffer.from("plumblog-plugin 1\n")];
@@ -42,6 +45,7 @@ function zip(name, version, server) {
 const seedSql = [
   `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
   `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 'boss', '${sha(TOK)}', 'owner', ${T}, NULL, NULL);`,
+  `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + 86_400_000});`,
 ].join("\n");
 
 let w, cf;
@@ -55,8 +59,8 @@ after(async () => {
   await cf?.close();
 });
 
-async function call(method, path, { body, raw } = {}) {
-  const headers = { authorization: `Bearer ${TOK}` };
+async function call(method, path, { body, raw, session } = {}) {
+  const headers = session ? { origin: w.url, cookie: `__Host-plumblog_session=${SESSION}` } : { authorization: `Bearer ${TOK}` };
   if (body !== undefined) headers["content-type"] = "application/json";
   if (raw !== undefined) headers["content-type"] = "application/octet-stream";
   const res = await fetch(`${w.url}/api/v1${path}`, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
@@ -64,9 +68,9 @@ async function call(method, path, { body, raw } = {}) {
   return { status: res.status, json: text ? JSON.parse(text) : null, text };
 }
 const install = (name, version, server) => call("POST", "/packages/zip", { raw: zip(name, version, server) });
-const use = (name, version) => call("PUT", "/packages/plugins/active", { body: { id: `test/${name}`, version } });
-const off = (name) => call("PUT", "/packages/plugins/active", { body: { id: `test/${name}`, off: true } });
-const enable = (name, enabled) => call("PUT", `/plugins/${name}`, { body: { enabled } });
+const use = (name, version) => call("PUT", "/packages/plugins/active", { body: { id: `test/${name}`, version, ...CF } });
+const off = (name) => call("PUT", "/packages/plugins/active", { body: { id: `test/${name}`, off: true, ...CF } });
+const enable = (name, enabled) => call("PUT", `/plugins/${name}`, { body: { enabled, ...CF } });
 const row = async (name) => (await call("GET", "/plugins")).json.plugins.find((p) => p.name === name);
 const enabledInD1 = (name) => w.query(`SELECT enabled FROM plugins WHERE id = '${name}'`)[0]?.enabled ?? 0;
 const active = (name) => w.query(`SELECT version FROM packages WHERE id = 'test/${name}' AND status = 'active'`)[0]?.version ?? null;
@@ -91,15 +95,15 @@ test("a server part installs, is listed before and after use, and a failed rebui
   assert.equal(r.json?.error, "update.cloudflare_error", r.text);
   assert.equal(enabledInD1("mailer"), 0, "a failed enable is undone");
   deployWorks();
-  // A pasted Cloudflare token goes with the switch; only a signed-in session may send one.
-  r = await call("PUT", "/plugins/mailer", { body: { enabled: true, token: "cf-test-token" } });
+  // The deploy route's rules (decision 2026-12-13-admin-switch-gates-sessions): an API token never gets the remembered
+  // token, and an admin session writes nothing to Cloudflare while updates from the admin are off.
+  r = await call("PUT", "/plugins/mailer", { body: { enabled: true } });
+  assert.equal(r.json?.error, "update.token_missing", r.text);
+  assert.equal(enabledInD1("mailer"), 0, "an enable without its own token is undone");
+  r = await call("PUT", "/plugins/mailer", { body: { enabled: true, ...CF }, session: true });
   assert.equal(r.status, 403, r.text);
-  assert.equal(enabledInD1("mailer"), 0);
-  r = await call("PUT", "/packages/plugins/active", { body: { id: "test/mailer", version: "2.0.0", token: "cf-test-token" } });
-  assert.equal(r.status, 403, `Use: ${r.text}`);
-  assert.equal(active("mailer"), "1.0.0");
-  r = await call("POST", "/packages/update", { body: { kind: "plugin", id: "test/mailer", version: "2.0.0", token: "cf-test-token" } });
-  assert.equal(r.status, 403, `Update: ${r.text}`);
+  assert.equal(r.json?.error, "update.admin_disabled", r.text);
+  assert.equal(enabledInD1("mailer"), 0, "a refused session enable is undone");
   assert.equal((await enable("mailer", true)).status, 204);
 
   failDeploy();

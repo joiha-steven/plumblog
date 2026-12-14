@@ -32,13 +32,6 @@ const LEASED_POINT: &str = "plugin:deploy_jobs:leased";
 /// The skip reason of an installed plugin whose document read but did not load.
 const UNLOADABLE: &str = "plugin.load_failed";
 /// The plugin Worker's service binding on the blog Worker.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the admin's readiness check calls can_deploy next"
-    )
-)]
 const PLUGIN_WORKER_BINDING: &str = "JOBS";
 /// The updater's remembered token (`TOKEN_SECRET` in update-cloudflare.mjs).
 const TOKEN_SECRET: &str = "UPDATE_TOKEN";
@@ -80,10 +73,6 @@ pub struct JobsDeployed {
 }
 
 /// Whether `deploy_jobs` can run without asking the owner for anything.
-#[expect(
-    dead_code,
-    reason = "the admin's readiness check calls can_deploy next"
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Readiness {
     Ready,
@@ -228,10 +217,6 @@ fn stored_token(env: &Env) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-#[expect(
-    dead_code,
-    reason = "the admin's readiness check calls can_deploy next"
-)]
 fn has_jobs(env: &Env) -> bool {
     let env: &JsValue = env.as_ref();
     Reflect::get(env, &PLUGIN_WORKER_BINDING.into())
@@ -239,10 +224,6 @@ fn has_jobs(env: &Env) -> bool {
 }
 
 /// Whether a deploy can run as it is: a remembered token, and a `JOBS` binding.
-#[expect(
-    dead_code,
-    reason = "the admin's readiness check calls can_deploy next"
-)]
 #[must_use]
 pub fn can_deploy(env: &Env) -> Readiness {
     match (stored_token(env), has_jobs(env)) {

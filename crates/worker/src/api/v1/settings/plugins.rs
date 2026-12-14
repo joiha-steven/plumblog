@@ -127,7 +127,7 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     p.require(Permission::ManagePlugins)?;
     let n = owner_name(input)?;
     let enabled = input.bool("enabled").unwrap_or(false);
-    let token = plugin_parts::token(p, input)?;
+    let token = plugin_parts::token(input);
     // Loads the theme, too: both directions weigh the plugin's server part below.
     let before = plugin_parts::before(ctx, n).await?;
     if enabled {
@@ -167,7 +167,7 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         if let Err(f) = converge(ctx, n, true).await {
             return Err(failed_enable(ctx, p, n, was, written, f).await);
         }
-        if let Err(error) = plugin_parts::apply(ctx, n, &before, token).await {
+        if let Err(error) = plugin_parts::apply(ctx, p, n, &before, token).await {
             let f = Failed {
                 step: "deploy",
                 error,
@@ -182,7 +182,7 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         if let Err(f) = converge(ctx, n, false).await {
             failed_disable(ctx, p, n, f).await?;
         }
-        if let Err(error) = plugin_parts::apply(ctx, n, &before, token).await {
+        if let Err(error) = plugin_parts::apply(ctx, p, n, &before, token).await {
             return Err(undo_disable(ctx, p, n, written, error).await);
         }
     }

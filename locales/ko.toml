@@ -2335,6 +2335,7 @@ server_busy = "plumblog가 업데이트 중이라 아무것도 바뀌지 않았�
 server_continue = "계속"
 server_partial = "백그라운드 플러그인 설정이 중간에 멈췄습니다. 블로그에서 사라진 것은 없습니다. 다시 시도하면 마저 끝납니다."
 server_failed = "백그라운드 부분을 설정하지 못해 아무것도 바뀌지 않았어요."
+server_admin_off = "관리 화면에서의 업데이트가 꺼져 있어 백그라운드 부분을 바꾸지 못했어요. 설정 > 업데이트에서 켜 주세요."
 
 [admin.packages]
 title = "업로드한 테마"

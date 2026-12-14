@@ -180,6 +180,12 @@ test("another update running is said as that", async () => {
   assert.ok(box.querySelector("[role=alert]").textContent.includes(en["admin.options.server_busy"]));
 });
 
+test("a switch refused while updates from the admin are off says where to turn them on", async () => {
+  const { box, flip } = await mount(plugin(part()), { ok: false, error: { code: "update.admin_disabled", status: 403 } });
+  await flip();
+  assert.ok(box.querySelector("[role=alert]").textContent.includes(en["admin.options.server_admin_off"]));
+});
+
 test("a failed rebuild leaves the switch as it was and says nothing changed", async () => {
   const fail = { ok: false, error: { code: "update.cloudflare_error", status: 502 } };
   const { box, sw, flip } = await mount(plugin(part()), fail);
@@ -374,7 +380,7 @@ test("the jobs deploy asks for the Cloudflare token and runs again with it", asy
 });
 
 test("a jobs deploy that stopped partway, or failed, says so with Try again", async () => {
-  for (const [code, words] of [["update.partial", en["admin.options.server_partial"]], ["update.cloudflare_error", "acme/mailer is removed, but its background part could not be cleared. Try again."], ["update.run_busy", "acme/mailer is removed, but its background part could not be cleared. Try again."]]) {
+  for (const [code, words] of [["update.partial", en["admin.options.server_partial"]], ["update.admin_disabled", en["admin.options.server_admin_off"]], ["update.cloudflare_error", "acme/mailer is removed, but its background part could not be cleared. Try again."], ["update.run_busy", "acme/mailer is removed, but its background part could not be cleared. Try again."]]) {
     const { box, posts, press } = await removed({ deploys: [{ ok: false, error: { code, status: 502 } }] });
     assert.equal(box.querySelector(".pk-token [role=alert]").textContent, words, code);
     await press(en["admin.state.retry"]);

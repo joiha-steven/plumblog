@@ -288,7 +288,7 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         accept_unsigned: input.bool("accept_unsigned") == Some(true),
         accept_hosts: accepted_hosts(input)?,
         accept_permissions: accepted_permissions(input)?,
-        token: plugin_parts::token(p, input)?,
+        token: plugin_parts::token(input),
         auto: false,
         planned: std::cell::RefCell::default(),
     };

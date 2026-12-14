@@ -2335,6 +2335,7 @@ server_busy = "plumblog 正在處理更新，因此沒有任何變更。請稍�
 server_continue = "繼續"
 server_partial = "背景外掛的設定中途停止了。網誌裡的內容沒有遺失；再試一次即可完成。"
 server_failed = "無法設定背景部分，因此沒有任何變更。"
+server_admin_off = "管理後台的更新已關閉，因此無法變更它的背景部分。請在「設定 > 更新」中開啟。"
 
 [admin.packages]
 title = "上傳的佈景主題"

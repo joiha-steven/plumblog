@@ -63,6 +63,8 @@ const seedSql = [
     (3, 'was-boss', ${sq(sha(NOT_OWNERS.demoted))}, 'owner', ${T}, NULL, NULL);`,
 ].join("\n");
 
+// An API token sends its own Cloudflare token with every change that redeploys (test value).
+const CF = { token: `cfut_${randomBytes(24).toString("hex")}` };
 let w, cf;
 before(async () => {
   const dir = mkdtempSync(join(process.env.WORKER_TEST_RUN_DIR ?? tmpdir(), "plumblog-jobs-"));
@@ -126,8 +128,8 @@ test("no server part: one run notes the plugin set, then the gate stays shut for
 test("install first, once; then hourly and daily, each once per hour and day", async () => {
   const doc = serverPlugin("pulse");
   assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
-  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
-  assert.equal((await call("PUT", "/api/v1/plugins/pulse", { enabled: true })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0", ...CF })).status, 200);
+  assert.equal((await call("PUT", "/api/v1/plugins/pulse", { enabled: true, ...CF })).status, 204);
   await hourRun();
   const first = await events(1);
   assert.deepEqual(first.events.map((e) => e.kind), ["install"], "a new part gets install and nothing else");
@@ -256,8 +258,8 @@ test("anonymity mode drops a plugin.log line's detail", async () => {
 test("a failing install backs off 1 h, then 6 h, with one plugin.install_failed line per streak", async () => {
   const doc = serverPlugin("echo", { events: ["hourly"] });
   assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
-  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
-  assert.equal((await call("PUT", "/api/v1/plugins/echo", { enabled: true })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0", ...CF })).status, 200);
+  assert.equal((await call("PUT", "/api/v1/plugins/echo", { enabled: true, ...CF })).status, 204);
   await configure({ failInstall: true });
   const lines = logs("plugin.install_failed").length;
   await hourRun();
@@ -282,8 +284,8 @@ test("a failing install backs off 1 h, then 6 h, with one plugin.install_failed 
 /** Installs and switches on a server part, then lets one cron run send its `install`. */
 async function addPart(doc) {
   assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
-  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
-  assert.equal((await call("PUT", `/api/v1/plugins/${doc.name}`, { enabled: true })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0", ...CF })).status, 200);
+  assert.equal((await call("PUT", `/api/v1/plugins/${doc.name}`, { enabled: true, ...CF })).status, 204);
   await hourRun();
   await events(99, 2_000);
 }
@@ -357,7 +359,7 @@ test("comment.approved goes only to parts with comments.read; a save with 2 webh
   for (let i = 0; i < 50 && lines().length === before; i++) await new Promise((ok) => setTimeout(ok, 100));
   const counted = lines()[before];
   assert.ok(counted > 10 && counted <= 50, `the save with 6 installed parts made ${counted} calls`);
-  for (const name of ["quiet", ...extra]) assert.equal((await call("PUT", `/api/v1/plugins/${name}`, { enabled: false })).status, 204);
+  for (const name of ["quiet", ...extra]) assert.equal((await call("PUT", `/api/v1/plugins/${name}`, { enabled: false, ...CF })).status, 204);
   w.exec("DELETE FROM webhook_deliveries; DELETE FROM webhooks;");
   await Promise.all(recv.map((r) => r.close()));
   await configure();
@@ -366,15 +368,15 @@ test("comment.approved goes only to parts with comments.read; a save with 2 webh
 /** Switches every plugin off, so the fake's calls land on the one part a test switches on. */
 async function allOff() {
   for (const { id } of w.query("SELECT id FROM plugins WHERE enabled = 1")) {
-    assert.equal((await call("PUT", `/api/v1/plugins/${id}`, { enabled: false })).status, 204);
+    assert.equal((await call("PUT", `/api/v1/plugins/${id}`, { enabled: false, ...CF })).status, 204);
   }
 }
 
 /** Installs and switches on package plugin `doc`. */
 async function switchOn(doc) {
   assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
-  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0" })).status, 200);
-  assert.equal((await call("PUT", `/api/v1/plugins/${doc.name}`, { enabled: true })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0", ...CF })).status, 200);
+  assert.equal((await call("PUT", `/api/v1/plugins/${doc.name}`, { enabled: true, ...CF })).status, 204);
 }
 
 const BOARD = '{% if plugin.results.site %}<p class="board">{{ plugin.results.site.n }}{% if plugin.results.post %}|{{ plugin.results.post.m }}{% endif %}</p>{% endif %}';
@@ -400,7 +402,7 @@ test("results reach pages: site on every page, post on its own page, escaped; st
   assert.equal(board((await html("/on-the-board")).text), "&lt;b&gt;7&lt;/b&gt;|two", "results stay while the plugin Worker is gone");
   await jobs("unbind?on=0");
   // Switched off: hidden at once; its results and its dispatch row stay through the crons.
-  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false, ...CF })).status, 204);
   assert.equal(board((await html("/")).text), null);
   await configure();
   for (let i = 0; i < 3; i++) await hourRun();
@@ -408,11 +410,11 @@ test("results reach pages: site on every page, post on its own page, escaped; st
   assert.equal(w.query("SELECT count(*) n FROM plugin_results WHERE plugin = 'board'")[0].n, 2);
   assert.equal(w.query("SELECT count(*) n FROM plugin_dispatch WHERE plugin = 'board'")[0].n, 1, "the row is kept");
   // On again: shown again, no second install, and one catch-up hourly for the missed hours.
-  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: true })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: true, ...CF })).status, 204);
   assert.equal(board((await html("/on-the-board")).text), "&lt;b&gt;7&lt;/b&gt;|two");
   await hourRun();
   assert.deepEqual((await events(99, 2_000)).events.map((e) => e.kind), ["hourly"]);
-  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false, ...CF })).status, 204);
 });
 
 /** `method path` refused with 403 for a writer and every token in NOT_OWNERS. */
@@ -488,7 +490,7 @@ test("a plugin's old version goes any time; the active last goes only by the one
   const active = await call("DELETE", gonePath);
   assert.equal(active.status, 409, "the active version of a switched-on plugin is refused");
   assert.match(active.text, /package\.in_use/);
-  assert.equal((await call("PUT", "/api/v1/plugins/gone", { enabled: false })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/plugins/gone", { enabled: false, ...CF })).status, 204);
   const last = await call("DELETE", gonePath);
   assert.equal(last.status, 409, "switched off, but not the last version yet");
   assert.match(last.text, /package\.in_use/);
@@ -515,7 +517,7 @@ test("a plugin's old version goes any time; the active last goes only by the one
   assert.equal(raced.json.error, "plugin.removal_interrupted");
   assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 1, "the version stays while on");
   assert.equal(rows(), 0, "its data went with the uninstall");
-  assert.equal((await call("PUT", "/api/v1/plugins/gone", { enabled: false })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/plugins/gone", { enabled: false, ...CF })).status, 204);
   await seen();
   await configure();
   const del = await call("DELETE", wholePath);
@@ -544,7 +546,7 @@ test("removing a plugin in one call: owner only, refused while on; older version
   assert.equal(on.status, 409, "switched on");
   assert.match(on.text, /package\.in_use/);
   assert.equal(count(), 2, "nothing deleted while on");
-  assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false, ...CF })).status, 204);
   await configure({ mode: "throw" });
   const silent = await call("DELETE", path);
   assert.equal(silent.status, 503, "no answer to uninstall");
@@ -559,7 +561,7 @@ test("removing a plugin in one call: owner only, refused while on; older version
   assert.equal(raced.json.error, "plugin.removal_interrupted");
   assert.equal(count(), 1, "the last version stays while on");
   assert.equal(rows("plugin_results", "whole") + rows("plugin_dispatch", "whole"), 0, "its data went with the uninstall");
-  assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false })).status, 204);
+  assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false, ...CF })).status, 204);
   await seen();
   await configure();
   const done = await call("DELETE", path);

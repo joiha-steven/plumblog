@@ -2301,6 +2301,7 @@ server_busy = "plumblog đang bận cập nhật nên chưa đổi gì. Thử l�
 server_continue = "Tiếp tục"
 server_partial = "Việc cài phần chạy nền bị dừng giữa chừng. Blog của bạn không mất gì; hãy thử lại để làm nốt."
 server_failed = "Không cài được phần chạy nền nên không có gì thay đổi."
+server_admin_off = "Cập nhật từ trang quản trị đang tắt nên không đổi được phần chạy nền. Hãy bật trong Cài đặt > Cập nhật."
 
 [admin.packages]
 title = "Giao diện đã tải lên"

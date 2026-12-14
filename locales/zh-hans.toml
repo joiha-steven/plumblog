@@ -2335,6 +2335,7 @@ server_busy = "plumblog 正在处理更新，因此没有任何更改。请稍�
 server_continue = "继续"
 server_partial = "后台插件的设置中途停止了。博客里的内容没有丢失；再试一次即可完成。"
 server_failed = "无法设置后台部分，因此没有任何更改。"
+server_admin_off = "管理后台的更新已关闭，因此无法更改它的后台部分。请在“设置 > 更新”中开启。"
 
 [admin.packages]
 title = "上传的主题"

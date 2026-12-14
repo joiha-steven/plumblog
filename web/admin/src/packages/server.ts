@@ -65,6 +65,7 @@ export const busyText = (): string => t("admin.options.server_setting_up");
 /** A failed redeploy, which the server undid. */
 export function deployFailure(code: string): string {
   if (code === "update.run_busy") return t("admin.options.server_busy");
+  if (code === "update.admin_disabled") return t("admin.options.server_admin_off");
   return stoppedPartway(code) ? t("admin.options.server_partial") : t("admin.options.server_failed");
 }
 

@@ -2338,6 +2338,7 @@ server_busy = "plumblog is busy with an update, so nothing changed. Try again in
 server_continue = "Continue"
 server_partial = "Setting up background plugins stopped partway. Nothing on your blog was lost; try again to finish."
 server_failed = "Could not set up its background part, so nothing changed."
+server_admin_off = "Updates from the admin are off, so its background part could not be changed. Turn them on in Settings > Update."
 
 [admin.packages]
 title = "Uploaded themes"

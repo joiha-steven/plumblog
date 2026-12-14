@@ -2335,6 +2335,7 @@ server_busy = "plumblog está ocupado con una actualización, así que no se cam
 server_continue = "Continuar"
 server_partial = "La instalación de las partes en segundo plano se detuvo a medias. No se perdió nada de tu blog; inténtalo de nuevo para terminar."
 server_failed = "No se pudo preparar su parte en segundo plano, así que no cambió nada."
+server_admin_off = "Las actualizaciones desde la administración están desactivadas, así que no se pudo cambiar su parte en segundo plano. Actívalas en Ajustes > Actualización."
 
 [admin.packages]
 title = "Temas subidos"

@@ -14,17 +14,23 @@ use worker::wasm_bindgen::JsValue;
 
 use super::Input;
 use super::packages::{module, set};
-use super::plugin_deploy::{Readiness, can_deploy, deploy_jobs};
+use super::plugin_deploy::{Readiness, Remembered, can_deploy, deploy_jobs};
 use crate::api::{Ctx, Principal};
 use crate::lazy_js;
 use crate::theme_runtime::{self as rt, ActiveTheme};
 
-/// Rebuilds the jobs Worker after `name` changed, and says in the log what went into it.
+/// Rebuilds the jobs Worker after `name` changed, and says in the log what went into it. It
+/// writes to Cloudflare, so it keeps the deploy route's rules (decision
+/// 2026-12-13-admin-switch-gates-sessions): a session needs the admin's update switch, and only a
+/// session may use the remembered token.
 ///
 /// # Errors
-/// The deploy's: a `update.*` code, with nothing changed on Cloudflare.
-async fn deploy(ctx: &Ctx, name: &str, token: Option<&str>) -> Result<()> {
-    let done = deploy_jobs(&ctx.env, token).await?;
+/// `update.admin_disabled`, or the deploy's `update.*` code.
+async fn deploy(ctx: &Ctx, p: &Principal, name: &str, token: Option<&str>) -> Result<()> {
+    if matches!(p, Principal::Session { .. }) && !super::update::admin_updates_on(ctx).await? {
+        return Err(super::update::admin_disabled());
+    }
+    let done = deploy_jobs(&ctx.env, token, Remembered::for_principal(p)).await?;
     let parts: Vec<String> = done
         .parts
         .iter()
@@ -49,17 +55,9 @@ pub(super) fn first_deploy(ctx: &Ctx) -> bool {
     can_deploy(&ctx.env) == Readiness::NoJobsYet
 }
 
-/// The Cloudflare token the owner pasted for this change. Only a signed-in session sends one, as
-/// for the one-click update.
-///
-/// # Errors
-/// `auth.forbidden` for an API token sending one.
-pub(super) fn token<'a>(p: &Principal, input: &'a Input) -> Result<Option<&'a str>> {
-    let token = input.str("token").filter(|t| !t.is_empty());
-    if token.is_some() {
-        p.session_user()?;
-    }
-    Ok(token)
+/// The Cloudflare token pasted for this change: by the owner in the admin, or an API token's own.
+pub(super) fn token(input: &Input) -> Option<&str> {
+    input.str("token").filter(|t| !t.is_empty())
 }
 
 /// The server part of `name` that the jobs Worker would run.
@@ -114,7 +112,13 @@ pub(super) async fn before(ctx: &Ctx, name: &str) -> Result<Before> {
 ///
 /// # Errors
 /// A Paid-only part on the Free plan, or a failed rebuild: the caller undoes its change.
-pub(super) async fn apply(ctx: &Ctx, name: &str, was: &Before, token: Option<&str>) -> Result<()> {
+pub(super) async fn apply(
+    ctx: &Ctx,
+    p: &Principal,
+    name: &str,
+    was: &Before,
+    token: Option<&str>,
+) -> Result<()> {
     let now = self::before(ctx, name).await?.running;
     if now == was.running {
         return Ok(());
@@ -122,7 +126,7 @@ pub(super) async fn apply(ctx: &Ctx, name: &str, was: &Before, token: Option<&st
     if now.is_some_and(|r| r.paid) && ctx.plan().await == Plan::Free {
         return Err(plan_refusal(name));
     }
-    deploy(ctx, name, token).await
+    deploy(ctx, p, name, token).await
 }
 
 /// A Paid-only server part on the Free plan.
@@ -196,7 +200,7 @@ pub(super) async fn settle(
     if lazy_js::field(out, "error").is_string() {
         return Ok(());
     }
-    match apply(ctx, &u.name, &u.before, token).await {
+    match apply(ctx, p, &u.name, &u.before, token).await {
         Ok(()) => Ok(()),
         Err(error) => Err(undo_use(ctx, p, &u.id, u.before, error).await),
     }
