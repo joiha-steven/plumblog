@@ -1,84 +1,45 @@
-//! The site's Cloudflare plan (`plumblog_model::plan`): `blog setup` and `blog deploy` read it
-//! from the account's subscriptions and store it as the site setting the Worker tunes its
-//! limits by. A failed read never stops a run: it is logged, the stored plan stays, and a plain
-//! warning says so (decision 2026-12-06-plan-profile).
+//! The site's Cloudflare plan (`plumblog_model::plan`): each version upload asks for a CPU
+//! limit, which only Workers Paid takes, and the answer is stored as the site setting the
+//! Worker tunes its limits by (decision 2026-12-14-plan-probe). It needs no token permission
+//! beyond the upload's own.
 
-use crate::cloudflare::{ApiError, Call, Endpoint};
+use crate::cloudflare::{ApiError, ApiErrorKind};
 use crate::d1::{self, Database};
 use crate::setup::Run;
-use plumblog_i18n::{Key, key};
+use plumblog_i18n::key;
 use plumblog_model::plan::{PLAN_DETECTED_SETTING, PLAN_SETTING, Plan};
-use serde_json::Value;
+use serde_json::{Value, json};
 
-/// What a run decided: the plan to use now, and what Cloudflare said (if it could be asked).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Seen {
-    pub plan: Plan,
-    pub detected: Option<Plan>,
-    stored: Option<Plan>,
-    stored_detected: Option<Plan>,
+/// The limit asked for is the paid plan's own default, so a paid site behaves as without it.
+const CPU_MS: u32 = 30_000;
+/// "CPU limits are not supported for the Free plan", the upload's answer on a free account.
+const FREE_REFUSAL: i64 = 100_328;
+
+/// The `limits` field of a version's metadata.
+pub(crate) fn probe_limits() -> Value {
+    json!({"cpu_ms": CPU_MS})
 }
 
-/// What a subscription list says about the plan.
+/// What an upload said about the plan.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Said {
+pub(crate) enum Probe {
     Plan(Plan),
-    /// Not a shape we know. `ids` are the rate plan ids that were listed, kept so the match can
-    /// be tightened once a real account shows what its subscription looks like.
-    Unknown {
-        ids: Vec<String>,
-    },
+    /// The limit was refused in words we do not know: Cloudflare's own, scrubbed by the caller.
+    Unknown(String),
 }
 
-/// Rate plan ids known to mean each plan, exactly. Cloudflare documents no Workers entry, so
-/// these are the expected ids, not a verified list; nothing near them (`workers_paid_trial`,
-/// `workers_unpaid`) is read as either.
-const PAID_IDS: &[&str] = &["workers_paid"];
-const FREE_IDS: &[&str] = &["workers_free"];
-
-/// The plan a subscription list means. Only a known shape counts: an active (Paid or
-/// Provisioned) subscription whose rate plan id is exactly one of [`PAID_IDS`] or [`FREE_IDS`].
-/// A list with nothing like that (empty, other products, ids we have never seen) says nothing:
-/// a guess would either lock a paid owner out of paid or hand a free account paid limits.
-#[must_use]
-pub(crate) fn plan_of(subscriptions: &Value) -> Said {
-    let list = subscriptions.as_array().map_or(&[][..], Vec::as_slice);
-    let mut ids = Vec::new();
-    let mut found: Option<Plan> = None;
-    for s in list {
-        let state = s.get("state").and_then(Value::as_str).unwrap_or_default();
-        let id = s
-            .get("rate_plan")
-            .and_then(|p| p.get("id"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if !id.is_empty() {
-            ids.push(id.clone());
-        }
-        if !matches!(state, "Paid" | "Provisioned") {
-            continue;
-        }
-        let said = if PAID_IDS.contains(&id.as_str()) {
-            Plan::Paid
-        } else if FREE_IDS.contains(&id.as_str()) {
-            Plan::Free
-        } else {
-            continue;
-        };
-        // Two different answers are no answer.
-        if found.is_some_and(|f| f != said) {
-            return Said::Unknown { ids };
-        }
-        found = Some(said);
+/// Cloudflare refused the upload because of its `limits`: a 4xx reply (not 429) naming the
+/// free plan's code or CPU limits. `Some(true)` when it is the free plan's code.
+pub(crate) fn limit_refused(e: &ApiError) -> Option<bool> {
+    let status = matches!(e.status, Some(s) if (400..500).contains(&s) && s != 429);
+    if !(matches!(e.kind, ApiErrorKind::Http) && status) {
+        return None;
     }
-    found.map_or(Said::Unknown { ids }, Said::Plan)
-}
-
-/// `Ok(Said)` when the account answered, `Err` when it did not (no permission, network).
-fn detect(run: &Run) -> Result<Said, ApiError> {
-    let v = run.client.call(&Call::new(Endpoint::SubscriptionsList))?;
-    Ok(plan_of(&v))
+    if e.errors.iter().any(|m| m.code == FREE_REFUSAL) {
+        return Some(true);
+    }
+    let named = |m: &str| m.to_ascii_lowercase().contains("cpu limit");
+    e.errors.iter().any(|m| named(&m.message)).then_some(false)
 }
 
 fn stored(db: &Database) -> (Option<Plan>, Option<Plan>) {
@@ -92,113 +53,65 @@ fn stored(db: &Database) -> (Option<Plan>, Option<Plan>) {
     (get(PLAN_SETTING), get(PLAN_DETECTED_SETTING))
 }
 
-/// The stored plan, nothing asked: for runs that only need the plan the site already has
-/// (`blog theme push`).
-pub(crate) fn stored_only(db: &Database) -> Seen {
-    let (stored, stored_detected) = stored(db);
-    Seen {
-        plan: stored.unwrap_or_default(),
-        detected: None,
-        stored,
-        stored_detected,
-    }
+/// The plan the site already runs on, free while none is stored.
+pub(crate) fn stored_plan(db: &Database) -> Plan {
+    stored(db).0.unwrap_or_default()
 }
 
-/// Asks Cloudflare which plan the account is on and decides the plan to use. Free is what the
+/// Says and stores what an upload answered, once the settings table exists. Free is what the
 /// account says, whatever the owner chose before. Paid is taken on the first sighting and when
-/// the account just moved up; after that the owner may keep a lower plan on purpose. A failed
-/// read keeps the stored plan (free while none is stored) and prints a warning.
-pub(crate) fn see(run: &mut Run, db: &Database) -> Seen {
-    let (stored, stored_detected) = stored(db);
-    let current = stored.unwrap_or_default();
-    let mut seen = Seen {
-        plan: current,
-        detected: None,
-        stored,
-        stored_detected,
+/// the account just moved up; after that the owner may keep a lower plan on purpose. No answer
+/// keeps the stored plan and says that its limits are a fallback. A failed write is a warning,
+/// never a stop.
+pub(crate) fn record(run: &mut Run, db: &Database, probe: &Probe) {
+    let (old, old_detected) = stored(db);
+    let current = old.unwrap_or_default();
+    let detected = match probe {
+        Probe::Plan(p) => *p,
+        Probe::Unknown(reason) => {
+            run.line(
+                key!("cli.plan.unknown"),
+                &[
+                    ("reason", reason.clone()),
+                    ("plan", current.as_str().to_owned()),
+                ],
+            );
+            return;
+        }
     };
-    match detect(run) {
-        Ok(Said::Plan(d)) => {
-            seen.detected = Some(d);
-            seen.plan = match d {
-                Plan::Free => Plan::Free,
-                Plan::Paid if stored.is_none() || stored_detected != Some(Plan::Paid) => Plan::Paid,
-                Plan::Paid => current,
-            };
-            if seen.plan == d {
-                run.line(
-                    key!("cli.plan.detected"),
-                    &[("plan", d.as_str().to_owned())],
-                );
-            } else {
-                run.line(
-                    key!("cli.plan.kept_manual"),
-                    &[
-                        ("detected", d.as_str().to_owned()),
-                        ("plan", seen.plan.as_str().to_owned()),
-                    ],
-                );
-            }
-        }
-        // Not knowing is the normal case (the usual deploy token cannot read billing). The
-        // stored plan stays, free while none is stored; the owner picks in the admin.
-        Ok(Said::Unknown { ids }) => {
-            unknown(run, key!("cli.plan.reason_none"), current);
-            if !ids.is_empty() {
-                run.line(key!("cli.plan.seen_ids"), &[("ids", ids.join(", "))]);
-            }
-        }
-        Err(e) => {
-            // The usual token has no billing scope: say that plainly, not the API's long text.
-            if matches!(e.status, Some(401 | 403)) {
-                unknown(run, key!("cli.plan.reason_billing"), current);
-            } else {
-                let reason = e.message(run.cx.text);
-                unknown_text(run, &reason, current);
-            }
-        }
+    let plan = match detected {
+        Plan::Free => Plan::Free,
+        Plan::Paid if old.is_none() || old_detected != Some(Plan::Paid) => Plan::Paid,
+        Plan::Paid => current,
+    };
+    if plan == detected {
+        run.line(
+            key!("cli.plan.detected"),
+            &[("plan", plan.as_str().to_owned())],
+        );
+    } else {
+        run.line(
+            key!("cli.plan.kept_manual"),
+            &[
+                ("detected", detected.as_str().to_owned()),
+                ("plan", plan.as_str().to_owned()),
+            ],
+        );
     }
-    seen
-}
-
-fn unknown(run: &mut Run, reason: Key, plan: Plan) {
-    let reason = run.t(reason, &[]);
-    unknown_text(run, &reason, plan);
-}
-
-fn unknown_text(run: &mut Run, reason: &str, plan: Plan) {
-    run.line(
-        key!("cli.plan.unknown"),
-        &[
-            ("reason", reason.to_owned()),
-            ("plan", plan.as_str().to_owned()),
-        ],
-    );
-}
-
-/// Stores what [`see`] decided, once the settings table exists. Only a successful read writes
-/// anything. A failed write is a warning, never a stop.
-pub(crate) fn save(run: &mut Run, db: &Database, seen: Seen) {
-    let Some(detected) = seen.detected else {
-        return;
-    };
     let now = run.cx.now_ms;
     let writes = [
-        (PLAN_DETECTED_SETTING, detected, seen.stored_detected),
-        (PLAN_SETTING, seen.plan, seen.stored),
+        (PLAN_DETECTED_SETTING, detected, old_detected),
+        (PLAN_SETTING, plan, old),
     ];
-    for (key, value, old) in writes {
-        if old == Some(value) {
+    for (key, value, was) in writes {
+        if was == Some(value) {
             continue;
         }
         if let Err(e) = d1::put_setting(db, key, &value.value_json(), now) {
             let error = e.message(run.cx.text);
             run.line(
                 key!("cli.plan.store_failed"),
-                &[
-                    ("error", error),
-                    ("plan", seen.stored.unwrap_or_default().as_str().to_owned()),
-                ],
+                &[("error", error), ("plan", current.as_str().to_owned())],
             );
             return;
         }
@@ -208,49 +121,50 @@ pub(crate) fn save(run: &mut Run, db: &Database, seen: Seen) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::cloudflare::{CloudflareMessage, Endpoint};
 
-    fn sub(id: &str, state: &str) -> Value {
-        json!({"state": state, "rate_plan": {"id": id, "public_name": "x"}})
-    }
-
-    fn unknown_ids(v: &Value) -> Vec<String> {
-        match plan_of(v) {
-            Said::Unknown { ids } => ids,
-            Said::Plan(p) => panic!("expected unknown, got {p:?}"),
+    fn refusal(status: u16, code: i64, message: &str) -> ApiError {
+        ApiError {
+            kind: ApiErrorKind::Http,
+            endpoint: Some(Endpoint::VersionUpload),
+            status: Some(status),
+            errors: vec![CloudflareMessage {
+                code,
+                message: message.into(),
+            }],
+            detail: String::new(),
+            tries: 1,
         }
     }
 
     #[test]
-    fn a_known_active_shape_is_paid_or_free() {
-        let paid = json!([sub("pro", "Paid"), sub("workers_paid", "Paid")]);
-        assert_eq!(plan_of(&paid), Said::Plan(Plan::Paid));
-        let free = json!([sub("workers_free", "Provisioned")]);
-        assert_eq!(plan_of(&free), Said::Plan(Plan::Free));
-    }
-
-    #[test]
-    fn anything_else_is_unknown_and_keeps_the_ids_it_saw() {
-        assert!(unknown_ids(&json!([])).is_empty());
-        assert_eq!(unknown_ids(&json!([sub("pro", "Paid")])), ["pro"]);
-        // A Workers-looking id that names neither word is not guessed at.
-        assert_eq!(
-            unknown_ids(&json!([sub("workers_standard", "Paid")])),
-            ["workers_standard"]
+    fn only_a_refusal_of_the_limits_answers() {
+        let free = refusal(
+            400,
+            100_328,
+            "CPU limits are not supported for the Free plan.",
         );
-        // A known id that is not active.
-        for state in ["Cancelled", "Expired", "Failed", "AwaitingPayment", "Trial"] {
-            assert_eq!(
-                unknown_ids(&json!([sub("workers_paid", state)])),
-                ["workers_paid"],
-                "{state}"
-            );
+        assert_eq!(limit_refused(&free), Some(true));
+        let other_words = refusal(400, 10021, "CPU limits are off for this account");
+        assert_eq!(limit_refused(&other_words), Some(false));
+        for not_it in [
+            refusal(
+                400,
+                10021,
+                "binding SEARCH_LIMIT of type ratelimit is not available",
+            ),
+            refusal(
+                429,
+                100_328,
+                "CPU limits are not supported for the Free plan.",
+            ),
+            refusal(
+                500,
+                100_328,
+                "CPU limits are not supported for the Free plan.",
+            ),
+        ] {
+            assert_eq!(limit_refused(&not_it), None, "{:?}", not_it.errors);
         }
-        // Two different answers.
-        let both = json!([sub("workers_paid", "Paid"), sub("workers_free", "Paid")]);
-        assert_eq!(unknown_ids(&both).len(), 2);
-        // Not a list at all.
-        assert!(unknown_ids(&json!({"a": 1})).is_empty());
-        assert!(unknown_ids(&Value::Null).is_empty());
     }
 }

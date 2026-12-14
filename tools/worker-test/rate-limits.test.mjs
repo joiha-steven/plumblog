@@ -217,6 +217,53 @@ describe("search", () => {
   });
 });
 
+describe("the Paid plan chosen in the admin, no deploy (#901)", () => {
+  // The bindings keep the free numbers wrangler.dev.toml declares; only the stored plan changes.
+  const paid = () => w.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('cloudflare_plan', '"paid"', ${T})`);
+  const unset = () => w.exec("DELETE FROM settings WHERE key = 'cloudflare_plan'");
+  after(unset);
+  // Past the isolate's memory of the plan (search_limit.rs, PLAN_TTL_MS).
+  const forgotten = () => new Promise((done) => setTimeout(done, 10_500));
+
+  test("one address gets 60 uncached searches a minute, the 61st is 429; back on Free the next address gets 30", async () => {
+    await forgotten();
+    await freshWindow(40);
+    paid();
+    for (let i = 0; i < 60; i++) assert.equal((await search(`mug ${i}`, "198.51.100.90")).status, 200, `search ${i + 1}`);
+    assert.equal((await search("mug 60", "198.51.100.90")).status, 429);
+    unset();
+    await forgotten();
+    await freshWindow(30);
+    for (let i = 0; i < 30; i++) assert.equal((await search(`cup ${i}`, "198.51.100.91")).status, 200, `search ${i + 1}`);
+    assert.equal((await search("cup 30", "198.51.100.91")).status, 429);
+  });
+
+  test("over the free numbers the plan is read at most once in ten seconds per isolate, not on every request", async () => {
+    await forgotten();
+    await freshWindow(40);
+    unset();
+    for (let i = 0; i < 30; i++) await search(`pot ${i}`, "198.51.100.92");
+    assert.equal((await search("pot 30", "198.51.100.92")).status, 429);
+    paid();
+    // The plan this isolate read a moment ago still holds.
+    assert.equal((await search("pot 31", "198.51.100.92")).status, 429);
+  });
+
+  test("one user's tokens get 600 reads a minute, the 601st is 429", async () => {
+    await freshWindow(40);
+    paid();
+    w.exec(`INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (118, 'rl-pia', 'rl-pia', 'Pia', 'writer', NULL, NULL, ${T}, ${T})`);
+    const bearer = newSecret();
+    w.exec(`INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (34, 118, 'paid-reader', ${sq(sha256hex(bearer))}, 'read', ${T}, NULL, NULL)`);
+    for (let i = 0; i < 600; i++) {
+      const r = await api("GET", "/api/v1/posts?limit=1", { bearer });
+      assert.equal(r.status, 200, `read ${i + 1}: ${r.text}`);
+    }
+    assert.equal((await api("GET", "/api/v1/posts?limit=1", { bearer })).status, 429);
+    unset();
+  });
+});
+
 describe("token reads (#672)", () => {
   test("the 301st read from one token in a minute is 429 api.rate_limited, for its user's other tokens and MCP reads too; another user's token still reads; writes are not used up", async () => {
     await freshWindow(30);

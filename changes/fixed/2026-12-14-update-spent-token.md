@@ -1,0 +1,1 @@
+- An update from the admin no longer fails when it retries an upload step that Cloudflare had already accepted the files for: it starts a fresh upload session and goes on.
