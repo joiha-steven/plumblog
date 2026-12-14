@@ -97,7 +97,7 @@ export const perPageOk = (v: string): boolean => {
   return /^\d+$/.test(s) && n >= 1 && n <= MAX_PER_PAGE;
 };
 
-export type ImageParts = typeof import("./settings-image");
+export type ImageParts = Pick<typeof import("./settings-image"), "chooseButton" | "imageError" | "imageOk" | "preview">;
 
 /** Empty (the default applies), or GiB with at most one decimal, 0 to 1024. */
 export const gibOk = (v: string): boolean => {

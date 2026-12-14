@@ -200,8 +200,10 @@ function deleteBlock(ctx: Ctx, m: MediaItem): HTMLElement {
     // A refusal (not yours, in use) is an answer, which the client already logged; the rest is a fault.
     if (r.error.code !== "auth.forbidden" && r.error.code !== "store.conflict") console.error(`admin media: deleting ${m.id} failed: ${r.error.code} (${r.error.status})`);
     const used = r.error.code === "store.conflict" && r.error.posts?.length ? r.error.posts : [];
+    // A logo, the icon or the sharing image: no post to take it out of.
+    const site = r.error.code === "store.conflict" && !used.length && r.error.settings?.length;
     const text =
-      r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : used.length ? t("admin.media.err_used") : r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_delete"));
+      r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : site ? t("admin.media.err_used_site") : used.length ? t("admin.media.err_used") : r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_delete"));
     // The card may have been closed (or another opened) while the request was out: then a toast says it.
     if (ctx.selected()?.id !== m.id || !note.isConnected) {
       toast([text, ...used.map((id) => t("admin.media.post_n", { id }))].join(" "), 8000);

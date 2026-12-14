@@ -36,6 +36,8 @@ export interface ApiError {
   version?: number;
   /** The posts that use a picture, present on a refused delete (409 `store.conflict`). */
   posts?: number[];
+  /** The site image settings that name it, on the same refusal. */
+  settings?: string[];
   /** A refused upload that would pass the daily cap (429 `media.daily_quota`): the cap, what is left today and when it resets (ms, next 00:00 UTC); `resets_at` also on 429 `api.daily_write_limit`. */
   limit_bytes?: number;
   left_bytes?: number;

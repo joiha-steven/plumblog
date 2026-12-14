@@ -881,7 +881,7 @@ test("the logo fields: what an empty one says, the picked logo on its background
   await settle();
   const field = (key) => s.$(`#set-${key}`).closest(".field");
   const shown = (key) => field(key).querySelector("img")?.getAttribute("src") ?? null;
-  const remove = (key) => [...field(key).querySelectorAll("button")].find((b) => b.textContent === en["admin.settings.remove"]);
+  const remove = (key) => [...field(key).querySelectorAll("button")].find((b) => b.textContent === en["admin.settings.remove_logo"]);
   assert.equal(shown("site_logo"), "/media/3/logo.svg");
   assert.equal(field("site_logo").querySelector(".img-tile").classList.contains("t-light"), true);
   assert.equal(shown("site_logo_dark"), null);
@@ -898,6 +898,7 @@ test("the logo fields: what an empty one says, the picked logo on its background
   assert.equal(s.$("#set-site_logo").value, "");
   assert.equal(shown("site_logo"), null);
   assert.ok(field("site_logo").textContent.includes(en["admin.settings.preview_no_logo"]));
+  assert.ok(field("site_logo_dark").textContent.includes(en["admin.settings.preview_dark_unused"]), "a dark logo alone is on no page");
   await s.submit();
   assert.deepEqual(s.writes(), [
     { method: "DELETE", path: "/api/v1/settings/site_logo", body: undefined },

@@ -1,6 +1,46 @@
 //! The media catalogue (`media`). Bytes live in R2.
 
-use plumblog_model::{MediaId, PostId, Result, UserId};
+use plumblog_model::{Error, ErrorCode, MediaId, PostId, Result, UserId};
+
+/// The settings whose media the site shows itself: public to readers, and in use while named.
+pub const SITE_IMAGE_SETTINGS: [&str; 4] =
+    ["site_icon", "site_image", "site_logo", "site_logo_dark"];
+
+/// Those of [`SITE_IMAGE_SETTINGS`] naming media `id`; `values` are their stored JSON, in that
+/// order (`SettingsStore::get_settings`).
+#[must_use]
+pub fn settings_naming(values: &[Option<String>], id: MediaId) -> Vec<&'static str> {
+    let path = format!("/media/{}/", id.0);
+    SITE_IMAGE_SETTINGS
+        .into_iter()
+        .zip(values)
+        .filter_map(|(key, value)| {
+            let value = value.as_deref()?.strip_prefix('"')?.strip_suffix('"')?;
+            format!("{value}/").starts_with(&path).then_some(key)
+        })
+        .collect()
+}
+
+/// The `Conflict` of deleting media that posts or site image settings still use.
+#[must_use]
+pub fn media_in_use(id: MediaId, posts: &[PostId], settings: &[&str]) -> Error {
+    let mut by = Vec::new();
+    if !posts.is_empty() {
+        let list: Vec<String> = posts.iter().map(|p| p.0.to_string()).collect();
+        by.push(format!("posts {}", list.join(", ")));
+    }
+    if !settings.is_empty() {
+        by.push(format!("settings {}", settings.join(", ")));
+    }
+    Error::new(
+        ErrorCode::Conflict,
+        format!(
+            "media {} is used by {}; remove it from them first",
+            id.0,
+            by.join(" and ")
+        ),
+    )
+}
 
 /// A row of `media`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,10 +149,11 @@ pub trait MediaStore {
     /// [`Media::stripped`]: nothing here says the new size was stripped. A row that loses the
     /// mark loses its `sha256` too, so it never collides with an unstripped twin.
     async fn replace_media_variants(&self, id: MediaId, expected: &str, new: &str) -> Result<()>;
-    /// `NotFound`. `Conflict` while any post uses it (see `media_usage`); the detail lists
-    /// those post ids and nothing is deleted. Never bumps the content version: unused media
-    /// is on no reader page. Returns the deleted row's `variants_json` as it was at the
-    /// delete, so a size added after the caller's read still has its object removed.
+    /// `NotFound`. `Conflict` while any post uses it (see `media_usage`) or a site image
+    /// setting names it ([`SITE_IMAGE_SETTINGS`]); the detail lists them and nothing is deleted.
+    /// Never bumps the content version: media neither uses is on no page core draws. Returns
+    /// the deleted row's `variants_json` as it was at the delete, so a size added after the
+    /// caller's read still has its object removed.
     async fn delete_media(&self, id: MediaId) -> Result<String>;
     /// Adds `bytes` to UTC day `day`'s upload total (`upload_usage`) only while the total
     /// stays at or under `cap`; `false` (nothing changed) when it would pass it. One statement,

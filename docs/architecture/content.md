@@ -89,7 +89,7 @@ Code highlighting runs on the reader page: a small deferred script (<= 8 KB gzip
   `variants_json` entry's `key`, which serves that variant; any other name, a non-canonical id or
   more segments is 404. Anonymous: only media a `published` post or page uses (body via
   `post_media`, or cover) or a site image setting names (`site_icon`, `site_image`, `site_logo`,
-  `site_logo_dark`),
+  `site_logo_dark`; such media is also in use, so it cannot be deleted),
   the reader's own test, in one D1 read (`MediaStore::public_media`); draft-only, scheduled, trashed, unused and unknown give the same empty `no-store` 404, never the theme's page. A session or token with `read` gets any item as `private, no-store` (the editor preview). The principal is resolved read-only (`api::resolve_read_only`: no session renewal, no cookie cleared), so no request writes D1 or
   sets a cookie. Public answers are `public, max-age=31536000, immutable`: a URL always names the same bytes, as a re-upload is a new id; so unpublishing does not recall copies browsers already hold. Body streamed from R2 with the checks of `GET /api/v1/media/{id}/original` (mime in `MEDIA_MIMES`, size = row bytes <= `MAX_MEDIA_BODY`, else 500; no object 404, logged), `nosniff`, `sandbox` CSP,
   `ETag` = R2's `httpEtag`. One `If-None-Match` tag goes to R2 `onlyIf` (304, no body read; `*` or a list is ignored); one `Range` (`a-b`, `a-`, `-n`) is an R2 range get (206, `Content-Range`), past the end 416 `bytes */<size>`, a multi-range or malformed one ignored (200); `If-None-Match` is decided first, so a held copy is 304 even with such a range; HEAD uses R2 `head()` and ignores `Range`

@@ -19,8 +19,6 @@ export interface LibraryOptions {
   onPick: (m: MediaItem) => void;
   /** What the grid lists: pictures only (the cover), or every kind (the editor). Default: pictures. */
   kinds?: "pictures" | "all";
-  /** Extensions (upper case) to list out of every kind, each shown whole: the logo's, with SVG (stored as a file). */
-  types?: readonly string[];
 }
 
 /** The type label of a stored name: its extension, as the server wrote it (`guide.pdf` is `PDF`). */
@@ -42,12 +40,12 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
   const tile = (m: MediaItem): HTMLElement => {
     const name = nameOf(m.src);
     const label = m.alt || name;
-    if (!o.types && (m.kind === "file" || m.kind === "video")) return h("button", { type: "button", "aria-label": t("admin.editor.pic.item_label", { name: label, type: labelOf(m.src) }), title: label, onclick: () => o.onPick(m) }, h("span", { class: "lib-file" }, icon(m.kind === "video" ? "video" : "posts"), h("b", {}, labelOf(m.src))));
+    if (m.kind === "file" || m.kind === "video") return h("button", { type: "button", "aria-label": t("admin.editor.pic.item_label", { name: label, type: labelOf(m.src) }), title: label, onclick: () => o.onPick(m) }, h("span", { class: "lib-file" }, icon(m.kind === "video" ? "video" : "posts"), h("b", {}, labelOf(m.src))));
     return h(
       "button",
       { type: "button", "aria-label": label, title: label, onclick: () => o.onPick(m) },
       // A stored size, not the original (which can be megabytes for a 72 px tile); `loading` before `src`, which starts the load.
-      h("img", { loading: "lazy", src: m.kind === "file" ? m.src : sizedSrc(m, THUMB_PX), width: m.width ?? 4, height: m.height ?? 3, alt: "", ...(o.types ? { class: "lib-whole" } : {}) }),
+      h("img", { loading: "lazy", src: sizedSrc(m, THUMB_PX), width: m.width ?? 4, height: m.height ?? 3, alt: "" }),
     );
   };
   // Fixed-size tiles, so the popover does not jump when the pictures arrive.
@@ -72,18 +70,15 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
     } else {
       tail.replaceChildren(h("button", { type: "button", class: "btn quiet", disabled: true, "aria-busy": "true" }, t("admin.list.loading_more")));
     }
-    const q = o.kinds === "all" || o.types ? { limit: PAGE } : { limit: PAGE, kind: "picture" };
-    const fits = (m: MediaItem): boolean => !o.types || o.types.includes(labelOf(m.src));
-    let r = await o.api.media(cursor === null ? q : { ...q, cursor });
-    // A page can hold none of the types asked for: go on until one does or the library ends.
-    while (o.types && r.ok && r.value.next_cursor !== null && !r.value.media.some(fits)) r = await o.api.media({ ...q, cursor: r.value.next_cursor });
+    const q = o.kinds === "all" ? { limit: PAGE } : { limit: PAGE, kind: "picture" };
+    const r = await o.api.media(cursor === null ? q : { ...q, cursor });
     for (const p of holders) p.remove();
     if (!r.ok) {
       console.error(`editor: the picture library did not load (${r.error.code})`);
       tail.replaceChildren(failure(r.error, () => void load()));
       return;
     }
-    grid.append(...r.value.media.filter(fits).map(tile));
+    grid.append(...r.value.media.map(tile));
     cursor = r.value.next_cursor;
     if (!grid.childElementCount) {
       grid.hidden = heading.hidden = true;

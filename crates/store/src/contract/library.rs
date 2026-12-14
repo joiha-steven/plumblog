@@ -857,6 +857,38 @@ pub async fn media_in_use_cannot_be_deleted<S: Store>(db: &S) -> Check {
     )
 }
 
+/// A site image setting counts as a use: not listed as unused, `Conflict` naming the setting.
+pub async fn media_named_by_a_setting_cannot_be_deleted<S: Store>(db: &S) -> Check {
+    let logo = ok("create_media", db.create_media(media("logo.png", T0)).await)?;
+    let free = ok("create_media", db.create_media(media("free.png", T0)).await)?;
+    let value = format!("\"/media/{}/logo.png\"", logo.0);
+    ok("put_setting", db.put_setting("site_logo", &value, T0).await)?;
+    let unused = MediaQuery {
+        unused_only: true,
+        missing_alt_only: false,
+        kinds: None,
+        before: None,
+        limit: 10,
+    };
+    let left = ok("list_media", db.list_media(unused).await)?;
+    eq!(
+        "unused",
+        left.iter().map(|m| m.id).collect::<Vec<_>>(),
+        vec![free],
+    )?;
+    match db.delete_media(logo).await {
+        Err(e) if e.code == ErrorCode::Conflict => that(
+            &format!("detail {:?} names the setting", e.detail),
+            e.detail.contains("site_logo"),
+        )?,
+        other => return Err(format!("delete logo: expected Conflict, got {other:?}")),
+    }
+    ok("media kept", db.get_media(logo).await)?;
+    ok("delete_setting", db.delete_setting("site_logo").await)?;
+    ok("delete freed logo", db.delete_media(logo).await)?;
+    Ok(())
+}
+
 pub async fn tags_round_trip<S: Store>(db: &S) -> Check {
     let a = ok("ensure_tag", db.ensure_tag("rust", "Rust").await)?;
     let again = ok("ensure_tag existing", db.ensure_tag("rust", "Other").await)?;

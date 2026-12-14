@@ -75,6 +75,17 @@ test("a file a header cannot show is refused, and the size record cannot be writ
   assert.equal((await put("site_logo", "data:image/svg+xml,<svg/>")).status, 400);
 });
 
+test("media a site image setting names is in use: not listed as unused, and delete is refused", async () => {
+  const src = (await settings()).site_logo;
+  const id = Number(src.split("/")[2]);
+  const unused = async () => (await (await fetch(`${worker.url}/api/v1/media?unused=true`, { headers: auth() })).json()).media.map((m) => m.id);
+  assert.ok(!(await unused()).includes(id), "the logo is not unused");
+  const res = await fetch(`${worker.url}/api/v1/media/${id}`, { method: "DELETE", headers: auth() });
+  assert.equal(res.status, 409, await res.clone().text());
+  assert.deepEqual(await res.json(), { error: "store.conflict", posts: [], settings: ["site_logo"] });
+  assert.equal((await anonymous(src)).status, 200, "still there for readers");
+});
+
 test("deleting the logo brings the title back, drops its size and closes the file", async () => {
   const src = (await settings()).site_logo;
   const res = await fetch(`${worker.url}/api/v1/settings/site_logo`, { method: "DELETE", headers: auth() });
