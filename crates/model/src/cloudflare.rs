@@ -29,7 +29,6 @@ pub enum Permission {
     ApiTokensEdit,
     /// Only to read which Workers plan the account is on (`blog setup`, `blog deploy`); without
     /// it the plan stays as it is and a warning says so.
-    BillingRead,
     /// Only with a custom domain: find the domain's zone.
     ZoneRead,
 }
@@ -44,7 +43,6 @@ impl Permission {
             Self::WorkersR2StorageEdit => (Scope::Account, "Workers R2 Storage", "Edit"),
             Self::TurnstileEdit => (Scope::Account, "Turnstile", "Edit"),
             Self::ApiTokensEdit => (Scope::Account, "Account API Tokens", "Edit"),
-            Self::BillingRead => (Scope::Account, "Billing", "Read"),
             Self::ZoneRead => (Scope::Zone, "Zone", "Read"),
         }
     }

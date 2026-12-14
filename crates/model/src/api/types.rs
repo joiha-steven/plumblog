@@ -21,7 +21,9 @@ impl Route {
 
 /// A Cloudflare Workers rate limiting binding: at most `limit` calls per key in `period`
 /// seconds, counted per data centre and approximately (docs/ARCHITECTURE.md, Rate limits).
-/// `blog deploy` and tools/wrangler.dev.toml declare each of [`RateLimit::all`].
+/// A binding's numbers are fixed at deploy, so `blog deploy` and tools/wrangler.dev.toml declare
+/// each of [`RateLimit::declared`] on every plan, and a plan with more counts a caller over
+/// [`RateLimit::buckets`] keys: the admin's plan choice applies at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RateLimit {
     pub binding: &'static str,
@@ -57,10 +59,23 @@ impl RateLimit {
         }
     }
 
-    /// Both bindings, as `blog deploy` declares them.
+    /// Both bindings, as every deploy declares them: the free plan's numbers.
     #[must_use]
-    pub fn all(plan: crate::plan::Plan) -> [Self; 2] {
-        [Self::search(plan), Self::write(plan)]
+    pub fn declared() -> [Self; 2] {
+        let free = crate::plan::Plan::Free;
+        [Self::search(free), Self::write(free)]
+    }
+
+    /// How many keys of its binding one caller has: these numbers over the declared ones.
+    #[must_use]
+    pub fn buckets(self) -> u32 {
+        let [search, write] = Self::declared();
+        let declared = if self.binding == SEARCH_LIMIT_BINDING {
+            search
+        } else {
+            write
+        };
+        self.limit / declared.limit
     }
 }
 

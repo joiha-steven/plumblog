@@ -630,13 +630,9 @@ cannot_move = "セットアップは、すでにあるデータベースやバ�
 guide_note = "このフォルダーのサイトは、--region {region}でセットアップされました。"
 
 [cli.plan]
-detected = "Cloudflareのプラン：{plan}（アカウントから取得）"
-kept_manual = "Cloudflareのプラン：{detected}（アカウントから取得）。サイトは、管理画面で設定された{plan}のままです"
-unknown = "Cloudflareのプラン：検出できませんでした（{reason}）。サイトでは{plan}の上限を使います。管理画面の設定でプランを選ぶか、トークンに任意の権限「Account | Billing | Read」を追加してから、もう一度実行すると、blogが判別できます。"
-reason_none = "既知のWorkersのサブスクリプションがありません"
-reason_billing = "トークンで請求情報を読み取れません"
-limiter = "{plan}プラン用にレートリミッターを設定しました。次の`blog deploy`までこの値のままで、後でプランを変更した場合は、その後のデプロイでリミッターに反映されます。"
-seen_ids = "認識できなかったサブスクリプション（料金プランID）：{ids}"
+detected = "Cloudflareのプラン：{plan}（今回のアップロードへのアカウントの応答より）"
+kept_manual = "Cloudflareのプラン：{detected}（今回のアップロードへのアカウントの応答より）。サイトは、管理画面で設定された{plan}のままです"
+unknown = "Cloudflareのプラン：検出できませんでした（{reason}）。{plan}の上限は検出結果ではなく代わりの値です。管理画面の設定でプランを選んでください。"
 store_failed = "警告：Cloudflareのプランを保存できませんでした（{error}）。サイトは現在のプラン{plan}のままです。"
 
 [cli.deploy]
@@ -1139,7 +1135,6 @@ token_groups = "トークンに付与できる権限の一覧を取得"
 token_list = "アカウントのトークン一覧を取得"
 token_create = "ブログ用の限定トークンを作成"
 token_delete = "ブログが不要になったトークンを削除"
-subscriptions_list = "任意：アカウントのWorkersプランを取得して、サイトの上限をそのプランに合わせます"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "トークンを確認する"
 account_token_verify = "アカウント所有のトークンを確認する"
@@ -2174,7 +2169,7 @@ plan_detected_paid = "Cloudflareアカウントから取得しました：Paid�
 plan_locked = "CloudflareアカウントはFreeプランのため、ここではPaidを選べません。{limits}をご確認ください。Paidの上限を使うには、CloudflareでWorkers Paidにアップグレード（{pricing}）してから、`blog deploy`を実行してください。"
 plan_link_limits = "Freeプランの上限"
 plan_link_pricing = "料金"
-plan_unknown = "アカウントのプランを判別できなかったため、ここで選んでください。PaidのアカウントでFreeを選ぶと必要以上に制限され、FreeのアカウントでPaidを選ぶとCloudflareの1日の上限に達します。`blog`コマンドは、トークンに請求情報の読み取り権限があれば、プランを調べられます。"
+plan_unknown = "アカウントのプランを判別できなかったため、ここで選んでください。PaidのアカウントでFreeを選ぶと必要以上に制限され、FreeのアカウントでPaidを選ぶとCloudflareの1日の上限に達します。`blog deploy`は自動でプランを調べます。"
 plan_override = "CloudflareではPaidになっていますが、Freeが選ばれているため、サイトはFreeの上限内で動作します。"
 plan_anon = "Paidプランでは、支払いカード、つまり本人の情報がCloudflareアカウントに紐づきます。また、D1には30日分のTime Travelバックアップが保存されます。"
 plan_anon_free = "無料プランで匿名モードを使う間は、写真を8 MB未満にしてください。ブログが1枚ずつ情報を取り除くため、それより大きい写真は失敗することがあります。"
@@ -2200,7 +2195,7 @@ help_file_max_bytes = "ライブラリで受け付ける最大のファイルサ
 help_site_lang = "新しい投稿は、この言語で書き始めます。すでに書いた投稿の言語は変わりません。"
 help_multilang = "オンにしても何もコピーされません。翻訳を追加するまでは、投稿はメイン言語のままです。"
 help_site_languages = "言語にチェックを入れると、その言語のページが追加され、言語メニューにも表示されます。実際に書く言語だけを選んでください。ほかの言語にフォールバックするページに読者がたどり着かないようにするためです。"
-help_cloudflare_plan = "サイトの各種上限は、このプランに合わせて調整されます。レート制限は、次回の`blog deploy`で切り替わります。下の表で違いを確認できます。"
+help_cloudflare_plan = "サイトの各種上限は、レート制限も含めて、保存するとすぐこのプランに合わせて調整されます。下の表で違いを確認できます。"
 err_plan = "サイトをPaidに設定できません。Cloudflareアカウントは、Freeと判定されています。"
 upload_usage = "本日の使用量：{used}／{limit}。{time}にリセットされます。"
 upload_usage_loading = "本日の使用量を読み込み中…"

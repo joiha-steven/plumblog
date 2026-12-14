@@ -255,6 +255,13 @@ mod tests {
     fn the_rate_periods_are_the_same_on_every_plan() {
         assert_eq!(FREE.search_rate.period, PAID.search_rate.period);
         assert_eq!(FREE.write_rate.period, PAID.write_rate.period);
+        // The limiter gives a paid site a whole number of free keys (`RateLimit::buckets`).
+        for (free, paid) in [
+            (FREE.search_rate, PAID.search_rate),
+            (FREE.write_rate, PAID.write_rate),
+        ] {
+            assert_eq!(paid.limit % free.limit, 0);
+        }
     }
 
     #[test]
