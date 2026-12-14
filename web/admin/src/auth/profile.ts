@@ -4,7 +4,7 @@
  * follows, so the sidebar never shows the old name.
  */
 
-import type { Api, Me } from "../api/client";
+import type { Api, ApiError, Me } from "../api/client";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { toast } from "../ui";
@@ -16,11 +16,22 @@ export const MAX_DISPLAY_NAME = 100;
 /** The plain reason a name cannot be saved, or undefined when it can. */
 export function nameProblem(raw: string): string | undefined {
   const name = raw.trim();
-  if (name === "") return t("admin.account.err_display_name_empty");
+  // Only zero-width or other invisible characters would show an empty byline (the server refuses them too).
+  if (!/[^\s\p{Cf}\u034f\u115f\u1160\u3164\uffa0]/u.test(name)) return t("admin.account.err_display_name_empty");
   if (chars(name) > MAX_DISPLAY_NAME) return t("admin.account.err_display_name_long", { max: MAX_DISPLAY_NAME });
   // Tabs, line breaks and other control characters would break a byline (the server refuses them too).
-  if (/\p{Cc}/u.test(name)) return t("admin.account.err_display_name_chars");
+  // Bidi overrides and isolates would flip the text around the name.
+  if (/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name)) return t("admin.account.err_display_name_chars");
   return undefined;
+}
+
+/** The message for a refused save; "" on the demo, whose read-only toast already says why. */
+function nameError(e: ApiError): string {
+  if (e.code === "demo.read_only") return "";
+  // A 401 here is an expired session (the client sends /api/auth/ answers back as they are).
+  if (e.code === "auth.unauthenticated") return t("admin.account.err_name_signed_out");
+  if (e.code === "auth.forbidden") return t("admin.account.err_name_forbidden");
+  return message(e, false) ?? t("admin.auth.err_bad_response");
 }
 
 /** The account page's "You" section: name (with its edit panel), login and role. */
@@ -81,7 +92,11 @@ export function mountName(me: Me, api: Api): { row: HTMLElement; edit: HTMLEleme
       form.setAttribute("aria-busy", "false");
       submit.disabled = cancel.disabled = false;
       submit.textContent = t("admin.account.name_save");
-      if (!r.ok) return say(message(r.error, false) ?? t("admin.auth.err_bad_response"));
+      if (!r.ok) {
+        const text = nameError(r.error);
+        if (text) say(text);
+        return;
+      }
       me.display_name = r.value.user.display_name;
       value.textContent = me.display_name;
       for (const b of document.querySelectorAll<HTMLElement>(".who b")) b.textContent = me.display_name;

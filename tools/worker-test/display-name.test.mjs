@@ -80,6 +80,18 @@ test("empty, blank, too long and control-character names are refused and change 
     assert.equal(r.status, 400, `${JSON.stringify(name)}: ${r.text}`);
     assert.equal(r.json.error, "input.invalid");
   }
+  // Names that show nothing (zero-width and other format characters) or flip the text
+  // direction around them (bidi overrides and isolates) would make a byline lie.
+  const invisible = ["\u200b", " \u200b\u200d\ufeff ", "\u2060\u00ad", "Mai\u202e", "\u202aMai", "Mai\u2066x\u2069"];
+  for (const name of invisible) {
+    const r = await rename({ display_name: name });
+    assert.equal(r.status, 400, `${JSON.stringify(name)}: ${r.text}`);
+    assert.equal(r.json.error, "input.invalid");
+  }
+  assert.equal(stored(), was);
+  // A joiner inside a visible name is fine (emoji sequences, some scripts need it).
+  assert.equal((await rename({ display_name: "Mai \ud83d\udc69\u200d\ud83d\udcbb" })).status, 200);
+  assert.equal((await rename({ display_name: was })).status, 200);
   // 100 characters (not bytes) is the limit: a 100-letter Vietnamese name is fine.
   const long = "\u1ec7".repeat(100);
   assert.equal((await rename({ display_name: long })).status, 200);
