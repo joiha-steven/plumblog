@@ -122,6 +122,7 @@ fi
 step "check mode and CI guard"
 scripts/check-mode-test || fail "check mode tests (above)"
 scripts/check-ci-guard || fail "CI no longer runs the full suite (above)"
+scripts/ci-apt-sources-test || fail "CI apt source tests (above)"
 
 step "dependency audit rules"
 scripts/deps-audit-test || fail "deps-audit exception rule tests (above)"
