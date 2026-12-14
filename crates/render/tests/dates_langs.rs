@@ -71,6 +71,7 @@ fn post(lang: &str, slug: &str, others: &[&str]) -> Post {
         lang: lang.into(),
         published_at: APRIL_18,
         pinned: false,
+        is_page: false,
         excerpt: None,
         body: Rendered {
             html: "<p>Words.</p>".into(),

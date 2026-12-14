@@ -56,7 +56,8 @@
 {%- set mag = theme.options.style == "magazine" %}
 {#- Magazine reads the credit line after the deck: the markup is in that order, not reordered in CSS, so Tab and screen readers follow what they see. #}
 {%- set byline %}{%- if post.author and theme.options.show_author %}<span class="byline"{{ ui | safe }}>{{ t("post.by") }} {% if post.author.url %}<a href="{{ post.author.url }}" rel="author" dir="auto">{{ post.author.name }}</a>{% else %}<span dir="auto">{{ post.author.name }}</span>{% endif %}</span>{% endif %}{% endset %}
-{%- set meta_line %}<p class="meta">{% if mag %}{{ byline | safe }}{% endif %}<time datetime="{{ post.date_iso }}">{{ post.date_display }}</time><span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>{{ lang_chips(post.versions, "span") }}{% if not mag %}{{ byline | safe }}{% endif %}</p>{% endset %}
+{#- A static page (About) has no date to tell: after a move from another blog it would be the import day. #}
+{%- set meta_line %}<p class="meta">{% if mag %}{{ byline | safe }}{% endif %}{% if not post.is_page %}<time datetime="{{ post.date_iso }}">{{ post.date_display }}</time>{% endif %}<span{{ ui | safe }}>{{ t("post.reading_time", minutes=post.reading_minutes) }}</span>{{ lang_chips(post.versions, "span") }}{% if not mag %}{{ byline | safe }}{% endif %}</p>{% endset %}
 {%- if not mag %}{{ meta_line | safe }}{% endif %}
 {%- if post.series %}
 <p class="meta series">{% if ui %}<span{{ ui | safe }}>{{ t("post.series") }}</span>{% else %}{{ t("post.series") }}{% endif %} {% if post.series.url %}<a href="{{ post.series.url }}">{{ post.series.name }}</a>{% else %}{{ post.series.name }}{% endif %}{% if post.series.position %} ({{ post.series.position }}){% endif %}</p>

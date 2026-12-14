@@ -88,6 +88,7 @@ fn post(md: &str, lang: &str, title: &str) -> Post {
         lang: lang.into(),
         published_at: 1_772_668_800,
         pinned: false,
+        is_page: false,
         excerpt: None,
         body: render(md, Options::default()),
         tags: vec![],

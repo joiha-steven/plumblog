@@ -273,6 +273,8 @@ pub struct Post {
     /// Unix seconds, UTC.
     pub published_at: i64,
     pub pinned: bool,
+    /// A static page (kind `page`), so a theme can leave its publish date out.
+    pub is_page: bool,
     /// Written by the author; when empty the stored auto excerpt is cut to `excerpt_words`.
     pub excerpt: Option<String>,
     pub body: Rendered,
@@ -482,6 +484,7 @@ pub(crate) struct EntryData<'a> {
     pub url: &'a str,
     pub lang: &'a str,
     pub pinned: bool,
+    pub is_page: bool,
     pub excerpt: String,
     pub date_iso: String,
     pub date_display: String,

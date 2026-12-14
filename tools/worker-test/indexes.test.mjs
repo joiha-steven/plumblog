@@ -90,6 +90,30 @@ async function seed() {
   await create({ lang: "en", slug: "e-page", title: "Page", kind: "page", tags: [an], published_at: T - 5 * DAY });
 }
 
+test("a static page shows no publish date, on its page or in a search row", async () => {
+  assert.doesNotMatch((await text("/e-page")).body, /<time /);
+  assert.match((await text("/e1")).body, /<time /);
+  const found = (await text("/search?q=words")).body.split('<ol class="posts">')[1].split("</ol>")[0];
+  const items = found.split("</li>");
+  assert.doesNotMatch(items.find((i) => i.includes('href="/e-page"')), /<time /);
+  assert.match(items.find((i) => i.includes('href="/e1"')), /<time /);
+
+  // The admin preview: a saved page has no date either. A document the admin has not saved yet
+  // is always a post there (it creates no pages), so it keeps one.
+  const preview = async (form) => {
+    const res = await fetch(`${worker.url}/api/preview`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}`, origin: worker.url, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ title: "T", body: "Words.", lang: "en", ...form }).toString(),
+    });
+    assert.equal(res.status, 200, await res.clone().text());
+    return res.text();
+  };
+  const saved = (await api("GET", "/posts?kind=page")).json.posts.find((p) => p.slug === "e-page");
+  assert.doesNotMatch(await preview({ id: String(saved.id) }), /<time /);
+  assert.match(await preview({}), /<time /);
+});
+
 test("the tag index is alphabetical per language, accents folded, with counts", async () => {
   const en = await text("/tag");
   assert.equal(en.status, 200, en.body);
