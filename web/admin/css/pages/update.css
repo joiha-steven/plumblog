@@ -1,9 +1,9 @@
 /* Settings > Update. The notes are the release's Markdown as the blog renders posts: headings sized down to sit under the section, lists and links as text. */
 .upd-latest, .upd-token, .upd-progress { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); }
-/* A switch row stays as wide as the text it belongs to: where the section has two columns it ends at the first
+/* A switch row, and the whole token panel, stays as wide as the text it belongs to: where the section has two columns it ends at the first
    one's edge, as a half field's switch does (tools/settings-layout.mjs); in one column it spans the box. 664 px:
    the two-column width in components.css (a container query takes no custom property); 100cqi is the section. */
-@container (min-width: 664px) { .upd-allow, .upd-token-field { max-width: calc((100cqi - var(--sp-24)) / 2); } }
+@container (min-width: 664px) { .upd-allow, .upd-token { max-width: calc((100cqi - var(--sp-24)) / 2); } }
 .upd-notes { max-width: var(--measure); font: var(--type-body); overflow-wrap: anywhere; }
 .upd-notes > * { margin: 0; }
 .upd-notes > * + * { margin-top: var(--sp-8); }

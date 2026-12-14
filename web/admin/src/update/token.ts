@@ -161,7 +161,7 @@ function pasteFields() {
   const none = h("p", { class: "upd-none", hidden: true }, t("admin.update.token_none"));
   const fieldBox = h(
     "div",
-    { class: "field upd-token-field" },
+    { class: "field" },
     h("label", { for: "upd-token" }, t("admin.update.token_label")),
     input,
     h("span", { class: "hint", id: "upd-token-hint" }, t("admin.update.token_hint")),
