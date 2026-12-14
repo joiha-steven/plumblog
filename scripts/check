@@ -66,6 +66,11 @@ BACKUP_JS_GZIP_BUDGET_BYTES=15000 # base; growth goes in budgets/ (key backup-js
 # discipline and startup cost. Why these numbers: docs/architecture/testing-budgets.md, Budgets.
 WASM_GZIP_BUDGET_BYTES=1777376 # base; growth goes in budgets/ (key wasm-gzip)
 WASM_RAW_BUDGET_BYTES=4578693 # base; growth goes in budgets/ (key wasm-raw)
+# The reader home's critical bytes, brotli (tools/home-bytes.mjs): what a phone needs before the
+# first paint (issue #880). Measured 11,802 and 9,067 B when the list pages stopped inlining
+# post-only CSS.
+HOME_HTML_BR_BUDGET_BYTES=11900 # base; growth goes in budgets/ (key home-html-br)
+HOME_CSS_BR_BUDGET_BYTES=9150 # base; growth goes in budgets/ (key home-css-br)
 
 fail() { echo "check: FAIL: $1" >&2; exit 1; }
 step() { echo "check: $1"; }
@@ -161,7 +166,19 @@ cargo clippy -q -p plumblog-worker --target wasm32-unknown-unknown --all-targets
   || fail "clippy found warnings in worker (--features contract-tests)"
 
 step "test (all crates)"
+rm -f target/home-page.html
 cargo test -q --workspace || fail "tests failed"
+
+step "reader home bytes (HTML and inline CSS, brotli)"
+sizes=$(node tools/home-bytes.mjs target/home-page.html) || fail "measuring the home page (tools/home-bytes.mjs; crates/render/tests/list_css writes it)"
+read -r html_size css_size <<< "$sizes"
+cap_txt=$(scripts/budget --show home-html-br "$HOME_HTML_BR_BUDGET_BYTES") || fail "size budget files (above)"
+echo "check: reader home HTML brotli = $html_size bytes (budget $cap_txt)"
+cap_ok home-html-br "$html_size" "${cap_txt%% *}" "reader home HTML" brotli
+cap_txt=$(scripts/budget --show home-css-br "$HOME_CSS_BR_BUDGET_BYTES") || fail "size budget files (above)"
+echo "check: reader home inline CSS brotli = $css_size bytes (budget $cap_txt)"
+cap_ok home-css-br "$css_size" "${cap_txt%% *}" "reader home inline CSS" brotli
+scripts/budget --gate-end || fail "reader home size caps (above)"
 else
 # Fast mode: only the crates whose files changed; the Worker's tests run in CI.
 # At most 4 test threads here (local commits, not CI): with one thread per core, the CLI's

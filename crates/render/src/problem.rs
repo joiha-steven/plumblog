@@ -50,6 +50,7 @@ kinds! {
     SlotNotKnown => "slot.not_known";
     SlotNotDeclared => "slot.not_declared";
     ValueMarkerMissing => "file.value_marker_missing";
+    PostOnlyUnbalanced => "file.post_only_unbalanced";
     PluginNameInvalid => "plugin.name_invalid";
     PluginNameMismatch => "plugin.name_mismatch";
     RequiresInvalid => "plugin.requires_invalid";

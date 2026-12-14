@@ -31,7 +31,7 @@ pub(crate) fn load_css(
         }
         (None, None) => String::new(),
     };
-    let style_css = css::minify(read("style.css")?);
+    let style_css = balanced("style.css", css::minify_marked(read("style.css")?))?;
     let mut styles = BTreeMap::new();
     for decl in schema.decls.values() {
         // Drafts are never chosen (a stored draft falls back), so their files may not
@@ -42,7 +42,8 @@ pub(crate) fn load_css(
             .filter(|c| !c.draft)
             .filter_map(|c| c.css.as_deref())
         {
-            styles.insert(path.to_owned(), css::minify_keeping(VALUE, read(path)?));
+            let sheet = balanced(path, css::minify_keeping(VALUE, read(path)?))?;
+            styles.insert(path.to_owned(), sheet);
         }
         if let Some(path) = &decl.css {
             let sheet = read(path)?;
@@ -52,9 +53,21 @@ pub(crate) fn load_css(
                     &[("path", path), ("marker", VALUE)],
                 )));
             }
-            styles.insert(path.clone(), css::minify_keeping(VALUE, sheet));
+            let sheet = balanced(path, css::minify_keeping(VALUE, sheet))?;
+            styles.insert(path.clone(), sheet);
         }
     }
 
     Ok((faces_css, style_css, styles))
+}
+
+/// The sheet, or the theme error for post-only marks that would cut past it.
+fn balanced(path: &str, sheet: String) -> Result<String, ThemeError> {
+    if css::marks_balanced(&sheet) {
+        return Ok(sheet);
+    }
+    Err(ThemeError::new(Problem::new(
+        ProblemKind::PostOnlyUnbalanced,
+        &[("path", path)],
+    )))
 }

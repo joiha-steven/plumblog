@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{%- set list_page = 1 %}
 {%- from "entry.html" import entry, pager %}
 {%- block title %}{{ t("post.page_title", title=author.name, site=site.title) }}{% endblock %}
 {% block main %}
