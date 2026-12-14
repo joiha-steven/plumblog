@@ -1,5 +1,7 @@
 //! What each `blog` command does once parsed: deploy, rollback, restore, admin, stats, token, backup.
 
+use plumblog_cli::admin_two_step;
+
 use super::{
     AdminAction, Code, Command, Path, StatsAction, Text, TokenAction, admin, api_token_cmd, backup,
     backup_cli, connect, deploy, migrations, narrow_secrets, now_ms, release, restore, setup,
@@ -132,11 +134,16 @@ pub(super) fn restore_media(
 
 /// `blog admin reset`: the plan, then the code, to stdout.
 pub(super) fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (Code, String)> {
-    let AdminAction::Reset {
-        login,
-        yes,
-        keep_tokens,
-    } = action;
+    let (login, yes, keep_tokens) = match action {
+        AdminAction::Reset {
+            login,
+            yes,
+            keep_tokens,
+        } => (login, yes, keep_tokens),
+        AdminAction::TwoStepOff { login, yes } => {
+            return admin_two_step_off(text, &admin_two_step::Options { login, yes });
+        }
+    };
     let opts = &admin::Options {
         login,
         yes,
@@ -153,6 +160,26 @@ pub(super) fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (C
     };
     let mut out = std::io::stdout().lock();
     admin::run(&mut client, cf.account_id.as_deref(), opts, &cx, &mut out)
+        .map_err(|f| (f.code, f.message))?;
+    Ok(String::new())
+}
+
+/// `blog admin two-step-off`: the user's two-step state, then what was cleared, to stdout.
+fn admin_two_step_off(
+    text: &Text,
+    opts: &admin_two_step::Options,
+) -> Result<String, (Code, String)> {
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
+    let migrations = migrations::bundled();
+    let cx = setup::Context {
+        dir: Path::new("."),
+        migrations: &migrations,
+        now_ms: now_ms(),
+        text,
+    };
+    let mut out = std::io::stdout().lock();
+    admin_two_step::run(&mut client, cf.account_id.as_deref(), opts, &cx, &mut out)
         .map_err(|f| (f.code, f.message))?;
     Ok(String::new())
 }

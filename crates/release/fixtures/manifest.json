@@ -4399,6 +4399,17 @@
     },
     {
       "expect": {
+        "count": 5,
+        "sha256": "babce3468b1a5630f2a8c7fe435faca73c826890bef7fdbb6c2c7b3438b040f4"
+      },
+      "input": {
+        "migration": "0053_two_step.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0053_two_step.sql"
+    },
+    {
+      "expect": {
         "count": 1,
         "sha256": "cd262238c3f100c3ff47544693250d5e8c0186b2d8d9bc0bf1f8b7017e7de83e"
       },

@@ -27,6 +27,8 @@ pub const SAMPLE_TURNSTILE: &str = "1x00000000000000000000AA";
 /// preview (it renders unsaved text and stores nothing).
 pub const ALLOWED_WRITES: &[(&str, &str)] = &[
     ("POST", "/api/auth/login"),
+    // The code step of a password sign-in: signing in, like the line above.
+    ("POST", "/api/auth/login/two-step"),
     ("POST", "/api/auth/logout"),
     ("POST", "/api/preview"),
 ];

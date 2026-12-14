@@ -41,6 +41,8 @@ export const KIND_GROUPS = [
       "auth.sign_out",
       "auth.passkey_added",
       "auth.passkey_removed",
+      "auth.two_step_changed",
+      "auth.two_step_failed",
       "auth.token_created",
       "auth.token_revoked",
       "user.created",

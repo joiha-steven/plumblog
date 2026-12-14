@@ -2,6 +2,8 @@
 //! changes nothing, a reset locks out only the named owner, and the code is shown once.
 
 use super::{GOOD, TempDir, client};
+
+mod two_step;
 use crate::fake_cf::Fake;
 use crate::setup::{ALL, ok as setup_ok, run_with as setup_with, site};
 use plumblog_cli::admin::{self, Options};
@@ -398,6 +400,7 @@ fn the_worker_test_fixture_is_the_reset_sql() {
             hash_json: "$hash_json",
             expires: "$expires",
             keep_tokens,
+            two_step: true,
             log: &log,
         });
         Value::Array(

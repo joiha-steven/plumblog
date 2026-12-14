@@ -255,6 +255,12 @@ enum AdminAction {
         #[arg(long)]
         keep_tokens: bool,
     },
+    TwoStepOff {
+        #[arg(long)]
+        login: String,
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]

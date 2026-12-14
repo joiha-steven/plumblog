@@ -674,6 +674,9 @@ async fn route(
         (Method::Post, auth::LOGOUT_OTHERS) => auth::logout_others(ctx, p).await,
         (Method::Post, "/api/auth/invite/accept") => auth::accept_invite(ctx, p, body).await,
         (Method::Post, "/api/auth/password") => auth::change_password(ctx, p, body).await,
+        (Method::Post, _) if auth::two_step::PATHS.contains(&path) => {
+            auth::two_step::route(ctx, p, path, body).await
+        }
         (Method::Post, "/api/auth/passkey/register/options") => {
             passkey::register_options(ctx, p, body).await
         }
@@ -733,6 +736,7 @@ fn counted_auth_write(method: &Method, path: &str) -> bool {
             tokens::COLLECTION
                 | "/api/auth/passkey/register/options"
                 | "/api/auth/passkey/register/verify"
+                | auth::two_step::ENABLE
         ) | (Method::Patch, "/api/auth/me")
     )
 }

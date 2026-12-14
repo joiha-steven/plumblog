@@ -3,6 +3,7 @@
 //!
 //! Every check reads only; the one write is a single D1 request ([`reset_statements`]).
 
+use crate::admin_two_step;
 use crate::cloudflare::Client;
 use crate::d1::{self, Database};
 use crate::deploy::{self, Lock, request_id};
@@ -237,8 +238,8 @@ fn others(run: &mut Run, all: &[Owner], picked: &Owner) {
 }
 
 /// One system log row, as crates/worker d1/log.rs writes them (no actor: the CLI did it).
-const LOG_SQL: &str = "INSERT INTO system_log (at_ms, request_id, kind, actor_id, error_code, \
-                       detail) VALUES (?, ?, ?, NULL, NULL, ?)";
+pub(crate) const LOG_SQL: &str = "INSERT INTO system_log (at_ms, request_id, kind, actor_id, \
+                                  error_code, detail) VALUES (?, ?, ?, NULL, NULL, ?)";
 
 /// The values of the reset write, as D1 parameters (text).
 pub struct Reset<'a> {
@@ -247,6 +248,8 @@ pub struct Reset<'a> {
     pub hash_json: &'a str,
     pub expires: &'a str,
     pub keep_tokens: bool,
+    /// The database has the two-step tables (migration 0053): clear the owner's two-step.
+    pub two_step: bool,
     pub log: &'a [String; 4],
 }
 
@@ -294,6 +297,15 @@ pub fn reset_statements(r: &Reset) -> Vec<(&'static str, Vec<String>)> {
         ),
         ("DELETE FROM passkeys WHERE user_id = ?", s(&[r.user])),
         ("DELETE FROM sessions WHERE user_id = ?", s(&[r.user])),
+    ];
+    // Two-step only after the password is NULL: removed earlier, a stolen password alone
+    // would sign in. Someone who took the account may have turned it on with their phone.
+    if r.two_step {
+        for sql in admin_two_step::DELETES {
+            stmts.push((sql, s(&[r.user])));
+        }
+    }
+    stmts.extend([
         // Every known-device cookie stops skipping the site-wide cap (the attacker's browser
         // may hold one); the next sign-in makes a new key.
         (
@@ -306,7 +318,7 @@ pub fn reset_statements(r: &Reset) -> Vec<(&'static str, Vec<String>)> {
             "DELETE FROM invites WHERE created_by = ? AND used_at IS NULL",
             s(&[r.user]),
         ),
-    ];
+    ]);
     if !r.keep_tokens {
         stmts.push((
             "UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
@@ -361,6 +373,14 @@ pub fn run(
     let counted = counts(&run, &db, &id, &now)?;
     let login = printable(&owner.login);
     plan(&mut run, opts, &login, &site.origin, counted);
+    let two_step = admin_two_step::has_tables(&run, &db)?;
+    if two_step {
+        let (state, any) = admin_two_step::state(&run, &db, &id)?;
+        admin_two_step::state_line(&mut run, &login, state);
+        if any {
+            run.line(key!("cli.admin.plan_two_step"), &[]);
+        }
+    }
     others(&mut run, &all, &owner);
     if !opts.yes {
         return Err(fail(
@@ -382,6 +402,7 @@ pub fn run(
         hash_json: &hash,
         expires: &expires,
         keep_tokens: opts.keep_tokens,
+        two_step,
         log: &log,
     });
     let stmts: Vec<(&str, Vec<&str>)> = stmts

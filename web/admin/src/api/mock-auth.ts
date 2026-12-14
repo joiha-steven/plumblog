@@ -4,6 +4,7 @@ import me from "../../fixtures/me.json";
 import tokenFixtures from "../../fixtures/tokens.json";
 import { type JsonBody, type Method, type Result, fail } from "./client";
 
+import { asksForCode, challenge, twoStepMe, twoStepRoutes } from "./mock-two-step";
 import { keyList, setKeys, settings } from "./mock-settings";
 
 type Body = JsonBody | undefined;
@@ -79,8 +80,9 @@ export async function auth<T>(params: URLSearchParams, method: Method, path: str
       if (!body?.["turnstile_token"]) return fail("auth.turnstile_required", 403);
       return new Promise(() => undefined);
     }
-    return signedIn();
+    return asksForCode(flag) ? done(challenge()) : signedIn();
   }
+  if (path === "/api/auth/login/two-step") return twoStepRoutes<T>(params, method, path, body) ?? signedIn();
   if (path === "/api/auth/setup") {
     return flag === "setup_invalid" ? fail("setup.invalid", 403) : signedIn();
   }
@@ -110,7 +112,7 @@ export async function auth<T>(params: URLSearchParams, method: Method, path: str
     me.user.display_name = String(body?.["display_name"] ?? "").trim();
     return done(user);
   }
-  if (path === "/api/auth/me") return done({ ...user, passkeys: keyList(params) });
+  if (path === "/api/auth/me") return done({ ...user, passkeys: keyList(params), two_step: twoStepMe(params) });
   if (path === "/api/auth/passkey" && method === "GET") return done({ passkeys: keyList(params) });
   if (path === "/api/auth/passkey/register/options") {
     // The real server checks the proof when the key comes back; the mock fails here instead, so no prompt opens.
@@ -136,7 +138,7 @@ export async function auth<T>(params: URLSearchParams, method: Method, path: str
     setKeys(keyList(params).filter((k) => k.id !== Number(del[1])));
     return done();
   }
-  const tok = tokenRoutes<T>(params, method, path, body);
+  const tok = tokenRoutes<T>(params, method, path, body) ?? twoStepRoutes<T>(params, method, path, body);
   if (tok) return tok;
   console.warn(`mock: ${method} ${path} is not served`);
   return fail("bad_response", 501);

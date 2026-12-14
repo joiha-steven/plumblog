@@ -37,6 +37,8 @@ const LOADS = {
   "auth/screens.ts": ["auth"],
   "auth/account.ts": ["account", "auth"], // its sign-in helpers (`message`, `field`) draw admin.auth.* errors
   "auth/tokens.ts": ["account", "auth"], // the account page's token section, its own chunk loaded beside it
+  "auth/two-step.ts": ["account", "auth"], // the account page's two-step section, its own chunk loaded beside it
+  "auth/qr.ts": [], // the two-step setup's QR encoder: draws no text
   "api/media-client.ts": [], // shows no text
   "api/media-parts.ts": [], // the upload in parts: shows no text
   "units.ts": [], // number and time formats, no text; loaded by Settings after its first paint

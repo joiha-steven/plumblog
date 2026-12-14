@@ -32,6 +32,7 @@ mod sections;
 mod settings;
 mod signin;
 mod taxonomy;
+mod two_step;
 mod users;
 mod webhooks;
 
@@ -88,18 +89,20 @@ pub use redirects::{
 pub use sections::{check_section_ids, section_limit};
 pub use settings::{OptionOwner, PluginState, RenderOptions, SettingsStore};
 pub use signin::{
-    BACKUP_RECIPIENT_KEY, ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, INTERNAL_SETTING_KEYS,
-    LAST_BACKUP_KEY, LIMIT_KEY_EPOCH_KEY, LoginLimitStore, MAX_FAILURE_KEYS, ORIGIN_KEY,
-    OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY, OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY,
-    OWNER_RESET_KEYS, OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, Recorded,
-    SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore,
-    TURNSTILE_SITE_KEY, UPDATE_PROBE_KEY, WEEKLY_BACKUP_KEY, is_internal_setting, public_settings,
+    BACKUP_RECIPIENT_KEY, ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, GrowingLock,
+    INTERNAL_SETTING_KEYS, LAST_BACKUP_KEY, LIMIT_KEY_EPOCH_KEY, LockCount, LoginLimitStore,
+    MAX_FAILURE_KEYS, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
+    OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS,
+    OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, Recorded, SETUP_CODE_EXPIRES_KEY,
+    SETUP_CODE_HASH_KEY, SITE_ID_KEY, SITE_LANG_KEY, SetupStore, TURNSTILE_SITE_KEY,
+    UPDATE_PROBE_KEY, WEEKLY_BACKUP_KEY, is_internal_setting, public_settings,
     setting_moves_version, setup_hash_json,
 };
 pub use taxonomy::{
     MAX_SECTIONS, NewSeries, Series, TAG_COUNT_CAP, TAGS_BY_IDS_MAX, TOP_TAG_CANDIDATES,
     TOP_TAG_WINDOW, TOP_TAGS, Tag, TagCursor, TagUse, TaxonomyStore,
 };
+pub use two_step::{CHALLENGE_TRIES, RECOVERY_CODES, TwoStep, TwoStepChallenge, TwoStepStore};
 pub use users::{Admin, NewUser, ProfileUpdate, SiteHead, SiteStore, User, UserStore};
 pub use webhooks::{
     AttemptResult, CommentNotice, Delivery, DeliveryState, DeliveryStore, LastDelivery,
@@ -120,6 +123,7 @@ pub trait Store:
     + InviteStore
     + LoginLimitStore
     + ChallengeStore
+    + TwoStepStore
     + SetupStore
     + MediaStore
     + MediaUploadStore
@@ -148,6 +152,7 @@ impl<T> Store for T where
         + InviteStore
         + LoginLimitStore
         + ChallengeStore
+        + TwoStepStore
         + SetupStore
         + MediaStore
         + MediaUploadStore

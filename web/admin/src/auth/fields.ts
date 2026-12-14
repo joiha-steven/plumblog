@@ -48,6 +48,12 @@ export function message(e: ApiError, passkey: boolean, kind?: Kind): string | un
     case "auth.locked":
     case "auth.turnstile_required":
       return t("admin.auth.err_locked");
+    case "auth.two_step_wrong":
+      return t("admin.auth.err_two_step_wrong");
+    case "auth.two_step_expired":
+      return t("admin.auth.err_two_step_expired");
+    case "two_step.no_password":
+      return t("admin.auth.err_two_step_no_password");
     case "settings.origin_missing":
       return t("admin.auth.err_origin");
     case "setup.invalid":

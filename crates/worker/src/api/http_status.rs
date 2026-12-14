@@ -29,7 +29,10 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateAccountMismatch
         | ErrorCode::UpdateTokenNeedsD1
         | ErrorCode::UpdateTokenNeedsAnalytics => 400,
-        ErrorCode::Unauthenticated | ErrorCode::InvalidCredentials => 401,
+        ErrorCode::Unauthenticated
+        | ErrorCode::InvalidCredentials
+        | ErrorCode::TwoStepWrong
+        | ErrorCode::TwoStepExpired => 401,
         // A signed-in user must prove it again (adding or removing a passkey): not a dead
         // session, so not 401.
         ErrorCode::Forbidden
@@ -76,6 +79,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PackageNoUpdate
         | ErrorCode::PackageUpdateUnsigned
         | ErrorCode::PackageHostsAdded
+        | ErrorCode::TwoStepNoPassword
         | ErrorCode::PluginNeedsPaid => 409,
         ErrorCode::InviteInvalid | ErrorCode::MediaCleanUpdateBlog => 410,
         ErrorCode::LengthRequired => 411,

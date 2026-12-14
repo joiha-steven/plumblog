@@ -17,6 +17,16 @@ pub(super) fn admin_help(c: clap::Command, text: &Text) -> clap::Command {
                     a.help(t(key!("cli.admin.keep_tokens_help")))
                 })
         })
+        .mut_subcommand("two-step-off", |c| {
+            c.about(t(key!("cli.admin.two_step_off_about")))
+                .mut_arg("login", |a| {
+                    a.help(t(key!("cli.admin.two_step_off_login_help")))
+                        .value_name(leak(t(key!("cli.admin.login_value"))))
+                })
+                .mut_arg("yes", |a| {
+                    a.help(t(key!("cli.admin.two_step_off_yes_help")))
+                })
+        })
 }
 
 /// `blog stats`'s help texts.

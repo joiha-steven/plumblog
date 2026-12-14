@@ -130,12 +130,12 @@ const flush = (el: HTMLElement, cls: string): HTMLElement => (el.classList.add(c
 const dateOf = (ms: number): string => new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(ms);
 
 /**
- * The API tokens section, out of the layout until `show()` (after the passkeys list above settles:
+ * A section in a chunk of its own, out of the layout until `show()` (after the passkeys list above settles:
  * two loading rows collapsing into "no passkeys" would otherwise push it up, Lighthouse CLS 0.03).
- * Its own chunk, which main.ts starts beside this one: inside this chunk it made the page's first
+ * The API tokens section's chunk is started beside this one by main.ts: inside this chunk it made the page's first
  * paint wait one more round trip (mobile Lighthouse 99).
  */
-function lazyTokens(me: Me, api: Api): { el: () => HTMLElement; show: () => void } {
+function lazySection(what: string, mount: () => Promise<HTMLElement>): { el: () => HTMLElement; show: () => void } {
   let shown = false;
   let el: HTMLElement = h("section", { class: "sec", hidden: true });
   const place = (next: HTMLElement): void => {
@@ -144,9 +144,9 @@ function lazyTokens(me: Me, api: Api): { el: () => HTMLElement; show: () => void
     el = next;
   };
   const load = (): void => {
-    import("./tokens").then(
-      (m) => place(m.mountTokens(me, api)),
-      (e: unknown) => place(h("section", { class: "sec" }, chunkFailed("API tokens", e, () => (place(h("section", { class: "sec" }, loadingRows(2))), load()), () => !navigator.onLine))),
+    mount().then(
+      (next) => place(next),
+      (e: unknown) => place(h("section", { class: "sec" }, chunkFailed(what, e, () => (place(h("section", { class: "sec" }, loadingRows(2))), load()), () => !navigator.onLine))),
     );
   };
   load();
@@ -154,7 +154,8 @@ function lazyTokens(me: Me, api: Api): { el: () => HTMLElement; show: () => void
     el: () => el,
     show: () => {
       shown = true;
-      el.hidden = false;
+      // A section that has nothing to say (an older Worker) marks itself `data-off` and stays out.
+      el.hidden = el.hasAttribute("data-off");
     },
   };
 }
@@ -192,6 +193,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
     const r = await listPasskeys(api);
     // From here the passkeys list has its height: the tokens section below can show without moving.
     tokens.show();
+    twoStep.show();
     if (!r.ok) {
       list.replaceChildren(failed(r.error, () => void load()));
       return;
@@ -298,7 +300,8 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
   }
 
   addBox.append(addBtn);
-  const tokens = lazyTokens(me, api);
+  const tokens = lazySection("API tokens", () => import("./tokens").then((m) => m.mountTokens(me, api)));
+  const twoStep = lazySection("Two-step sign-in", () => import("./two-step").then((m) => m.mountTwoStep(me, api)));
   box.replaceChildren(
     youSection(me, api),
     h(
@@ -308,6 +311,7 @@ export function mountAccount(box: HTMLElement, me: Me, api: Api): void {
       list,
       addBox,
     ),
+    twoStep.el(),
     mountSessions(api, me.role === "owner"),
     ...(langs().length > 1 ? [h("section", { class: "sec", "aria-labelledby": "acct-lang" }, h("h2", { id: "acct-lang" }, t("admin.account.language")), h("p", { class: "hint" }, t("admin.account.language_hint")), h("div", { class: "btn-row" }, langSwitch()))] : []),
     tokens.el(),

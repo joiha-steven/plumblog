@@ -26,6 +26,7 @@ mod sections;
 mod signin;
 mod site;
 mod tag_order;
+mod two_step;
 mod uploads;
 mod user_writes;
 
@@ -109,6 +110,15 @@ cases! {
     reset::owner_reset_redeem_revokes_all_tokens,
     reset::owner_reset_needs_an_active_owner,
     signin::session_renewal,
+    two_step::two_step_start_is_pending,
+    two_step::two_step_enable_rotates_sessions,
+    two_step::two_step_on_refuses_setup,
+    two_step::two_step_enable_refusals_change_nothing,
+    two_step::two_step_steps_are_single_use,
+    two_step::two_step_recovery_codes,
+    two_step::two_step_disable_removes_everything,
+    two_step::two_step_challenges_are_single_use,
+    two_step::two_step_goes_with_its_user,
     library::tags_by_ids,
     library::media_round_trip,
     library::media_paging,

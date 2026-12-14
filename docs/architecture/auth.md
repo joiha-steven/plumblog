@@ -100,6 +100,18 @@
   `user.changed` with `action` `display_name` and the user id, not the name; the same name again
   writes nothing to the log. The `users` trigger bumps `content_version`, so cached bylines and author
   pages show the new name on the next request; the shell's account entry renames in place.
+- Two-step sign-in (docs/decisions/2026-12-14-two-step-sign-in.md): authenticator codes (RFC 6238,
+  SHA-1, 6 digits, 30 s, one step of drift; `crates/auth/src/totp.rs`) or one of 10 one-time
+  recovery codes (stored as SHA-256). Turned on in Account (`/api/auth/two-step/setup` with the
+  password, then `enable` with one code; it ends every other session); new recovery codes and turning
+  off need the password and a code. With it on, a right password answers `{two_step, challenge}` and
+  no cookie; `/api/auth/login/two-step` takes the challenge once (5 min, 5 wrong codes) and writes the
+  session with the password as its proof. A code's time step is never accepted twice (`last_step`).
+  Wrong codes count in the sign-in limiter per address, and per user under a growing lock (5 in a
+  row lock 15 min, doubling to 24 h; docs/architecture/rate-limits.md). Passkey sign-in, API
+  tokens and MCP keys skip it. The secret is sealed in D1 under a key derived from `WEBHOOK_KEY`.
+  Lost phone and codes: `blog admin two-step-off --login <login> --yes`; `blog admin reset` clears
+  the owner's too. Tables `two_step`, `two_step_recovery`, `two_step_challenges` (migration 0053).
 - Writers join through a one-time invite link the owner copies from the admin.
 - User admin (`/api/v1/users/{id}/role` `{role}`, `/api/v1/users/{id}/disabled` `{disabled}`, `DELETE /api/v1/users/{id}`, `/api/v1/invites` list, create `{role, expires_at?}` and `DELETE /api/v1/invites/{id}`): `user.manage` and session only (route `session_only`; any token, an owner one included, gets 403 `auth.forbidden`), since a leaked token must not mint owners or lock them out; so none is
   an MCP tool. An invite code is 32 random bytes in base64url, in the create answer only (the admin
