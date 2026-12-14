@@ -3,7 +3,8 @@
 // applies whole or not at all), the new version uploaded with the running version's bindings,
 // then deployed at 0% next to the old one at 100%. From `migrate` on, a run is not cancelled.
 
-import { classify, CfError, scrub } from "./update-cloudflare.mjs";
+import { scrub } from "./update-cf-token.mjs";
+import { classify, CfError } from "./update-cloudflare.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 import {
   bodyLength, canaryBody, checkBuckets, manifest, metadata, nextMigration, OVERRIDE_HEADER, overrideValue, pending, RECORD_SQL,

@@ -2,7 +2,8 @@
 // pack's manifest, then send the files Cloudflare asks for, a batch per request (5 files on the
 // Free plan, a whole bucket on Paid), each body streamed from the staged blob's byte ranges.
 
-import { api, classify, CfError, scrub, site } from "./update-cloudflare.mjs";
+import { scrub } from "./update-cf-token.mjs";
+import { api, classify, CfError, site } from "./update-cloudflare.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 import {
   ASSETS_QUERY, assetsBody, bodyLength, checkBuckets, FREE_BATCH_FILES, manifest, metadata, PART_END, planBatch,

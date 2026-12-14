@@ -8,7 +8,8 @@
 // started meanwhile (another tab) would otherwise redeploy the version from before the secret
 // change at its canary or rollback, silently undoing it.
 
-import { api, CfError, site, TOKEN_SECRET, tokenShaped } from "./update-cloudflare.mjs";
+import { TOKEN_SECRET, pasted, remembered, tokenShaped } from "./update-cf-token.mjs";
+import { api, CfError, site } from "./update-cloudflare.mjs";
 import { busy, dropLease, holdsRestore, loadRun, takeLease } from "./update-state.mjs";
 
 /** `{ body: { remember_token } }` and its log record, or `{ error, detail }` (an `update.*` code; detail token-free). */
@@ -44,8 +45,8 @@ async function change(c, refuse) {
   if (held && !held.dismissed && (held.status === "failed" || holdsRestore(held))) return refuse("rollback_first", `${held.status} run at ${held.step}: roll back or dismiss it first`);
   const s = site(c.env);
   if (!s) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
-  const pasted = typeof c.fields.token === "string" ? c.fields.token.trim() : "";
-  if (pasted && !tokenShaped(pasted)) return refuse("token_invalid", "not a token's shape");
+  const given = pasted(c.fields);
+  if (given && !tokenShaped(given)) return refuse("token_invalid", "not a token's shape");
   const done = (on) => ({
     body: { remember_token: on },
     logs: [{ kind: "settings.changed", subject: TOKEN_SECRET, fields: [["action", on ? "update.token_remember" : "update.token_forget"]] }],
@@ -57,19 +58,19 @@ async function change(c, refuse) {
   };
   try {
     if (remember) {
-      if (!pasted) return refuse("token_missing", "remember without token");
-      const cf = api(c.bases.cloudflare, s, pasted);
+      if (!given) return refuse("token_missing", "remember without token");
+      const cf = api(c.bases.cloudflare, s, given);
       await cf.check();
       if (await cf.managesTokens()) return refuse("token_too_strong", "the token can manage API tokens");
       const no = await unsafe(cf);
       if (no) return no;
-      await cf.putSecret(TOKEN_SECRET, pasted);
+      await cf.putSecret(TOKEN_SECRET, given);
       return done(true);
     }
-    const kept = String(c.env.UPDATE_TOKEN ?? "").trim();
+    const kept = remembered(c.env);
     // Nothing stored: nothing to delete.
     if (!kept) return done(false);
-    const cf = api(c.bases.cloudflare, s, pasted || kept);
+    const cf = api(c.bases.cloudflare, s, given || kept);
     const no = await unsafe(cf);
     if (no) return no;
     await cf.deleteSecret(TOKEN_SECRET);

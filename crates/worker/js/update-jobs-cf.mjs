@@ -4,7 +4,8 @@
 // The token only goes in the Authorization header; errors are sorted and scrubbed as the
 // updater's (update-cloudflare.mjs).
 
-import { classify, CfError, scrub } from "./update-cloudflare.mjs";
+import { scrub } from "./update-cf-token.mjs";
+import { classify, CfError } from "./update-cloudflare.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 
 // An answer worth reading is a few KB; a D1 list page maybe tens.

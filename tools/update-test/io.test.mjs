@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { context, handle } from "../../crates/worker/js/update-api.mjs";
-import { classify, scrub, site, tokenShaped } from "../../crates/worker/js/update-cloudflare.mjs";
+import { scrub, tokenShaped } from "../../crates/worker/js/update-cf-token.mjs";
+import { classify, site } from "../../crates/worker/js/update-cloudflare.mjs";
 import { bases, downloadAllowed, PRODUCTION } from "../../crates/worker/js/update-fetch.mjs";
 import { record } from "../../crates/worker/js/update-run.mjs";
 import { busy, canCancel, canDismiss, canRollBack, dropLease, holdsRestore, LEASE_MS, loadRun, publicRun, saveRun, STALL_MS, takeLease } from "../../crates/worker/js/update-state.mjs";
@@ -57,6 +58,8 @@ test("Cloudflare errors never carry the token, and are sorted", () => {
   assert.equal(classify(400, notDeployed, "x").code, "rollback_first");
   assert.equal(classify(500, notDeployed, "x").code, "cloudflare_error", "only Cloudflare's 400 means that");
   assert.equal(scrub("a".repeat(400), "").length, 300);
+  // Every token goes before the cut, so the cut never leaves half of one.
+  assert.equal(scrub(`${"x".repeat(290)}first-token second-token`, "first-token", "second-token"), `${"x".repeat(290)}[token] [t`);
 });
 
 test("site values must be URL-safe; tokens must look like tokens", () => {

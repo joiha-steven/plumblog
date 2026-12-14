@@ -3,15 +3,12 @@
 // secret it is stored as, the request body); every error text is scrubbed of it before it
 // reaches an answer, a log line or R2.
 
+import { scrub } from "./update-cf-token.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 import { ACCOUNT_BINDING, SCRIPT_BINDING } from "./update-plan.mjs";
 
-/** The Worker secret a remembered token is kept in. */
-export const TOKEN_SECRET = "UPDATE_TOKEN";
 // An answer worth reading is a few KB; a version's bindings maybe tens.
 const MAX_BODY = 1024 * 1024;
-// Error text kept for the log.
-const DETAIL_MAX = 300;
 // Cloudflare's codes for a token that is not valid at all (not one that cannot reach this
 // account or script): 1000 invalid token, 6003/6111 malformed Authorization, 9106/9109
 // missing or unusable credentials. 10000 ("Authentication error") is a valid token without
@@ -26,15 +23,6 @@ export function site(env) {
   const account = String(env[ACCOUNT_BINDING] ?? "").trim();
   const script = String(env[SCRIPT_BINDING] ?? "").trim();
   return /^[0-9a-fA-F]{32}$/.test(account) && /^[a-z0-9_-]{1,63}$/.test(script) ? { account, script } : null;
-}
-
-/** A pasted token: printable ASCII without spaces, of a sane length (anything else could break the header). */
-export const tokenShaped = (t) => t.length >= 20 && t.length <= 512 && /^[\x21-\x7e]+$/.test(t);
-
-/** `text` without `token` anywhere in it, cut to DETAIL_MAX. */
-export function scrub(text, token) {
-  const clean = token ? String(text).split(token).join("[token]") : String(text);
-  return [...clean].slice(0, DETAIL_MAX).join("");
 }
 
 /** A refused call. `code`: token_rejected, account_mismatch, rollback_first or cloudflare_error; `detail` is scrubbed; `cfCodes`: Cloudflare's own error codes. */

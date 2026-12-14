@@ -1,6 +1,7 @@
 //! The Analytics Engine SQL API client: `POST /accounts/<id>/analytics_engine/sql` with the raw
 //! SQL as the body and the read token as a bearer. The token is never logged.
 
+use crate::cf_token;
 use serde_json::{Map, Value};
 use worker::wasm_bindgen::{JsCast, JsValue};
 use worker::wasm_bindgen_futures::JsFuture;
@@ -107,15 +108,7 @@ impl Client {
     /// # Errors
     /// The missing name (never its value).
     pub fn from_env(env: &Env) -> Result<Self, &'static str> {
-        let get = |name: &'static str| -> Result<String, &'static str> {
-            env.secret(name)
-                .map(|s| s.to_string())
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-                .ok_or(name)
-        };
-        let account = get(plumblog_model::STATS_ACCOUNT_ID)?;
-        let token = get(plumblog_model::STATS_READ_TOKEN)?;
+        let (account, token) = cf_token::stats(env)?;
         let dataset = env
             .var(MARKER_VAR)
             .ok()
