@@ -59,6 +59,7 @@ fn connect_as(fake: &Fake, dir: &TempDir, owner: &str, read: &str, lang: &str) -
         &|k| (k == "STATS_READ_TOKEN").then(|| read.into()),
         &cx,
     )
+    .unwrap()
     .unwrap();
     let mut buf = Vec::new();
     let result = stats::connect(&mut c, None, &token, &cx, &mut buf);
@@ -159,6 +160,21 @@ fn connect_checks_the_token_then_stores_it_and_can_run_again() {
     assert_eq!(secret(&fake, "STATS_READ_TOKEN").as_deref(), Some(newer));
     assert_eq!(secret(&fake, "STATS_ACCOUNT_ID").as_deref(), Some("acc1"));
     assert_eq!(secret(&fake, "WEBHOOK_KEY"), webhook);
+}
+
+#[test]
+fn a_half_done_connect_keeps_the_record_of_the_made_token() {
+    let (fake, dir) = set_up(&[ANALYTICS_READ]);
+    let marker = "SELECT count(*) FROM settings WHERE key = 'stats_token_id'";
+    fake.exec(
+        "db-1",
+        "INSERT INTO settings (key, value_json, updated_at) VALUES ('stats_token_id', '\"old\"', 1)",
+    );
+    fake.fail_body("\"STATS_ACCOUNT_ID\"", Failure::Status(400));
+    assert!(connect(&fake, &dir).result.is_err());
+    assert_eq!(fake.count("db-1", marker), 1);
+    assert!(connect(&fake, &dir).result.is_ok());
+    assert_eq!(fake.count("db-1", marker), 0);
 }
 
 #[test]
@@ -292,7 +308,7 @@ fn messages_come_in_the_owners_language() {
     assert!(!set.is_ascii() && r.out.contains(&set), "{}", r.out);
 }
 
-fn read(dir: &TempDir, env: Option<&str>) -> Result<String, Code> {
+fn read(dir: &TempDir, env: Option<&str>) -> Result<Option<String>, Code> {
     let migs = migrations::bundled();
     let text = Text::new("en");
     let cx = Context {
@@ -308,7 +324,7 @@ fn read(dir: &TempDir, env: Option<&str>) -> Result<String, Code> {
         &cx,
     )
     // Only `[hidden]` can be printed; compare by what a check would send.
-    .map(|t| format!("{t}"))
+    .map(|t| t.map(|t| format!("{t}")))
     .map_err(|e| {
         assert!(!e.message.contains("tok_"), "{}", e.message);
         e.code
@@ -327,7 +343,7 @@ fn a_token_in_env_file_is_the_one_stored_and_the_environment_wins() {
         now_ms: NOW,
         text: &text,
     };
-    let from_file = stats::read_token(&dir.0, &|_| None, &cx).unwrap();
+    let from_file = stats::read_token(&dir.0, &|_| None, &cx).unwrap().unwrap();
     let mut c = client(&fake, GOOD);
     let mut buf = Vec::new();
     stats::connect(&mut c, None, &from_file, &cx, &mut buf).unwrap();
@@ -341,6 +357,7 @@ fn a_token_in_env_file_is_the_one_stored_and_the_environment_wins() {
         &|k| (k == "STATS_READ_TOKEN").then(|| env_token.into()),
         &cx,
     )
+    .unwrap()
     .unwrap();
     stats::connect(&mut c, None, &from_env, &cx, &mut buf).unwrap();
     assert_eq!(
@@ -354,15 +371,15 @@ fn a_token_in_env_file_is_the_one_stored_and_the_environment_wins() {
 #[test]
 fn the_token_comes_from_the_environment_or_env_file_never_argv() {
     let dir = TempDir::new();
-    assert_eq!(read(&dir, None), Err(Code::StatsTokenMissing));
-    assert_eq!(read(&dir, Some("  ")), Err(Code::StatsTokenMissing));
+    assert_eq!(read(&dir, None), Ok(None));
+    assert_eq!(read(&dir, Some("  ")), Ok(None));
     assert_eq!(
         read(&dir, Some("tok_has space")),
         Err(Code::StatsTokenMalformed)
     );
-    assert_eq!(read(&dir, Some("tok_env")).as_deref(), Ok("[hidden]"));
+    assert_eq!(read(&dir, Some("tok_env")), Ok(Some("[hidden]".into())));
     std::fs::write(dir.0.join(".env"), "STATS_READ_TOKEN=tok_file\n").unwrap();
-    assert_eq!(read(&dir, None).as_deref(), Ok("[hidden]"));
+    assert_eq!(read(&dir, None), Ok(Some("[hidden]".into())));
     // The binary takes no value for it on the command line: clap refuses the argument (exit
     // 2) before any call. No credentials in its environment, so it could never reach
     // Cloudflare even if it did not.

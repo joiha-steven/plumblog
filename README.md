@@ -112,7 +112,7 @@ That gets you a working blog, but not comments: the button doesn't set up Turnst
    shasum -a 256 -c --ignore-missing SHA256SUMS   # Linux: sha256sum -c --ignore-missing SHA256SUMS
    minisign -Vm SHA256SUMS -p minisign.pub        # signed by the plumblog key?
    ```
-4. Run `./blog guide token`. It says which Cloudflare API token to make. Put the token and your account id in a file named `.env`, one per line: `CLOUDFLARE_API_TOKEN=...` and `CLOUDFLARE_ACCOUNT_ID=...`. Then `./blog setup --check-token` tells you if it works.
+4. Run `./blog guide token`. It says which Cloudflare API token to make: one, once (the blog makes its own narrower ones from it). Put the token and your account id in a file named `.env`, one per line: `CLOUDFLARE_API_TOKEN=...` and `CLOUDFLARE_ACCOUNT_ID=...`. Then `./blog setup --check-token` tells you if it works.
 5. Run `./blog setup`. It makes the database, the image storage and the Worker, and prints your site address and a one-time code. Add `--domain blog.example.com` to use your own domain. It also asks where to keep your data (`--region asia`, for example); that can't be changed later.
 6. Run `./blog deploy` (`blog` fetches the Worker and the pages from the same release and checks their hash first), then open `<your site>/admin/setup`, enter the code and create your account. For a script or an AI agent, `blog setup owner --login <login>` does that without a browser.
 

@@ -4,6 +4,7 @@
 use crate::{leak, now_ms};
 use clap::Subcommand;
 use plumblog_cli::cloudflare::token::connect;
+use plumblog_cli::narrow_secrets;
 use plumblog_cli::setup::{self, Failure, WorkersDev};
 use plumblog_cli::text::{Code, Text};
 use plumblog_cli::{migrations, owner, region, site_api};
@@ -90,7 +91,9 @@ pub(crate) fn setup_site(text: &Text, opts: &setup::Options) -> Result<String, (
         text,
     };
     let mut out = std::io::stdout().lock();
-    setup::run(&mut client, cf.account_id.as_deref(), opts, &cx, &mut out).map_err(fail)?;
+    let account = cf.account_id.as_deref();
+    setup::run(&mut client, account, opts, &cx, &mut out).map_err(fail)?;
+    narrow_secrets::sync(&mut client, account, &cx, &mut out);
     Ok(String::new())
 }
 

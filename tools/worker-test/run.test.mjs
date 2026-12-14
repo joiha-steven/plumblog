@@ -1,5 +1,5 @@
-// run.mjs: a failing run shows the failing test and its error in both reporters, and the
-// whole-run bound names the unfinished file, kills it and exits non-zero.
+// run.mjs: a failing run shows the failing test and its error in both reporters, and the run's
+// bounds (stalled, or too long in all) name the unfinished file, kill it and exit non-zero.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -38,7 +38,24 @@ test("the whole-run bound names the unfinished file, kills it and exits non-zero
   assert.notEqual(r.error?.code, "ETIMEDOUT", "run.mjs never ended");
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /run exceeded 3 s/);
-  assert.match(r.stderr, /stuck\.test\.mjs/);
+  assert.match(r.stderr, /stuck\.test\.mjs \(running \d+ s\)/);
+});
+
+test("a run where no file finishes within the stall bound is cut, naming what it waits for", () => {
+  const r = runner("run-hang", { WORKER_TEST_STALL_MS: "3000", WORKER_TEST_TOTAL_MS: "120000" });
+  assert.notEqual(r.error?.code, "ETIMEDOUT", "run.mjs never ended");
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /no test file finished in 3 s/);
+  assert.match(r.stderr, /waiting for: stuck\.test\.mjs \(running \d+ s\)/);
+  // One timing table: a second, empty one once hid the first.
+  assert.equal(r.stderr.match(/per-file wall time/g).length, 1, r.stderr);
+});
+
+test("a slow run that keeps finishing files outlives the stall bound", () => {
+  // 9 s of files under a 7 s stall bound: each finish (1, 5, 9 s) starts the bound again.
+  const r = runner("run-slow", { WORKER_TEST_STALL_MS: "7000" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stderr, /3\/3 files/);
 });
 
 test("WORKER_TEST_SHARD runs only that shard's files; the shards together run all", () => {

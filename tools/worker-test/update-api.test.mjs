@@ -232,6 +232,31 @@ test("remember checks the token against this account and script, then stores it 
   fake.state.cf.account = "00000000000000000000000000000000";
   assert.deepEqual(fake.state.cf.secrets, {}, "nothing stored by a refused token");
 
+  // A token that could make tokens is the owner's key to the account: never stored. Nor is
+  // one Cloudflare cannot be asked about.
+  fake.state.cf.tokenMakers = [CF_TOKEN];
+  const strong = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
+  assert.deepEqual([strong.status, strong.json.error], [400, "update.token_too_strong"]);
+  fake.state.cf.tokenMakers = [];
+  fake.state.cf.tokensDown = true;
+  const unsure = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
+  assert.deepEqual([unsure.status, unsure.json.error], [502, "update.cloudflare_error"]);
+  fake.state.cf.tokensDown = false;
+  fake.state.cf.tokensAnswer = [400, 7003];
+  const odd = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
+  assert.deepEqual([odd.status, odd.json.error], [502, "update.cloudflare_error"]);
+  assert.deepEqual(fake.state.cf.secrets, {}, "nothing stored by a refused token");
+
+  // Cloudflare's "not for this token" codes say weak whatever the HTTP status.
+  for (const answer of [[400, 1000], [400, 9109]]) {
+    fake.state.cf.tokensAnswer = answer;
+    const weak = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
+    assert.equal(weak.status, 200, `${answer}: ${weak.text}`);
+    await call("PUT", "/update/token", { body: { remember: false } });
+    fake.state.cf.secrets = {};
+  }
+  delete fake.state.cf.tokensAnswer;
+
   const ok = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
   assert.equal(ok.status, 200, ok.text);
   assert.deepEqual(ok.json, { remember_token: true });

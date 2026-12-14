@@ -54,6 +54,7 @@ Never use the Global API Key. It can change everything in every account you own,
 | Workers Scripts | Edit | Uploads the blog itself, its secrets and its schedule, and sets up your address. |
 | Workers R2 Storage | Edit | Creates the bucket that holds your images and reads and writes the files in it. |
 | Turnstile | Edit | Creates the spam check for sign-in and comments. |
+| Account API Tokens | Edit | Lets `blog` make the narrow tokens your blog keeps (statistics, one-click updates), so you make a token only once. |
 
 **Optional, but worth adding**
 
@@ -72,6 +73,7 @@ Keep it safe:
 
 - Never paste the token into a chat, an email, an issue or a file you commit to git. Anyone who has it can change your Cloudflare account within the limits above.
 - You will store it in a file called `.env` in your blog folder. That file stays on your computer.
+- This token can make other tokens, so treat it as the key to the account. Your blog never holds it: `blog setup` and `blog deploy` give it narrower ones.
 - If it leaks, go back to the API tokens page and roll it. Rolling gives you a new value and kills the old one.
 
 **If you see** `The API token is missing the permission "..."`, the message names the row you forgot. Edit the token on the API tokens page, add the row, and run the command again.

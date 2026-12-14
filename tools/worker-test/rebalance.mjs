@@ -1,7 +1,7 @@
 // Rewrites shards.json from measured CI times (issue #288): every Worker test file with its
 // time, and the shards filled longest file first into the lightest one, so their sums stay even.
 // shards.test.mjs holds each shard's wallTime() (how run.mjs runs it: longest first, SLOTS at a
-// time) under 75% of the 600 s cap, and fails when a file is missing. Packing by wall time instead
+// time) under 75% of a 600 s budget, and fails when a file is missing. Packing by wall time instead
 // of sums was tried: within 6 s of this on the 2026-12-07 times, so the simpler rule stays.
 //
 //   node tools/worker-test/rebalance.mjs [--shards <n>] --run <id> [--run <id> ...]  # CI runs

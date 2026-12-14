@@ -26,14 +26,14 @@ jobs:
   # Nine jobs because the Worker tests are CPU-bound (tools/worker-test/shards.mjs): shard 1 runs
   # all of scripts/check (its Worker test step finds no file for shard 1 and skips the build),
   # then scripts/perf; shards 2 to 9 each build and run an eighth of the Worker test files, balanced
-  # on measured time, each held under 75% of the cap (shards.json, rebalance.mjs, #288). Every step runs in exactly one job. Three
+  # on measured time, each held under 75% of a 600 s budget (shards.json, rebalance.mjs, #288). Every step runs in exactly one job. Three
   # test shards ran ~570 s against the 600 s cap (2026-12-05); four reached 530 s on main and cut
   # PR runs at the cap (2026-12-07); eight keep each under 75% (nine jobs since 2026-12-11: seven reached 340 to 530 s on one run, shards.json sums 1290 s each): on 2026-12-09 times six projected 390 s, but the same files ran 0.8 to 1.27 times that on different runners (489 s).
   shard:
     name: check shard ${{ matrix.shard }}/9
     runs-on: ubuntu-latest
-    # A hung Worker test must fail fast, not hold the PR for hours: worker-test stops itself after
-    # 10 min per shard (tools/worker-test/run.mjs). Shard 1 (the rest of scripts/check, then
+    # A hung Worker test must fail fast, not hold the PR for hours: worker-test stops itself when no
+    # test file finishes for 7 min, or after 18 min per shard (tools/worker-test/run.mjs). Shard 1 (the rest of scripts/check, then
     # perf) took 16-19 min warm on main on 2026-12-03, and a Cargo.lock change builds cold
     # (+2-4 min); a job cut by this timeout saves no cache, so a cold shard 1 stayed cold on
     # every rerun. 30 leaves room for both and still ends a hang.

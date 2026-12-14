@@ -17,19 +17,15 @@ blog stats connect
    `STATS` (the site id is the Worker's `PLUMBLOG_SITE_ID`, so every site, a test copy too,
    counts on its own). It does so only while the plugin is on: a site with it off deploys
    without Analytics Engine. Cloudflare creates the dataset on the first view counted.
-3. Create a token that can only read analytics, for the admin's numbers:
-   - Open https://dash.cloudflare.com/profile/api-tokens, then Create Token, then Create
-     Custom Token.
-   - Permissions: Account, Account Analytics, Read. Nothing else.
-   - Account Resources: the site's account. Create it and copy the token. `blog` cannot tell
-     whether a token is narrow, so give it Account Analytics Read and nothing else.
-4. Put it in `STATS_READ_TOKEN`, as an environment variable or a line in the folder's `.env`
-   (never on the command line), then run `blog stats connect`. It asks Cloudflare one question
-   with the token (an Analytics Engine SQL `SHOW TABLES`) and, only if that works, stores it as
-   the Worker secret `STATS_READ_TOKEN`, with the account id as `STATS_ACCOUNT_ID` (the Worker
-   needs both to read; a site connected before the id was stored shows its numbers only after
-   you run this again). `blog` keeps no copy and never prints the token; after this you may
-   remove it from `.env`. Run it again to replace the token; deploys keep it.
+3. That deploy also makes the token the admin reads the numbers with (it may only read this
+   account's analytics) and stores it as the Worker secrets `STATS_READ_TOKEN` and
+   `STATS_ACCOUNT_ID`. You make no second token. It needs the `Account API Tokens | Edit` row on
+   your own token (`blog guide token`). `blog stats connect` does this step alone, and again to
+   replace the token.
+4. To use a token of your own instead (Account Analytics Read and nothing else: `blog` cannot
+   tell whether it is narrow), put it in `STATS_READ_TOKEN`, as an environment variable or a line
+   in the folder's `.env` (never on the command line), then run `blog stats connect`. It is
+   checked with Cloudflare before it is stored.
 
 ## Reading the numbers
 
@@ -50,9 +46,8 @@ Nothing is stored on any failure.
 
 | Code | Means | Do |
 |---|---|---|
-| `stats.token_missing` | `STATS_READ_TOKEN` is not set | step 4 |
 | `stats.token_malformed` | the value has spaces, quotes or line breaks | copy it again |
-| `stats.token_is_api_token` | it is `CLOUDFLARE_API_TOKEN`, which can change the whole site | make the read-only token of step 3 |
+| `stats.token_is_api_token` | it is `CLOUDFLARE_API_TOKEN`, which can change the whole site | remove that line, or use a read-only token (step 4) |
 | `stats.token_invalid` | HTTP 401: wrong, deleted or expired | make a new one |
 | `stats.token_no_permission` | HTTP 403: no Account Analytics Read on this account | edit the token's permissions and account |
 | `stats.token_unchecked` | Cloudflare could not be reached | check the connection, run it again |

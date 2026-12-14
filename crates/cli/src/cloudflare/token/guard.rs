@@ -32,6 +32,8 @@ const FORBIDDEN: &[(&str, &[&str])] = &[
 
 /// Every environment read outside this module: `(file, argument)`. `k` is a file's own getter
 /// for settings, or the one it hands to `stats::read_token`. A new read is added here by name.
+/// Listing `k` lets that file read any variable through its getter: this is a coarse net that
+/// catches a new read by accident, not one written to get around it.
 const ENV_READS: &[(&str, &str)] = &[
     ("backup_cmd.rs", "plumblog_cli::restore::KEY_ENV"),
     ("bin/blog-release.rs", "SECRET_ENV"),
