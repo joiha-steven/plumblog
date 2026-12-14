@@ -165,7 +165,9 @@ function pasteFields() {
     h("label", { for: "upd-token" }, t("admin.update.token_label")),
     input,
     h("span", { class: "hint", id: "upd-token-hint" }, t("admin.update.token_hint")),
-    h("span", { class: "hint", id: "upd-token-help" }, help, " ", tokensLink(t("admin.update.token_link"))),
+    h("span", { class: "hint", id: "upd-token-help" }, help),
+    // On its own line: inside the sentence it is a touch target under 44 px.
+    h("div", {}, tokensLink(t("admin.update.token_link"), "linkbtn flush-start")),
     err,
   );
   const rememberRow = h(
