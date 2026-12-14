@@ -84,7 +84,7 @@ export function mountName(me: Me, api: Api): { row: HTMLElement; edit: HTMLEleme
       if (!r.ok) return say(message(r.error, false) ?? t("admin.auth.err_bad_response"));
       me.display_name = r.value.user.display_name;
       value.textContent = me.display_name;
-      for (const b of document.querySelectorAll<HTMLElement>("[data-me-name]")) b.textContent = me.display_name;
+      for (const b of document.querySelectorAll<HTMLElement>(".who b")) b.textContent = me.display_name;
       toast(t("admin.account.name_toast"));
       close();
     };

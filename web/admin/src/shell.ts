@@ -88,8 +88,8 @@ export function shell(root: HTMLElement, screen: Screen, site: string, me: Me | 
       ? h(
           "span",
           { class: "who" },
-          // account/profile.ts renames it in place: data-me-name.
-          h("b", { "data-me-name": "" }, me.display_name),
+          // auth/profile.ts renames it in place (.who b): no attribute, app.js is at its cap.
+          h("b", {}, me.display_name),
           // i18n: admin.role.owner admin.role.writer
           h("span", {}, t(`admin.role.${me.role}`)),
         )

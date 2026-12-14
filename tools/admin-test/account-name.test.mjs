@@ -58,9 +58,11 @@ function mount(answer) {
     calls.push({ method, path, body });
     return answer(body);
   };
-  const shell = document.createElement("b");
-  shell.setAttribute("data-me-name", "");
-  shell.textContent = me.display_name;
+  // The shell's account entry: <span class="who"><b>name</b>...</span>.
+  const shell = document.createElement("span");
+  shell.className = "who";
+  shell.append(document.createElement("b"));
+  shell.firstChild.textContent = me.display_name;
   const box = document.createElement("div");
   const { row, edit } = m.mountName(me, { call });
   box.append(row, edit);
