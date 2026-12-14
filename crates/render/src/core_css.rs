@@ -106,6 +106,7 @@ mod tests {
             let (_, src) = sources.iter().find(|(n, _)| *n == name).expect(name);
             let sheet = load(&[name.to_owned()]);
             assert_eq!(css::with_post_only(&sheet), css::minify(src), "{name}");
+            assert!(css::marks_balanced(&sheet), "{name}");
         }
     }
 }

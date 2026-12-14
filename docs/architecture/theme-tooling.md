@@ -22,9 +22,11 @@
   (public, no token; from its workers.dev address when it has a custom domain, whose cache rules could serve an old copy, with `Cache-Control: no-cache` and a `fresh=` query on every file) and verified file by file against `theme.json`. A theme that cannot be recovered refuses the deploy (`deploy.theme_unrecoverable`): push the folder again, or `blog deploy --theme-default` to drop it on purpose.
 - List pages (decision `2026-12-14-home-page-bytes`): a CSS rule that only a post body, a post page or a comment
   thread can match sits between `/* post-only */` and `/* end post-only */`, in core sheets, `style.css` and styles.
-  `theme.list_css` is the sheet without those rules; `theme.css` is the whole sheet. Spring's `base.html` inlines it in
-  `{% block css %}`, and its templates for pages with no post body replace the block with `theme.list_css`. A template
-  that does not gets the whole sheet. A rule a list page can match stays outside the marks (checked by
-  `list_pages_leave_out_only_rules_that_cannot_match_them`). Plugin CSS is in both sheets.
+  `theme.list_css` is the sheet without those rules; `theme.css` is the whole sheet. Spring's `base.html` inlines the
+  list sheet when the template says `{% set list_page = 1 %}`, as its templates for pages with no post body do; a
+  template that does not gets the whole sheet. A rule a list page can match stays outside the marks (checked by
+  `list_pages_leave_out_only_rules_that_cannot_match_them`). Plugin CSS is in both sheets. The marks pair up
+  inside one sheet, around whole rules: any other use is a theme load error (`file.post_only_unbalanced`), which
+  `blog theme check` reports, because the sheets are joined before the blocks are cut.
 - The template variable reference is generated from Rust types, never written by hand: `blog guide contract`.
 - Owner-only admin page for colors, fonts, logo.

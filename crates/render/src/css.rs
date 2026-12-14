@@ -18,13 +18,46 @@ pub fn minify_marked(src: &str) -> String {
     scan(src, true)
 }
 
+/// Whether every mark in one sheet has its partner in it and each marked block holds whole
+/// rules, so leaving it out cannot change how anything around it parses. Each sheet is held to
+/// this on its own: the sheets are joined before the blocks are cut.
+pub fn marks_balanced(marked: &str) -> bool {
+    let (mut open, mut depth, mut last) = (None, 0_i32, None);
+    let mut chars = marked.chars();
+    let mut quote = None;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            c if quote == Some(c) => quote = None,
+            _ if quote.is_some() => {}
+            '"' | '\'' => quote = Some(c),
+            // A mark inside a selector or a value would leave half a rule behind.
+            OPEN | CLOSE if !matches!(last, None | Some('{' | '}' | ';')) => return false,
+            OPEN if open.is_some() => return false,
+            OPEN => open = Some(depth),
+            CLOSE if open.take() != Some(depth) => return false,
+            CLOSE => {}
+            '{' => depth += 1,
+            '}' if open == Some(depth) => return false,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if c != OPEN && c != CLOSE {
+            last = Some(c);
+        }
+    }
+    open.is_none()
+}
+
 /// The sheet as post and page bodies need it: every rule, the marks dropped.
 pub fn with_post_only(marked: &str) -> String {
     marked.replace([OPEN, CLOSE], "")
 }
 
-/// The sheet for pages with no post body: the marked rules dropped. A mark with no partner drops
-/// nothing, so a mistyped comment in a theme can never cut the rest of the sheet.
+/// The sheet for pages with no post body: the marked rules dropped. The loader refuses a sheet
+/// that fails [`marks_balanced`]; a mark with no partner still drops nothing here.
 pub fn without_post_only(marked: &str) -> String {
     let mut out = String::with_capacity(marked.len());
     let mut rest = marked;
@@ -121,7 +154,7 @@ fn flush_space(out: &mut String, pending: &mut bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{minify, minify_marked, with_post_only, without_post_only};
+    use super::{marks_balanced, minify, minify_marked, with_post_only, without_post_only};
 
     #[test]
     fn post_only_rules_leave_the_list_sheet_and_nothing_else_moves() {
@@ -135,6 +168,19 @@ mod tests {
     fn a_mark_without_its_partner_drops_nothing() {
         let marked = minify_marked("/* post-only */ .prose{a:b} .y{c:d}");
         assert_eq!(without_post_only(&marked), ".prose{a:b}.y{c:d}");
+    }
+
+    #[test]
+    fn marks_must_pair_up_around_whole_rules() {
+        let ok = |src| marks_balanced(&minify_marked(src));
+        assert!(ok("a{b:c}"));
+        assert!(ok(
+            "@media print{/* post-only */.x{a:'}'}/* end post-only */}"
+        ));
+        assert!(ok("a{content:\"/* post-only */\"}"));
+        assert!(!ok("/* post-only */.x{a:b}"));
+        assert!(!ok(".x{a:b}/* end post-only */"));
+        assert!(!ok("/* post-only */.x{/* end post-only */}"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{%- block css %}{{ (theme.list_css or theme.css) | safe }}{% endblock %}
+{%- set list_page = 1 %}
 {%- from "entry.html" import entry, pager %}
 {% block main %}
 {#- The page's one h1, for screen readers and outlines: the site name already shows in the header. #}

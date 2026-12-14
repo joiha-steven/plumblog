@@ -68,12 +68,12 @@ body {
 img, video{max-width:100%;height:auto}
 
 .wrap{max-width:calc(var(--measure) + 2 * var(--gutter));margin-inline:auto;padding-inline:var(--gutter)}
-/* Its text lines up with the text column (.wrap: the column centred, at least a gutter in); the box reaches its padding past it, never more than the gutter, so it stays on a phone's screen. */
+/* Text lines up with the column (.wrap); the box pads past it, at most by the gutter. */
 .skip{--skip-pad:min(1em, var(--gutter));position:absolute;inset-inline-start:calc(max(var(--gutter), (100% - var(--measure)) / 2) - var(--skip-pad));top:-4em;padding:.5em var(--skip-pad);background:var(--c-bg);z-index:2}
 .skip:focus{top:.5em}
 
 /* Metadata: quiet, normal case, tabular digits; items separated by a middle dot. */
-/* The separator hangs in the gap before its item and is clipped at the line's start, so a line that wraps begins with its item (the clip leaves room above and below for focus rings and the 44px tap areas). */
+/* The separator hangs before its item, clipped at a line start (room left for focus rings and tap areas). */
 .meta{--sep:1.3em;margin:0;font-size:var(--t-sm);color:var(--c-text-2);font-feature-settings:var(--features), "tnum";clip-path:inset(-3rem -3px)}
 .meta > * { position: relative; unicode-bidi: plaintext; } /* each item is its own bidi run that reads in its own direction: a Latin date next to an Arabic label must not merge into one run and swap the separator's side */
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* for screen readers only; after the meta rule above, which would make it relative */
@@ -92,13 +92,13 @@ img, video{max-width:100%;height:auto}
 .post-head .meta > :not(.byline) { white-space: nowrap; } /* a line breaks at the separators only */
 /* end post-only */
 
-/* Language chips (entry.html lang_chips): sans, outlined links to the other versions of a post, at least 24px tall and wide (WCAG 2.5.8). After a list row they wrap as their own line; at the end of the post's meta line they sit inline. */
+/* Language chips (lang_chips), 24px at least (WCAG 2.5.8): own line after a list row, inline on a post's meta line. */
 .lang-chips{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-2) 0 0}
 span.lang-chips{display:inline-flex;margin:0}
 .lang-chips a{position:relative;display:inline-flex;align-items:center;min-height:24px;padding:0 var(--s-2);border:1px solid var(--c-border);border-radius:var(--r-sm);font:500 var(--t-xs)/1 var(--font);color:var(--c-text-2);text-decoration:none}
 .lang-chips a:hover{color:var(--c-accent);border-color:currentColor}
 .lang-chips a::after { content: ""; position: absolute; inset: calc((24px - var(--tap)) / 2 - 1px) 0; } /* a finger-sized target on a 24px chip */
-/* The label a screen reader says is clipped to 1px, but its text still lays out in one line past the chip, so near the right edge it ran beyond the page margin (#685). Wrapped in its 1px box it stays at the chip. */
+/* The clipped spoken label still lays out as one line and overflowed the page (#685): box it at the chip. */
 .lang-chips .vh{white-space:normal;overflow-wrap:anywhere}
 
 /* Site header: one 64px row at every width, ruled off like the footer: the name, search, light/dark and the menu (menu items, index pages and languages live in its panel). */
@@ -161,21 +161,21 @@ h1{font-size:var(--t-xl);line-height:1.12;letter-spacing:-.025em}
 /* post-only */
 .prose{--space:var(--ty-gap, calc(var(--fs) * 1.275))}
 /* end post-only */
-/* CJK: no Latin tracking. The second list names every selector here and in styles/ that tightens it, so the reset outranks each; an option's own selectors are reset in its file (the render test holds both complete). */
+/* CJK: no Latin tracking. The second list names every tightened selector, styles/ included (the render test checks). */
 :is(:lang(ja), :lang(zh)), :is(h1, .prose h2, .prose h3, .standfirst, .site-name, .feature-title, .entry-title, .entry > .entry-title, .pager a, .related-list a, blockquote, .intro, .year-label):is(:lang(ja), :lang(zh)){letter-spacing:0}
 /* Korean breaks between words (spaces), not inside them; a very long word still wraps. */
 :is(.prose, h1, h2, h3):lang(ko){word-break:keep-all;overflow-wrap:break-word}
 p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code, .embed{margin:0 0 var(--space)}
 .excerpt{text-wrap:pretty}
 
-/* Right-to-left pages. Author text takes its own direction (plaintext on the elements below and the post body's blocks), so a Latin paragraph in an Arabic post reads left to right. List items keep the list's direction and native markers (the core writes dir="auto" on each <li>: #746). */
-/* Say `start` on the element itself: Safari resolves an inherited `start` with the parent's direction, not the element's own (dir="auto"). Centred text (the Book title page) is left alone. */
+/* RTL: author text takes its own direction (plaintext); list items keep the list's direction and markers (#746). */
+/* Say `start` on the element: Safari resolves an inherited one with the parent's direction. Centred text stays. */
 :is(h1, .entry-title, .excerpt, .standfirst, .foot-note, .intro, .kicker, .site-name, .list-title, .related-list a, .tags a, .byline, .standing, .site-nav a, .sections a, .foot-links a, .menu-browse a){unicode-bidi:plaintext}
 .excerpt, .foot-note{text-align:start}
 /* post-only */
 .prose :is(p, h2, h3, h4, h5, h6, figcaption, dt, dd, th, td){unicode-bidi:plaintext}
 /* end post-only */
-/* Arabic system fonts have a small x-height next to Inter: a face of the same name as the stack's ("Geeza Pro", "Noto Naskh Arabic") scales that very font, for Arabic-script characters only. */
+/* Arabic system fonts look small beside Inter: a face with the stack's own names scales them, Arabic script only. */
 @font-face{font-family:"Geeza Pro";font-weight:400;src:local("Geeza Pro Regular"), local("GeezaPro"), local("Geeza Pro");size-adjust:125%;unicode-range:U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF}
 @font-face{font-family:"Geeza Pro";font-weight:500 900;src:local("Geeza Pro Bold"), local("GeezaPro-Bold");size-adjust:125%;unicode-range:U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF}
 @font-face{font-family:"Noto Naskh Arabic";font-weight:400;src:local("Noto Naskh Arabic");size-adjust:125%;unicode-range:U+600-6FF, U+750-77F, U+8A0-8FF, U+FB50-FDFF, U+FE70-FEFF}
@@ -186,7 +186,7 @@ p, ul, ol, blockquote, pre, figure, table, .table, hr, dl, .code, .embed{margin:
 a{transition:color var(--state), text-decoration-color var(--state)}
 
 /* Lists: spacing and indent are the core's. */
-/* A list item can read another direction than its list (dir="auto", #746): say `start` on the item (Safari resolves an inherited `start` with the parent's direction) and keep its marker inside its first line. */
+/* An item may read against its list (#746): say `start` on it (Safari) and keep the marker on its first line. */
 /* post-only */
 .prose li{text-align:start}
 .prose :is(ul, ol):dir(ltr) > li:dir(rtl), .prose :is(ul, ol):dir(rtl) > li:dir(ltr){list-style-position:inside}
@@ -220,14 +220,14 @@ hr{border:0;height:1px;margin:2.6em auto;width:4em;background:var(--c-text-2)}
 pre{font-family:var(--ty-mono);font-size:var(--t-sm);letter-spacing:0;font-feature-settings:normal}
 /* Inline code: a plum tint a step off the page; its size and box are the core's. */
 :not(pre) > code{border-radius:var(--r-sm);background:color-mix(in srgb, var(--c-accent) 10%, var(--c-surface));color:var(--c-code)}
-/* A block: a surface a step off the page with a hairline edge and a header row (language left, keys right), so keys never cover code. Code reads left to right on any page. In light mode the rule takes some of the border to read as an edge. */
+/* Code block: a surface with a hairline and a header row, so keys never cover code. Code reads left to right. */
 /* post-only */
 .code{--bar:2.25rem;position:relative;direction:ltr;border:1px solid light-dark(color-mix(in srgb, var(--c-border) 45%, var(--c-rule)), var(--c-rule));border-radius:var(--r-item);background:var(--c-surface)}
 /* A block with no language has no header row: its keys sit in the code's top corner and highlight.js floats an empty .key-room as wide as them, so code flows around the keys. */
 .code:not([data-lang]) .code-keys{top:calc(1px + 2.45 * var(--t-sm) - var(--h))}
 .key-room{float:right;height:1lh}
 .key-room.is-full{display:block;float:none}
-/* Line numbers: the renderer wraps each line of a 3+ line block in .ln. A CSS counter in a sticky ::before draws them: never copied, skipped by screen readers, fixed while code scrolls, shown once per wrapped line. Terminal blocks get none. */
+/* Line numbers (3+ lines, not terminals): a CSS counter on .ln, never copied or read aloud. */
 .code[data-digits]{--gw:1ch;--gap:1.5ch;--g:calc(1rem + var(--gw) + var(--gap))}
 .code[data-digits="2"]{--gw:2ch}
 .code[data-digits="3"]{--gw:3ch}
@@ -246,7 +246,7 @@ pre{font-family:var(--ty-mono);font-size:var(--t-sm);letter-spacing:0;font-featu
 .code[data-lang]::before{content:attr(data-lang);display:block;height:var(--bar);padding:0 1rem;border-bottom:1px solid var(--c-rule);font:var(--t-xs)/var(--bar) var(--ty-mono);color:var(--c-text-2)}
 /* end post-only */
 pre{padding:.85em 1rem;border-radius:var(--r-item);background:var(--c-surface);color:var(--c-code);line-height:1.6;overflow-x:auto;tab-size:4}
-/* Scroll edges: a shade shows at a side only while code is hidden past it, so a cut line reads as "scrolls". With JS the code fades out there (spring.js sets .more-start/.more-end). Wrapped, a long line continues indented. */
+/* A side shade shows that code is hidden past it; with JS the code fades (spring.js). Wrapped lines indent. */
 /* post-only */
 .code pre{--shade:color-mix(in srgb, var(--c-text) 20%, transparent);--fade:4.5rem;margin:0;border-radius:inherit;background:linear-gradient(to right, var(--c-surface) 40%, transparent) left / 2rem 100% local, linear-gradient(to left, var(--c-surface) 40%, transparent) right / 2rem 100% local, linear-gradient(to right, var(--shade), transparent) left / .75rem 100% scroll, linear-gradient(to left, var(--shade), transparent) right / .75rem 100% scroll, var(--c-surface);background-repeat:no-repeat}
 .code pre:is(.more-start, .more-end){mask:linear-gradient(to right, var(--c-text) var(--g, 0px), transparent calc(var(--g, 0px) + var(--m0, 0px) / 4), var(--c-text) calc(var(--g, 0px) + var(--m0, 0px)), var(--c-text) calc(100% - var(--m1, 0px)), transparent calc(100% - var(--m1, 0px) / 4))}
@@ -265,7 +265,7 @@ pre{padding:.85em 1rem;border-radius:var(--r-item);background:var(--c-surface);c
 /* Terminal: the prompt and the output are quieter than the commands; a prompt is never selected. */
 .tok-prompt, .tok-output{color:var(--c-text-2)}
 .tok-prompt{-webkit-user-select:none;user-select:none}
-/* The keys (wrap, copy): small keys centred in the header row (or the top corner). The wrap key shows only while the block is wider than the column (or wrapped); its 44px target ends where the copy key begins. */
+/* Wrap and copy keys. Wrap shows only when the block is wider than the column; its 44px target stops at copy. */
 .code-keys{--h:1.75rem;z-index:1;position:absolute;top:calc((var(--bar) - var(--h)) / 2);right:.5rem;display:flex;gap:calc((var(--tap) - var(--h)) / 2)}
 .embed a{display:flex;align-items:center;min-height:var(--tap);overflow-wrap:anywhere}
 .copy, .wrap-key{position:relative;height:var(--h);padding:0 .6rem;border:1px solid var(--c-border);border-radius:var(--r-sm);background:var(--key);box-shadow:var(--raised);font:500 var(--t-xs) var(--ty-font);color:var(--c-text);cursor:pointer;transition:background-color var(--state), box-shadow var(--state), transform var(--state)}
@@ -490,7 +490,7 @@ textarea.field{resize:vertical;line-height:1.55}
 /* --- reader: table of contents --- */
 /* Block gap is 2.5em, the post header's own (running-text rhythm stays in em); control padding uses --s-*. */
 /* Quiet and inline between the post header and the body; never in the margin, so it cannot meet a sidenote. */
-/* One 2px rule on the left holds the list; rows are flat nav items (menu states) whose marker lights the rule under them, and nested rows indent their text, not the rule, so the line stays unbroken. */
+/* One 2px rule holds the list; nested rows indent their text, not the rule, so it stays unbroken. */
 .toc{margin:0 0 2.5em;font:var(--t-xs)/1.5 var(--ty-mono);letter-spacing:0;color:var(--c-text-2)}
 .toc h2{margin:0 0 var(--s-2);font:inherit;color:var(--c-text);letter-spacing:0}
 .toc ol{margin:0;padding:0;list-style:none}
@@ -510,7 +510,7 @@ textarea.field{resize:vertical;line-height:1.55}
 .index-list a{display:inline-flex;flex:1 1 auto;align-items:center;min-width:0;min-height:var(--tap);overflow-wrap:anywhere}
 .index-list .count{font-size:var(--t-sm);color:var(--c-text-2);white-space:nowrap}
 .index-desc{flex:0 0 100%;margin:0 0 var(--s-3);font-size:var(--t-sm);color:var(--c-text-2);overflow-wrap:anywhere}
-/* Footer row: the credit at the start, the menu at the end, both mono (equal advances, #317); under 640px the menu takes its own line. Links are flat items, --pad a side, so the gap between texts is 2 x --pad in any language; the negative margin puts the first text on the column's start edge and, from 640px, the last on its end. */
+/* Footer: credit, then menu (own line under 640px), mono (#317). The negative margin puts link text on the column edge. */
 .foot-credit, .foot-links{font:var(--t-xs) var(--ty-mono);letter-spacing:0}
 /* A --tap line box makes the credit's link a full tap target without breaking the sentence around it. */
 .foot-credit{line-height:var(--tap);overflow-wrap:anywhere}
@@ -539,7 +539,7 @@ textarea.field{resize:vertical;line-height:1.55}
 /* The byline is its own meta line at every width, --s-2 under the date: a byline that wrapped after the date would start its line with the separator. A name too long for the line breaks. */
 .post-head .byline{display:block;margin-top:var(--s-2);overflow-wrap:anywhere}
 .post-head .byline::before{content:none}
-/* 44px targets on lines --s-2 apart: each link's target is its whole line (the ::after is placed against the line); the byline's reaches up, the series' down, so they meet and never overlap. */
+/* 44px targets on lines --s-2 apart: the byline's reaches up, the series' down, so they never overlap. */
 .post-head .byline, .post-head .series{position:relative}
 .byline a::after, .series a::after{content:"";position:absolute;left:0;right:0;min-height:var(--tap)}
 .byline a::after{bottom:calc(-1 * var(--s-2));height:calc(100% + var(--s-2))}

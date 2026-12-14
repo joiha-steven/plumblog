@@ -323,3 +323,51 @@ fn the_home_page_is_written_for_the_byte_budget() {
     std::fs::create_dir_all(&target).unwrap();
     std::fs::write(target.join("home-page.html"), html).unwrap();
 }
+
+/// The sheets are joined before the marked blocks are cut, so a mark left open in one sheet
+/// would pair with a mark in a later one and drop everything between them from list pages.
+#[test]
+fn a_sheet_with_unbalanced_marks_is_refused_so_no_cut_crosses_sheets() {
+    let pair = "\n/* post-only */\n.prose{color:red}\n/* end post-only */\n";
+    for (path, bad) in [
+        ("style.css", "\n/* post-only */\n.prose{color:red}\n"),
+        ("styles/book.css", "\n/* end post-only */\n"),
+        (
+            "style.css",
+            "\n/* post-only */\n/* post-only */\n/* end post-only */\n",
+        ),
+        // Cutting these would leave a brace or a selector behind to swallow what follows.
+        (
+            "style.css",
+            "\n@media print{\n/* post-only */\n}\n/* end post-only */\n",
+        ),
+        (
+            "style.css",
+            "\n.prose /* post-only */{color:red}\n/* end post-only */\n",
+        ),
+    ] {
+        let mut files = theme_files();
+        for (name, sheet) in &mut files {
+            if name == "styles/book.css" {
+                sheet.push_str(pair);
+            }
+            if name == path {
+                sheet.push_str(bad);
+            }
+        }
+        let loaded = Theme::load(
+            &runtime(files.iter().map(|(a, b)| (a, b))),
+            None,
+            Vec::new(),
+            "/theme/assets",
+        );
+        let Err(err) = loaded else {
+            panic!("{path} with {bad:?} loaded");
+        };
+        assert!(
+            err.detail.contains("file.post_only_unbalanced") && err.detail.contains(path),
+            "{}",
+            err.detail
+        );
+    }
+}

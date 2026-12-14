@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{%- block css %}{{ (theme.list_css or theme.css) | safe }}{% endblock %}
+{%- set list_page = 1 %}
 {%- from "cloud.html" import cloud_list %}
 {%- block title %}{{ t("post.page_title", title=t("browse.archive"), site=site.title) }}{% endblock %}
 {% block main %}
