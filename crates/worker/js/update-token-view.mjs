@@ -139,7 +139,9 @@ export async function tokenView(c) {
   }
   const s = site(c.env);
   if (!s) return { error: "update.needs_deploy", detail: "no CF_ACCOUNT_ID/CF_SCRIPT_NAME" };
-  const { probes, list } = await cached(c, s, token, needed);
+  const { probes: answered, list } = await cached(c, s, token, needed);
+  // A token that is not active is refused everything: that says nothing about its permissions.
+  const probes = list.unread === "inactive" ? answered.map((p) => p && "unknown") : answered;
   const has = list.groups ?? null;
   const known = new Set(needed.map((g) => g.group));
   const chars = [...token];

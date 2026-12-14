@@ -23,4 +23,6 @@ Viewing (`POST /api/v1/update/token/view`, a POST only because the proof is in t
 
 The admin's links to old tokens go to the account's tokens page (`/?to=/:account/api-tokens`): the tokens `blog` minted are account tokens, which `/profile/api-tokens` does not list. A Replace action shows the paste field again while the stored token stays until the new one is saved.
 
-Follows in later PRs: the CLI (`blog setup`, `blog deploy` store this token instead of minting) and the admin screen. Until the CLI change, `blog deploy` still mints `UPDATE_TOKEN`; the next save revokes it again.
+The admin screen is Settings > Update, "Show token": asked for, never loaded with the page. The token `blog setup` asks for (`blog guide token`) includes Account Analytics Read, so a token of that kind is not refused while stats is on.
+
+Follows in a later PR: the CLI (`blog setup`, `blog deploy` store this token instead of minting). Until the CLI change, `blog deploy` still mints `UPDATE_TOKEN`; the next save revokes it again.

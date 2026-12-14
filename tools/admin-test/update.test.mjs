@@ -35,7 +35,7 @@ test("shows the running and the new version with its date and notes; the form is
   assert.ok(updateBtn(s));
   const f = $(s.box, "#upd-token");
   assert.equal(f.type, "password");
-  assert.equal(f.getAttribute("autocomplete"), "off");
+  assert.equal(f.getAttribute("autocomplete"), "new-password");
   assert.equal(f.getAttribute("spellcheck"), "false");
   assert.match(s.box.textContent, /Account \| Workers Scripts \| Edit; Account \| D1 \| Edit/);
   assert.equal($(s.box, 'a[href="https://dash.cloudflare.com/profile/api-tokens"]').getAttribute("rel"), "noopener noreferrer");
@@ -349,6 +349,8 @@ test("remember: needs a token, asks plainly, then PUTs with remember true; Forge
   btn(ask, "Cancel").click();
   await settle();
   assert.equal($(s.box, "#upd-remember").checked, false);
+  // Cancel emptied the field: paste again.
+  paste(s);
   $(s.box, "#upd-remember").checked = true;
   $(s.box, "#upd-remember").dispatchEvent(new win.Event("change", { bubbles: true }));
   await settle();
@@ -470,7 +472,7 @@ test("a token lacking a permission: the missing one is named and nothing is said
     const s = await ready({ refuse: `update.${key}` });
     await remember(s);
     assert.equal($(document.body, ".confirm .auth-alert").textContent, T(key));
-    assert.equal($(s.box, "#upd-token").value, SECRET);
+    assert.equal($(s.box, "#upd-token").value, "", "the token does not stay on screen");
   }
 });
 

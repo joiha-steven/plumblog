@@ -17,6 +17,7 @@ pub(crate) const ALL: &[&str] = &[
     "Account | Workers Scripts | Edit",
     "Account | Workers R2 Storage | Edit",
     "Account | Turnstile | Edit",
+    "Account | Account Analytics | Read",
     "Zone | Zone | Read",
     "Account | Account API Tokens | Edit",
 ];

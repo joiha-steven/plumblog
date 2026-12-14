@@ -54,6 +54,7 @@ Never use the Global API Key. It can change everything in every account you own,
 | Workers Scripts | Edit | Uploads the blog itself, its secrets and its schedule, and sets up your address. |
 | Workers R2 Storage | Edit | Creates the bucket that holds your images and reads and writes the files in it. |
 | Turnstile | Edit | Creates the spam check for sign-in and comments. |
+| Account Analytics | Read | Reads your statistics, so the same kind of token keeps working if your blog stores one. |
 | Account API Tokens | Edit | Lets `blog` make the narrow tokens your blog keeps (statistics, one-click updates), so you make a token only once. |
 
 **Optional, but worth adding**
