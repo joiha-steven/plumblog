@@ -2120,6 +2120,12 @@ fn a_domain_added_later_joins_the_widget_and_the_owners_hosts_stay() {
         [dev.as_str(), "mine.example.net", "blog.example.com"]
     );
     assert_eq!(fake.state().widgets[0].mode, "managed");
+    let requests = fake.requests();
+    let put = requests
+        .iter()
+        .find(|r| r.method == "PUT" && r.path.contains("/widgets/"))
+        .expect("the widget was updated");
+    assert!(put.body.contains(r#""region":"world""#), "{}", put.body);
     assert!(r.out.contains("added blog.example.com"), "{}", r.out);
     assert!(!r.out.contains("does not list"), "{}", r.out);
     ok(&run(&fake, &dir, &with_domain()));
@@ -2140,6 +2146,21 @@ fn a_full_widget_is_left_as_it_is_and_the_owner_is_told() {
         r.out
     );
     assert!(r.out.contains("1 to 10"), "Cloudflare's words: {}", r.out);
+}
+
+/// A `PUT` replaces the hostnames: with none read, sending one would drop those there.
+#[test]
+fn a_widget_read_without_its_hostnames_is_not_written() {
+    let (fake, dir, _r) = fresh();
+    fake.state().widgets[0].domains.clear();
+    let r = run(&fake, &dir, &with_domain());
+    ok(&r);
+    assert_eq!(widget_updates(&fake), 0);
+    assert!(
+        r.out.contains("did not list") && r.out.contains("blog.example.com"),
+        "{}",
+        r.out
+    );
 }
 
 #[test]

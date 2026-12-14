@@ -2009,8 +2009,15 @@ fn route_turnstile(
         }
         ("GET", ["accounts", _, "challenges", "widgets", key]) => {
             match st.widgets.iter().find(|w| w.sitekey == *key) {
-                Some(w) => ok(&json!({"sitekey": w.sitekey, "secret": w.secret,
-                                  "name": w.name, "domains": w.domains, "mode": w.mode})),
+                Some(w) => {
+                    let mut got = json!({"sitekey": w.sitekey, "secret": w.secret,
+                        "name": w.name, "mode": w.mode, "region": "world"});
+                    // A widget set up with no hostnames answers without the field.
+                    if !w.domains.is_empty() {
+                        got["domains"] = json!(w.domains);
+                    }
+                    ok(&got)
+                }
                 None => err(404, 10404, "widget not found"),
             }
         }

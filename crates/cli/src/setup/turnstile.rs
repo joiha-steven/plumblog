@@ -90,39 +90,49 @@ pub(super) fn turnstile(
 }
 
 /// The fields of a widget an update may send back; a `PUT` without one resets it.
-const KEPT_FIELDS: [&str; 6] = [
+const KEPT_FIELDS: [&str; 7] = [
     "name",
     "mode",
     "bot_fight_mode",
     "clearance_level",
     "ephemeral_id",
     "offlabel",
+    "region",
 ];
 
 /// Adds `missing` to the widget's hostnames, keeping those there and its other settings. A
-/// refusal (a full list, say) is a warning naming the hosts to add by hand, never a stop.
+/// refusal (a full list, say), or a widget read without its hostnames, is a warning naming the
+/// hosts to add by hand, never a stop.
 fn add_hosts(run: &mut Run, sitekey: &str, name: String, missing: &[String]) {
     let one = |e: Endpoint| Call::new(e).param("sitekey", sitekey.to_string());
-    let put = || -> Result<(), ApiError> {
+    // false: the hostnames there are unknown, and a PUT of ours alone would drop them.
+    let put = || -> Result<bool, ApiError> {
         let got = run.client.call(&one(Endpoint::TurnstileGet))?;
+        let Some(there) = got["domains"].as_array() else {
+            return Ok(false);
+        };
         let mut body = serde_json::Map::new();
         for field in KEPT_FIELDS {
             if let Some(v) = got.get(field) {
                 body.insert(field.to_string(), v.clone());
             }
         }
-        let mut domains: Vec<Value> = got["domains"].as_array().cloned().unwrap_or_default();
+        let mut domains = there.clone();
         domains.extend(missing.iter().map(|h| json!(h)));
         body.insert("domains".to_string(), Value::Array(domains));
         run.client
             .call(&one(Endpoint::TurnstileUpdate).json(Value::Object(body)))?;
-        Ok(())
+        Ok(true)
     };
     let done = put();
     let hosts = ("host", missing.join(", "));
     match done {
-        Ok(()) => run.line(
+        Ok(true) => run.line(
             key!("cli.setup.turnstile_host_added"),
+            &[("name", name), hosts],
+        ),
+        Ok(false) => run.line(
+            key!("cli.setup.turnstile_hosts_unread"),
             &[("name", name), hosts],
         ),
         Err(e) => {
