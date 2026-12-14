@@ -97,6 +97,21 @@ test("a static page shows no publish date, on its page or in a search row", asyn
   const items = found.split("</li>");
   assert.doesNotMatch(items.find((i) => i.includes('href="/e-page"')), /<time /);
   assert.match(items.find((i) => i.includes('href="/e1"')), /<time /);
+
+  // The admin preview: a saved page has no date either. A document the admin has not saved yet
+  // is always a post there (it creates no pages), so it keeps one.
+  const preview = async (form) => {
+    const res = await fetch(`${worker.url}/api/preview`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TOKEN}`, origin: worker.url, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ title: "T", body: "Words.", lang: "en", ...form }).toString(),
+    });
+    assert.equal(res.status, 200, await res.clone().text());
+    return res.text();
+  };
+  const saved = (await api("GET", "/posts?kind=page")).json.posts.find((p) => p.slug === "e-page");
+  assert.doesNotMatch(await preview({ id: String(saved.id) }), /<time /);
+  assert.match(await preview({}), /<time /);
 });
 
 test("the tag index is alphabetical per language, accents folded, with counts", async () => {
