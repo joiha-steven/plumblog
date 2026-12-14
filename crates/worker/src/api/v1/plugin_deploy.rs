@@ -33,13 +33,6 @@ const LEASED_POINT: &str = "plugin:deploy_jobs:leased";
 /// The skip reason of an installed plugin whose document read but did not load.
 const UNLOADABLE: &str = "plugin.load_failed";
 /// The plugin Worker's service binding on the blog Worker.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the admin's readiness check calls can_deploy next"
-    )
-)]
 const PLUGIN_WORKER_BINDING: &str = "JOBS";
 /// The only codes a deploy fails with: the updater's, so the admin says the same words.
 const CODES: &[ErrorCode] = &[
@@ -79,10 +72,6 @@ pub struct JobsDeployed {
 }
 
 /// Whether `deploy_jobs` can run without asking the owner for anything.
-#[expect(
-    dead_code,
-    reason = "the admin's readiness check calls can_deploy next"
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Readiness {
     Ready,
@@ -218,10 +207,6 @@ pub fn bundled_parts() -> Parts {
     parts
 }
 
-#[expect(
-    dead_code,
-    reason = "the admin's readiness check calls can_deploy next"
-)]
 fn has_jobs(env: &Env) -> bool {
     let env: &JsValue = env.as_ref();
     Reflect::get(env, &PLUGIN_WORKER_BINDING.into())
@@ -229,10 +214,6 @@ fn has_jobs(env: &Env) -> bool {
 }
 
 /// Whether a deploy can run as it is: a remembered token, and a `JOBS` binding.
-#[expect(
-    dead_code,
-    reason = "the admin's readiness check calls can_deploy next"
-)]
 #[must_use]
 pub fn can_deploy(env: &Env) -> Readiness {
     match (cf_token::remembered(env), has_jobs(env)) {
@@ -593,6 +574,39 @@ impl Remembered {
             Self::Refused
         }
     }
+}
+
+/// Whether a deploy or an update holds the updater's lease at `now` (`update-state.mjs`
+/// `takeLease`). A switch that redeploys asks before it writes its flag: written meanwhile, the
+/// flag could be read by that deploy (which then carries the part) and undone after this
+/// request's own deploy is turned away, so the data would say off while the Worker carries it.
+///
+/// # Errors
+/// `update.cloudflare_error` when the lease cannot be read.
+pub async fn lease_busy(env: &Env, now: i64) -> plumblog_model::Result<bool> {
+    let key = format!("{}lease.json", super::update::STATE_PREFIX);
+    let unread = |e: String| {
+        Error::new(
+            ErrorCode::UpdateCloudflareError,
+            format!("the updater's lease did not read: {e}"),
+        )
+    };
+    let obj = env
+        .bucket("MEDIA")
+        .map_err(|e| unread(e.to_string()))?
+        .get(&key)
+        .execute()
+        .await
+        .map_err(|e| unread(e.to_string()))?;
+    let Some(body) = obj.as_ref().and_then(worker::Object::body) else {
+        return Ok(false);
+    };
+    let text = body.text().await.map_err(|e| unread(e.to_string()))?;
+    let until = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|v| v.get("expires_at").and_then(Value::as_f64));
+    #[expect(clippy::cast_precision_loss, reason = "ms since 1970, exact in an f64")]
+    Ok(until.is_some_and(|t| t > now as f64))
 }
 
 /// Uploads `<name>-jobs` with every switched-on server part, creating it, its D1 and the

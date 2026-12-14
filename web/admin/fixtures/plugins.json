@@ -99,6 +99,18 @@
       "missing": []
     }
   ],
+  "uploaded": {
+    "name": "mailer",
+    "title": "Mailer",
+    "version": "1.1.0",
+    "description": "Emails your subscribers when a post is published.",
+    "author": "acme",
+    "enabled": false,
+    "disabled_reason": null,
+    "updated_at": 1795000000,
+    "available": true,
+    "missing": []
+  },
   "declarations": {
     "newsletter": {
       "en": {
@@ -945,6 +957,7 @@
     }
   },
   "description_vi": {
+    "mailer": "Gửi email cho người đăng ký khi có bài mới.",
     "back-to-top": "Nút hiện ra sau khi cuộn hết một màn hình, đưa người đọc về đầu trang.",
     "external-links": "Đánh dấu các liên kết sang trang khác trong bài bằng một mũi tên nhỏ, và có thể mở chúng trong thẻ mới.",
     "reading-progress": "Thanh mảnh ở đầu mỗi bài viết, đầy dần theo mức người đọc đã cuộn qua bài.",
@@ -954,6 +967,7 @@
     "weekly-backup": "Mỗi tuần một lần, lưu một bản sao toàn bộ cơ sở dữ liệu (bài viết, trang, cài đặt) vào kho lưu trữ của chính trang. Ảnh không nằm trong bản sao này."
   },
   "title_vi": {
+    "mailer": "Gửi thư",
     "back-to-top": "Về đầu trang",
     "external-links": "Liên kết ra ngoài",
     "reading-progress": "Tiến độ đọc",

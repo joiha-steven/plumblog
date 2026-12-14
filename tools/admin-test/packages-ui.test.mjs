@@ -289,6 +289,15 @@ test("Remove shows only on installed rows, under the state line; the end keeps i
   for (const [end, has] of state) assert.equal(has, end === "Use", `row with "${end}"`);
 });
 
+test("a theme's Remove is the same key as a plugin's: the bordered row key on its own line under the text", async () => {
+  const { box } = await mount();
+  const keys = [...box.querySelectorAll(".pk button")].filter((b) => b.textContent === "Remove");
+  assert.ok(keys.length >= 1);
+  // A flush quiet key reaches the edge of a phone screen (docs/design.md: a row action is `btn danger`).
+  assert.deepEqual([...new Set(keys.map((b) => b.className))], ["btn danger"]);
+  assert.ok(keys.every((b) => b.parentElement.className === "btn-row" && b.closest(".pk-main")));
+});
+
 test("Remove asks first, then deletes by the encoded path; the list is drawn again, a toast, focus on the heading", async () => {
   const { box, calls } = await mount(ROWS, { "DELETE /api/v1/packages/themes/studio/harbor/0.3.0": () => ({ ok: true, value: { packages: ROWS.filter((r) => !(r.id === "studio/harbor" && r.version === "0.3.0")) } }) });
   const before = box.querySelectorAll(".pk").length;

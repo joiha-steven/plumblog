@@ -15,7 +15,7 @@ Object.defineProperty(globalThis, "location", { value: win.location, configurabl
 Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true, writable: true });
 
 const root = new URL("../../", import.meta.url);
-const out = await build({
+const options = {
   stdin: {
     contents: `export { openPop, closePop, loadExtra } from ${JSON.stringify(new URL("web/admin/src/ui.ts", root).pathname)};
       export { h } from ${JSON.stringify(new URL("web/admin/src/dom.ts", root).pathname)};`,
@@ -27,7 +27,8 @@ const out = await build({
   format: "esm",
   logLevel: "silent",
   nodePaths: [new URL("tools/node_modules", root).pathname],
-});
+};
+const out = await build(options);
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 const { h, openPop, closePop } = m;
 await m.loadExtra(); // the part that places an inline question, as after the first paint
@@ -173,4 +174,85 @@ test("a body that is not a question is still a popover", () => {
   assert.ok(document.querySelector(".pop"));
   assert.equal(shut(p.row.querySelector(".row-act")), false);
   closePop();
+});
+
+// The first moment after a load: a second copy of ui.ts, whose lazy part has not arrived yet.
+let copies = 0;
+const early = (text = out.outputFiles[0].text) => import(`data:text/javascript;base64,${Buffer.from(`${text}\n// copy ${++copies}`).toString("base64")}`);
+const arrived = async (ui) => {
+  await ui.loadExtra();
+  await new Promise((r) => setTimeout(r, 0));
+};
+
+test("a click before the part that places the question has arrived opens it once it has, the button busy meanwhile", async () => {
+  const ui = await early();
+  const p = page();
+  const q = question();
+  p.del.addEventListener("click", () => ui.openPop(p.del, q.body, "Delete this?"));
+  p.del.click();
+  assert.equal(p.del.getAttribute("aria-busy"), "true", "the click is not silent");
+  // The look of a button that cannot be pressed (components.css), without `disabled`, which would drop focus.
+  assert.equal(p.del.getAttribute("aria-disabled"), "true", "and it shows");
+  assert.equal(p.del.disabled, false);
+  assert.equal(document.querySelector(".pop") === null, true, "no popover over its neighbours");
+  await arrived(ui);
+  assert.equal(p.del.hasAttribute("aria-busy"), false);
+  assert.equal(p.del.hasAttribute("aria-disabled"), false);
+  assert.ok(q.body.classList.contains("inline"));
+  assert.equal(q.body.parentElement === p.row, true, "inside the row");
+  assert.equal(shut(p.row.querySelector(".row-act")), true);
+  ui.closePop();
+});
+
+test("two clicks before it has arrived give one question", async () => {
+  const ui = await early();
+  const p = page();
+  let closed = 0;
+  ui.openPop(p.del, question().body, "Delete this?", { onClose: () => closed++ });
+  ui.openPop(p.del, question().body, "Delete this?", { onClose: () => closed++ });
+  await arrived(ui);
+  assert.equal(document.querySelectorAll(".confirm").length, 1);
+  assert.equal(closed, 0, "the first was never opened, so never closed");
+  assert.equal(p.del.hasAttribute("aria-busy"), false);
+  ui.closePop();
+});
+
+test("leaving, or the row going, before it has arrived opens nothing", async () => {
+  for (const leave of [(ui) => ui.closePop(false), (ui, p) => p.row.remove()]) {
+    const ui = await early();
+    const p = page();
+    ui.openPop(p.del, question().body, "Delete this?");
+    leave(ui, p);
+    await arrived(ui);
+    assert.equal(document.querySelector(".confirm"), null);
+    assert.equal(document.querySelector(".pop"), null);
+    assert.equal(p.del.hasAttribute("aria-busy"), false);
+  }
+});
+
+test("if the part cannot load, the question is asked as a popover", async () => {
+  const broken = await build({
+    stdin: { contents: options.stdin.contents, resolveDir: options.stdin.resolveDir, loader: "ts" },
+    bundle: true,
+    write: false,
+    format: "esm",
+    logLevel: "silent",
+    nodePaths: options.nodePaths,
+    plugins: [{ name: "no-chunk", setup: (b) => b.onLoad({ filter: /ui-extra\.ts$/ }, () => ({ contents: 'throw new Error("no chunk"); export const inline = 0;', loader: "ts" })) }],
+  });
+  const ui = await early(broken.outputFiles[0].text);
+  const p = page();
+  const q = question();
+  const said = console.error;
+  console.error = () => {};
+  try {
+    ui.openPop(p.del, q.body, "Delete this?");
+    await arrived(ui);
+  } finally {
+    console.error = said;
+  }
+  assert.equal(document.querySelector(".pop") !== null, true);
+  assert.equal(q.body.closest(".pop") !== null, true);
+  assert.equal(p.del.hasAttribute("aria-busy"), false);
+  ui.closePop();
 });

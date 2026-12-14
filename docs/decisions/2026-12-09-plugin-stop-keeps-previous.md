@@ -1,6 +1,7 @@
 # Stopping a plugin keeps its roll-back target
 
 Date: 2026-12-09. Follows `2026-12-09-plugin-install`. Migration 0040.
+Superseded in part by `2026-12-14-plugin-off-always-works.md`: a stop of a plugin with a running background part stands when its redeploy fails (it used to put the version back).
 
 **Rule.** Rolling back a plugin goes to the version that ran last, whether or not the owner
 stopped using the plugin in between.

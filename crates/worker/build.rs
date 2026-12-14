@@ -200,7 +200,9 @@ fn embed_plugins(plugins_dir: &Path, out: &mut String) {
             if locales_embed::is_extra(&rel, locales_embed::EMBEDDED_LANGS) {
                 continue; // in the static asset (`/_i18n/reader.json`), not the wasm
             }
-            let embed = !rel.starts_with("assets/") || p.extension().is_some_and(|e| e == "css");
+            // Server modules run in the plugin Worker: listed for the load check, never in this wasm.
+            let embed = !rel.starts_with("server/")
+                && (!rel.starts_with("assets/") || p.extension().is_some_and(|e| e == "css"));
             if embed {
                 writeln!(out, "        {},", entry(&rel, p)).unwrap();
             } else {

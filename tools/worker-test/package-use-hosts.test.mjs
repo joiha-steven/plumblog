@@ -28,10 +28,14 @@ function hashOf(files) {
 }
 
 /** Plugin `id` at `version` declaring `hosts`, signed by KEY. */
-function zip(id, version, hosts) {
+function zip(id, version, hosts, server) {
   const name = id.split("/")[1];
   const m = { name, id, version, api: { min: 1, max: 1 }, slots: ["body_end"], capabilities: { hosts } };
   const files = { "plugin.toml.json": JSON.stringify(m), "partials/body_end.html": `<p class="pkg-mark">${version}</p>` };
+  if (server) {
+    m.server = { entry: "server/jobs.mjs", api: { min: 1, max: 1 }, events: ["daily"], ...server };
+    Object.assign(files, { "plugin.toml.json": JSON.stringify(m), "server/jobs.mjs": `export default {}; // ${version}\n` });
+  }
   const doc = { kind: "plugin", id, api: 2, name, version, hash: hashOf(files), files };
   return packageZip(Buffer.from(JSON.stringify(doc)), [], KEY);
 }
@@ -59,8 +63,8 @@ async function call(method, path, { body, raw, token = TOK.owner } = {}) {
   const text = await res.text();
   return { status: res.status, json: text ? JSON.parse(text) : null, text };
 }
-async function install(id, version, hosts) {
-  const r = await call("POST", "/packages/zip", { raw: zip(id, version, hosts) });
+async function install(id, version, hosts, server) {
+  const r = await call("POST", "/packages/zip", { raw: zip(id, version, hosts, server) });
   assert.equal(r.status, 201, r.text);
 }
 const use = (id, version, extra = {}, token) => call("PUT", "/packages/plugins/active", { body: { id, version, ...extra }, token });
@@ -171,17 +175,38 @@ test("a target whose stored document cannot be read is refused as package.invali
   renameR2(w, `gone/${key}`, key);
 });
 
+test("a version whose background part connects or reads more asks until both lists are exactly the added ones", async () => {
+  const ID = "test/mailer";
+  await install(ID, "1.0.0", ["a.example.com"]);
+  await install(ID, "1.1.0", ["a.example.com"], { hosts: ["api.example.com", "a.example.com"], permissions: ["posts.read"] });
+  await install(ID, "1.2.0", ["a.example.com"], { hosts: ["api.example.com"], permissions: ["posts.read", "comments.read"] });
+  await ok(await use(ID, "1.0.0"));
+  const before = state();
+  for (const extra of [{}, { accept_hosts: ["api.example.com"] }, { accept_permissions: ["posts.read"] }, { accept_hosts: ["api.example.com"], accept_permissions: ["comments.read"] }]) {
+    const r = await use(ID, "1.1.0", extra);
+    assert.equal(r.json?.error, "package.hosts_added", r.text);
+    assert.deepEqual([r.json.hosts, r.json.permissions_added], [["api.example.com"], ["posts.read"]], r.text);
+  }
+  assert.deepEqual(state(), before);
+  await ok(await use(ID, "1.1.0", { accept_hosts: ["api.example.com"], accept_permissions: ["posts.read"] }));
+  // A permission alone is asked too.
+  const r = await use(ID, "1.2.0");
+  assert.deepEqual([r.json.hosts, r.json.permissions_added], [[], ["comments.read"]], r.text);
+  await ok(await use(ID, "1.2.0", { accept_permissions: ["comments.read"] }));
+});
+
 test("accept_hosts that is not a list of hostnames is refused; a writer is refused whatever it sends", async () => {
   const ID = "test/fonts";
   await install(ID, "1.0.0", []);
   await install(ID, "1.1.0", ["fonts.example.net"]);
   await ok(await use(ID, "1.0.0"));
   const before = state();
-  for (const bad of ["fonts.example.net", [1], [""], Array(17).fill("x.example.com")]) {
+  for (const bad of ["fonts.example.net", [1], [""], Array(33).fill("x.example.com")]) {
     const r = await use(ID, "1.1.0", { accept_hosts: bad });
     assert.equal(r.status, 400, r.text);
     assert.equal(r.json.error, "input.invalid", r.text);
   }
+  assert.equal((await use(ID, "1.1.0", { accept_permissions: "posts.read" })).json?.error, "input.invalid");
   const r = await use(ID, "1.1.0", { accept_hosts: ["fonts.example.net"] }, TOK.writer);
   assert.equal(r.status, 403, r.text);
   assert.deepEqual(state(), before, "nothing changed");

@@ -1,0 +1,1 @@
+- A plugin that is gone from the build no longer shows a switch: the Plugins screen says its settings, and whether it was on, are kept.

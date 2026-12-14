@@ -80,13 +80,24 @@ export const declaredHosts = (m) => {
   return [...new Set([...hosts, ...frames])];
 };
 
+// The `[server]` table as the plugin list shows one (crates/model/src/plugin_server): names this
+// core knows, once each; `hosts` as written. Null without a server part.
+const EVENTS = ["hourly", "daily", "post.published", "post.updated", "comment.approved"];
+const PERMISSIONS = ["posts.read", "comments.read"];
+export function serverFacts(m) {
+  if (!plainObject(m.server)) return null;
+  const list = (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === "string"))] : []);
+  const known = (v, names) => list(v).filter((x) => names.includes(x));
+  return { events: known(m.server.events, EVENTS), hosts: list(m.server.hosts), permissions: known(m.server.permissions, PERMISSIONS), plan: m.server.plan === "paid" ? "paid" : "free" };
+}
+
 function declared(m, files) {
   const hosts = declaredHosts(m);
   const slots = Object.keys(files)
     .filter((p) => /^partials\/[^/]+\.html$/.test(p))
     .map((p) => p.slice("partials/".length, -".html".length))
     .sort();
-  return { hosts, slots };
+  return { hosts, slots, server: serverFacts(m) };
 }
 
 /**

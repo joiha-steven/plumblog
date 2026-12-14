@@ -29,6 +29,8 @@ export interface AutoHooks<R extends AutoRow> {
   rows: () => R[];
   /** The rows with the saved switch applied. */
   done: (rows: R[]) => void;
+  /** Whether the row's plugin has a background part that is switched on: its updates wait for a click. */
+  background?: (r: R) => boolean;
 }
 
 const entry = (r: AutoRow): string => `${r.kind}:${r.id}`;
@@ -77,7 +79,8 @@ export function autoSwitch<R extends AutoRow>(r: R, x: AutoHooks<R>): HTMLElemen
     "div",
     { class: "field pk-auto" },
     h("div", { class: "lab between acts" }, h("label", { class: "opt", for: key }, t("admin.packages.auto_label")), h("label", { class: "sw-hit", for: key }, sw)),
-    h("span", { class: "hint", id: `${key}-hint` }, t("admin.packages.auto_hint")),
+    // Such a plugin's update redeploys the plugin Worker, which needs the owner's Cloudflare token: never by itself.
+    h("span", { class: "hint", id: `${key}-hint` }, x.background?.(r) ? t("admin.packages.auto_hint_background") : t("admin.packages.auto_hint")),
     err,
   );
 }
