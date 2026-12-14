@@ -39,9 +39,11 @@ setup, and never logged or returned after.
   GPU in hours; 2^80 does not, so no key is needed and they still work if `WEBHOOK_KEY` changes.
 - Written in `crates/auth/src/totp.rs` (SHA-1, HMAC, HOTP, base32: about 150 lines with the RFC
   vectors as tests) rather than a crate: smaller than any dependency and nothing to audit.
-- The QR code is made by the Worker with `qrcodegen` (MIT, no dependencies) and sent as one SVG
-  path the admin draws: Reed-Solomon and the mask rules are far more code to own, the admin's
-  bundle stays as it is, and nothing is sent to a third party.
+- The QR code is drawn in the admin (`web/admin/src/auth/qr.ts`, loaded only on the setup screen)
+  from the `otpauth:` URI the setup answer carries, and nothing is sent to a third party. It was
+  first made in the Worker with `qrcodegen`, but the wasm is what every request loads, and the
+  whole feature grew it by 30.7 KB gzip; the browser copy costs the Worker nothing. Its tests
+  compare it byte for byte with `qrcodegen`'s output.
 
 ## Shape
 

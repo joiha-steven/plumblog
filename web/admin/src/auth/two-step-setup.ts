@@ -20,9 +20,6 @@ export interface SetupOptions {
   finished: () => void;
 }
 
-/** A setup answer the SVG can safely draw: a whole-number size and a path of plain path commands. */
-const drawable = (s: TwoStepSetup): boolean => Number.isInteger(s.qr.size) && s.qr.size > 0 && s.qr.size <= 200 && /^[MmHhVvLlZz0-9 .,-]*$/.test(s.qr.path);
-
 /** The code field every step that takes a code uses. */
 export const codeField = (id: string, label: string, hint?: string): ReturnType<typeof field> =>
   field({ id, label, autocomplete: "one-time-code", ...(hint ? { hint } : {}), mono: true, compact: true });
@@ -36,7 +33,7 @@ export function startSetup(o: SetupOptions): void {
     submit: t("admin.account.two_step_continue"),
     busy: t("admin.account.two_step_continue_busy"),
     run: () => twoStepCall<TwoStepSetup>(o.api, "setup", {}, { login: o.me.login, password: pw.input.value }),
-    done: (v) => scan(o, v as TwoStepSetup),
+    done: (v) => void scan(o, v as TwoStepSetup),
     cancel: o.cancel,
   });
   o.slot.replaceChildren(form);
@@ -44,16 +41,18 @@ export function startSetup(o: SetupOptions): void {
 }
 
 /** Step two: scan or type the key, then prove it works with a code. */
-function scan(o: SetupOptions, s: TwoStepSetup): void {
-  if (!drawable(s)) {
-    console.error("admin two-step: the setup answer has a QR code that cannot be drawn", s.qr);
+async function scan(o: SetupOptions, s: TwoStepSetup): Promise<void> {
+  // Drawn here, not by the Worker: the encoder is its own chunk, fetched only when this step shows.
+  const qr = await import("./qr").then((m) => m.qrPath(s.uri), (e: unknown) => (console.error("admin two-step: the QR encoder did not load", e), null));
+  if (!qr) {
+    console.error("admin two-step: the setup URI cannot be drawn as a QR code", s.uri.length);
     toast(t("admin.auth.err_bad_response"), 5000);
     return o.cancel();
   }
   const code = codeField("ts-enable-code", t("admin.account.two_step_code"), t("admin.account.two_step_code_hint"));
   code.input.setAttribute("inputmode", "numeric");
   const form = panelForm({
-    lead: [h("strong", {}, t("admin.account.two_step_scan_title")), h("p", { class: "hint" }, t("admin.account.two_step_scan_hint")), h("div", { class: "ts-scan" }, qrSvg(s.qr), secretRow(s.secret))],
+    lead: [h("strong", {}, t("admin.account.two_step_scan_title")), h("p", { class: "hint" }, t("admin.account.two_step_scan_hint")), h("div", { class: "ts-scan" }, qrSvg(qr), secretRow(s.secret))],
     code,
     after: [h("p", { class: "hint" }, t("admin.account.two_step_signs_out"))],
     submit: t("admin.account.two_step_enable"),

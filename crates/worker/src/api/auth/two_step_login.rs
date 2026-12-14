@@ -87,33 +87,26 @@ async fn put_back(ctx: &Ctx, hash: &str, c: TwoStepChallenge) {
 }
 
 /// `POST /api/auth/login/two-step {challenge, code}`: the challenge is taken first (single
-/// use, so two requests with it cannot both pass), then the sign-in limiter counts the
-/// attempt under the address and the user's own lock ([`two_step_lock`]); a wrong code puts
+/// use, so two requests with it cannot both pass) once the sign-in limiter lets the address
+/// try; the attempt counts under the address and the user's own lock ([`two_step_lock`]); a wrong code puts
 /// the challenge back with one try more, until [`CHALLENGE_TRIES`].
 pub async fn finish(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let f = Fields::parse(body, &["challenge", "code", "turnstile_token"])?;
     let code = Code::parse(f.req("code")?)?;
     let hash = two_step_codes::hash(ctx, f.req("challenge")?).await?;
-    let turnstile = f.opt("turnstile_token")?;
+    // Before the take: a refused gate (Turnstile needed, address locked) leaves the challenge
+    // as it was, for a retry.
+    let keys = Keys::address(ctx).await?;
+    let attempt = limit::check(ctx, &keys, f.opt("turnstile_token")?).await?;
     let Some(taken) = ctx.store.take_two_step_challenge(&hash, ctx.now).await? else {
         // Counted on the address, so guessing challenges is limited like guessing passwords.
-        let keys = Keys::address(ctx).await?;
-        let attempt = limit::check(ctx, &keys, turnstile).await?;
         limit::failed(ctx, &attempt, None, "two-step code").await;
         return Err(expired("challenge unknown, used or timed out"));
     };
-    let keys = Keys::address(ctx).await?;
-    let counted = match limit::check(ctx, &keys, turnstile).await {
-        Ok(a) => two_step_lock::count(ctx, taken.user_id)
-            .await
-            .map(|c| (a, c)),
-        Err(e) => Err(e),
-    };
-    let (attempt, counted) = match counted {
-        Ok(both) => both,
+    let counted = match two_step_lock::count(ctx, taken.user_id).await {
+        Ok(c) => c,
         Err(e) => {
-            // Locked or Turnstile needed: the challenge stays for a retry (with a token, or
-            // once the lock is over).
+            // The user's lock is on: the challenge stays for once it is over.
             put_back(ctx, &hash, taken).await;
             return Err(e);
         }

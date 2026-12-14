@@ -23,7 +23,6 @@ pub mod two_step;
 mod two_step_codes;
 mod two_step_lock;
 mod two_step_login;
-mod two_step_qr;
 
 /// Random bytes in a new site id (base64url, 22 characters).
 const SITE_ID_BYTES: usize = 16;

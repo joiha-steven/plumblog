@@ -24,26 +24,6 @@ export const asksForCode = (flag: string | null): boolean => flag === "two_step"
 
 export const challenge = (): { two_step: true; challenge: string } => ({ two_step: true, challenge: "mockMockMockMockMockMockMockMockMockMockMoc" });
 
-/** A 21x21 test pattern inside a 4-module quiet zone: three finder squares and some fill. It only has to look like a QR code. */
-function fakeQr(): { size: number; path: string } {
-  const n = 21;
-  const pad = 4;
-  let seed = 7;
-  const dark = (x: number, y: number): boolean => {
-    for (const [fx, fy] of [[0, 0], [n - 7, 0], [0, n - 7]] as const) {
-      const dx = x - fx;
-      const dy = y - fy;
-      if (dx >= 0 && dx < 7 && dy >= 0 && dy < 7) return dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4);
-    }
-    if ((x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9)) return false;
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return seed % 3 === 0;
-  };
-  let path = "";
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (dark(x, y)) path += `M${x + pad} ${y + pad}h1v1h-1z`;
-  return { size: n + 2 * pad, path };
-}
-
 /** As the Worker parses: 6 digits, or 16 base32 characters with any dashes. */
 const shaped = (code: string): boolean => /^\d{6}$/.test(code) || /^[a-z2-7]{16}$/i.test(code.replace(/-/g, ""));
 
@@ -79,7 +59,7 @@ export function twoStepRoutes<T>(params: URLSearchParams, method: Method, path: 
     if (flag === "reauth_wrong") return fail("auth.invalid_credentials", 401);
   }
   if (flag === "conflict") return fail("store.conflict", 409);
-  if (action === "setup") return isOn(params) ? fail("store.conflict", 409) : done({ secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", uri: "otpauth://totp/mock:lan?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=mock", qr: fakeQr() });
+  if (action === "setup") return isOn(params) ? fail("store.conflict", 409) : done({ secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", uri: "otpauth://totp/mock:lan?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=mock" });
   const bad = badCode(flag, body);
   if (bad) return bad;
   if (action === "enable") {

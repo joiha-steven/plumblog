@@ -156,11 +156,10 @@ export interface TwoStepState {
   wrong_since_sign_in?: number;
 }
 
-/** The answer to starting two-step setup: `qr.path` is an SVG path in module units inside a `size` square (quiet zone included). */
+/** The answer to starting two-step setup: the key and the otpauth URI the admin draws as a QR code. */
 export interface TwoStepSetup {
   secret: string;
   uri: string;
-  qr: { size: number; path: string };
 }
 
 /**

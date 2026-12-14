@@ -9,7 +9,6 @@ use plumblog_syslog::EventKind;
 
 use super::two_step_codes::{self, Code};
 use super::two_step_lock;
-use super::two_step_qr::qr_path;
 use crate::api::body::{Fields, Out, json_string, object};
 use crate::api::limit::{self, Keys};
 use crate::api::{Ctx, Principal, Reply};
@@ -33,8 +32,7 @@ pub async fn route(ctx: &Ctx, p: &Principal, path: &str, body: &[u8]) -> Result<
     match path {
         SETUP => setup(ctx, p, body).await,
         ENABLE => enable(ctx, p, body).await,
-        RECOVERY => recovery(ctx, p, body).await,
-        DISABLE => disable(ctx, p, body).await,
+        RECOVERY | DISABLE => proven(ctx, p, path == DISABLE, body).await,
         _ => super::two_step_login::finish(ctx, p, body).await,
     }
 }
@@ -135,18 +133,11 @@ async fn setup(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let sealed = two_step_codes::seal(ctx, user.id, &raw).await?;
     ctx.store.start_two_step(user.id, &sealed, ctx.now).await?;
     let uri = totp::otpauth_uri(&issuer(ctx).await?, &user.login, &raw);
-    let (size, path) = qr_path(&uri)
-        .ok_or_else(|| Error::new(ErrorCode::Internal, "otpauth URI too long for a QR code"))?;
-    let qr = object(&[
-        ("size", Out::Int(i64::from(size))),
-        ("path", Out::Str(path)),
-    ]);
     Ok(Reply::json(
         200,
         object(&[
             ("secret", Out::Str(totp::base32(&raw))),
             ("uri", Out::Str(uri)),
-            ("qr", Out::Raw(qr)),
         ]),
     ))
 }
@@ -220,28 +211,28 @@ async fn prove(ctx: &Ctx, user: &User, body: &[u8], during: &str) -> Result<TwoS
 }
 
 /// `POST /api/auth/two-step/recovery {current_password, code}`: ten new recovery codes; the
-/// old ones stop working.
-async fn recovery(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
+/// old ones stop working. `POST /api/auth/two-step/disable {current_password, code}` (`off`):
+/// two-step off; ends no session. One function, so [`prove`] is built into the wasm once.
+async fn proven(ctx: &Ctx, p: &Principal, off: bool, body: &[u8]) -> Result<Reply> {
     let user = p.session_user()?;
-    prove(ctx, user, body, "recovery_codes").await?;
-    let (codes, hashes) = two_step_codes::new_recovery_codes(ctx).await?;
-    if !ctx.store.replace_recovery_codes(user.id, &hashes).await? {
+    let action = if off { "off" } else { "recovery_codes" };
+    prove(ctx, user, body, action).await?;
+    let (reply, done) = if off {
+        (Reply::empty(), ctx.store.disable_two_step(user.id).await?)
+    } else {
+        let (codes, hashes) = two_step_codes::new_recovery_codes(ctx).await?;
+        let reply = Reply::json(
+            200,
+            object(&[("recovery_codes", Out::Raw(codes_json(&codes)))]),
+        );
+        (
+            reply,
+            ctx.store.replace_recovery_codes(user.id, &hashes).await?,
+        )
+    };
+    if !done {
         return Err(conflict("two-step was turned off meanwhile"));
     }
-    changed(ctx, p, user, "recovery_codes").await;
-    Ok(Reply::json(
-        200,
-        object(&[("recovery_codes", Out::Raw(codes_json(&codes)))]),
-    ))
-}
-
-/// `POST /api/auth/two-step/disable {current_password, code}`: off; ends no session.
-async fn disable(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
-    let user = p.session_user()?;
-    prove(ctx, user, body, "off").await?;
-    if !ctx.store.disable_two_step(user.id).await? {
-        return Err(conflict("two-step was turned off meanwhile"));
-    }
-    changed(ctx, p, user, "off").await;
-    Ok(Reply::empty())
+    changed(ctx, p, user, action).await;
+    Ok(reply)
 }

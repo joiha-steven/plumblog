@@ -130,11 +130,12 @@ async function challengeFor(who, ip) {
 async function turnOn(who, cookie) {
   const setup = await api("POST", "/api/auth/two-step/setup", { cookie, body: { current_password: PW[who] } });
   assert.equal(setup.status, 200, setup.text);
-  const { secret, uri, qr } = setup.json;
+  const { secret, uri } = setup.json;
   seen.secrets.push(secret);
   assert.match(secret, /^[A-Z2-7]{32}$/);
   assert.match(uri, new RegExp(`^otpauth://totp/.+:${who}\\?secret=${secret}&`));
-  assert.ok(qr.size > 20 && qr.path.startsWith("M"), setup.text);
+  // The admin draws the QR code from `uri`; the Worker sends none (decision 2026-12-14-two-step-sign-in).
+  assert.deepEqual(Object.keys(setup.json).sort(), ["secret", "uri"], setup.text);
   const s = stepNow();
   const c = totp(secret, s);
   seen.codes.push(c);

@@ -60,7 +60,7 @@ const wait = async (cond, what) => {
   assert.fail(`timed out: ${what}`);
 };
 const CODES = Array.from({ length: 10 }, (_, i) => `abcd${i}-efgh${i}`);
-const QR = { size: 33, path: "M4 4h1v1h-1zM6 6h2v2h-2z" };
+const URI = "otpauth://totp/plumblog:lan?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=plumblog";
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 const bad = (code, status = 401) => ({ ok: false, error: { code, status } });
 const me = { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "writer" };
@@ -130,7 +130,7 @@ test("off: a hint and Turn on; the panel asks for the password, and names a wron
 
 test("setup shows the QR code as SVG, the key in groups of four, then the recovery codes once", async () => {
   const s = await section(OFF, {
-    setup: { ok: true, value: { secret: SECRET, uri: "otpauth://totp/x", qr: QR } },
+    setup: { ok: true, value: { secret: SECRET, uri: URI } },
     enable: (body, w) => ((w.state = on()), { ok: true, value: { recovery_codes: CODES, ended: 1 } }),
   });
   s.button(en["admin.account.two_step_turn_on"]).click();
@@ -141,8 +141,9 @@ test("setup shows the QR code as SVG, the key in groups of four, then the recove
   assert.ok(setup.current_password && setup.current_password !== "a long enough password", "the password leaves stretched");
   const svg = s.q("svg.qr");
   assert.equal(svg.namespaceURI, "http://www.w3.org/2000/svg");
-  assert.equal(svg.getAttribute("viewBox"), "0 0 33 33");
-  assert.equal(svg.querySelector("path").getAttribute("d"), QR.path);
+  // Drawn in the browser from the URI: a 37-module code plus the quiet zone.
+  assert.equal(svg.getAttribute("viewBox"), "0 0 45 45");
+  assert.match(svg.querySelector("path").getAttribute("d"), /^M\d+,\d+h\d+v1h-\d+z/);
   assert.equal(s.q(".ts-key").textContent, "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP");
   assert.ok(s.q("#ts-enable-code"), "the code field");
   assert.ok(s.el.textContent.includes(en["admin.account.two_step_signs_out"]), "the other-devices warning is on screen before turning on");
@@ -163,9 +164,19 @@ test("setup shows the QR code as SVG, the key in groups of four, then the recove
   assert.equal(s.q(".ts-status").textContent, en["admin.account.two_step_on"]);
 });
 
+test("a setup URI too long for a QR code goes back to the off state with a plain message", async () => {
+  const s = await section(OFF, { setup: { ok: true, value: { secret: SECRET, uri: "otpauth://totp/" + "x".repeat(3000) } } });
+  s.button(en["admin.account.two_step_turn_on"]).click();
+  s.type("#ts-setup-password", "pw");
+  s.submit();
+  await wait(() => s.button(en["admin.account.two_step_turn_on"]), "the off state again");
+  assert.equal(s.q("svg.qr"), null);
+  assert.equal(s.q("#ts-enable-code"), null);
+});
+
 test("a wrong code while turning on names it and keeps the panel", async () => {
   const s = await section(OFF, {
-    setup: { ok: true, value: { secret: SECRET, uri: "otpauth://totp/x", qr: QR } },
+    setup: { ok: true, value: { secret: SECRET, uri: URI } },
     enable: bad("auth.two_step_wrong"),
   });
   s.button(en["admin.account.two_step_turn_on"]).click();

@@ -57,9 +57,6 @@ serde = { version = "1.0.230", default-features = false, features = ["std", "der
 # Stored theme/plugin option values are JSON (store: extension_options.value_json); a correct
 # JSON parser is more code than this, and the Worker already links it through `worker`.
 serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
-# The QR code of a two-step setup (crates/worker/src/api/auth/two_step_qr.rs): Reed-Solomon and the
-# mask rules are far more code to own than this dependency-free, MIT crate; drawn as one SVG path.
-qrcodegen = "1.8.0"
 # CommonMark + GFM parser for rendering posts on save; a correct CommonMark parser is far
 # too much code to own. Default features off: we write our own HTML, so no `html` module.
 pulldown-cmark = { version = "0.13.6", default-features = false }
