@@ -55,6 +55,6 @@ as hex or `light-dark(#hex, #hex)`; check measures them too), no text outside it
 also from default templates it borrows) is in its `assets/`, named with `A-Z a-z 0-9 . _ -` only.
 Inline `<script>`s: `[capabilities] inline_scripts = N`; check refuses more. Text files (all but `assets/`) stay under 256 KB in all, or the site shows the default theme.
 `core_css = ["motion", "text", "layout"]` above the first `[table]` adds core sheets; override in `:root`. Wrap `localStorage` in try/catch (the preview blocks it); `data-theme` on `<html>` sets dark or light.
-The owner's header logo is `site.logo` (`url`, `width`, `height`, `alt`; none: show `site.title`), with `site.logo_dark` for dark mode; print the sizes when set and size it in CSS.
+The owner's header logo is `site.logo` (`url`, `width`, `height`, `alt`; none: show `site.title`), with `site.logo_dark` for dark mode; print the sizes when set (never for SVG) and fix its height in CSS.
 `motion`: `--state`, `--dur-1/2`, `--ease`, `--lift`, `--sink`, `--zoom`, `rise` (check flags fixed
 timings). `text`: post type, `--ty-*`. `layout`: the column (`--lay-measure`, `--lay-gutter`) and wide or full figures, wide tables and code. Older cores skip a sheet they lack: if needed, raise `api.min`.

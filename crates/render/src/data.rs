@@ -63,7 +63,7 @@ pub struct LanguageLink {
 }
 
 /// `site.logo` and `site.logo_dark`. `width` and `height` are the picture's own, `None` when
-/// unknown (an address on another website, or an SVG that states no size).
+/// unknown (an SVG, or an address on another website).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Logo {
     pub url: String,

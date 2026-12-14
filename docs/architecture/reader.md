@@ -6,7 +6,7 @@ Home, pagination, tag/author/series pages, yearly archive, search (accent-insens
 
 Header logo (decision `2026-12-14-site-logo`): core stores `site_logo` and `site_logo_dark` and
 hands themes `site.logo` and `site.logo_dark` (`url`, `width`, `height`, `alt` = the site name;
-`width`/`height` none when unknown). A theme decides where and how big (spring: `--logo-h`, the dark
+`width`/`height` none for SVG or when unknown). A theme decides where and how big (spring: `--logo-h`, the dark
 one following the light/dark switch) and shows `site.title` when there is none. Core also names the
 logo as the JSON-LD publisher's `logo`.
 

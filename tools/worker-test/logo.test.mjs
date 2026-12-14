@@ -1,5 +1,5 @@
 // The header logo through the real Worker, local D1 and R2: the upload's size is recorded on
-// save (from the row for a picture, from the file for an SVG), other types are refused, and an
+// save (from the row for a picture; an SVG has none), other types are refused, and an
 // anonymous reader can fetch what the header and the icon link show.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
@@ -41,15 +41,15 @@ const SVG = Buffer.from('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/20
 // A 1x1 PNG.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpXkAAAAABJRU5ErkJggg==", "base64");
 
-test("an SVG logo gets its size from the file, shows in the header, and a reader can fetch it", async () => {
+test("an SVG logo records no size, shows in the header, and a reader can fetch it", async () => {
   const src = await upload("script.svg", "image/svg+xml", SVG);
   assert.equal((await anonymous(src)).status, 404, "unused: not public");
   const res = await put("site_logo", src);
   assert.equal(res.status, 204, await res.text());
-  assert.equal((await settings()).site_logo_size, `512x128 ${src}`);
+  assert.equal((await settings()).site_logo_size, undefined);
   const page = await home();
   assert.match(page, /<a class="site-name has-logo"/);
-  assert.match(page, /width="512" height="128"/);
+  assert.doesNotMatch(page.match(/<a class="site-name has-logo"[\s\S]*?<\/a>/)[0], /width=/);
   const file = await anonymous(src);
   assert.equal(file.status, 200, "the logo is public while the setting names it");
   assert.equal(file.headers.get("content-type"), "image/svg+xml");
@@ -91,7 +91,7 @@ test("our own full address is stored as its path, and the item's answer names th
   const id = Number(src.split("/")[2]);
   assert.equal((await put("site_logo", `https://blog.test${src}`)).status, 204);
   assert.equal((await settings()).site_logo, src);
-  assert.equal((await settings()).site_logo_size, `512x128 ${src}`);
+  assert.equal((await settings()).site_logo_size, undefined);
   const item = await (await fetch(`${worker.url}/api/v1/media/${id}`, { headers: auth() })).json();
   assert.deepEqual(item.settings, ["site_logo"]);
 });

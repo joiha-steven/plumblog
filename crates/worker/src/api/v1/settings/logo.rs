@@ -1,14 +1,11 @@
 //! What saving `site_logo` or `site_logo_dark` adds to the value rule: an uploaded item must
-//! be a picture a header can show, and its pixel size is recorded beside it
+//! be a picture a header can show, and a raster picture's pixel size is recorded beside it
 //! (`plumblog_model::logo`), so pages can print `width` and `height`.
 
-use plumblog_model::logo::{
-    LOGO_MIMES, LOGO_SETTINGS, LOGO_SIZE_SETTINGS, SVG_HEAD_BYTES, media_id, size_record, svg_size,
-};
+use plumblog_model::logo::{LOGO_MIMES, LOGO_SETTINGS, LOGO_SIZE_SETTINGS, media_id, size_record};
 use plumblog_model::site_image::{own_media_path, site_image_ok};
-use plumblog_model::{Error, ErrorCode, MediaId, Result};
+use plumblog_model::{ErrorCode, MediaId, Result};
 use plumblog_store::{MediaStore as _, ORIGIN_KEY, SettingsStore as _};
-use worker::Range;
 
 use super::super::invalid;
 use crate::api::Ctx;
@@ -70,32 +67,12 @@ async fn size_of(ctx: &Ctx, url: &str) -> Result<Option<(u32, u32)>> {
     if !LOGO_MIMES.contains(&m.mime.as_str()) {
         return Err(invalid("value", "an SVG, PNG, WebP or JPEG picture"));
     }
-    if m.mime != "image/svg+xml" {
-        return Ok(u32::try_from(m.width)
-            .ok()
-            .zip(u32::try_from(m.height).ok()));
-    }
-    // An SVG is stored as a file, with no pixel size in its row: read it from the file.
-    let failed =
-        |e: worker::Error| Error::new(ErrorCode::Storage, format!("R2 get {}: {e}", m.r2_key));
-    let object = ctx
-        .env
-        .bucket("MEDIA")
-        .map_err(failed)?
-        .get(m.r2_key.clone())
-        .range(Range::Prefix {
-            length: SVG_HEAD_BYTES.min(u64::try_from(m.bytes).unwrap_or(SVG_HEAD_BYTES).max(1)),
+    // An SVG is stored as a file, with no pixel size in its row: none is recorded.
+    Ok((m.mime != "image/svg+xml")
+        .then(|| {
+            u32::try_from(m.width)
+                .ok()
+                .zip(u32::try_from(m.height).ok())
         })
-        .execute()
-        .await
-        .map_err(failed)?;
-    let Some(body) = object.as_ref().and_then(worker::Object::body) else {
-        worker::console_warn!(
-            "[{}] logo.object_missing key={}: saved with no size",
-            ctx.request_id.as_str(),
-            m.r2_key
-        );
-        return Ok(None);
-    };
-    Ok(svg_size(&body.bytes().await.map_err(failed)?))
+        .flatten())
 }
