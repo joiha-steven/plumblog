@@ -1,5 +1,5 @@
 # why: two-step sign-in (routes, store, user lock; the QR code is drawn in the admin); the restore guide's two-step lines and the backup's two-step tables; measured by CI on a merge with main (runs 49292104191, 49321720779, 49352923361)
-guides-js 261
+guides-js 287
 backup-js 15
-wasm-gzip 23591
-wasm-raw 62767
+wasm-gzip 24665
+wasm-raw 64086
