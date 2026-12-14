@@ -94,20 +94,29 @@ main{padding-top:clamp(1.5rem, 4vw, 2.75rem)}
 .site-foot::before{height:4px;background:var(--c-text)}
 
 /* The post: kicker, headline, deck, then a credit line under a rule, then the cover. */
+/* post-only */
 .post-head{display:flex;flex-direction:column;margin-bottom:2.5em}
+/* end post-only */
 h1{font-family:var(--ty-head-font);font-weight:700;font-size:clamp(2.4rem, 1.4rem + 4.2vw, 4.8rem);line-height:1;letter-spacing:-.04em;text-wrap:balance}
+/* post-only */
 .standfirst{margin:.6em 0 0;font:italic 400 clamp(1.2rem, 1.05rem + .7vw, 1.5rem)/1.45 var(--ty-font);color:var(--c-text)}
 .post-head > .meta:not(.series){--sep:0px;display:flex;flex-flow:row wrap;align-items:center;gap:.4rem 1rem;margin:1.25rem 0 0;padding-top:.75rem;border-top:1px solid var(--c-text)}
 .post-head .meta > * + *::before{content:none}
 .post-head .byline{display:inline;margin:0;padding-inline-end:1rem;border-inline-end:1px solid var(--c-text);font-weight:700;color:var(--c-text)}
+/* end post-only */
 .lang-chips a{font-family:var(--label)}
+/* post-only */
 .cover{margin:1.75rem 0 0}
 .cover img, .prose figure img{border-radius:var(--r-md)}
+/* end post-only */
 figcaption{margin-top:.6rem;padding-top:.5rem;border-top:1px solid var(--c-text);font-size:var(--t-sm);line-height:1.5}
+/* post-only */
 .prose h2{margin-top:2.2em;padding-top:.45em;border-top:3px solid var(--c-text)}
+/* end post-only */
 /* Block quotes are pull quotes: the headline face under a short accent rule (the face, weight, size and line come from the style's quote_* tokens). */
 blockquote{margin-block:2rem;padding:1rem 0 0;border:0;border-top:4px solid var(--c-accent);letter-spacing:-.02em;color:var(--c-text)}
 blockquote p:last-child{margin-bottom:0}
+/* post-only */
 .code{border:1px solid var(--c-rule)}
 .footnotes{border-top:3px solid var(--c-text)}
 .toc{margin:0 0 2.5em;padding:1rem 1.25rem 1.25rem;border-top:4px solid var(--c-text);background:var(--c-surface);font:var(--t-sm)/1.4 var(--label);color:var(--c-text)}
@@ -122,6 +131,7 @@ blockquote p:last-child{margin-bottom:0}
 .sidenote, .sidenote.open{font-size:max(var(--t-sm), 14.9px)}
 .footnotes li { font-size: max(1em, 14.9px); } /* code in a note is .875em of this */
 .comment .badge{font-size:max(calc(var(--ty-size) * .75), 13px)}
+/* end post-only */
 /* No Latin tracking in CJK (the list in style.css names the shared selectors). */
 :is(.sections a, .kicker, .toc h2, .meta, .standing, .older .folio):is(:lang(ja), :lang(zh)){letter-spacing:0}
 /* MathML scripts shrink below the 13px floor on their own; they stop there. */

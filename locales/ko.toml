@@ -1474,6 +1474,7 @@ slot_twice = 'plugin.toml: 슬롯 "{slot}"이(가) 두 번 적혀 있어요.'
 slot_not_known = 'slot("{slot}")은(는) 슬롯이 아니에요. 사용할 수 있는 슬롯: {known}.'
 slot_not_declared = 'slot("{slot}")이(가) 선언되지 않았어요. theme.toml의 `slots`에 추가하세요(선언된 슬롯: {declared}).'
 value_marker_missing = "{path}에 값을 채울 {marker}이(가) 없어요."
+post_only_unbalanced = '{path}: `/* post-only */`와 `/* end post-only */`는 이 파일 안에서 짝을 이루고 규칙 전체를 감싸야 해요.'
 plugin_name_invalid = "플러그인 이름은 영문 소문자, 숫자, -로 이루어지고 영문자로 시작해야 해요."
 plugin_name_mismatch = 'plugin.toml: 이름 "{name}"은(는) 폴더 이름과 같아야 해요.'
 requires_invalid = 'plugin.toml: requires "{name}"은(는) Worker 바인딩 이름이 아니에요(A-Z, 0-9, _ 로 이루어지고 영문자로 시작).'

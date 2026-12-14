@@ -1,0 +1,8 @@
+# why: one sentence in guides/theme.md on `theme.list_css` and the post-only marks (#880); +33 B measured locally on the module with and without it
+guides-js 36
+# why: as above; the post-only marks are comments in the two raw core sheets (stripped before serving), growth measured by CI on 003739dc
+typography-sheet-layout 183
+typography-sheet-text 291
+# why: the post-only mark handling, the unpaired-mark check and its message in seven languages (#880); growth measured by CI on 994b72ee
+wasm-gzip 1171
+wasm-raw 2911
