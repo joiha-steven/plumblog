@@ -95,6 +95,15 @@ pub fn admin_types() -> String {
         "\n/** The largest body the media library takes, in bytes (`plan::FREE.media_body_max`, the lowest plan). */\nexport const MEDIA_UPLOAD_MAX_BYTES = {};",
         crate::plan::FREE.media_body_max
     );
+    let rows: Vec<String> = crate::cloudflare::UPDATER_TOKEN_PERMISSIONS
+        .iter()
+        .map(|p| p.label())
+        .collect();
+    let _ = writeln!(
+        out,
+        "\n/** What a token pasted for an update needs, as the dashboard names it. */\nexport const UPDATER_TOKEN_ROWS = {};",
+        lit(&rows.join("; "))
+    );
     for l in CODE_LISTS {
         codes(&mut out, l.ty, l.constant, l.values.iter().copied());
     }

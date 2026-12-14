@@ -5,6 +5,7 @@
  */
 
 import type { Api } from "../api/client";
+import { UPDATER_TOKEN_ROWS } from "../api/model.gen";
 import { h } from "../dom";
 import { t } from "../i18n";
 import { closePop, openPop, toast } from "../ui";
@@ -55,7 +56,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
     h("label", { for: "upd-token" }, t("admin.update.token_label")),
     input,
     h("span", { class: "hint", id: "upd-token-hint" }, t("admin.update.token_hint")),
-    h("span", { class: "hint", id: "upd-token-help" }, t("admin.update.token_help"), " ", h("a", { href: CF_TOKENS, target: "_blank", rel: "noopener noreferrer" }, t("admin.update.token_link"))),
+    h("span", { class: "hint", id: "upd-token-help" }, t("admin.update.token_help", { rows: UPDATER_TOKEN_ROWS }), " ", h("a", { href: CF_TOKENS, target: "_blank", rel: "noopener noreferrer" }, t("admin.update.token_link"))),
     err,
   );
   const rememberRow = h(

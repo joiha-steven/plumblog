@@ -27,8 +27,8 @@ mod turnstile;
 pub(crate) use self::migrate::{apply_migrations, apply_migrations_undoing_to};
 use self::resources::{bucket, check_existing, database, existing_script, resolve_origin, worker};
 pub(crate) use self::resources::{
-    jobs_database, migration_error, put_secret, script_bindings, script_secrets, secret_line,
-    workers_dev_enabled, workers_subdomain,
+    delete_secret, jobs_database, migration_error, put_secret, script_bindings, script_secrets,
+    secret_line, workers_dev_enabled, workers_subdomain,
 };
 use self::settings::{rotate_limit_key, setup_code, write_settings};
 use self::turnstile::{turnstile, turnstile_off};

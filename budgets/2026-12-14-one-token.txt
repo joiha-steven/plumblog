@@ -1,0 +1,6 @@
+# why: the updater panel names its permissions from the model; the blog refuses to keep a token that can make tokens (Worker probe, error code, texts); measured by CI on a merge with main 9625731cf9
+appjs 46
+wasm-gzip 20
+wasm-raw 35
+update-js 167
+guides-js 58

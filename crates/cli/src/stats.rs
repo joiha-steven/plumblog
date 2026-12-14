@@ -29,29 +29,23 @@ fn fail(text: &crate::text::Text, code: Code, k: Key, args: &[(&str, String)]) -
     Failure::new(code, text, k, args)
 }
 
-/// The token from the environment, else `.env` in `dir` (empty counts as unset).
+/// The owner's own read token from the environment, else `.env` in `dir`; `None` when they set
+/// none, and `blog` makes one.
 ///
 /// # Errors
-/// `stats.token_missing`, `stats.token_malformed`, or the `.env` errors of the API token.
+/// `stats.token_malformed`, or the `.env` errors of the API token.
 pub fn read_token(
     dir: &Path,
     env: &dyn Fn(&str) -> Option<String>,
     cx: &Context,
-) -> Result<ApiToken, Failure> {
+) -> Result<Option<ApiToken>, Failure> {
     let args = [
         ("var", TOKEN_VAR.to_string()),
         ("page", TOKENS_PAGE.to_string()),
     ];
     let value = read_var(dir, env, TOKEN_VAR).map_err(|e| Failure::token(&e, cx.text))?;
-    let value = value.ok_or_else(|| {
-        fail(
-            cx.text,
-            Code::StatsTokenMissing,
-            key!("cli.error.stats_token_missing"),
-            &args,
-        )
-    })?;
-    ApiToken::new(value).map_err(|_| {
+    let Some(value) = value else { return Ok(None) };
+    ApiToken::new(value).map(Some).map_err(|_| {
         fail(
             cx.text,
             Code::StatsTokenMalformed,
@@ -137,6 +131,9 @@ pub fn connect(
     setup::put_secret(&mut run, &site.worker, STATS_READ_TOKEN, token.expose())?;
     // The SQL API's URL names the account; the Worker cannot learn it any other way.
     setup::put_secret(&mut run, &site.worker, STATS_ACCOUNT_ID, &site.account)?;
+    // The owner's own from here on: a made token that is gone must not replace it.
+    let db = Database::new(run.client, site.db_id.clone());
+    crate::narrow_secrets::forget_made_stats_token(&db).map_err(|e| run.api(&e))?;
     run.line(
         key!("cli.stats.connected"),
         &[

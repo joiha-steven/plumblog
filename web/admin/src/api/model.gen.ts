@@ -80,6 +80,7 @@ export const ERROR_CODES = [
   "update.token_invalid",
   "update.token_rejected",
   "update.account_mismatch",
+  "update.token_too_strong",
   "update.cloudflare_error",
   "update.needs_deploy",
   "update.run_busy",
@@ -153,6 +154,9 @@ export const PERMISSION_ROLES: Readonly<Record<Permission, readonly Role[]>> = {
 
 /** The largest body the media library takes, in bytes (`plan::FREE.media_body_max`, the lowest plan). */
 export const MEDIA_UPLOAD_MAX_BYTES = 20971520;
+
+/** What a token pasted for an update needs, as the dashboard names it. */
+export const UPDATER_TOKEN_ROWS = "Account | Workers Scripts | Edit; Account | D1 | Edit";
 
 export const POST_STATUSES = [
   "draft",

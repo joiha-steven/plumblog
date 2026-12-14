@@ -55,6 +55,8 @@ export function errorText(code: string): string {
       return t("admin.update.err_token_rejected");
     case "account_mismatch":
       return t("admin.update.err_account_mismatch");
+    case "token_too_strong":
+      return t("admin.update.err_token_too_strong");
     case "signature_invalid":
       return t("admin.update.err_signature_invalid");
     case "hash_mismatch":
