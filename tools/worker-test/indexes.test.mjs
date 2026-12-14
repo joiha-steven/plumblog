@@ -337,6 +337,11 @@ test("a translation takes the kind of what it translates", async () => {
   const post = await api("POST", "/posts", { ...copy, translation_of: await id("post", "e1"), slug: "e-mot" });
   assert.equal(post.json.kind, "post", post.raw);
 
+  // A member wrongly made a post must not spread it: the group's first row decides.
+  assert.equal((await api("PATCH", `/posts/${made.json.id}`, { kind: "post", expected_version: made.json.version })).status, 200);
+  const third = await api("POST", "/posts", { ...copy, lang: "fr", slug: "page-fr", translation_of: made.json.id });
+  assert.equal(third.json.kind, "page", third.raw);
+
   // Asking for the other kind is refused, not quietly overridden.
   const other = await api("POST", "/posts", { ...copy, kind: "post", slug: "khac" });
   assert.equal(other.status, 400, other.raw);

@@ -191,10 +191,20 @@ pub(super) async fn kind_and_group(ctx: &Ctx, input: &Input) -> Result<(PostKind
             e
         }
     })?;
-    if asked.is_some_and(|k| k != source.kind) {
+    // The group's first row decides, not the member named: one made wrong must not spread. Gone
+    // for good, the member stands in.
+    let mut kind_of_group = source.kind;
+    if source.translation_group != source.id {
+        match ctx.store.get_post(source.translation_group).await {
+            Ok(root) => kind_of_group = root.kind,
+            Err(e) if e.code == ErrorCode::PostNotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if asked.is_some_and(|k| k != kind_of_group) {
         return Err(invalid("kind", "differs from the post it translates"));
     }
-    Ok((source.kind, Some(source.translation_group)))
+    Ok((kind_of_group, Some(source.translation_group)))
 }
 
 /// A status a save may set: never `trashed` (that is the trash route).

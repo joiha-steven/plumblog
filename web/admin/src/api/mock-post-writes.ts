@@ -44,7 +44,7 @@ export function postWrites(params: URLSearchParams, { settle, down, refusal, sto
       const words = wordsOf(input.markdown);
       const post: Post = {
         id,
-        kind: input.kind ?? "post",
+        kind: (store.find((p) => p.id === origin?.translation_group) ?? origin)?.kind ?? input.kind ?? "post",
         translation_group: origin?.translation_group ?? id,
         lang,
         slug: input.slug,
