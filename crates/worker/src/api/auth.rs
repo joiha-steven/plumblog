@@ -684,7 +684,8 @@ pub async fn update_me(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
     let profile = ProfileUpdate {
         login: pick("login", &user.login)?,
         slug: pick("slug", &user.slug)?,
-        display_name: pick("display_name", &user.display_name)?,
+        // Trimmed: a byline with edge spaces looks broken, and the admin trims too.
+        display_name: pick("display_name", &user.display_name)?.trim().to_owned(),
         bio: pick("bio", &user.bio)?,
     };
     fields::login(&profile.login)?;
@@ -707,7 +708,17 @@ pub async fn update_me(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<Reply> {
                 "password and passkey fields belong to a login change; use /api/auth/password",
             ));
         }
+        let renamed = profile.display_name != user.display_name;
         ctx.store.update_profile(user.id, profile, ctx.now).await?;
+        if renamed {
+            // The names are public (bylines); the log keeps who and when, not the text.
+            ctx.syslog(
+                p.event(ctx, EventKind::UserChanged)
+                    .subject(&format!("user {}", user.id.0))
+                    .field("action", "display_name"),
+            )
+            .await;
+        }
         return Ok(user_reply(200, &ctx.store.get_user(user.id).await?));
     }
     if user.password_hash.is_none() {
