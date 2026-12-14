@@ -323,7 +323,7 @@ test("token missing: the one step left is the command; a writer is told to ask t
   const owner = mount(fakeApi(ok(miss)));
   await wait();
   assert.ok(text(owner).includes("One step left"));
-  assert.equal(text(owner.querySelector("code")), "blog stats connect");
+  assert.equal(text(owner.querySelector("code")), "blog deploy");
   const writer = mount(fakeApi(ok(miss)), { owner: false });
   await wait();
   assert.ok(text(writer).includes("The site owner has one step left"));

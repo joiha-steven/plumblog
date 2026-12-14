@@ -873,7 +873,7 @@ just_now = "ahora mismo"
 
 [cli.stats]
 about = "Estadísticas del sitio (el plugin de estadísticas)"
-connect_about = "Comprueba el token de solo lectura de analíticas en STATS_READ_TOKEN (entorno o .env) y lo guarda como secreto del Worker, para que el panel de administración pueda mostrar las cifras"
+connect_about = "Conectar las estadísticas: crea un token de solo lectura y lo guarda como secreto del Worker, o guarda el de STATS_READ_TOKEN si lo definiste"
 checked = "{var}: Cloudflare lo aceptó para leer analíticas."
 connected = "Secreto del Worker {name} de {worker}: definido. El panel de administración lee las estadísticas con él; ejecuta blog stats connect de nuevo para reemplazarlo."
 remove_hint = "blog no guarda copia: ya puedes quitar {var} de .env."
@@ -1106,7 +1106,17 @@ invalid_value = "Este valor no está permitido: {arg}."
 not_usable = "Estos argumentos no se pueden usar juntos: {arg}."
 hint = "Ejecuta `blog --help` para ver lo que se permite."
 
+[cli.narrow]
+skipped = "Aviso: no se actualizaron los tokens limitados del blog: {reason}"
+stats_stored = "Estadísticas conectadas: se creó el token de solo lectura \"{name}\" y se guardó en el Worker."
+updater_stored = "Actualizaciones desde el panel: se creó el token \"{name}\" y se guardó en el Worker."
+updater_removed = "Las actualizaciones desde el panel están desactivadas: se quitó del Worker el token de actualización."
+
 [cli.call]
+token_groups = "listar los permisos que puede recibir un token"
+token_list = "listar los tokens de la cuenta"
+token_create = "crear un token limitado para el blog"
+token_delete = "borrar un token que el blog ya no necesita"
 subscriptions_list = "opcional: saber en qué plan de Workers está la cuenta, para que los límites del sitio coincidan"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "verificar el token"
@@ -1261,7 +1271,7 @@ admin_reset_unconfirmed = "No se cambió nada. Si eso es lo que quieres, ejecuta
 admin_reset_ambiguous = "No se cambió nada. El sitio tiene varios propietarios ({list}): indica con --login el que se restablece."
 admin_reset_not_owner = "No se cambió nada. {login} no es un propietario activo de este sitio. Propietarios: {list}."
 admin_reset_no_owner = "No se cambió nada. El sitio aún no tiene propietario: ejecuta `blog setup` para obtener un código de configuración."
-stats_token_missing = "No se guardó nada. Pon un token que solo pueda leer analíticas en {var} (una variable de entorno, o una línea {var}=... en el .env de esta carpeta) y ejecuta `blog stats connect` de nuevo. Créalo en {page}: Create Token, Create Custom Token, permiso Account, Account Analytics, Read, y nada más. `blog guide analytics` lo explica."
+token_rows_missing = "El token es válido pero le faltan estos permisos. Añádelos todos en la página del token (su valor no cambia) y vuelve a ejecutar el comando:\n  {rows}"
 stats_token_malformed = "No se guardó nada. {var} está vacío o contiene caracteres que un token nunca tiene (espacios, comillas, saltos de línea). Vuelve a copiar el token desde {page}."
 stats_token_is_api_token = "No se guardó nada. {var} es el mismo token que CLOUDFLARE_API_TOKEN, que puede cambiar todo el sitio; el Worker debe recibir un token que solo pueda leer analíticas. Crea uno en {page} con solo Account, Account Analytics, Read."
 stats_show_args = "No se leyó nada. Usa --from y --to como AAAA-MM-DD (from no posterior a to, to no posterior a hoy, como máximo 400 días) y --post como el número de una entrada."
@@ -2028,6 +2038,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` debe ser un número en
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Token de API de Cloudflare"
 intro = "Cómo crear el token de API que usa `blog` (generado a partir de la tabla de llamadas a la API del código)."
+narrow = "Crea solo este token: con él `blog` crea los tokens limitados que guarda el propio blog (estadísticas, actualizaciones desde el panel), y el tuyo no sale de este equipo. La fila \"Account API Tokens\" es la que lo permite. Un token con esa fila puede crear otros tokens, así que trátalo como la llave de tu cuenta de Cloudflare."
 global_key = "No uses nunca la Global API Key: puede cambiarlo todo en todas tus cuentas y `blog` no puede usarla. Crea un token de API con alcance limitado."
 step_open = "1. Abre {page}, elige Create Token y luego Custom token."
 step_permissions = "2. En Permissions, añade una fila por cada línea de abajo, eligiendo los tres menús desplegables como se indica."
@@ -3288,7 +3299,7 @@ off_hint_owner = "Activa el plugin Estadísticas y el blog empezará a contar vi
 off_hint_writer = "El propietario del sitio puede activarlas. Hasta entonces no se cuenta nada."
 open_plugins = "Abrir plugins"
 connect_title = "Falta un paso"
-connect_hint_owner = "El recuento funciona, pero esta pantalla aún no puede leer las cifras. En la carpeta de tu sitio, ejecuta este comando y sigue lo que te pida:"
+connect_hint_owner = "El blog está contando, pero esta pantalla aún no puede leer las cifras. En la carpeta de tu sitio, ejecuta este comando. Si indica que falta un permiso, añádelo a tu token de Cloudflare y vuelve a ejecutarlo:"
 connect_hint_writer = "Al propietario del sitio le falta un paso para que las cifras aparezcan aquí."
 empty_title = "Aún no se ha contado ninguna visita"
 empty_hint = "Las estadísticas están activadas. Las cifras aparecerán aquí tras las primeras visitas; la actualización de hoy llega en unos minutos."

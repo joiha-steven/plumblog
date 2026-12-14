@@ -5,9 +5,10 @@
 pub mod envfile;
 #[cfg(test)]
 mod guard;
+pub mod narrow;
 
 use super::client::{ApiError, ApiErrorKind, Call, Client};
-use super::endpoint::{Endpoint, TOKENS_PAGE};
+use super::endpoint::{Endpoint, Permission, TOKENS_PAGE};
 use crate::text::{Code, Text};
 use plumblog_i18n::key;
 use serde::Deserialize;
@@ -120,6 +121,27 @@ pub fn connect(dir: &Path, text: &Text) -> Result<Connection, (Code, String)> {
         client,
         account_id: creds.account_id,
     })
+}
+
+/// The rows of `blog guide token` this token visibly lacks, one read each (a read cannot prove
+/// Edit). Billing and Zone are optional and not asked about.
+#[must_use]
+pub fn missing_rows(client: &Client) -> Vec<Permission> {
+    [
+        Endpoint::D1List,
+        Endpoint::DomainList,
+        Endpoint::R2BucketList,
+        Endpoint::TurnstileList,
+        Endpoint::TokenGroups,
+    ]
+    .into_iter()
+    .filter_map(|e| match client.call(&Call::new(e)) {
+        Err(error) if matches!(error.kind, ApiErrorKind::MissingPermission(_)) => {
+            e.spec().permission
+        }
+        _ => None,
+    })
+    .collect()
 }
 
 /// Token and optional account id, from the environment or `.env`.

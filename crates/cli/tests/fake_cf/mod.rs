@@ -5,6 +5,8 @@
 //! request shape and returns the Cloudflare envelope. D1 query runs the SQL in a real
 //! in-memory SQLite per database (rusqlite), so tests can read the rows the Worker would.
 
+mod tokens;
+
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value, json};
@@ -167,6 +169,9 @@ pub enum LastPage {
 
 #[derive(Default)]
 pub struct State {
+    /// Tokens made through the API, and how many ever were.
+    pub made: Vec<tokens::Made>,
+    pub next_token: usize,
     /// The object list uses this prefix instead of the one asked (a server that ignores it).
     pub list_prefix: Option<String>,
     /// `<bucket>/<key>` -> `last_modified` of an object listed as newer than the default.
@@ -833,6 +838,7 @@ fn route(st: &mut State, req: &Recorded) -> (u16, Value) {
         (_, ["accounts", _, "d1", ..]) => route_d1(st, req, &segs, &need),
         (_, ["accounts", _, "r2", ..]) => route_r2(st, req, &segs, &need),
         (_, ["accounts", _, "analytics_engine", "sql"]) => analytics_sql(st, req, &need),
+        (_, ["accounts", _, "tokens", ..]) => tokens::route(st, req, &segs, &need),
         (_, ["accounts", _, "workers", ..]) => route_workers(st, req, &segs, &need),
         (_, ["zones", ..]) => route_zones(st, req, &segs, &need),
         (_, ["accounts", _, "challenges", ..]) => route_turnstile(st, req, &segs, &need),

@@ -482,6 +482,13 @@ pub(crate) fn secret_line(run: &mut Run, name: &str, set: bool) {
     );
 }
 
+pub(crate) fn delete_secret(run: &mut Run, script: &str, name: &str) -> Result<(), Failure> {
+    let call = Call::new(Endpoint::SecretDelete)
+        .param("script_name", script.to_string())
+        .param("secret_name", name.to_string());
+    run.client.call(&call).map(drop).map_err(|e| run.api(&e))
+}
+
 /// `PUT .../secrets {name, text, type: "secret_text"}`; the value is hidden in every error
 /// and kept out of the state file.
 pub(crate) fn put_secret(

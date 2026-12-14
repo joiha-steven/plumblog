@@ -87,7 +87,8 @@ macro_rules! endpoints {
 }
 
 use Permission::{
-    BillingRead, D1Edit, TurnstileEdit, WorkersR2StorageEdit, WorkersScriptsEdit, ZoneRead,
+    ApiTokensEdit, BillingRead, D1Edit, TurnstileEdit, WorkersR2StorageEdit, WorkersScriptsEdit,
+    ZoneRead,
 };
 
 endpoints! {
@@ -97,6 +98,19 @@ endpoints! {
     AccountTokenVerify => Get "/accounts/{account_id}/tokens/verify", None, ApiToken,
         key!("cli.call.account_token_verify"),
         "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/verify/";
+    // The narrow tokens the blog holds; `blog` makes them with the owner's token.
+    TokenGroups => Get "/accounts/{account_id}/tokens/permission_groups", Some(ApiTokensEdit),
+        ApiToken, key!("cli.call.token_groups"),
+        "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/subresources/permission_groups/methods/list/";
+    TokenList => Get "/accounts/{account_id}/tokens", Some(ApiTokensEdit), ApiToken,
+        key!("cli.call.token_list"),
+        "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/list/";
+    TokenCreate => Post "/accounts/{account_id}/tokens", Some(ApiTokensEdit), ApiToken,
+        key!("cli.call.token_create"),
+        "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/create/";
+    TokenDelete => Delete "/accounts/{account_id}/tokens/{token_id}", Some(ApiTokensEdit),
+        ApiToken, key!("cli.call.token_delete"),
+        "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/delete/";
     AccountsList => Get "/accounts", None, ApiToken, key!("cli.call.accounts_list"),
         "https://developers.cloudflare.com/api/resources/accounts/methods/list/";
 
@@ -284,6 +298,7 @@ pub fn token_guide(text: &Text) -> String {
     for line in [
         t(key!("cli.guide_token.title")),
         t(key!("cli.guide_token.intro")),
+        t(key!("cli.guide_token.narrow")),
         t(key!("cli.guide_token.global_key")),
     ] {
         writeln!(out, "{line}\n").unwrap();

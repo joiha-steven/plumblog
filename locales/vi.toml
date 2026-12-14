@@ -860,7 +860,7 @@ just_now = "vừa xong"
 
 [cli.stats]
 about = "Thống kê của blog (plugin stats)"
-connect_about = "Kiểm tra mã chỉ đọc thống kê trong STATS_READ_TOKEN (biến môi trường hoặc .env) rồi lưu nó thành secret của Worker, để trang quản trị hiện được số liệu"
+connect_about = "Nối thống kê: tạo một mã chỉ đọc thống kê và lưu thành secret của Worker, hoặc lưu mã trong STATS_READ_TOKEN nếu bạn đã đặt"
 checked = "{var}: Cloudflare đã nhận mã này để đọc thống kê."
 connected = "Secret {name} của Worker {worker}: đã đặt. Trang quản trị đọc thống kê bằng mã này; chạy lại blog stats connect để thay mã."
 remove_hint = "blog không giữ bản sao nào: giờ bạn có thể xoá {var} khỏi .env."
@@ -1090,7 +1090,17 @@ invalid_value = "Giá trị này không được phép: {arg}."
 not_usable = "Không dùng được các tham số này: {arg}."
 hint = "Chạy `blog --help` để xem những gì được phép."
 
+[cli.narrow]
+skipped = "Cảnh báo: chưa cập nhật được các token quyền hẹp của blog: {reason}"
+stats_stored = "Đã nối thống kê: tạo token chỉ đọc \"{name}\" và lưu vào Worker."
+updater_stored = "Cập nhật từ trang quản trị: tạo token \"{name}\" và lưu vào Worker."
+updater_removed = "Cập nhật từ trang quản trị đang tắt: đã xoá token cập nhật khỏi Worker."
+
 [cli.call]
+token_groups = "liệt kê các quyền có thể cấp cho token"
+token_list = "liệt kê các token của tài khoản"
+token_create = "tạo một token quyền hẹp cho blog"
+token_delete = "xoá token mà blog không cần nữa"
 subscriptions_list = "tuỳ chọn: biết tài khoản đang dùng gói Workers nào, để giới hạn của blog khớp với gói"
 user_token_verify = "kiểm tra token"
 account_token_verify = "kiểm tra token của tài khoản"
@@ -1243,7 +1253,7 @@ admin_reset_unconfirmed = "Chưa có gì thay đổi. Nếu đúng ý bạn, ch�
 admin_reset_ambiguous = "Chưa có gì thay đổi. Blog có nhiều chủ ({list}): chọn người cần đặt lại bằng --login."
 admin_reset_not_owner = "Chưa có gì thay đổi. {login} không phải chủ đang hoạt động của blog này. Các chủ: {list}."
 admin_reset_no_owner = "Chưa có gì thay đổi. Blog chưa có chủ: hãy chạy `blog setup` để lấy mã thiết lập."
-stats_token_missing = "Chưa lưu gì. Hãy đặt một mã chỉ đọc được thống kê vào {var} (biến môi trường, hoặc dòng {var}=... trong tệp .env của thư mục này), rồi chạy lại `blog stats connect`. Tạo mã ở {page}: Create Token, Create Custom Token, quyền Account, Account Analytics, Read, và không gì khác. `blog guide analytics` giải thích."
+token_rows_missing = "Token hợp lệ nhưng thiếu các quyền sau. Thêm đủ tất cả ở trang của token (giá trị token không đổi), rồi chạy lại lệnh:\n  {rows}"
 stats_token_malformed = "Chưa lưu gì. {var} trống hoặc có ký tự mà mã không bao giờ có (dấu cách, dấu nháy, xuống dòng). Hãy chép lại mã từ {page}."
 stats_token_is_api_token = "Chưa lưu gì. {var} chính là mã CLOUDFLARE_API_TOKEN, mã này sửa được cả trang; Worker chỉ được nhận một mã chỉ đọc được thống kê. Hãy tạo một mã ở {page} chỉ với Account, Account Analytics, Read."
 stats_show_args = "Chưa đọc gì cả. Dùng --from và --to dạng YYYY-MM-DD (from không sau to, to không sau hôm nay, tối đa 400 ngày) và --post là mã số của một bài."
@@ -2007,6 +2017,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` phải là số nguyê
 [cli.guide_token]
 title = "# API token Cloudflare"
 intro = "Cách tạo API token mà `blog` dùng (sinh từ bảng các lệnh gọi API trong code)."
+narrow = "Chỉ cần tạo đúng một token này: `blog` dùng nó để tạo các token quyền hẹp mà blog giữ (thống kê, cập nhật từ trang quản trị), còn token của bạn không rời máy này. Dòng \"Account API Tokens\" là quyền cho phép việc đó. Token có dòng này tạo được token khác, nên hãy giữ nó như chìa khoá tài khoản Cloudflare."
 global_key = "Đừng bao giờ dùng Global API Key: khoá đó sửa được mọi thứ trong mọi tài khoản của bạn, và `blog` cũng không dùng được nó. Hãy tạo một API token chỉ có đúng các quyền cần thiết."
 step_open = "1. Mở {page}, chọn Create Token, rồi chọn Custom token."
 step_permissions = "2. Ở mục Permissions, thêm mỗi dòng dưới đây thành một hàng, chọn ba ô đúng như trong bảng."
@@ -3251,7 +3262,7 @@ off_hint_owner = "Bật tiện ích Thống kê thì blog sẽ bắt đầu đ�
 off_hint_writer = "Chủ blog có thể bật. Cho tới lúc đó chưa có gì được đếm."
 open_plugins = "Mở Tiện ích"
 connect_title = "Còn một bước nữa"
-connect_hint_owner = "Việc đếm vẫn chạy, nhưng màn hình này chưa đọc được số liệu. Trong thư mục của blog, hãy chạy lệnh dưới đây rồi làm theo hướng dẫn:"
+connect_hint_owner = "Blog đang đếm, nhưng màn hình này chưa đọc được số. Trong thư mục của trang, hãy chạy lệnh này. Nếu lệnh báo thiếu quyền nào, thêm quyền đó vào token Cloudflare rồi chạy lại:"
 connect_hint_writer = "Chủ blog còn một bước nữa thì số liệu mới hiện ở đây."
 empty_title = "Chưa đếm được lượt truy cập nào"
 empty_hint = "Thống kê đang bật. Số liệu sẽ hiện sau những lượt xem đầu tiên; số của hôm nay cập nhật trong vài phút."

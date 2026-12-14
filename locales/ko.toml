@@ -873,7 +873,7 @@ just_now = "방금"
 
 [cli.stats]
 about = "사이트 통계(통계 플러그인)"
-connect_about = "STATS_READ_TOKEN(환경 변수 또는 .env)에 있는 읽기 전용 분석 토큰을 확인하고 Worker 시크릿으로 저장해요. 그러면 관리자 화면에 수치를 보여 줄 수 있어요"
+connect_about = "통계를 연결해요: 읽기 전용 분석 토큰을 만들어 Worker 시크릿으로 저장하거나, STATS_READ_TOKEN을 설정했다면 그 토큰을 저장해요"
 checked = "{var}: Cloudflare가 분석 읽기용으로 받아들였어요."
 connected = "{worker} Worker의 시크릿 {name}: 설정했어요. 관리자 화면이 이 토큰으로 통계를 읽어요. 바꾸려면 blog stats connect를 다시 실행해 주세요."
 remove_hint = "blog는 사본을 보관하지 않아요. 이제 .env에서 {var} 줄을 지워도 돼요."
@@ -1106,7 +1106,17 @@ invalid_value = "허용되지 않는 값이에요: {arg}."
 not_usable = "함께 쓸 수 없는 인자예요: {arg}."
 hint = "쓸 수 있는 것은 `blog --help`로 확인해 주세요."
 
+[cli.narrow]
+skipped = "경고: 블로그의 제한 토큰을 갱신하지 못했어요: {reason}"
+stats_stored = "통계를 연결했어요: 읽기 전용 토큰 \"{name}\"을 만들어 Worker에 저장했어요."
+updater_stored = "관리자 화면에서 업데이트: 토큰 \"{name}\"을 만들어 Worker에 저장했어요."
+updater_removed = "관리자 화면에서 업데이트가 꺼져 있어요: 업데이트 토큰을 Worker에서 삭제했어요."
+
 [cli.call]
+token_groups = "토큰에 줄 수 있는 권한 목록 가져오기"
+token_list = "계정의 토큰 목록 가져오기"
+token_create = "블로그용 제한 토큰 만들기"
+token_delete = "블로그에 더는 필요 없는 토큰 삭제하기"
 subscriptions_list = "계정의 Workers 요금제 확인(선택 사항이며, 사이트 한도를 요금제에 맞추는 데 써요)"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "토큰 확인"
@@ -1261,7 +1271,7 @@ admin_reset_unconfirmed = "아무것도 바꾸지 않았어요. 정말 하려는
 admin_reset_ambiguous = "아무것도 바꾸지 않았어요. 사이트에 소유자가 여럿이에요({list}). --login으로 초기화할 소유자를 지정해 주세요."
 admin_reset_not_owner = "아무것도 바꾸지 않았어요. {login} 사용자는 이 사이트의 활성 소유자가 아니에요. 소유자: {list}."
 admin_reset_no_owner = "아무것도 바꾸지 않았어요. 사이트에 아직 소유자가 없어요. 대신 `blog setup`으로 설정 코드를 받아 주세요."
-stats_token_missing = "아무것도 저장하지 않았어요. 분석 읽기만 가능한 토큰을 {var}에 넣어 주세요(환경 변수, 또는 이 폴더 .env의 {var}=... 줄). 그다음 `blog stats connect`를 다시 실행해 주세요. 토큰은 {page}에서 만들어요: Create Token, Create Custom Token, 권한은 Account, Account Analytics, Read 하나만. 자세한 설명은 `blog guide analytics`에 있어요."
+token_rows_missing = "토큰은 유효하지만 다음 권한이 없어요. 토큰 페이지에서 모두 추가한 뒤(토큰 값은 그대로예요) 명령을 다시 실행해 주세요:\n  {rows}"
 stats_token_malformed = "아무것도 저장하지 않았어요. {var} 값이 비어 있거나 토큰에 있을 수 없는 문자(공백, 따옴표, 줄바꿈)가 들어 있어요. {page}에서 토큰을 다시 복사해 주세요."
 stats_token_is_api_token = "아무것도 저장하지 않았어요. {var} 값이 CLOUDFLARE_API_TOKEN 값과 같은 토큰이에요. 그 토큰은 사이트 전체를 바꿀 수 있어서, Worker에는 분석 읽기만 가능한 토큰을 줘야 해요. {page}에서 Account, Account Analytics, Read 권한만 가진 토큰을 만들어 주세요."
 stats_show_args = "아무것도 읽지 않았어요. --from과 --to는 YYYY-MM-DD 형식으로, --post는 글 번호로 적어 주세요(from은 to보다 늦으면 안 되고, to는 오늘 이후면 안 되고, 기간은 400일 이내예요)."
@@ -2028,6 +2038,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts`는 0 이상의 정수(
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API 토큰"
 intro = "`blog`가 쓰는 API 토큰을 만드는 방법이에요(코드의 API 호출 표에서 생성했어요)."
+narrow = "토큰은 이것 하나만 만드세요. 블로그가 직접 가지는 제한 토큰(통계, 관리자 화면에서 업데이트)은 `blog`가 이 토큰으로 만들고, 내 토큰은 이 컴퓨터를 벗어나지 않아요. 그걸 가능하게 하는 것이 \"Account API Tokens\" 행이에요. 이 행이 있는 토큰은 다른 토큰을 만들 수 있으니 Cloudflare 계정의 열쇠처럼 다뤄 주세요."
 global_key = "Global API Key는 절대 쓰지 마세요. 소유한 모든 계정의 모든 것을 바꿀 수 있고, `blog`도 쓸 수 없어요. 대신 범위를 좁힌 API 토큰을 만드세요."
 step_open = "1. 이 페이지를 여세요: {page}. Create Token, Custom token을 차례로 고르세요."
 step_permissions = "2. Permissions에서 아래 줄마다 행을 하나씩 추가하고, 세 드롭다운을 표에 나온 대로 고르세요."
@@ -3288,7 +3299,7 @@ off_hint_owner = "통계 플러그인을 켜면 블로그가 쿠키 없이 조�
 off_hint_writer = "사이트 소유자가 켤 수 있어요. 그전까지는 아무것도 집계되지 않아요."
 open_plugins = "플러그인 열기"
 connect_title = "한 단계만 남았어요"
-connect_hint_owner = "집계는 되고 있지만, 이 화면에서 아직 숫자를 읽을 수 없어요. 사이트 폴더에서 아래 명령을 실행하고 안내를 따라 주세요:"
+connect_hint_owner = "방문은 세고 있지만 이 화면이 아직 숫자를 읽지 못해요. 사이트 폴더에서 이 명령을 실행해 주세요. 없는 권한이 표시되면 Cloudflare 토큰에 추가하고 다시 실행해 주세요:"
 connect_hint_writer = "숫자가 여기에 표시되려면 사이트 소유자의 설정이 한 단계 더 필요해요."
 empty_title = "아직 집계된 방문이 없어요"
 empty_hint = "통계가 켜져 있어요. 첫 방문 이후 숫자가 여기에 표시되고, 오늘 숫자는 몇 분 안에 갱신돼요."

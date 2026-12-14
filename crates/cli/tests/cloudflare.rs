@@ -10,6 +10,7 @@ mod fake_cf;
 mod fake_release;
 mod listing;
 mod media_clean;
+mod narrow;
 mod owner;
 mod packages_backup;
 mod rerender;
@@ -41,6 +42,13 @@ fn one_account() -> State {
     let mut st = State::default();
     st.accounts.push(("acc1".into(), "Steven's blog".into()));
     st.tokens.insert(GOOD.into(), Token::user(&[D1_EDIT]));
+    st
+}
+
+/// [`one_account`] whose token holds every row, so `setup --check-token` succeeds.
+fn full_account() -> State {
+    let mut st = one_account();
+    st.tokens.insert(GOOD.into(), Token::user(setup::ALL));
     st
 }
 
@@ -488,7 +496,7 @@ fn assert_no_token(out: &Output, dir: &TempDir, tok: &str) {
 
 #[test]
 fn blog_binary_never_shows_the_token() {
-    let fake = Fake::start(one_account());
+    let fake = Fake::start(full_account());
 
     // Success.
     let dir = TempDir::new();
@@ -539,7 +547,7 @@ fn blog_binary_never_shows_the_token() {
 #[cfg(unix)]
 #[test]
 fn an_env_file_open_to_others_is_warned_about() {
-    let fake = Fake::start(one_account());
+    let fake = Fake::start(full_account());
     let dir = TempDir::new();
     dir.write_env_mode(GOOD, 0o644);
     for lang in ["en", "vi"] {
@@ -586,7 +594,7 @@ fn an_env_file_in_a_git_repo_that_does_not_ignore_it_is_warned_about() {
             .output()
             .is_ok_and(|o| o.status.success())
     };
-    let fake = Fake::start(one_account());
+    let fake = Fake::start(full_account());
     let dir = TempDir::new();
     if !git(&dir, &["init", "-q"]) {
         eprintln!("SKIPPED an_env_file_in_a_git_repo...: no working git");
