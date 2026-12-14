@@ -49,7 +49,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "js/update-token.mjs",
         "STATS_SECRET",
-        "asks for Analytics only while a stats token is stored",
+        "asks for Analytics while stats uses the token (a stats token stored among them)",
     ),
     (
         "js/update-api.mjs",

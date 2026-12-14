@@ -307,6 +307,8 @@ pub const SHAPES: &[Shape] = &[
     update::RUNNING,
     update::LATEST,
     update::TOKEN,
+    update::TOKEN_VIEW,
+    update::TOKEN_NEED,
     backup::STATUS,
     backup::PROGRESS,
     backup::OK,

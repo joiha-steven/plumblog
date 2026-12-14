@@ -63,6 +63,37 @@ pub const UPDATER_TOKEN_PERMISSIONS: &[Permission] =
 /// The same two, as the API names their groups.
 pub const UPDATER_TOKEN_GROUPS: &[&str] = &["Workers Scripts Write", "D1 Write"];
 
+/// A permission group the Worker uses the owner's one token (`CLOUDFLARE_TOKEN`, #908) for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeededGroup {
+    /// As Cloudflare's API names the group in a token's policies.
+    pub group: &'static str,
+    /// Without it the updater and the plugin deploy fail; an optional one turns one thing off.
+    pub required: bool,
+}
+
+/// What the Worker does with the one token, as permission groups: the updater's two
+/// ([`UPDATER_TOKEN_GROUPS`]), then statistics' read and the revoking of the narrow tokens `blog`
+/// minted before #908. The admin's token view lights each one; the one list.
+pub const ONE_TOKEN_GROUPS: &[NeededGroup] = &[
+    NeededGroup {
+        group: UPDATER_TOKEN_GROUPS[0],
+        required: true,
+    },
+    NeededGroup {
+        group: UPDATER_TOKEN_GROUPS[1],
+        required: true,
+    },
+    NeededGroup {
+        group: STATS_TOKEN_GROUPS[0],
+        required: false,
+    },
+    NeededGroup {
+        group: "Account API Tokens Write",
+        required: false,
+    },
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,5 +111,20 @@ mod tests {
             })
             .collect();
         assert_eq!(named, UPDATER_TOKEN_GROUPS);
+    }
+
+    #[test]
+    fn the_one_token_needs_the_updaters_groups_first() {
+        let required: Vec<&str> = ONE_TOKEN_GROUPS
+            .iter()
+            .filter(|g| g.required)
+            .map(|g| g.group)
+            .collect();
+        assert_eq!(required, UPDATER_TOKEN_GROUPS);
+        assert!(
+            ONE_TOKEN_GROUPS
+                .iter()
+                .any(|g| g.group == STATS_TOKEN_GROUPS[0])
+        );
     }
 }

@@ -69,7 +69,7 @@ const LOADS = {
   "tags/pick.ts": ["tags"], // the posts list's tag filter, loaded when the list draws
   "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
   "redirects/index.ts": ["settings", "redirects"],
-  "update/index.ts": ["settings", "update"],
+  "update/index.ts": ["settings", "update", "account", "auth"], // the token's re-auth form (auth/reauth.ts)
   "encode/index.ts": [],
   "onboarding.ts": ["onboarding"], // the first-run checklist on Posts, loaded for owners with its text
   "backup/index.ts": ["backup"], // the weekly backup status (Posts warning, Plugins row), loaded with its text

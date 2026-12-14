@@ -48,12 +48,12 @@ export function commentsSection(content: HTMLElement, api: Api, o: SettingsOptio
   load();
 }
 
-/** Update: a chunk of its own too (the one-click self-update). */
+/** Update: a chunk of its own too (the one-click self-update). The token's "confirm it's you" form draws the account and sign-in text. */
 export function updateSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    Promise.all([import("./update/index"), loadArea("update")]).then(
-      ([m]) => m.mountUpdate(content, api, { offline: o.offline }),
+    Promise.all([import("./update/index"), loadArea("update"), loadArea("account"), loadArea("auth")]).then(
+      ([m]) => m.mountUpdate(content, api, { me: o.me, offline: o.offline }),
       (e: unknown) => content.replaceChildren(chunkFailed("update", e, load, o.offline)),
     );
   };

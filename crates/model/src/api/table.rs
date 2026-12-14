@@ -11,6 +11,7 @@ use super::packages::{
 };
 use super::update::{
     UPDATE_PROBE_ROUTE, UPDATE_RUN_ROUTE, UPDATE_STATUS_ROUTE, UPDATE_TOKEN_ROUTE,
+    UPDATE_TOKEN_VIEW_ROUTE,
 };
 
 mod admin;
@@ -23,6 +24,7 @@ mod media;
 const FEATURES: &[Route] = &[
     UPDATE_STATUS_ROUTE,
     UPDATE_TOKEN_ROUTE,
+    UPDATE_TOKEN_VIEW_ROUTE,
     UPDATE_RUN_ROUTE,
     UPDATE_PROBE_ROUTE,
     BACKUP_STATUS_ROUTE,

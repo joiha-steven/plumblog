@@ -265,7 +265,9 @@ async function counterRoute(state, req, res) {
  * from the map and its id in `cf.revoked`. `cf.tokenEditors`, when set, lists the tokens that
  * may delete (others get 403 9109); `cf.tokenApiDown` (true, or a list of tokens) answers 500
  * to verify, read and delete alike; `cf.failSecretPut` (true, or a secret's name) makes storing
- * a secret answer 500. `GET /accounts/<a>/tokens/<id>` answers one token's `{ id, name, status }`.
+ * a secret answer 500. `GET /accounts/<a>/tokens/<id>` (and `/user/tokens/<id>`) answers one
+ * token's `{ id, name, status, policies }`, its policies holding the entry's `groups` (names) as
+ * Cloudflare's token object lists them.
  */
 function tokenRoutes(cf, req, p, json) {
   const m = p.match(/^\/client\/v4\/(user|accounts\/([^/]+))\/tokens(?:\/([^/]+))?$/);
@@ -283,10 +285,11 @@ function tokenRoutes(cf, req, p, json) {
   if (!known || known.status !== "active") return invalid();
   if (cf.tokenEditors && !cf.tokenEditors.includes(bearer)) return json(403, { success: false, errors: [{ code: 9109, message: "Unauthorized to access requested resource" }] }), true;
   if (req.method === "GET" && !m[3]) return json(200, { success: true, result: Object.values(cf.tokens) }), true;
-  if (req.method === "GET" && m[2] && m[3]) {
+  if (req.method === "GET" && m[3]) {
     const one = Object.values(cf.tokens).find((t) => t.id === m[3]);
     if (!one) return json(404, { success: false, errors: [{ code: 1003, message: "token not found" }] }), true;
-    return json(200, { success: true, result: { id: one.id, name: one.name ?? "", status: one.status } }), true;
+    const policies = one.groups ? [{ id: `${one.id}-p`, effect: "allow", resources: {}, permission_groups: one.groups.map((name, i) => ({ id: `g${i}`, name })) }] : [];
+    return json(200, { success: true, result: { id: one.id, name: one.name ?? "", status: one.status, policies } }), true;
   }
   if (req.method === "DELETE" && m[2] && m[3]) {
     const hit = Object.entries(cf.tokens).find(([, t]) => t.id === m[3]);

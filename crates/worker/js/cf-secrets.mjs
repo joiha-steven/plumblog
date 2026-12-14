@@ -9,5 +9,9 @@ export const UPDATE_SECRET = "UPDATE_TOKEN";
 /** The stats read token from before #908 (crates/model STATS_READ_TOKEN): the same fallback. */
 export const STATS_SECRET = "STATS_READ_TOKEN";
 
-/** Whether stats has a token to read with (entry.mjs's cron gate). */
-export const hasStatsToken = (env) => Boolean(env[TOKEN_SECRET] || env[STATS_SECRET]);
+/**
+ * Whether stats is connected and has a token to read with (entry.mjs's cron gate). The account
+ * id is what `blog stats connect` (or a token save) writes; a CLOUDFLARE_TOKEN alone is the
+ * updater's and opens nothing.
+ */
+export const hasStatsToken = (env) => Boolean(env.STATS_ACCOUNT_ID && (env[TOKEN_SECRET] || env[STATS_SECRET]));

@@ -11,6 +11,7 @@ import * as gen from "../../web/admin/src/api/model.gen.ts";
 import { checkShape } from "../shape-check.mjs";
 import { makeKey, startFake } from "./fake-update.mjs";
 import { d1Exec, d1Sql, startWorkers } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 
 const { SHAPES, ...rest } = gen;
 const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
@@ -27,7 +28,7 @@ const BYSTANDER = tok();
 const ALL = [ONE, OLD_UPD, OLD_STATS, BYSTANDER];
 const MARKER = "INSERT INTO settings (key, value_json, updated_at) VALUES ('stats_token_id', '\"stats-id\"', 0) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;";
 const seedSql = [
-  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
+  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T});`,
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + 86_400_000});`,
   `INSERT INTO settings (key, value_json, updated_at) VALUES ('admin_updates', 'true', ${T});`,
 ].join("\n");
@@ -59,7 +60,7 @@ beforeEach(() => {
     [ONE]: { id: "one-id", status: "active" },
     // The name `blog` gives the updater token it mints (crates/cli/src/narrow_secrets.rs).
     [OLD_UPD]: { id: "upd-id", status: "active", account: ACCOUNT, name: "plumblog plumblog-dev updater" },
-    [OLD_STATS]: { id: "stats-id", status: "active", account: ACCOUNT },
+    [OLD_STATS]: { id: "stats-id", status: "active", account: ACCOUNT, name: "plumblog plumblog-dev stats" },
     [BYSTANDER]: { id: "bystander-id", status: "active", account: ACCOUNT },
   };
   cf.revoked = [];
@@ -72,6 +73,7 @@ beforeEach(() => {
 
 async function call(on, body, method = "PUT", path = "/update/token") {
   const headers = { cookie: `__Host-plumblog_session=${SESSION}`, origin: on.url };
+  body = withProof(path, body);
   if (body) headers["content-type"] = "application/json";
   const res = await fetch(`${on.url}/api/v1${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
@@ -160,11 +162,53 @@ test("a failed STATS_ACCOUNT_ID write leaves the token unstored", async () => {
   assert.deepEqual(fake.state.cf.secrets, {});
 });
 
-test("forget with a pasted token when only the old stats token is stored", async () => {
+test("forget keeps the old stats read token: a blog from before #908 keeps its statistics", async () => {
   fake.state.cf.secrets = { STATS_READ_TOKEN: OLD_STATS };
   const r = await call(fresh, { token: ONE, remember: false });
   assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], r.text);
-  assert.deepEqual(fake.state.cf.secrets, {});
+  assert.deepEqual(fake.state.cf.secrets, { STATS_READ_TOKEN: OLD_STATS });
+  assert.deepEqual(fake.state.cf.revoked, []);
+});
+
+test("forget on an unmigrated blog: its updater token goes, never revoked by itself; stats stays", async () => {
+  fake.state.cf.token = OLD_UPD;
+  const r = await call(old, { remember: false });
+  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], r.text);
+  assert.deepEqual(fake.state.cf.secrets, { STATS_READ_TOKEN: OLD_STATS, STATS_ACCOUNT_ID: ACCOUNT });
+  assert.deepEqual(fake.state.cf.revoked, []);
+  assert.deepEqual(marker(old), ['"stats-id"'], "the stats token's id stays for the next save");
+});
+
+test("forget a token that may not revoke: the minted updater is named for the owner to delete", async () => {
+  fake.state.cf.secrets = { CLOUDFLARE_TOKEN: ONE, UPDATE_TOKEN: OLD_UPD };
+  fake.state.cf.tokenEditors = [];
+  const r = await call(one, { remember: false });
+  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: "plumblog plumblog-dev updater" }], r.text);
+  assert.deepEqual(fake.state.cf.secrets, {}, "forgotten all the same");
+  assert.deepEqual(fake.state.cf.revoked, []);
+});
+
+test("after migration, a replace still checks Analytics while stats is connected (STATS_ACCOUNT_ID)", async () => {
+  assert.equal((await save(old)).status, 200);
+  const migrated = JSON.stringify(fake.state.cf.secrets);
+  assert.equal(fake.state.cf.secrets.STATS_READ_TOKEN, undefined);
+  fake.state.cf.noAnalytics = true;
+  fake.calls.length = 0;
+  const r = await save(old);
+  assert.deepEqual([r.status, r.json.error], [400, "update.token_needs_analytics"], r.text);
+  assert.equal(JSON.stringify(fake.state.cf.secrets), migrated, "nothing changed");
+  assert.ok(!fake.calls.some((c) => c.method !== "GET" && !c.path.endsWith("/analytics_engine/sql")), "nothing written or revoked");
+});
+
+test("a stats token id under another name (a restored row) is never revoked, and named", async () => {
+  fake.state.cf.tokens[OLD_STATS].name = "plumblog other-blog stats";
+  const r = await save(old);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: "plumblog other-blog stats" });
+  assert.deepEqual(fake.state.cf.revoked, ["upd-id"]);
+  assert.ok(fake.state.cf.tokens[OLD_STATS], "still on Cloudflare");
+  assert.equal(fake.state.cf.secrets.STATS_READ_TOKEN, undefined);
+  assert.deepEqual(marker(old), []);
 });
 
 test("pasting the old updater token as the one token: it is kept, not revoked", async () => {
@@ -252,8 +296,8 @@ test("the one token is read first, the old one is the fallback; the module is ha
   fake.state.cf.secrets = { CLOUDFLARE_TOKEN: ONE, UPDATE_TOKEN: OLD_UPD, STATS_READ_TOKEN: OLD_STATS };
   const forget = await call(one, { remember: false });
   assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], forget.text);
-  assert.deepEqual(fake.state.cf.secrets, {}, "remove deletes every token secret");
-  assert.deepEqual(fake.state.cf.revoked, [], "remove revokes nothing");
+  assert.deepEqual(fake.state.cf.secrets, { STATS_READ_TOKEN: OLD_STATS }, "remove deletes the updater's token secrets, not the old stats one");
+  assert.deepEqual(fake.state.cf.revoked, ["upd-id"], "remove revokes the updater token blog minted, as a save does");
   assert.ok(fake.calls.filter((c) => c.path.includes("/secrets")).every((c) => bearerOf(c) === ONE), "the one token, not the old one");
   assert.match(one.log().slice(from), /env=CF_ACCOUNT_ID,CF_SCRIPT_NAME,CLOUDFLARE_TOKEN,DB,MEDIA,UPDATE_TOKEN$/m);
   const legacy = await call(old, null, "GET", "/update");

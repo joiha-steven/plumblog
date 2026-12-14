@@ -38,6 +38,33 @@ const TOKEN_PROPS: &[Prop] = &[
     nullable("old_token_left", Ty::Str),
 ];
 
+/// `POST /api/v1/update/token/view`: the stored token masked (`token_start`, `token_end`: its
+/// first and last 4 characters, never more; null when none is stored), the permission groups
+/// Cloudflare lists for it (`permissions`, null when they could not be read, and
+/// `permissions_unread` says why: `refused`, `inactive` or `unreachable`), each group of
+/// `cloudflare::ONE_TOKEN_GROUPS` with whether it is there (`present` null when unread), and the
+/// groups it has beyond them (`extra`).
+const TOKEN_VIEW_PROPS: &[Prop] = &[
+    p("stored", Ty::Bool),
+    nullable("token_start", Ty::Str),
+    nullable("token_end", Ty::Str),
+    nullable("token_length", Ty::Int),
+    Prop {
+        name: "permissions",
+        ty: Ty::Str,
+        list: true,
+        null: true,
+    },
+    nullable("permissions_unread", Ty::Str),
+    list("needed", Ty::Shape("update_token_need")),
+    list("extra", Ty::Str),
+];
+const TOKEN_NEED_PROPS: &[Prop] = &[
+    p("group", Ty::Str),
+    p("required", Ty::Bool),
+    nullable("present", Ty::Bool),
+];
+
 pub(super) const STATUS: Shape = Shape {
     name: "update_status",
     extends: None,
@@ -60,4 +87,16 @@ pub(super) const TOKEN: Shape = Shape {
     name: "update_token",
     extends: None,
     props: TOKEN_PROPS,
+};
+
+pub(super) const TOKEN_VIEW: Shape = Shape {
+    name: "update_token_view",
+    extends: None,
+    props: TOKEN_VIEW_PROPS,
+};
+
+pub(super) const TOKEN_NEED: Shape = Shape {
+    name: "update_token_need",
+    extends: None,
+    props: TOKEN_NEED_PROPS,
 };

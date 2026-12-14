@@ -111,8 +111,9 @@ const runAt = (i, over = {}) => ({
  * for that step index fail with no answer, once; `hold` makes a call wait until released. `refuse`: the
  * error code every token change and start answers with (409). `refuseProbes`: that many probes refused by the old
  * version; `probeLost`: no probe answers; `probeBroken`: the new version answers every probe 500.
+ * `reauth`: the auth error code the token routes answer with even when a proof is sent.
  */
-function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false, tokenAnswer = {} } = {}) {
+function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false, tokenAnswer = {}, reauth = null } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
@@ -140,7 +141,11 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
         allowed = body.value;
         return { ok: true, value: undefined };
       }
+      if (key === "GET /api/auth/params") return { ok: true, value: { site_id: "S", stretch_iterations: 600000, turnstile_site_key: null } };
       if (key === "PUT /api/v1/update/token") {
+        // As the Worker: no proof, no change (the passkey routes' rule).
+        if (!body.current_password && !body.reauth_credential_id) return { ok: false, error: { code: "auth.reauth_required", status: 403 } };
+        if (reauth) return { ok: false, error: { code: reauth, status: reauth === "auth.invalid_credentials" ? 401 : 403 } };
         if (refuse) return { ok: false, error: { code: refuse, status: 409 } };
         remembered = body.remember;
         return { ok: true, value: { remember_token: remembered, old_tokens_kept: [], old_token_left: null, ...(body.remember ? tokenAnswer : {}) } };
@@ -199,7 +204,7 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
   const page = document.createElement("div");
   document.body.append(page);
   let reloaded = 0;
-  m.mountUpdate(page, api, { offline: () => off, reload: () => reloaded++, pause: async (ms) => void pauses.push(ms) });
+  m.mountUpdate(page, api, { me: { id: 1, login: "olga", role: "owner" }, offline: () => off, reload: () => reloaded++, pause: async (ms) => void pauses.push(ms) });
   return {
     box: page,
     calls,
@@ -245,6 +250,21 @@ const leaks = () => {
   return found;
 };
 
+/**
+ * Confirms the open "confirm it's you" pop with a password, as the owner would, and waits (at most
+ * 10 s) for the stretch and the answer: the pop closes, or its alert says why not.
+ */
+const confirmIt = async (password = "hunter2") => {
+  const form = document.querySelector("form.reauth-pop");
+  if (!form) throw new Error("no confirm pop open");
+  const pw = form.querySelector("input[type=password]");
+  pw.value = password;
+  pw.dispatchEvent(new win.Event("input", { bubbles: true }));
+  form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  for (let i = 0; i < 1000 && form.isConnected && form.getAttribute("aria-busy") !== "false"; i++) await new Promise((r) => setTimeout(r, 10));
+  await settle();
+  return form;
+};
 
 const visible = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent === text && !b.hidden);
-export { $, btn, clip, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW };
+export { $, btn, clip, confirmIt, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW };

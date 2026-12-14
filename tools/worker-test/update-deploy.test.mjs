@@ -20,12 +20,13 @@ import { after, before, test } from "node:test";
 
 import { bump, makeKey, makeRelease, startFake } from "./fake-update.mjs";
 import { d1Sql, r2File, startWorker, wrangler } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 
 const T = Date.now();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const SESSION = randomBytes(32).toString("base64url");
 const seedSql = [
-  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
+  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T});`,
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + 86_400_000});`,
   `INSERT INTO settings (key, value_json, updated_at) VALUES ('admin_updates', 'true', ${T});`,
 ].join("\n");
@@ -61,6 +62,7 @@ after(async () => {
 async function call(method, path, body, extra = {}) {
   const n = fake.calls.length;
   const headers = { cookie: `__Host-plumblog_session=${SESSION}`, origin: w.url, ...extra };
+  body = withProof(path, body);
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`${w.url}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();

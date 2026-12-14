@@ -30,6 +30,12 @@ impl Fields {
         Ok(Self(fields))
     }
 
+    /// The string fields a route table entry already checked (`api::v1::Input`), for a check
+    /// written against a body (re-authentication).
+    pub fn from_strings(pairs: impl IntoIterator<Item = (String, String)>) -> Self {
+        Self(pairs.into_iter().map(|(k, v)| (k, Json::Str(v))).collect())
+    }
+
     /// # Errors
     ///
     /// `InvalidInput` when the field is a boolean.

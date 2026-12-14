@@ -73,7 +73,7 @@ function settingsBox(me: Me, api: Api, section: string | undefined): HTMLElement
   const load = (): void => {
     box.replaceChildren(loadingRows(3));
     Promise.all([import("./settings"), loadArea("settings")]).then(
-      ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, section, offline: () => !navigator.onLine, head: box.previousElementSibling as HTMLElement }),
+      ([m]) => m.mountSettings(box, api, { role: me.role, userId: me.id, me, section, offline: () => !navigator.onLine, head: box.previousElementSibling as HTMLElement }),
       (e: unknown) => {
         box.replaceChildren(chunkFailed("settings", e, load, () => !navigator.onLine));
       },

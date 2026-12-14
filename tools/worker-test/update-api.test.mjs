@@ -15,6 +15,7 @@ import * as gen from "../../web/admin/src/api/model.gen.ts";
 import { checkShape } from "../shape-check.mjs";
 import { bump, makeKey, makeRelease, startFake } from "./fake-update.mjs";
 import { d1Sql, r2File, startWorker, startWorkers, wrangler } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 
 const { SHAPES, ...rest } = gen;
 const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
@@ -26,7 +27,7 @@ const OWNER_SESSION = randomBytes(32).toString("base64url");
 const WRITER_SESSION = randomBytes(32).toString("base64url");
 const seedSql = [
   "INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES " +
-    `(1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
+    `(1, 'olga', 'olga', 'Olga', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
   `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 'owner', '${sha(OWNER_TOKEN)}', 'owner', ${T}, NULL, NULL);`,
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(OWNER_SESSION)}', 1, ${T}, ${T + 86_400_000}), ('${sha(WRITER_SESSION)}', 2, ${T}, ${T + 86_400_000});`,
   `INSERT INTO settings (key, value_json, updated_at) VALUES ('admin_updates', 'true', ${T});`,
@@ -63,6 +64,7 @@ async function call(method, path, { session = OWNER_SESSION, token, body, on = w
   if (token) headers.authorization = `Bearer ${token}`;
   else if (session) headers.cookie = `__Host-plumblog_session=${session}`;
   if (origin !== null) headers.origin = origin;
+  body = withProof(path, body);
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`${on.url}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
@@ -91,7 +93,7 @@ test("only the owner's browser session may call the updater routes", async () =>
   }
   const ref = await call("GET", "/reference");
   const routes = ref.json.routes.filter((r) => r.path.startsWith("/api/v1/update"));
-  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/v1/update", "POST /api/v1/update/probe", "POST /api/v1/update/run", "PUT /api/v1/update/token"]);
+  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/v1/update", "POST /api/v1/update/probe", "POST /api/v1/update/run", "POST /api/v1/update/token/view", "PUT /api/v1/update/token"]);
   assert.ok(routes.every((r) => r.access === "settings.manage"), JSON.stringify(routes));
 });
 
@@ -242,7 +244,7 @@ test("remember checks the token against this account and script, then stores it 
   // The one token (#908): a token that can make tokens is stored like any other.
   const ok = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
   assert.equal(ok.status, 200, ok.text);
-  assert.deepEqual(ok.json, { remember_token: true, old_tokens_kept: [] });
+  assert.deepEqual(ok.json, { remember_token: true, old_tokens_kept: [], old_token_left: null });
   assert.deepEqual(checkShape(SHAPES, lists, "update_token", ok.json), []);
   assert.equal(fake.state.cf.secrets.CLOUDFLARE_TOKEN, CF_TOKEN);
   const put = fake.calls.findLast((c) => c.method === "PUT" && c.body.includes("CLOUDFLARE_TOKEN"));
@@ -253,7 +255,7 @@ test("remember checks the token against this account and script, then stores it 
   // Forget on a Worker with nothing stored: nothing to delete, no call.
   const n = fake.calls.length;
   const forget = await call("PUT", "/update/token", { body: { remember: false } });
-  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [] }]);
+  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }]);
   assert.equal(fake.calls.length, n);
 
   const log = d1Sql(w.state, "SELECT kind, detail FROM system_log WHERE detail LIKE '%update.token%'");
@@ -298,7 +300,7 @@ test("a secret change is refused while the newest upload is not the version live
   fake.state.cf.secrets.UPDATE_TOKEN = STORED_TOKEN;
   fake.state.cf.token = STORED_TOKEN;
   const forget = await call("PUT", "/update/token", { on: remembered, body: { remember: false } });
-  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [] }], forget.text);
+  assert.deepEqual([forget.status, forget.json], [200, { remember_token: false, old_tokens_kept: [], old_token_left: null }], forget.text);
   assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, undefined);
   fake.state.cf.token = CF_TOKEN;
 });

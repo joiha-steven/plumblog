@@ -1,7 +1,7 @@
 // Settings > Update guards: the health probe, the cancel and roll back boundaries, an unsafe release, a failed run that holds its restore point.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { $, btn, clip, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW } from "./update-setup.mjs";
+import { $, btn, clip, confirmIt, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW } from "./update-setup.mjs";
 
 test("at health the browser probes the new version with the override header and the nonce, then sends next", async () => {
   const s = await ready();
@@ -160,7 +160,9 @@ test("rollback_first: a refused start and a refused token change each say so in 
   const t = await ready({ refuse: "update.rollback_first", i: info({ remember_token: true }) });
   btn(t.box, T("forget")).click();
   await settle();
-  assert.match(t.box.textContent, new RegExp(T("token_rollback_first").replace(/[.?]/g, "\\$&")));
+  await confirmIt();
+  // Said in the confirm pop, which stays open: nothing changed.
+  assert.match(document.querySelector("form.reauth-pop .auth-alert").textContent, new RegExp(T("token_rollback_first").replace(/[.?]/g, "\\$&")));
   assert.match(t.box.textContent, new RegExp(T("remembered")), "the token is still remembered");
 });
 
@@ -204,7 +206,8 @@ test("Allow updates from the admin: off with a token still remembered, the owner
   assert.ok(s.box.textContent.includes(T("remembered")), "says the token is remembered");
   btn(s.box, T("forget")).click();
   await settle();
-  assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map((c) => [c.path, c.body]), [["/api/v1/update/token", { remember: false }]]);
+  await confirmIt();
+  assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map((c) => [c.path, c.body.remember, typeof c.body.current_password]), [["/api/v1/update/token", false, "string"]]);
   assert.equal(s.box.querySelector("#upd-token"), null, "no paste field once forgotten while off");
   assert.equal(s.box.querySelector("#upd-remember"), null, "no Remember toggle either");
 });

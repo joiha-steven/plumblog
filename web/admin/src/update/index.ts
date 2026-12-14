@@ -5,7 +5,7 @@
  * the URL or an attribute, and goes with the screen.
  */
 
-import type { Api, ApiError, JsonBody } from "../api/client";
+import type { Api, ApiError, JsonBody, Me } from "../api/client";
 import { h } from "../dom";
 import { getOnce } from "../early";
 import { t } from "../i18n";
@@ -20,6 +20,8 @@ import type { Run, UpdateInfo } from "./types";
 import { callText, progressView } from "./view";
 
 export interface UpdateOptions {
+  /** The signed-in owner, for the proof the token's save and forget ask for. */
+  me: Me;
   /** Read at each use: a page that goes offline keeps its state but cannot send anything. */
   offline: () => boolean;
   /** The admin has new files after an update; tests pass their own. */
@@ -101,7 +103,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     loadError = null;
     info = r.value;
     run = openRun(info.run) ? info.run : null;
-    panel ??= tokenPanel(api, { remembered: info.remember_token, offline: o.offline, forgotten: () => render() });
+    panel ??= tokenPanel(api, { remembered: info.remember_token, me: o.me, offline: o.offline, forgotten: () => render() });
     allow?.set(info.admin_updates);
     allow ??= allowPanel(api, { allowed: info.admin_updates, offline: o.offline, changed: (on) => ((info!.admin_updates = on), render()) });
     if (run) progress.set(run);

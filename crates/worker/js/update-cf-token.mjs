@@ -10,6 +10,8 @@ import { STATS_SECRET, TOKEN_SECRET, UPDATE_SECRET } from "./cf-secrets.mjs";
 export { STATS_SECRET, TOKEN_SECRET, UPDATE_SECRET };
 /** Every secret that may hold a Cloudflare token: the one, then the narrow ones `blog` minted before #908. */
 export const TOKEN_SECRETS = [TOKEN_SECRET, UPDATE_SECRET, STATS_SECRET];
+/** What forgetting deletes: the old stats read token stays (update-token.mjs `forget`). */
+export const FORGOTTEN_SECRETS = [TOKEN_SECRET, UPDATE_SECRET];
 // Error text kept for the log.
 const DETAIL_MAX = 300;
 
@@ -34,11 +36,16 @@ export const authorization = (token) => ({ authorization: `Bearer ${token}` });
  * `blog` minted. Any other failure throws its CfError: "cannot tell" is never "gone".
  */
 export async function activeId(call, base, account, accountOnly = false) {
+  return (await activeAt(call, base, account, accountOnly))?.id ?? null;
+}
+
+/** `activeId`, with where the token lives: `{ id, owner }` (`owner`: "user" or "accounts/<id>"), else null. */
+export async function activeAt(call, base, account, accountOnly = false) {
   const owners = accountOnly ? [`accounts/${account}`] : ["user", `accounts/${account}`];
   for (const owner of owners) {
     try {
       const r = await call("GET", `${base}/${owner}/tokens/verify`);
-      return r?.status === "active" && typeof r?.id === "string" ? r.id : null;
+      return r?.status === "active" && typeof r?.id === "string" ? { id: r.id, owner } : null;
     } catch (e) {
       if (e.code !== "token_rejected") throw e;
     }
@@ -66,8 +73,14 @@ export async function tokenName(call, base, account, id) {
   }
 }
 
+/** The token `id`'s own object (with its `policies`), read where it verified (`owner`, from `activeAt`) with the token behind `call`. */
+export const tokenObject = (call, base, owner, id) => call("GET", `${base}/${owner}/tokens/${encodeURIComponent(id)}`);
+
 /** The name `blog` gives the updater token it mints for Worker `script` (crates/cli/src/narrow_secrets.rs `token_name`). */
 export const mintedUpdaterName = (script) => `plumblog ${script} updater`;
+
+/** The same for the stats read token (`blog stats connect`). */
+export const mintedStatsName = (script) => `plumblog ${script} stats`;
 
 /** A pasted token: printable ASCII without spaces, of a sane length (anything else could break the header). */
 export const tokenShaped = (t) => t.length >= 20 && t.length <= 512 && /^[\x21-\x7e]+$/.test(t);

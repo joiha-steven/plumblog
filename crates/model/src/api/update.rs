@@ -1,6 +1,6 @@
 //! The admin updater's routes, spliced into `ROUTES` by `crate::api`.
 
-use super::{Method, Route, RouteId, SETTINGS, Type, opt, query, req, route};
+use super::{Field, Method, Route, RouteId, SETTINGS, Type, opt, query, req, route};
 
 /// The admin updater (decision 2026-12-07-admin-update): owner and session only, so a leaked
 /// token can neither install a release nor read or store the Cloudflare token. `refresh`
@@ -18,10 +18,34 @@ pub(super) const UPDATE_STATUS_ROUTE: Route = Route {
     )
 };
 
+/// Re-authentication, exactly as adding a passkey asks it (`crates/worker/src/api/passkey.rs`
+/// `REAUTH_FIELDS`, a test pins the two): the stretched current password, or an assertion by one
+/// of the owner's passkeys, and a Turnstile token after too many wrong proofs.
+const REAUTH: [Field; 7] = [
+    opt("current_password", Type::Str),
+    opt("reauth_credential_id", Type::Str),
+    opt("reauth_client_data_json", Type::Str),
+    opt("reauth_authenticator_data", Type::Str),
+    opt("reauth_signature", Type::Str),
+    opt("reauth_user_handle", Type::Str),
+    opt("turnstile_token", Type::Str),
+];
+const TOKEN_FIELDS: [Field; 9] = {
+    let mut all = [opt("token", Type::Str); 9];
+    all[1] = req("remember", Type::Bool);
+    let mut i = 0;
+    while i < REAUTH.len() {
+        all[i + 2] = REAUTH[i];
+        i += 1;
+    }
+    all
+};
+
 /// `remember: true` stores `token` as the Worker secret `CLOUDFLARE_TOKEN` (a new deployment
 /// of the running version), then revokes the narrow tokens `blog` minted before (#908);
 /// `false` deletes every stored token secret, with `token` or the stored one. Refused while
-/// an update runs. Answer: `{"remember_token": bool, "old_tokens_kept": [..], "old_token_left": string|null}`.
+/// an update runs. Both need fresh re-authentication (`auth.reauth_required` without it). Answer:
+/// `{"remember_token": bool, "old_tokens_kept": [..], "old_token_left": string|null}`.
 pub(super) const UPDATE_TOKEN_ROUTE: Route = Route {
     session_only: true,
     ..route(
@@ -29,9 +53,26 @@ pub(super) const UPDATE_TOKEN_ROUTE: Route = Route {
         Method::Put,
         "/api/v1/update/token",
         SETTINGS,
-        &[opt("token", Type::Str), req("remember", Type::Bool)],
+        &TOKEN_FIELDS,
         200,
         "update_token",
+    )
+};
+
+/// The stored token as the owner may see it, after fresh re-authentication: masked (its first
+/// and last 4 characters and its length), the permission groups Cloudflare lists for it, read
+/// with the token itself, and which of `cloudflare::ONE_TOKEN_GROUPS` it has. A POST only
+/// because the proof travels in the body; it writes nothing. Shape `update_token_view`.
+pub(super) const UPDATE_TOKEN_VIEW_ROUTE: Route = Route {
+    session_only: true,
+    ..route(
+        RouteId::UpdateTokenView,
+        Method::Post,
+        "/api/v1/update/token/view",
+        SETTINGS,
+        &REAUTH,
+        200,
+        "update_token_view",
     )
 };
 

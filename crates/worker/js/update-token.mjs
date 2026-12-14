@@ -10,13 +10,30 @@
 // redeploy the version from before the secret change at its canary or rollback, silently
 // undoing it.
 
-import { activeId, STATS_SECRET, TOKEN_SECRET, TOKEN_SECRETS, pasted, remembered, tokenShaped } from "./update-cf-token.mjs";
+import { activeId, FORGOTTEN_SECRETS, mintedUpdaterName, oldUpdater, STATS_SECRET, TOKEN_SECRET, pasted, remembered, tokenShaped } from "./update-cf-token.mjs";
 import { cleanUp } from "./update-token-cleanup.mjs";
 import { api, CfError, site } from "./update-cloudflare.mjs";
 import { busy, dropLease, holdsRestore, loadRun, takeLease } from "./update-state.mjs";
 
 // The account id the stats SQL API needs beside the token (crates/model STATS_ACCOUNT_ID).
 const STATS_ACCOUNT = "STATS_ACCOUNT_ID";
+// The stats plugin's R2 "on" marker (plumblog_model::PLUGIN_ON_PREFIX, as stats.mjs reads it).
+const STATS_ON = "plugins/on/stats";
+
+/**
+ * Whether stats reads with the token being saved: the plugin is on, or stats was connected
+ * (STATS_ACCOUNT_ID, or the old read token). An unreadable marker counts as on: refusing a token
+ * that lacks Analytics is the safer mistake than silently breaking stats.
+ */
+async function statsUsed(c, names) {
+  if (names.includes(STATS_ACCOUNT) || names.includes(STATS_SECRET)) return true;
+  try {
+    return Boolean(await c.env.MEDIA.head(STATS_ON));
+  } catch (e) {
+    console.error(`${c.log} update: stats marker unreadable, Analytics is checked: ${e}`);
+    return true;
+  }
+}
 
 /** `{ body: { remember_token, old_tokens_kept, old_token_left } }` and its log record, or `{ error, detail }` (an `update.*` code; detail token-free). */
 export async function token(c) {
@@ -38,8 +55,8 @@ export async function token(c) {
 
 /**
  * The permission the token behind `cf` lacks for what the old tokens did, as an `update.*` code,
- * else null. Reads only: the account's D1 list, and one Analytics Engine query while a stats
- * token is stored. A refusal (401, 403) names the permission; any other failure throws.
+ * else null. Reads only: the account's D1 list, and one Analytics Engine query while stats
+ * uses the token (`statsUsed`). A refusal (401, 403) names the permission; any other failure throws.
  */
 async function lacking(c, s, cf, stats) {
   const account = `${c.bases.cloudflare}/accounts/${s.account}`;
@@ -89,7 +106,7 @@ async function change(c, refuse) {
       const names = await cf.secretNames();
       const ownId = await activeId(cf.call, c.bases.cloudflare, s.account);
       if (!ownId) return refuse("token_rejected", "the token is not active");
-      const missing = await lacking(c, s, cf, names.includes(STATS_SECRET));
+      const missing = await lacking(c, s, cf, await statsUsed(c, names));
       if (missing) return refuse(missing, `the token cannot do what the old ones did: ${missing}`);
       const no = await unsafe(cf);
       if (no) return no;
@@ -99,18 +116,34 @@ async function change(c, refuse) {
       await cf.putSecret(TOKEN_SECRET, given);
       return done(true, await cleanUp(c, s, cf, given, ownId, names));
     }
-    const kept = remembered(c.env);
-    // No token to ask with: nothing this Worker can delete. With a pasted one, even a lone
-    // STATS_READ_TOKEN goes.
-    if (!kept && !given) return done(false);
-    const cf = api(c.bases.cloudflare, s, given || kept);
-    const no = await unsafe(cf);
-    if (no) return no;
-    const names = await cf.secretNames();
-    for (const name of TOKEN_SECRETS.filter((n) => names.includes(n))) await cf.deleteSecret(name);
-    return done(false);
+    return await forget(c, s, given, done, unsafe);
   } catch (e) {
     if (!(e instanceof CfError)) throw e;
     return refuse(e.code, e.message);
   }
+}
+
+/**
+ * Forgetting: the save's cleanup of the updater token `blog` minted (by id and name, with the
+ * token being forgotten), then its secrets go. The stats read token from before #908 stays, so
+ * an old blog's statistics keep working; the next save revokes it. An updater token that could
+ * not be revoked is still forgotten here (keeping it would keep a token), and named in
+ * `old_token_left` so the owner can delete it in Cloudflare.
+ */
+async function forget(c, s, given, done, unsafe) {
+  const using = given || remembered(c.env);
+  // No token to ask with: nothing this Worker can delete.
+  if (!using) return done(false);
+  const base = c.bases.cloudflare;
+  const cf = api(base, s, using);
+  const no = await unsafe(cf);
+  if (no) return no;
+  const names = await cf.secretNames();
+  const ownId = await activeId(cf.call, base, s.account);
+  let found = { kept: [], left: null };
+  if (ownId) found = await cleanUp(c, s, cf, using, ownId, names, { stats: false });
+  else if (oldUpdater(c.env) && oldUpdater(c.env) !== using) console.error(`${c.log} update: forget: the token is not active, the old updater token cannot be revoked`);
+  const left = found.kept.includes("updater") ? mintedUpdaterName(s.script) : found.left;
+  for (const name of FORGOTTEN_SECRETS.filter((n) => names.includes(n))) await cf.deleteSecret(name);
+  return done(false, { kept: [], left });
 }

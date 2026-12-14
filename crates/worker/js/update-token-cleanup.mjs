@@ -4,10 +4,11 @@
 // asked of Cloudflare with that token itself, and it is revoked only if its name is the one
 // `blog` gave it for this Worker: an UPDATE_TOKEN the owner pasted before #908 may be their own,
 // even shared with another blog, so only its secret goes and the answer
-// gives that name. The one just stored is never revoked. A revoke or verify that fails for any reason but "already gone" keeps that old
+// gives that name. The stats token is revoked only under the name `blog` gave it too: a settings
+// row restored from another blog's backup carries that blog's id. The one just stored is never revoked. A revoke or verify that fails for any reason but "already gone" keeps that old
 // secret and id, so the next save tries again; the answer names it and the log says why.
 
-import { activeId, mintedUpdaterName, oldUpdater, revoke, scrub, STATS_SECRET, tokenName, UPDATE_SECRET } from "./update-cf-token.mjs";
+import { activeId, mintedStatsName, mintedUpdaterName, oldUpdater, revoke, scrub, STATS_SECRET, tokenName, UPDATE_SECRET } from "./update-cf-token.mjs";
 import { api } from "./update-cloudflare.mjs";
 
 const MARKER = "stats_token_id";
@@ -23,9 +24,11 @@ async function statsId(db) {
 /**
  * Cleans up once `given` (id `ownId`) is stored; `cf` calls with it, `names` are the secrets
  * Cloudflare listed before. Returns `kept`, the old tokens to retry ("updater", "stats"), and
- * `left`, the name of an updater token left alone (never a token value), else null.
+ * `left`, the name of an old token left alone (never a token value; the updater's first), else
+ * null. `stats: false` (a forget) leaves the stats token, its secret and id as they are: on a blog
+ * from before #908 it is what still reads the statistics.
  */
-export async function cleanUp(c, s, cf, given, ownId, names) {
+export async function cleanUp(c, s, cf, given, ownId, names, { stats = true } = {}) {
   const base = c.bases.cloudflare;
   const old = oldUpdater(c.env);
   const kept = [];
@@ -52,11 +55,15 @@ export async function cleanUp(c, s, cf, given, ownId, names) {
       keep("updater", e);
     }
   }
+  if (!stats) return { kept, left };
   try {
     const id = await statsId(c.env.DB);
-    if (id && id !== ownId) await revoke(cf.call, base, s.account, id);
+    const name = id && id !== ownId ? await tokenName(cf.call, base, s.account, id) : null;
+    if (name === mintedStatsName(s.script)) await revoke(cf.call, base, s.account, id);
     if (names.includes(STATS_SECRET)) await cf.deleteSecret(STATS_SECRET);
     if (id) await c.env.DB.prepare("DELETE FROM settings WHERE key = ?1").bind(MARKER).run();
+    // Another name: not the one `blog` minted for this Worker, so never revoked; said once its secret is gone.
+    if (name !== null && name !== mintedStatsName(s.script)) left ??= scrub(name, given, old);
   } catch (e) {
     keep("stats", e);
   }
