@@ -141,6 +141,7 @@ pub(super) fn to_render(
         // The store keeps milliseconds; pages use seconds.
         published_at: s.published_at.unwrap_or(s.created_at).div_euclid(1000),
         pinned: false,
+        is_page: s.kind == plumblog_store::PostKind::Page,
         excerpt: (!s.excerpt.trim().is_empty()).then(|| s.excerpt.clone()),
         body: Rendered {
             reading_minutes: u32::try_from(s.reading_minutes).unwrap_or(0),

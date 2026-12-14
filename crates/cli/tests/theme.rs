@@ -206,6 +206,28 @@ fn check_flags_an_error_that_only_shows_when_a_page_renders() {
     );
 }
 
+/// A static page takes branches of its own, on its page and as a search row: both render.
+#[test]
+fn check_renders_a_static_page() {
+    for (file, before) in [
+        ("templates/post.html", "{{ slot(\"before_post\") }}"),
+        ("templates/entry.html", "<p class=\"meta\">"),
+    ] {
+        let (_t, dir) = fresh_theme("t");
+        edit(&dir, file, |s| {
+            assert!(s.contains(before), "{file}");
+            let broken = "{% if post.is_page %}{{ nothing_here() }}{% endif %}";
+            s.replacen(before, &format!("{before}{broken}"), 1)
+        });
+        let f = findings(&dir);
+        assert!(
+            f.iter()
+                .any(|x| x.kind == Kind::ThemeTemplate && x.level == Level::Error),
+            "{file}: {f:?}"
+        );
+    }
+}
+
 #[test]
 fn check_flags_a_missing_dark_token() {
     let (_t, dir) = fresh_theme("t");
