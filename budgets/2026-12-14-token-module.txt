@@ -1,0 +1,2 @@
+# why: the Worker's token code moved to its own lazy module, update-cf-token.mjs (#891); measured 38602 by CI on a merge with main 86688b7a
+update-js 92
