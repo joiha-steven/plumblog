@@ -201,16 +201,14 @@ fn the_route_answer_matches_its_shape() {
     assert_eq!(out["created"], false);
 }
 
-/// The JS twins name the same secret and test point, and the runtime is the repo's file.
+/// The JS twins name the same test point, and the runtime is the repo's file.
 #[test]
 fn constants_match_the_js() {
-    let cf = include_str!("../../../../js/update-cloudflare.mjs");
-    assert!(cf.contains(&format!("TOKEN_SECRET = \"{TOKEN_SECRET}\"")));
     assert!(RUNTIME_SOURCE.contains("export function entrypoint"));
     let modules = crate::lazy_js::MODULES.iter().find(|(m, _)| *m == "jobs");
     assert!(
-        modules
-            .is_some_and(|(_, b)| b.contains(&PLUGIN_WORKER_BINDING) && !b.contains(&TOKEN_SECRET)),
+        modules.is_some_and(|(_, b)| b.contains(&PLUGIN_WORKER_BINDING)
+            && !b.contains(&crate::cf_token::UPDATE_SECRET)),
         "the module calls JOBS and never gets the remembered token: Rust hands over the one it chose"
     );
 }

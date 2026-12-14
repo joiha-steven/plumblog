@@ -533,6 +533,7 @@ async function standIn(run) {
   const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../crates/worker/js/entry.mjs"), "utf8");
   const stub = "class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }";
   writeFileSync(join(dir, "entry.mjs"), source.replace('import { WorkerEntrypoint } from "cloudflare:workers";', stub));
+  cpSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../crates/worker/js/cf-secrets.mjs"), join(dir, "cf-secrets.mjs"));
   writeFileSync(join(dir, "index.js"), STAND_IN);
   const logged = [];
   const { error } = console;

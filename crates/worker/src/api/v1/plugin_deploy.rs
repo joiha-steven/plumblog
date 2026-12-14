@@ -18,6 +18,7 @@ use worker::wasm_bindgen::JsValue;
 
 use super::Input;
 use crate::api::{Ctx, Principal, Reply};
+use crate::cf_token::{self, scrub};
 use crate::d1::D1Store;
 use crate::lazy_js;
 use crate::pages::source;
@@ -33,8 +34,6 @@ const LEASED_POINT: &str = "plugin:deploy_jobs:leased";
 const UNLOADABLE: &str = "plugin.load_failed";
 /// The plugin Worker's service binding on the blog Worker.
 const PLUGIN_WORKER_BINDING: &str = "JOBS";
-/// The updater's remembered token (`TOKEN_SECRET` in update-cloudflare.mjs).
-const TOKEN_SECRET: &str = "UPDATE_TOKEN";
 /// The only codes a deploy fails with: the updater's, so the admin says the same words.
 const CODES: &[ErrorCode] = &[
     ErrorCode::UpdateTokenMissing,
@@ -208,15 +207,6 @@ pub fn bundled_parts() -> Parts {
     parts
 }
 
-fn stored_token(env: &Env) -> Option<String> {
-    let stored = env.secret(TOKEN_SECRET).ok().map(|s| s.to_string());
-    let var = || env.var(TOKEN_SECRET).ok().map(|v| v.to_string());
-    stored
-        .or_else(var)
-        .map(|t| t.trim().to_owned())
-        .filter(|t| !t.is_empty())
-}
-
 fn has_jobs(env: &Env) -> bool {
     let env: &JsValue = env.as_ref();
     Reflect::get(env, &PLUGIN_WORKER_BINDING.into())
@@ -226,18 +216,11 @@ fn has_jobs(env: &Env) -> bool {
 /// Whether a deploy can run as it is: a remembered token, and a `JOBS` binding.
 #[must_use]
 pub fn can_deploy(env: &Env) -> Readiness {
-    match (stored_token(env), has_jobs(env)) {
+    match (cf_token::remembered(env), has_jobs(env)) {
         (None, _) => Readiness::NeedsToken,
         (Some(_), false) => Readiness::NoJobsYet,
         (Some(_), true) => Readiness::Ready,
     }
-}
-
-/// `text` with every one of `secrets` replaced by `[token]`.
-fn scrub(text: &str, secrets: &[String]) -> String {
-    secrets
-        .iter()
-        .fold(text.to_owned(), |t, s| t.replace(s.as_str(), "[token]"))
 }
 
 /// The module's error code as one of [`CODES`]: anything else (a bug, a refusal the deploy does
@@ -640,7 +623,7 @@ pub async fn deploy_jobs(
 ) -> Result<JobsDeployed, JobsError> {
     let pasted = token.map(str::trim).filter(|t| !t.is_empty());
     let stored = match remembered {
-        Remembered::Allowed => stored_token(env),
+        Remembered::Allowed => cf_token::remembered(env),
         Remembered::Refused => None,
     };
     let secrets: Vec<String> = pasted

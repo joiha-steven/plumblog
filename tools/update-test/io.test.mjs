@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { context, handle } from "../../crates/worker/js/update-api.mjs";
-import { classify, scrub, site, tokenShaped } from "../../crates/worker/js/update-cloudflare.mjs";
+import { redact, scrub, tokenShaped } from "../../crates/worker/js/update-cf-token.mjs";
+import { classify, site } from "../../crates/worker/js/update-cloudflare.mjs";
 import { bases, downloadAllowed, PRODUCTION } from "../../crates/worker/js/update-fetch.mjs";
-import { record } from "../../crates/worker/js/update-run.mjs";
+import { clean, record } from "../../crates/worker/js/update-run.mjs";
 import { busy, canCancel, canDismiss, canRollBack, dropLease, holdsRestore, LEASE_MS, loadRun, publicRun, saveRun, STALL_MS, takeLease } from "../../crates/worker/js/update-state.mjs";
 
 test("production bases unless the wasm handed over a test origin", () => {
@@ -57,6 +58,9 @@ test("Cloudflare errors never carry the token, and are sorted", () => {
   assert.equal(classify(400, notDeployed, "x").code, "rollback_first");
   assert.equal(classify(500, notDeployed, "x").code, "cloudflare_error", "only Cloudflare's 400 means that");
   assert.equal(scrub("a".repeat(400), "").length, 300);
+  assert.equal(redact(`${"x".repeat(400)} first-token`, "first-token"), `${"x".repeat(400)} [token]`, "an internal error keeps its whole stack");
+  // Every token goes before the cut, so the cut never leaves half of one.
+  assert.equal(scrub(`${"x".repeat(290)}first-token second-token`, "first-token", "second-token"), `${"x".repeat(290)}[token] [t`);
 });
 
 test("site values must be URL-safe; tokens must look like tokens", () => {
@@ -165,4 +169,10 @@ test("what a run allows is computed from its facts, never from the step's positi
   assert.equal(canDismiss(r({ status: "rolled_back", step: "health" })), true);
   const stuck = r({ step: "upload_version", bookmark: "bm", moved_at: 0 });
   assert.deepEqual([publicRun(stuck, STALL_MS + 1).can_abandon, publicRun(stuck, STALL_MS + 1, STALL_MS + 2).can_abandon, publicRun(stuck, STALL_MS).can_abandon], [true, false, false], "stalled; leased; fresh");
+});
+
+test("a run's error text is cut even when there is no token to take out: it goes to the reply, the System log and R2", () => {
+  const page = "<html>".repeat(200);
+  assert.equal(clean({ token: "", env: {} }, page).length, 300);
+  assert.equal(clean({ token: "secret-one", env: {} }, `secret-one ${page}`).slice(0, 8), "[token] ");
 });
