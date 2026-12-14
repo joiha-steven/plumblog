@@ -169,6 +169,18 @@ pub enum LastPage {
     WithCursor,
 }
 
+/// The plan as a version upload shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CpuLimits {
+    /// Workers Free: refused with its own code.
+    #[default]
+    Free,
+    /// Workers Paid: taken.
+    Paid,
+    /// Refused in words the CLI does not know.
+    OddWords,
+}
+
 #[derive(Default)]
 pub struct State {
     /// Tokens made through the API, and how many ever were.
@@ -221,9 +233,8 @@ pub struct State {
     pub bookmarks: Vec<String>,
     /// The account's workers.dev subdomain.
     pub subdomain: Option<String>,
-    /// The account's subscriptions (`GET .../subscriptions`): `{state, rate_plan: {id,
-    /// public_name}}`. Empty is a free account; add a paid Workers entry for a paid one.
-    pub subscriptions: Vec<Value>,
+    /// What the account answers a version that sets `limits`.
+    pub cpu_limits: CpuLimits,
     pub scripts: HashMap<String, Script>,
     /// Zones: `{id, name, account: {id}}`.
     pub zones: Vec<Value>,
@@ -844,10 +855,6 @@ fn route(st: &mut State, req: &Recorded) -> (u16, Value) {
         (_, ["accounts", a, ..]) if !can_see(a) => {
             err(403, 9109, "Unauthorized to access requested resource")
         }
-        (_, ["accounts", _, "subscriptions"]) if !need("Account | Billing | Read") => {
-            err(403, 10000, "Authentication error")
-        }
-        ("GET", ["accounts", _, "subscriptions"]) => ok(&json!(st.subscriptions)),
         (_, ["accounts", _, "d1", ..]) => route_d1(st, req, &segs, &need),
         (_, ["accounts", _, "r2", ..]) => route_r2(st, req, &segs, &need),
         (_, ["accounts", _, "analytics_engine", "sql"]) => analytics_sql(st, req, &need),
@@ -1692,6 +1699,16 @@ fn new_version(st: &mut State, req: &Recorded, name: &str) -> (u16, Value) {
             400,
             10021,
             "binding SEARCH_LIMIT of type ratelimit is not available for this account",
+        );
+    }
+    if meta.get("limits").is_some() && st.cpu_limits == CpuLimits::OddWords {
+        return err(400, 10021, "CPU limits are switched off for this account");
+    }
+    if meta.get("limits").is_some() && st.cpu_limits == CpuLimits::Free {
+        return err(
+            400,
+            100_328,
+            "CPU limits are not supported for the Free plan.",
         );
     }
     // Strict inheritance: every `inherit` binding must exist on the script.

@@ -1,0 +1,4 @@
+# why: the search limiter reads the chosen plan (remembered 10 s) and counts a second key on paid; the admin's update asks the plan on its upload (#901); measured wasm-raw 4820974, wasm-gzip 1870683, update-js 39329 by CI on a merge with main f2f76d8a (main: 4818332, 1869596, 38726)
+wasm-raw 2645
+wasm-gzip 1090
+update-js 606

@@ -11,7 +11,7 @@ mod release;
 mod theme;
 
 use super::{GOOD, TempDir, client};
-use crate::fake_cf::{Failure, Fake, Recorded};
+use crate::fake_cf::{CpuLimits, Failure, Fake, Recorded};
 use crate::setup::{ALL, Ran as SetupRan, ok as setup_ok, run_with as setup_with, secret, site};
 use plumblog_cli::deploy::{self, Clock, Options, RollbackOptions, Runtime};
 use plumblog_cli::migrations::{self, Migration};
@@ -284,7 +284,7 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
         json!({"type": "plain_text", "name": "CF_ACCOUNT_ID", "text": "acc1"}),
         json!({"type": "plain_text", "name": "CF_SCRIPT_NAME", "text": "plumblog"}),
     ];
-    for l in plumblog_model::api::RateLimit::all(plumblog_model::plan::Plan::Free) {
+    for l in plumblog_model::api::RateLimit::declared() {
         want.push(json!({"type": "ratelimit", "name": l.binding,
             "namespace_id": deploy::ratelimit_namespace(marker, l.binding),
             "simple": {"limit": l.limit, "period": l.period}}));
@@ -372,6 +372,8 @@ fn deploy_uploads_the_entry_and_the_stats_module_as_es_module_parts() {
 #[test]
 fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
+    // A paid account takes the upload's CPU limit, so no second upload for that.
+    fake.state().cpu_limits = CpuLimits::Paid;
     let skip = fake.requests().len();
     let r = deploy(&fake, &dir, &bundle);
     ok(&r);
@@ -383,7 +385,6 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             "GET /user/tokens/verify".to_string(),
             "GET /accounts".into(),
             "GET /accounts/acc1/d1/database/db-1/time_travel/bookmark".into(),
-            "GET /accounts/acc1/subscriptions".into(),
             // The serving version's pushed theme, if any (none here).
             format!("GET {w}/deployments"),
             format!("GET {w}/versions/{P}"),
@@ -1199,6 +1200,8 @@ fn has_ratelimit(meta: &Value) -> bool {
 #[test]
 fn refused_ratelimit_bindings_ship_the_version_without_them_once() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
+    // A paid account takes the upload's CPU limit, so no second upload for that.
+    fake.state().cpu_limits = CpuLimits::Paid;
     fake.state().refuse_ratelimit = true;
     let r = deploy(&fake, &dir, &bundle);
     ok(&r);
@@ -1251,6 +1254,8 @@ fn an_unrelated_upload_refusal_is_not_retried() {
 #[test]
 fn a_failed_retry_without_ratelimits_fails_the_deploy() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
+    // A paid account takes the upload's CPU limit, so no second upload for that.
+    fake.state().cpu_limits = CpuLimits::Paid;
     fake.state().refuse_ratelimit = true;
     fake.state()
         .scripts
@@ -2323,25 +2328,4 @@ fn a_deploy_keeps_the_limit_key_the_worker_reads() {
     );
 }
 
-/// A paid account's version declares the paid plan's rate limits, from the limits table.
-#[test]
-fn a_paid_account_deploys_with_the_paid_rate_limits() {
-    let (fake, dir, bundle) = set_up(&migrations::bundled());
-    fake.state().subscriptions.push(json!({
-        "state": "Paid",
-        "rate_plan": {"id": "workers_paid", "public_name": "Workers Paid"}
-    }));
-    ok(&deploy(&fake, &dir, &bundle));
-    let meta = metadata(&fake, V2);
-    let paid = plumblog_model::plan::Plan::Paid.limits();
-    let list = meta["bindings"].as_array().unwrap();
-    let write = list.iter().find(|b| b["name"] == "WRITE_LIMIT").unwrap();
-    assert_eq!(write["simple"]["limit"], paid.write_rate.limit);
-    let search = list.iter().find(|b| b["name"] == "SEARCH_LIMIT").unwrap();
-    assert_eq!(search["simple"]["limit"], paid.search_rate.limit);
-    let stored = fake.sql(
-        "db-1",
-        "SELECT value_json FROM settings WHERE key = 'cloudflare_plan'",
-    );
-    assert_eq!(stored[0]["value_json"], "\"paid\"");
-}
+mod plan;

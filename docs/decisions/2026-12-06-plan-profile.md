@@ -1,6 +1,7 @@
 # The plan profile: one limits table, keyed by Cloudflare plan
 
 Date: 2026-12-06. Owner's spec of 2026-12-05.
+How the plan is detected and how the limiter follows it: superseded by 2026-12-14-plan-probe.md.
 
 The site used to carry the Workers Free plan's numbers everywhere. The pitch stays "runs free on
 Cloudflare's free plan", but a paid account has far more room, and a free account must never be

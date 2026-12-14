@@ -132,13 +132,15 @@ pub(super) fn ship(
     b: &Bundle,
     rec: &mut DeployRecord,
     mut optional: super::upload::Optional,
-    plan: plumblog_model::plan::Plan,
-) -> Result<(String, String), Failure> {
+) -> Result<(String, String, crate::plan::Probe), Failure> {
     optional.jobs = super::jobs::before_version(run, site, optional.jobs, optional.quiet_logs)?;
     let assets_jwt = upload_assets(run, site, b)?;
     let theme = rec.theme.clone();
-    let (version, refusal) =
-        upload_version(run, site, b, &assets_jwt, theme.as_ref(), optional, plan)?;
+    let super::upload::Uploaded {
+        version,
+        refusal,
+        plan,
+    } = upload_version(run, site, b, &assets_jwt, theme.as_ref(), optional)?;
     rec.version = Some(version.clone());
     rec.rate_limits_off = refusal.is_some();
     rec.rate_limits_refusal = refusal;
@@ -150,7 +152,7 @@ pub(super) fn ship(
         key!("cli.deploy.previous"),
         &[("version", previous.clone())],
     );
-    Ok((version, previous))
+    Ok((version, previous, plan))
 }
 
 /// Switches to `version`. A lost reply may still have switched, so the active version is

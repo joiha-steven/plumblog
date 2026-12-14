@@ -124,7 +124,7 @@ pub fn connect(dir: &Path, text: &Text) -> Result<Connection, (Code, String)> {
 }
 
 /// The rows of `blog guide token` this token visibly lacks, one read each (a read cannot prove
-/// Edit). Billing and Zone are optional and not asked about.
+/// Edit). Zone is optional and not asked about.
 #[must_use]
 pub fn missing_rows(client: &Client) -> Vec<Permission> {
     [
