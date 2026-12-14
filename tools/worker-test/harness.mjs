@@ -3,8 +3,8 @@
 // (node --test runs files in parallel processes) and sets WORKER_TEST_RUN_DIR.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -30,12 +30,12 @@ const RUN_DIR = process.env.WORKER_TEST_RUN_DIR ?? tmpdir();
 const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
 /** The static assets scripts/assemble-assets laid out for this build. */
 export const ASSETS_DIR = join(OUT, "assets");
-// Readiness and helper-process bounds. A start is wrangler migrations + seed + build of the
-// worker: about 5 s idle, 17 s under a loaded 16-core run (measured); on a CI box so loaded that its
+// Readiness and helper-process bounds. A start is migrations (or their copy) + seed + wrangler dev's
+// build of the worker: about 5 s idle, 17 s under a loaded 16-core run (measured); on a CI box so loaded that its
 // shard ran 504 s, three parallel starts took over 60 s (run 48637564099, harness.test.mjs). 120 s
 // costs nothing when a start dies: the loop below stops at once on an early exit or a foreign Worker.
 const READY_TIMEOUT_MS = 120_000;
-// One wrangler helper run (`d1 migrations apply`): about 1 s; a hang here must fail, not stall the file.
+// One wrangler helper run (`d1 migrations apply`): about 9 s idle; a hang here must fail, not stall the file.
 const HELPER_TIMEOUT_MS = 60_000;
 // How long SQLite itself waits for a lock held by workerd or another connection before it gives
 // up (SQLITE_BUSY). The Worker's own writes are single statements or short batches, so waits are
@@ -54,6 +54,29 @@ function run(cmd, args) {
     throw new Error(`${cmd} ${args.join(" ")} failed (${why})\n${r.stdout}\n${r.stderr}`);
   }
   return r.stdout;
+}
+
+// `wrangler d1 migrations apply` runs one statement batch per file and took as long as the rest
+// of a start together (8.8 s for 52 files on an idle 16-core machine; a whole start on CI
+// 21-25 s, #914). The first start of a run applies them once into the run dir and every later
+// one copies that database. The name carries the migrations' hash, and the rename is atomic, so
+// a half-built or stale copy is never used; files racing for it each build and one wins.
+const MIGRATIONS = join(ROOT, "migrations");
+function migratedState() {
+  const hash = createHash("sha256");
+  for (const f of readdirSync(MIGRATIONS).sort()) hash.update(f).update("\0").update(readFileSync(join(MIGRATIONS, f)));
+  const dir = join(RUN_DIR, `plumblog-d1-template-${hash.digest("hex").slice(0, 16)}`);
+  if (existsSync(dir)) return dir;
+  const building = mkdtempSync(join(RUN_DIR, "plumblog-d1-building-"));
+  try {
+    run(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", "--config", CONFIG, "--persist-to", building]);
+    renameSync(building, dir);
+  } catch (e) {
+    if (!existsSync(dir)) throw e;
+  } finally {
+    rmSync(building, { recursive: true, force: true });
+  }
+  return dir;
 }
 
 // Ports come from a range below every OS's ephemeral range (Linux 32768+, macOS 49152+), so
@@ -458,10 +481,15 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
     }
     const url = `http://127.0.0.1:${port}`;
     entry.url = url;
-    if (state === null) run(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", ...common]);
+    // Only under scripts/worker-test (its run dir is removed afterwards) and for the dev config:
+    // another config names its own migrations (golden-release.mjs).
+    if (state === null) {
+      if (process.env.WORKER_TEST_RUN_DIR && given === CONFIG) cpSync(migratedState(), entry.state, { recursive: true });
+      else run(WRANGLER, ["d1", "migrations", "apply", "DB", "--local", ...common]);
+    }
     const sql = typeof seedSql === "function" ? seedSql(url) : seedSql;
     if (sql) {
-      // No Worker runs yet and the file was just created by migrations apply: nothing to lock against.
+      // No Worker runs yet and nothing else has this file open: nothing to lock against.
       d1Exec(entry.state, sql);
     }
   } catch (e) {

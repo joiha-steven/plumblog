@@ -3,7 +3,7 @@
 // without stop() leaves nothing running and is not kept alive by it.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -256,4 +256,12 @@ test("a failing batch leaves nothing half applied", async () => {
   const w = await start();
   assert.throws(() => d1Exec(w.state, "INSERT INTO settings (key, value_json, updated_at) VALUES ('half', '1', 0); INSERT INTO no_such_table VALUES (1)"), /no_such_table/);
   assert.deepEqual(w.query("SELECT COUNT(*) AS n FROM settings WHERE key = 'half'"), [{ n: 0 }]);
+});
+
+// Starts copy one migrated database (harness.mjs migratedState); a later one must be as whole.
+test("every start has every migration applied, whether it migrated or copied", async () => {
+  const want = readdirSync(join(HERE, "../../migrations")).filter((f) => f.endsWith(".sql")).sort();
+  for (const w of [await start(), await start()]) {
+    assert.deepEqual(d1Query(w.state, "SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name), want);
+  }
 });
