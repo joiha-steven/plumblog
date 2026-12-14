@@ -1138,8 +1138,9 @@ stats_revoked = "Đã thu hồi token thống kê cũ \"{name}\" do `blog` tạo
 stats_left = "Để nguyên: token \"{name}\" không phải token thống kê mà `blog` tạo cho blog này. Nếu không còn gì dùng nó, hãy xoá nó ở trang token của tài khoản Cloudflare."
 stats_kept = "Cảnh báo: chưa thu hồi được token thống kê cũ ({reason}). Tạm thời nó vẫn ở trong Worker; lần `blog deploy` sau sẽ thử lại."
 updater_left = "Token cập nhật cũ {secret} mà bản `blog` cũ đã tạo sẽ tự được gỡ trong vài phút."
+updater_by_hand = "Token cập nhật cũ {secret} mà bản `blog` cũ đã tạo vẫn còn: token này không đọc hay thu hồi được token, nên không thể tự gỡ nó. Hãy thêm quyền {permission} cho token này, Worker sẽ gỡ nó trong vài phút, hoặc tự thu hồi \"{name}\" ở trang token của tài khoản Cloudflare."
 unmarked = "Cảnh báo: token chưa được lưu vào Worker: trang này có từ trước khi `blog deploy` đánh dấu Worker của nó. Lần deploy này thêm dấu, và lần `blog deploy` sau sẽ lưu token."
-stats_unchecked = "Cảnh báo: Cloudflare không trả lời token này có đọc được thống kê không, nên tạm thời token thống kê cũ vẫn được giữ. Lần `blog deploy` sau sẽ kiểm lại và gỡ nó."
+stats_unconfirmed = "Cloudflare không xác nhận được token này đọc được thống kê, nên chưa đổi gì và cách cài cũ vẫn được giữ. Vài phút nữa hãy chạy lại lệnh."
 
 [cli.call]
 token_groups = "liệt kê các quyền có thể cấp cho token"

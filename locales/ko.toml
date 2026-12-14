@@ -1154,8 +1154,9 @@ stats_revoked = "`blog`가 만든 예전 통계 토큰 \"{name}\"을(를) 폐기
 stats_left = "그대로 두었어요: 토큰 \"{name}\"은(는) `blog`가 이 블로그용으로 만든 통계 토큰이 아니에요. 더는 쓰는 곳이 없다면 Cloudflare 계정의 토큰 페이지에서 삭제하세요."
 stats_kept = "경고: 예전 통계 토큰을 폐기하지 못했어요 ({reason}). 지금은 Worker에 남겨 두고, 다음 `blog deploy`에서 다시 시도해요."
 updater_left = "예전 `blog`가 만든 예전 업데이트 토큰 {secret}은(는) 몇 분 안에 자동으로 삭제돼요."
+updater_by_hand = "예전 `blog`가 만든 예전 업데이트 토큰 {secret}은(는) 남아 있어요. 이 토큰은 토큰을 읽거나 취소할 수 없어서 자동으로 삭제할 수 없어요. 이 토큰에 {permission} 권한을 추가하면 몇 분 안에 Worker가 삭제해요. 아니면 Cloudflare 계정의 토큰 페이지에서 \"{name}\"을(를) 직접 취소하세요."
 unmarked = "경고: 토큰을 아직 Worker에 저장하지 않았어요. 이 사이트는 `blog deploy`가 Worker에 표시를 남기기 전에 만들어졌어요. 이번 배포에서 표시가 추가되고, 다음 `blog deploy`에서 토큰이 저장돼요."
-stats_unchecked = "경고: 이 토큰으로 통계를 읽을 수 있는지 Cloudflare가 답하지 않아서 예전 통계 토큰은 일단 남겨 둬요. 다음 `blog deploy`에서 다시 확인하고 삭제해요."
+stats_unconfirmed = "이 토큰으로 통계를 읽을 수 있는지 Cloudflare에서 확인하지 못해서 아무것도 바꾸지 않고 예전 설정을 그대로 뒀어요. 몇 분 뒤에 명령을 다시 실행하세요."
 
 [cli.call]
 token_groups = "토큰에 줄 수 있는 권한 목록 가져오기"

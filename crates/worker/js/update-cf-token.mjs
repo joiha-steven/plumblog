@@ -96,3 +96,6 @@ export const redact = (text, ...tokens) => tokens.reduce((out, t) => (t ? out.sp
 
 /** `redact`, then cut to DETAIL_MAX (never cut first: that could leave half a token). */
 export const scrub = (text, ...tokens) => [...redact(text, ...tokens)].slice(0, DETAIL_MAX).join("");
+
+/** A short SHA-256 mark of `token`, never the token itself: which token a back-off was set for (update-old-token.mjs). */
+export const tokenMark = async (token) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))].slice(0, 6).map((b) => b.toString(16).padStart(2, "0")).join("");

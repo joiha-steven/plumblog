@@ -25,9 +25,19 @@ pub const UPDATE_SECRET: &str = "UPDATE_TOKEN";
 /// Stores the token. Never stops a deploy: a failure is one warning line that says why. A
 /// folder with no site is left to the command that follows.
 pub fn sync(client: &mut Client, account_id: Option<&str>, cx: &Context, out: &mut dyn Write) {
-    let Ok(_lock) = Lock::take(cx) else { return };
-    let Ok((state, site)) = deploy::start(client, account_id, cx) else {
-        return;
+    let started =
+        Lock::take(cx).and_then(|lock| Ok((lock, deploy::start(client, account_id, cx)?)));
+    let (_lock, (state, site)) = match started {
+        Ok(s) => s,
+        Err(f) if f.code == Code::NotSetUp => return,
+        Err(f) => {
+            // `out` is the terminal: a failed write has nowhere better to go.
+            let line = cx
+                .text
+                .t(key!("cli.one_token.skipped"), &[("reason", f.message)]);
+            let _ = writeln!(out, "{line}");
+            return;
+        }
     };
     let mut run = Run {
         client,
@@ -95,8 +105,19 @@ fn keep(run: &mut Run, site: &Site, stats: bool) -> Result<Option<Permission>, F
     } else {
         Analytics::Allowed
     };
-    if analytics == Analytics::Refused {
-        return Ok(Some(Permission::AccountAnalyticsRead));
+    match analytics {
+        Analytics::Refused => return Ok(Some(Permission::AccountAnalyticsRead)),
+        // As the admin's Replace (`lacking`): the Worker reads statistics with the one token
+        // first, so a token that may not read them is not stored, and nothing is revoked.
+        Analytics::Unknown => {
+            return Err(Failure::new(
+                Code::Network,
+                run.cx.text,
+                key!("cli.one_token.stats_unconfirmed"),
+                &[],
+            ));
+        }
+        Analytics::Allowed => {}
     }
     check_ours(run, site)?;
     let Some(own) = narrow::own_id(run.client).map_err(|e| api(run, &e))? else {
@@ -117,19 +138,28 @@ fn keep(run: &mut Run, site: &Site, stats: bool) -> Result<Option<Permission>, F
         key!("cli.one_token.stored"),
         &[("name", CLOUDFLARE_TOKEN.to_string())],
     );
+    let mut tokens_refused = false;
+    if let Err(f) = clean_stats(run, site, &own, has(STATS_READ_TOKEN)) {
+        tokens_refused = matches!(
+            f.code,
+            Code::PermissionMissing | Code::AccessDenied | Code::TokenInvalid
+        );
+        run.line(key!("cli.one_token.stats_kept"), &[("reason", f.message)]);
+    }
     if has(UPDATE_SECRET) {
         // Its id is known only to that token: the Worker's cron asks it, `blog` cannot read it back.
-        run.line(
-            key!("cli.one_token.updater_left"),
-            &[("secret", UPDATE_SECRET.to_string())],
-        );
-    }
-    // Analytics unknown: the old stats token may still be what reads the statistics, so it stays
-    // until a run that can tell (the next deploy).
-    if analytics == Analytics::Unknown {
-        run.line(key!("cli.one_token.stats_unchecked"), &[]);
-    } else if let Err(f) = clean_stats(run, site, &own, has(STATS_READ_TOKEN)) {
-        run.line(key!("cli.one_token.stats_kept"), &[("reason", f.message)]);
+        // The cron reads and revokes it with this token, so a refusal just seen means it never will.
+        let secret = ("secret", UPDATE_SECRET.to_string());
+        if tokens_refused {
+            let name = ("name", format!("plumblog {} updater", site.worker));
+            let permission = ("permission", Permission::ApiTokensEdit.label());
+            run.line(
+                key!("cli.one_token.updater_by_hand"),
+                &[secret, name, permission],
+            );
+        } else {
+            run.line(key!("cli.one_token.updater_left"), &[secret]);
+        }
     }
     Ok(None)
 }

@@ -19,6 +19,7 @@ use plumblog_webhook::{DELIVERY_JOB, PRUNE_JOB, prune_job, prune_passes};
 use worker::{Env, console_error, console_log, js_sys};
 
 use crate::api::v1::media_upload::UPLOADS_JOB;
+use crate::api::v1::update::OLD_TOKEN_JOB;
 use crate::d1::D1Store;
 use crate::mail::{MAIL_JOB, REPLY_JOB, SUBSCRIBE_JOB};
 use crate::package_updates::PACKAGE_UPDATES_JOB;
@@ -38,6 +39,27 @@ fn job_id() -> String {
     )]
     let n = (js_sys::Math::random() * 1e15) as u64;
     format!("job-{n:x}")
+}
+
+/// The updater's cron work, last in the run and outside the hand count (the JS module's own
+/// calls): only their rows, one D1 call each, are counted, and only when a call is left. The old
+/// minted tokens' cleanup (every run until they are gone) first, so its lap holds its rows
+/// alone; then the update check, once a day, which refreshes the release the admin reads.
+async fn updater_jobs(
+    env: &Env,
+    store: &D1Store,
+    scope: &Scope,
+    scheduled_ms: f64,
+    daily: bool,
+    used: u32,
+) -> u32 {
+    let old = crate::api::v1::update::old_token(env, store, scope, used).await;
+    crate::subrequests::lap(OLD_TOKEN_JOB, old);
+    if !daily {
+        return old;
+    }
+    let left = webhooks::SUBREQUESTS.saturating_sub(used + old);
+    old + crate::api::v1::update::daily_check(env, store, scope, scheduled_ms, left).await
 }
 
 /// The clock, in ms (the cleanup compares row times with it, not with the scheduled time).
@@ -247,8 +269,7 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         crate::subrequests::lap(UPLOADS_JOB, uploads);
         used += uploads;
     }
-    // The update check (daily) and the old updater token cleanup (every run): update::cron_jobs.
-    used += crate::api::v1::update::cron_jobs(env, &store, &scope, scheduled_ms, daily, used).await;
+    used += updater_jobs(env, &store, &scope, scheduled_ms, daily, used).await;
     // Test builds: the calls this run made next to the jobs' own count (the gate's reserve
     // included), which tools/worker-test/r2cron.test.mjs and subreq.test.mjs hold to
     // webhooks::SUBREQUESTS after adding the gate's logged calls (at most `gate`).
@@ -379,7 +400,7 @@ mod tests {
         SESSIONS_JOB,
         SWEEP_JOB,
         THIS_YEAR_JOB,
-        crate::api::v1::update::OLD_TOKEN_JOB,
+        OLD_TOKEN_JOB,
     ];
 
     /// The `.rs` files under `dir`, walked at test time so a job timed in any file counts.

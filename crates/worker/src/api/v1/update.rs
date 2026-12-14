@@ -155,27 +155,6 @@ pub async fn daily_check(
     }
 }
 
-/// The updater's cron work, last in the run and outside its hand count (the JS module's own
-/// calls; only their rows, one D1 call each, are counted, and only when a call is left): the
-/// update check counts this site once a day and refreshes the release the admin reads; then the
-/// old updater token next to the one, every run until it is gone. Returns the calls counted.
-pub async fn cron_jobs(
-    env: &worker::Env,
-    store: &crate::d1::D1Store,
-    scope: &plumblog_syslog::Scope,
-    scheduled_ms: f64,
-    daily: bool,
-    used: u32,
-) -> u32 {
-    let checked = if daily {
-        let left = crate::webhooks::SUBREQUESTS.saturating_sub(used);
-        daily_check(env, store, scope, scheduled_ms, left).await
-    } else {
-        0
-    };
-    checked + old_token(env, store, scope, used + checked).await
-}
-
 /// Subject of the old minted tokens cleanup's rows in the system log.
 pub const OLD_TOKEN_JOB: &str = "update.old_token";
 
@@ -186,7 +165,7 @@ pub const OLD_TOKEN_JOB: &str = "update.old_token";
 /// new, at most that many, marking each as said before it answers (so one never marked is never
 /// lost to a missing call); for each, one `job.run` row naming the `token`: its `outcome`, or the
 /// failure's code and `reason`. Returns the calls counted here (the rows, 0 to 2).
-async fn old_token(
+pub async fn old_token(
     env: &worker::Env,
     store: &crate::d1::D1Store,
     scope: &plumblog_syslog::Scope,

@@ -285,7 +285,9 @@ fn old_stats(fake: &Fake) {
 }
 
 #[test]
-fn an_unknown_analytics_answer_stores_the_token_but_keeps_the_old_stats_token() {
+fn an_unknown_analytics_answer_stores_nothing_and_keeps_the_old_setup() {
+    // The Worker reads statistics with CLOUDFLARE_TOKEN first: storing one that may not read
+    // them would stop the statistics (the admin's Replace refuses it the same way).
     let (fake, dir) = set_up(ALL);
     old_stats(&fake);
     fake.fail_on(
@@ -293,7 +295,7 @@ fn an_unknown_analytics_answer_stores_the_token_but_keeps_the_old_stats_token() 
         Failure::Status(500),
     );
     let out = sync(&fake, &dir);
-    assert_eq!(secret(&fake, ONE).as_deref(), Some(GOOD), "{out}");
+    assert_eq!(secret(&fake, ONE), None, "{out}");
     assert_eq!(fake.state().made.len(), 1, "not revoked: {out}");
     assert_eq!(token_calls(&fake, "DELETE"), 0);
     assert_eq!(
@@ -301,9 +303,12 @@ fn an_unknown_analytics_answer_stores_the_token_but_keeps_the_old_stats_token() 
         Some(OLD_VALUE)
     );
     assert!(marker_left(&fake));
-    assert!(out.contains("checks again"), "{out}");
-    // The next deploy can tell, and finishes the job.
-    sync(&fake, &dir);
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(out.contains("couldn't confirm"), "{out}");
+    assert!(out.contains("old setup is kept"), "{out}");
+    // A later run that can tell stores it and finishes the job.
+    let out = sync(&fake, &dir);
+    assert_eq!(secret(&fake, ONE).as_deref(), Some(GOOD), "{out}");
     assert!(fake.state().made.is_empty());
     assert!(!marker_left(&fake));
 }
@@ -323,6 +328,38 @@ fn a_token_that_cannot_read_tokens_is_stored_and_the_old_one_kept() {
     );
     assert!(marker_left(&fake));
     assert!(out.contains("next `blog deploy` tries again"), "{out}");
+}
+
+#[test]
+fn an_updater_token_this_token_cannot_read_is_left_to_the_owner_not_promised_away() {
+    let (fake, dir) = set_up(&all_but("API Tokens"));
+    old_stats(&fake);
+    put_secret(&fake, "UPDATE_TOKEN", OLD_VALUE);
+    let out = sync(&fake, &dir);
+    assert_eq!(secret(&fake, ONE).as_deref(), Some(GOOD), "{out}");
+    assert!(!out.contains("within a few minutes."), "no promise: {out}");
+    assert!(out.contains("can't be removed automatically"), "{out}");
+    assert!(out.contains("Account API Tokens"), "{out}");
+    assert!(out.contains("\"plumblog plumblog updater\""), "{out}");
+}
+
+#[test]
+fn a_sync_that_cannot_start_says_so_in_one_line() {
+    let (fake, dir) = set_up(ALL);
+    // A token Cloudflare rejects: deploy::start fails before anything is read.
+    let mut c = client(&fake, "rejected_SECRETvalue0123456789abcdef");
+    let mut out = Vec::new();
+    with_cx(&dir, |cx| one_token::sync(&mut c, None, cx, &mut out));
+    let out = String::from_utf8(out).unwrap();
+    hidden(&dir, &out);
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(out.contains("the token was not stored"), "{out}");
+    assert_eq!(secret(&fake, ONE), None);
+    // A folder with no site stays silent: the command that follows says so.
+    let empty = TempDir::new();
+    let mut out = Vec::new();
+    with_cx(&empty, |cx| one_token::sync(&mut c, None, cx, &mut out));
+    assert!(out.is_empty(), "{}", String::from_utf8_lossy(&out));
 }
 
 #[test]

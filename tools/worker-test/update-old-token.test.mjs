@@ -12,7 +12,7 @@ import { after, before, test } from "node:test";
 
 import { makeKey, startFake } from "./fake-update.mjs";
 import { startWorker, startWorkers, wrangler } from "./harness.mjs";
-import { cron, gate } from "./subreq.mjs";
+import { assertWithinBudget, cron, gate, jobRuns, subrequests } from "./subreq.mjs";
 
 const ACCOUNT = "00000000000000000000000000000000";
 const tok = () => `cfut_${randomBytes(24).toString("hex")}`;
@@ -60,6 +60,14 @@ const rows = (w) => w.query("SELECT error_code, detail FROM system_log WHERE kin
 const tokenCalls = () => fake.calls.filter((c) => /\/tokens(\/|$)/.test(c.path));
 const bearerOf = (c) => String(c.headers.authorization).slice("Bearer ".length);
 
+/** Restarts `w` (run counter `name`) on its state with `workerVars`, as a newly stored token does. */
+async function restarted(w, name, workerVars) {
+  const state = w.state;
+  await w.stop({ keepState: true });
+  runs[name] = 0;
+  return startWorker({ state, vars: workerVars });
+}
+
 /** One cron run on `w`; its gate line. */
 async function tick(w, name) {
   await cron(w);
@@ -75,8 +83,10 @@ test("the cron revokes the minted updater token by id, once, and logs each outco
   assert.ok(first.why.split(",").includes("old_token"), first.why);
   assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, OLD_UPD, "kept for the next run");
   assert.deepEqual(rows(both), [["update.cloudflare_error", "old updater reason cloudflare_error HTTP 500 (10000)"]]);
+  fake.calls.length = 0;
   await tick(both, "both");
   assert.equal(rows(both).length, 1, "the same failure is not logged every run");
+  assert.ok(tokenCalls().length > 0, "a passing failure is tried again the next run");
 
   // Another name: the owner's own token. Its secret goes, the token stays.
   account("my own token");
@@ -107,6 +117,10 @@ test("the cron revokes the minted updater token by id, once, and logs each outco
   assert.equal(rows(both).length, count);
   // No token value in any row.
   assert.ok(!JSON.stringify(rows(both)).includes(ONE) && !JSON.stringify(rows(both)).includes(OLD_UPD));
+  // Its rows (one D1 call each) stay within what it counted, in every run.
+  const w = both;
+  await subrequests(w, runs.both);
+  assertWithinBudget(jobRuns(w, "update.old_token"), "update.old_token");
 });
 
 test("without an old updater token the gate never names the job and nothing is asked of Cloudflare", async () => {
@@ -127,11 +141,23 @@ test("the cron retires the old stats token only once the one token reads Analyti
   const first = await tick(stats, "stats");
   assert.ok(first.why.split(",").includes("old_token"), first.why);
   assert.deepEqual(rows(stats), [["update.token_needs_analytics", "old stats reason account_mismatch HTTP 403 (10000)"]]);
+  fake.calls.length = 0;
   await tick(stats, "stats");
   assert.equal(rows(stats).length, 1, "the same failure is not logged every run");
+  // A refusal lasts: the runs after it wait, asking Cloudflare nothing.
+  assert.deepEqual(fake.calls.filter((c) => /\/tokens|analytics_engine/.test(c.path)), [], "a lasting failure waits");
   assert.deepEqual(fake.state.cf.revoked, []);
   assert.deepEqual(secretWrites(), [], "nothing written while Analytics is refused");
   assert.equal(fake.state.cf.secrets.STATS_READ_TOKEN, OLD_STATS);
+
+  // A newly stored token does not wait out the old one's back-off (its own failure starts its own).
+  const ONE2 = tok();
+  stats = await restarted(stats, "stats", { ...vars, CLOUDFLARE_TOKEN: ONE2, STATS_READ_TOKEN: OLD_STATS });
+  account(MINTED);
+  fake.state.cf.tokens[ONE2] = { id: "one2-id", status: "active" };
+  await tick(stats, "stats");
+  assert.ok(fake.calls.some((c) => bearerOf(c) === ONE2), "the new token is tried at once");
+  stats = await restarted(stats, "stats", { ...vars, CLOUDFLARE_TOKEN: ONE, STATS_READ_TOKEN: OLD_STATS });
 
   // Analytics unknown (500): still kept; the reason changed, so one more row.
   account(MINTED);
