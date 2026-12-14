@@ -1155,7 +1155,7 @@ stats_revoked = "Revoked the old statistics token \"{name}\" that `blog` made; s
 stats_left = "Left alone: the token \"{name}\" is not the statistics token `blog` made for this blog. Delete it on your Cloudflare account's tokens page if nothing else uses it."
 stats_kept = "Warning: the old statistics token could not be revoked ({reason}). It stays in the Worker for now; the next `blog deploy` tries again."
 updater_left = "The old updater token {secret} that an older `blog` made will be removed automatically within a few minutes."
-updater_by_hand = "The old updater token {secret} that an older `blog` made stays: this token can't read or revoke tokens, so it can't be removed automatically. Add the permission {permission} to this token and the Worker removes it within a few minutes, or revoke \"{name}\" yourself on your Cloudflare account's tokens page."
+updater_by_hand = "The old updater token {secret} that an older `blog` made stays: this token can't read or revoke tokens, so it can't be removed automatically. Add the permission {permission} to this token and run `blog deploy` again: the Worker then removes it within a few minutes, or revoke \"{name}\" yourself on your Cloudflare account's tokens page."
 unmarked = "Warning: the token was not stored in the Worker yet: this site is from before `blog deploy` marked its Worker. This deploy adds the mark, and the next `blog deploy` stores the token."
 stats_unconfirmed = "Cloudflare couldn't confirm that the token can read statistics, so nothing was changed and the old setup is kept. Run the command again in a few minutes."
 

@@ -6,8 +6,9 @@
 // token goes only once the one token is seen reading Analytics, with STATS_ACCOUNT_ID stored
 // first, so statistics read throughout. One try per cron run, with short calls; a failure waits
 // for the next run, except a lasting one (a refusal, a rejected token): it waits, from 20 min
-// doubling up to 24 h, kept as the R2 object's metadata for the one token it was seen with, so
-// a newly stored token tries at once. Every secret change redeploys the Worker, so the try goes through the token
+// doubling up to 24 h, kept as the R2 object's metadata for the one token and the Worker version
+// it was seen with: every secret store (`blog deploy`, the admin's Replace, even of the same token
+// with a permission added) is a new version, so it tries at once. The try goes through the token
 // save's own guards (update-token.mjs `guarded`, `unserved`): blocked by a run, its lease or a
 // version not serving alone, it writes and revokes nothing and says nothing. An outcome is
 // reported only when it differs from the last one reported for that token (kept in R2), so a
@@ -170,8 +171,9 @@ export async function oldToken(c) {
   const token = oneToken(c.env);
   if (!token || !oldHeld(c.env).length) return { body: { results: [] } };
   const state = await lastState(c);
-  const mark = await tokenMark(token);
-  // A lasting failure's back-off: no call to Cloudflare until it ends or another token is stored.
+  // Not the token alone: storing the same value again, after adding a permission to it, must retry.
+  const mark = `${await tokenMark(token)}:${c.running?.version_id ?? "-"}`;
+  // A lasting failure's back-off: no call to Cloudflare until it ends or a token is stored again.
   if (state && Number(state.wait.next) > Date.now() && state.wait.of === mark) return { body: { results: [] } };
   const refuse = (code) => ({ blocked: code });
   const tried = await guarded(c, refuse, () => attempt(c, token, refuse));

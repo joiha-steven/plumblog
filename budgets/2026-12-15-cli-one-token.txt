@@ -1,0 +1,6 @@
+# why: one token from the CLI and the cron that retires old narrow tokens (#908); measured by CI on a merge with main 212ab39f4
+wasm-gzip 1698
+wasm-raw 4000
+entry 39
+update-js 2488
+guides-js 41

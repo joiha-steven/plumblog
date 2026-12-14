@@ -190,6 +190,11 @@ pub async fn old_token(
     let left = crate::webhooks::SUBREQUESTS.saturating_sub(used);
     set(&fields, "calls_left", &left.into());
     set(&handed, "fields", &fields);
+    // Its back-off ends with the version: every secret store deploys a new one.
+    let running = Object::new();
+    let id = crate::version_id(env).map_or(JsValue::NULL, JsValue::from);
+    set(&running, "version_id", &id);
+    set(&handed, "running", &running);
     set_test(&handed, test);
     let results = match lazy_js::call(env, "update", &handed, None).await {
         Ok(out) => lazy_js::field(&lazy_js::field(&out, "body"), "results"),

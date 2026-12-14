@@ -83,6 +83,13 @@ pub fn name_of(client: &Client, id: &str) -> Result<Option<String>, ApiError> {
     }
 }
 
+/// Whether the client may read account tokens by id, as the Worker's cron does to retire the
+/// old updater token: its own id read back. Only a refusal says no; an outage is not a refusal.
+#[must_use]
+pub fn reads_tokens(client: &Client, own: &str) -> bool {
+    !name_of(client, own).is_err_and(|e| refusal(&e))
+}
+
 /// Deletes the one token `id`; one already gone (404) counts as deleted.
 ///
 /// # Errors

@@ -1154,7 +1154,7 @@ stats_revoked = "已吊销 `blog` 以前创建的统计令牌“{name}”；统�
 stats_left = "未处理：令牌“{name}”不是 `blog` 为这个博客创建的统计令牌。如果没有别的地方在用，请在 Cloudflare 账户的令牌页面删除它。"
 stats_kept = "警告：无法吊销以前的统计令牌（{reason}）。它暂时留在 Worker 中；下次 `blog deploy` 会再试。"
 updater_left = "旧版 `blog` 创建的旧更新令牌 {secret} 会在几分钟内自动移除。"
-updater_by_hand = "旧版 `blog` 创建的旧更新令牌 {secret} 仍然保留：这个令牌不能读取或撤销令牌，因此无法自动移除。请给这个令牌添加权限 {permission}，Worker 会在几分钟内移除它；或者在 Cloudflare 账户的令牌页面自行撤销 \"{name}\"。"
+updater_by_hand = "旧版 `blog` 创建的旧更新令牌 {secret} 仍然保留：这个令牌不能读取或撤销令牌，因此无法自动移除。请给这个令牌添加权限 {permission} 并再次运行 `blog deploy`，Worker 会在几分钟内移除它；或者在 Cloudflare 账户的令牌页面自行撤销 \"{name}\"。"
 unmarked = "警告：令牌尚未存入 Worker：这个站点早于 `blog deploy` 给 Worker 加标记的版本。本次部署会加上标记，下次 `blog deploy` 会存入令牌。"
 stats_unconfirmed = "Cloudflare 无法确认这个令牌能读取统计，因此没有做任何更改，保留原来的设置。请过几分钟再运行一次命令。"
 

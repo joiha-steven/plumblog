@@ -12,6 +12,7 @@ import { after, before, test } from "node:test";
 
 import { makeKey, startFake } from "./fake-update.mjs";
 import { startWorker, startWorkers, wrangler } from "./harness.mjs";
+import { r2, versionId } from "./r2.mjs";
 import { assertWithinBudget, cron, gate, jobRuns, subrequests } from "./subreq.mjs";
 
 const ACCOUNT = "00000000000000000000000000000000";
@@ -251,4 +252,31 @@ test("the cron changes no secret and revokes nothing while an update runs or the
   } finally {
     await w.stop();
   }
+});
+
+test("a back-off at its 24 h cap ends when a token is stored again, the same one included", async () => {
+  account(MINTED);
+  fake.state.cf.noAnalytics = true;
+  await tick(stats, "stats");
+  await tick(stats, "stats");
+  assert.deepEqual(fake.calls.filter((c) => /analytics_engine/.test(c.path)).length, 1, "the same version waits");
+  // The cap, as many refusals in a row would leave it (written while no Worker holds R2).
+  const before = await versionId(stats);
+  const state = stats.state;
+  await stats.stop({ keepState: true });
+  const key = "%_plumblog/update/old-token.json";
+  const meta = r2(stats, (db) => JSON.parse(db.prepare("SELECT custom_metadata FROM _mf_objects WHERE key LIKE ?").get(key).custom_metadata));
+  const day = 24 * 3_600_000;
+  const capped = JSON.stringify({ ...meta, next: String(Date.now() + day), wait: String(day) });
+  r2(stats, (db) => db.prepare("UPDATE _mf_objects SET custom_metadata = ? WHERE key LIKE ?").run(capped, key));
+  // `blog deploy` or the admin's Replace storing the same token (a permission added to it): on
+  // Cloudflare every secret store deploys a new version, as this restart gives a new version id.
+  runs.stats = 0;
+  stats = await startWorker({ state, vars: { ...vars, CLOUDFLARE_TOKEN: ONE, STATS_READ_TOKEN: OLD_STATS } });
+  assert.notEqual(await versionId(stats), before);
+  account(MINTED);
+  // A new version's first run spends its budget on the pre-render; old_token runs on the one after.
+  if (!(await tick(stats, "stats")).why.split(",").includes("old_token")) await tick(stats, "stats");
+  assert.ok(fake.calls.some((c) => /analytics_engine/.test(c.path) && bearerOf(c) === ONE), "the same token is tried at once");
+  assert.ok(meta.of.endsWith(`:${before}`), `the mark names the version it was seen with: ${meta.of}`);
 });

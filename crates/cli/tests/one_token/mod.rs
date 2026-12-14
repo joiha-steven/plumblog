@@ -261,7 +261,9 @@ fn the_old_updater_secret_is_left_for_the_worker_and_said() {
     // A secret cannot be read back: without listing, `blog` cannot learn its id.
     assert_eq!(secret(&fake, "UPDATE_TOKEN").as_deref(), Some(OLD_VALUE));
     assert_eq!(fake.state().made.len(), 1);
-    assert_eq!(token_calls(&fake, "GET") + token_calls(&fake, "DELETE"), 0);
+    // Only its own id is read back, to learn the cron may read tokens; nothing is revoked.
+    assert_eq!(token_calls(&fake, "GET"), 1);
+    assert_eq!(token_calls(&fake, "DELETE"), 0);
     assert!(out.contains("UPDATE_TOKEN"), "{out}");
     assert!(out.contains("removed automatically"), "{out}");
 }
@@ -341,6 +343,22 @@ fn an_updater_token_this_token_cannot_read_is_left_to_the_owner_not_promised_awa
     assert!(out.contains("can't be removed automatically"), "{out}");
     assert!(out.contains("Account API Tokens"), "{out}");
     assert!(out.contains("\"plumblog plumblog updater\""), "{out}");
+}
+
+#[test]
+fn an_updater_token_on_a_site_without_stats_is_not_promised_away_either() {
+    // No stats marker, no stats secret, the plugin off: the stats part reads no token, so the
+    // updater line asks on its own whether the cron's token read would be refused.
+    let (fake, dir) = set_up(&all_but("API Tokens"));
+    put_secret(&fake, "UPDATE_TOKEN", OLD_VALUE);
+    let out = sync(&fake, &dir);
+    assert_eq!(secret(&fake, ONE).as_deref(), Some(GOOD), "{out}");
+    assert_eq!(secret(&fake, "UPDATE_TOKEN").as_deref(), Some(OLD_VALUE));
+    assert_eq!(token_calls(&fake, "DELETE"), 0);
+    assert!(!out.contains("within a few minutes."), "no promise: {out}");
+    assert!(out.contains("can't be removed automatically"), "{out}");
+    assert!(out.contains("Account API Tokens"), "{out}");
+    assert!(out.contains("`blog deploy` again"), "{out}");
 }
 
 #[test]

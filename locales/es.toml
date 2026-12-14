@@ -1154,7 +1154,7 @@ stats_revoked = "Se revocó el token de estadísticas antiguo \"{name}\" que cre
 stats_left = "Sin tocar: el token \"{name}\" no es el token de estadísticas que `blog` creó para este blog. Bórralo en la página de tokens de tu cuenta de Cloudflare si ya nada lo usa."
 stats_kept = "Aviso: no se pudo revocar el token de estadísticas antiguo ({reason}). Por ahora sigue en el Worker; el próximo `blog deploy` lo vuelve a intentar."
 updater_left = "El token de actualización antiguo {secret} que creó una versión antigua de `blog` se eliminará automáticamente en unos minutos."
-updater_by_hand = "El token de actualización antiguo {secret} que creó una versión antigua de `blog` se queda: este token no puede leer ni revocar tokens, así que no se puede eliminar automáticamente. Añade el permiso {permission} a este token y el Worker lo eliminará en unos minutos, o revoca \"{name}\" tú mismo en la página de tokens de tu cuenta de Cloudflare."
+updater_by_hand = "El token de actualización antiguo {secret} que creó una versión antigua de `blog` se queda: este token no puede leer ni revocar tokens, así que no se puede eliminar automáticamente. Añade el permiso {permission} a este token y vuelve a ejecutar `blog deploy`: el Worker lo eliminará en unos minutos, o revoca \"{name}\" tú mismo en la página de tokens de tu cuenta de Cloudflare."
 unmarked = "Aviso: el token aún no se guardó en el Worker: este sitio es de antes de que `blog deploy` marcara su Worker. Este despliegue añade la marca y el próximo `blog deploy` guarda el token."
 stats_unconfirmed = "Cloudflare no pudo confirmar que el token pueda leer las estadísticas, así que no se cambió nada y se mantiene la configuración anterior. Vuelve a ejecutar el comando en unos minutos."
 
