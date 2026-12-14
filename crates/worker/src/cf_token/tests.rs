@@ -47,6 +47,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "names the secrets it stores, deletes and logs",
     ),
     (
+        "js/update-token.mjs",
+        "STATS_SECRET",
+        "asks for Analytics only while a stats token is stored",
+    ),
+    (
         "js/update-api.mjs",
         "TOKEN_SECRET",
         "the module's binding list",

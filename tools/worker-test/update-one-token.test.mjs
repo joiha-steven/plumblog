@@ -57,14 +57,15 @@ beforeEach(() => {
   cf.secrets = { UPDATE_TOKEN: OLD_UPD, STATS_READ_TOKEN: OLD_STATS, STATS_ACCOUNT_ID: ACCOUNT };
   cf.tokens = {
     [ONE]: { id: "one-id", status: "active" },
-    [OLD_UPD]: { id: "upd-id", status: "active", account: ACCOUNT },
+    // The name `blog` gives the updater token it mints (crates/cli/src/narrow_secrets.rs).
+    [OLD_UPD]: { id: "upd-id", status: "active", account: ACCOUNT, name: "plumblog plumblog-dev updater" },
     [OLD_STATS]: { id: "stats-id", status: "active", account: ACCOUNT },
     [BYSTANDER]: { id: "bystander-id", status: "active", account: ACCOUNT },
   };
   cf.revoked = [];
   delete cf.tokenEditors;
   delete cf.tokenApiDown;
-  delete cf.failSecretPut;
+  for (const k of ["failSecretPut", "noD1", "noAnalytics", "permDown"]) delete cf[k];
   fake.calls.length = 0;
   d1Exec(old.state, MARKER);
 });
@@ -97,6 +98,9 @@ test("save stores one secret, then revokes exactly the two minted ids, by id, wi
   // The old updater token asks about itself, under its account; every delete uses the new token.
   const self = calls.find((c) => bearerOf(c) === OLD_UPD);
   assert.equal(self.path, `/client/v4/accounts/${ACCOUNT}/tokens/verify`);
+  // Its name is read by that one id, with the new token, before it is revoked.
+  const named = calls.filter((c) => c.method === "GET" && c.path === `/client/v4/accounts/${ACCOUNT}/tokens/upd-id`);
+  assert.deepEqual(named.map(bearerOf), [ONE]);
   const deletes = calls.filter((c) => c.method === "DELETE");
   assert.deepEqual(deletes.map((c) => c.path.split("/").at(-1)).sort(), ["stats-id", "upd-id"]);
   assert.ok(deletes.every((c) => bearerOf(c) === ONE));
@@ -106,6 +110,55 @@ test("save stores one secret, then revokes exactly the two minted ids, by id, wi
   const firstRevoke = at((c) => c.method === "DELETE" && c.path.includes("/tokens/"));
   const firstDrop = at((c) => c.method === "DELETE" && c.path.includes("/secrets/"));
   assert.ok(put >= 0 && put < firstRevoke && firstRevoke < firstDrop, `${put} ${firstRevoke} ${firstDrop}`);
+});
+
+test("an updater token the owner made (another name): its secret goes, the token is never revoked", async () => {
+  for (const name of ["my own token", "plumblog other-blog updater"]) {
+    fake.state.cf.tokens[OLD_UPD].name = name;
+    fake.state.cf.secrets.UPDATE_TOKEN = OLD_UPD;
+    fake.state.cf.revoked = [];
+    const r = await save(old);
+    assert.deepEqual(r.json.old_tokens_kept, [], name);
+    assert.ok(fake.state.cf.tokens[OLD_UPD], `${name}: still on Cloudflare`);
+    assert.equal(fake.state.cf.secrets.UPDATE_TOKEN, undefined, name);
+    assert.ok(!fake.state.cf.revoked.includes("upd-id"), name);
+    d1Exec(old.state, MARKER);
+  }
+});
+
+test("the new token must read D1, and Analytics while a stats token is stored; a refusal stores and revokes nothing", async () => {
+  const before = JSON.stringify(fake.state.cf.secrets);
+  for (const [flag, code] of [["noD1", "update.token_needs_d1"], ["noAnalytics", "update.token_needs_analytics"], ["permDown", "update.cloudflare_error"]]) {
+    fake.state.cf[flag] = true;
+    const r = await save(old);
+    assert.equal(r.json.error, code, `${flag}: ${r.text}`);
+    assert.equal(r.status, flag === "permDown" ? 502 : 400, flag);
+    delete fake.state.cf[flag];
+  }
+  assert.equal(JSON.stringify(fake.state.cf.secrets), before);
+  assert.ok(!fake.calls.some((c) => c.method !== "GET" && !c.path.endsWith("/analytics_engine/sql")), "nothing written or revoked");
+  const sql = fake.calls.find((c) => c.path.endsWith("/analytics_engine/sql"));
+  assert.equal(sql.body, "SHOW TABLES");
+  // No stats token stored: Analytics is not asked.
+  fake.state.cf.secrets = {};
+  fake.state.cf.noAnalytics = true;
+  const fine = await save(fresh);
+  assert.equal(fine.status, 200, fine.text);
+});
+
+test("a failed STATS_ACCOUNT_ID write leaves the token unstored", async () => {
+  fake.state.cf.secrets = {};
+  fake.state.cf.failSecretPut = "STATS_ACCOUNT_ID";
+  const r = await save(fresh);
+  assert.equal(r.json.error, "update.cloudflare_error", r.text);
+  assert.deepEqual(fake.state.cf.secrets, {});
+});
+
+test("forget with a pasted token when only the old stats token is stored", async () => {
+  fake.state.cf.secrets = { STATS_READ_TOKEN: OLD_STATS };
+  const r = await call(fresh, { token: ONE, remember: false });
+  assert.deepEqual([r.status, r.json], [200, { remember_token: false, old_tokens_kept: [] }], r.text);
+  assert.deepEqual(fake.state.cf.secrets, {});
 });
 
 test("pasting the old updater token as the one token: it is kept, not revoked", async () => {
@@ -181,6 +234,8 @@ test("no old tokens: one secret stored, nothing to revoke, nothing said", async 
   const r = await save(fresh);
   assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [] });
   assert.deepEqual(fake.state.cf.secrets, { CLOUDFLARE_TOKEN: ONE, STATS_ACCOUNT_ID: ACCOUNT });
+  const puts = fake.calls.filter((c) => c.method === "PUT" && c.path.endsWith("/secrets")).map((c) => JSON.parse(c.body).name);
+  assert.deepEqual(puts, ["STATS_ACCOUNT_ID", "CLOUDFLARE_TOKEN"], "the account id first: a failed write never follows a stored token");
   assert.ok(tokenCalls().every((c) => bearerOf(c) === ONE && c.method === "GET"), JSON.stringify(tokenCalls().map((c) => c.path)));
 });
 

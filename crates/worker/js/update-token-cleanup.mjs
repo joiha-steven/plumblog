@@ -1,11 +1,12 @@
 // After the one token is stored (update-token.mjs, issue #908): revoke the narrow tokens
 // `blog` minted before it, by id and never by name, then delete their secrets. The stats token's
 // id is in the setting `stats_token_id` (crates/cli/src/narrow_secrets.rs); the updater's is
-// asked of Cloudflare with that token itself. The one just stored is never revoked, whatever
-// role it had. A revoke or verify that fails for any reason but "already gone" keeps that old
+// asked of Cloudflare with that token itself, and it is revoked only if its name is the one
+// `blog` gave it for this Worker: an UPDATE_TOKEN the owner pasted before #908 may be their own,
+// even shared with another blog, so only its secret goes. The one just stored is never revoked. A revoke or verify that fails for any reason but "already gone" keeps that old
 // secret and id, so the next save tries again; the answer names it and the log says why.
 
-import { activeId, oldUpdater, revoke, scrub, STATS_SECRET, UPDATE_SECRET } from "./update-cf-token.mjs";
+import { activeId, mintedUpdaterName, oldUpdater, revoke, scrub, STATS_SECRET, tokenName, UPDATE_SECRET } from "./update-cf-token.mjs";
 import { api } from "./update-cloudflare.mjs";
 
 const MARKER = "stats_token_id";
@@ -35,7 +36,8 @@ export async function cleanUp(c, s, cf, given, ownId, names) {
     try {
       if (old !== given) {
         const id = await activeId(api(base, s, old).call, base, s.account, true);
-        if (id && id !== ownId) await revoke(cf.call, base, s.account, id);
+        // null: gone already. Another name: the owner's own token, left alone.
+        if (id && id !== ownId && (await tokenName(cf.call, base, s.account, id)) === mintedUpdaterName(s.script)) await revoke(cf.call, base, s.account, id);
       }
       await cf.deleteSecret(UPDATE_SECRET);
     } catch (e) {

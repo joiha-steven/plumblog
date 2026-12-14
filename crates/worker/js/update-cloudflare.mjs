@@ -51,13 +51,14 @@ export function classify(status, doc, token) {
 /** Calls about one Worker (`site`) with one token, at `base` (update-fetch.mjs `bases().cloudflare`). */
 export function api(base, s, token) {
   const scriptUrl = (rest) => `${base}/accounts/${s.account}/workers/scripts/${s.script}${rest}`;
-  /** One JSON call; the answer's `result`. Throws CfError. */
+  /** One call (`body`: an object sent as JSON, or a string sent as text); the answer's `result`. Throws CfError. */
   async function call(method, url, body) {
     const headers = authorization(token);
-    if (body !== undefined) headers["content-type"] = "application/json";
+    const text = typeof body === "string";
+    if (body !== undefined) headers["content-type"] = text ? "text/plain" : "application/json";
     let res, raw;
     try {
-      res = await send(method, url, headers, body === undefined ? undefined : JSON.stringify(body));
+      res = await send(method, url, headers, body === undefined || text ? body : JSON.stringify(body));
       raw = await bytes(res, MAX_BODY);
     } catch (e) {
       throw new CfError("cloudflare_error", scrub(e.message, token));

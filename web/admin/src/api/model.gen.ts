@@ -79,6 +79,8 @@ export const ERROR_CODES = [
   "update.token_invalid",
   "update.token_rejected",
   "update.account_mismatch",
+  "update.token_needs_d1",
+  "update.token_needs_analytics",
   "update.cloudflare_error",
   "update.needs_deploy",
   "update.run_busy",

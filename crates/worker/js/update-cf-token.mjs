@@ -55,6 +55,20 @@ export async function revoke(call, base, account, id) {
   }
 }
 
+/** The name of the account token `id`, read with the token behind `call` (that one id, never a list); null when it is gone (404). */
+export async function tokenName(call, base, account, id) {
+  try {
+    const r = await call("GET", `${base}/accounts/${account}/tokens/${encodeURIComponent(id)}`);
+    return typeof r?.name === "string" ? r.name : "";
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** The name `blog` gives the updater token it mints for Worker `script` (crates/cli/src/narrow_secrets.rs `token_name`). */
+export const mintedUpdaterName = (script) => `plumblog ${script} updater`;
+
 /** A pasted token: printable ASCII without spaces, of a sane length (anything else could break the header). */
 export const tokenShaped = (t) => t.length >= 20 && t.length <= 512 && /^[\x21-\x7e]+$/.test(t);
 

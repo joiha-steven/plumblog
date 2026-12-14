@@ -10,7 +10,7 @@
 // redeploy the version from before the secret change at its canary or rollback, silently
 // undoing it.
 
-import { activeId, TOKEN_SECRET, TOKEN_SECRETS, pasted, remembered, tokenShaped } from "./update-cf-token.mjs";
+import { activeId, STATS_SECRET, TOKEN_SECRET, TOKEN_SECRETS, pasted, remembered, tokenShaped } from "./update-cf-token.mjs";
 import { cleanUp } from "./update-token-cleanup.mjs";
 import { api, CfError, site } from "./update-cloudflare.mjs";
 import { busy, dropLease, holdsRestore, loadRun, takeLease } from "./update-state.mjs";
@@ -34,6 +34,26 @@ export async function token(c) {
   } finally {
     await dropLease(bucket, lease).catch((e) => console.error(`${c.log} update: lease not dropped: ${e}`));
   }
+}
+
+/**
+ * The permission the token behind `cf` lacks for what the old tokens did, as an `update.*` code,
+ * else null. Reads only: the account's D1 list, and one Analytics Engine query while a stats
+ * token is stored. A refusal (401, 403) names the permission; any other failure throws.
+ */
+async function lacking(c, s, cf, stats) {
+  const account = `${c.bases.cloudflare}/accounts/${s.account}`;
+  const reads = [["token_needs_d1", () => cf.call("GET", `${account}/d1/database`)]];
+  if (stats) reads.push(["token_needs_analytics", () => cf.call("POST", `${account}/analytics_engine/sql`, "SHOW TABLES")]);
+  for (const [code, read] of reads) {
+    try {
+      await read();
+    } catch (e) {
+      if (e instanceof CfError && (e.status === 401 || e.status === 403)) return code;
+      throw e;
+    }
+  }
+  return null;
 }
 
 /** The token change itself, under the lease. */
@@ -69,16 +89,20 @@ async function change(c, refuse) {
       const names = await cf.secretNames();
       const ownId = await activeId(cf.call, c.bases.cloudflare, s.account);
       if (!ownId) return refuse("token_rejected", "the token is not active");
+      const missing = await lacking(c, s, cf, names.includes(STATS_SECRET));
+      if (missing) return refuse(missing, `the token cannot do what the old ones did: ${missing}`);
       const no = await unsafe(cf);
       if (no) return no;
-      // Written first: a failed write leaves every old token as it was.
-      await cf.putSecret(TOKEN_SECRET, given);
+      // The account id before the token, so a failed write never follows a stored token; and
+      // both before any revoke, so a failed write leaves every old token as it was.
       if (!names.includes(STATS_ACCOUNT)) await cf.putSecret(STATS_ACCOUNT, s.account);
+      await cf.putSecret(TOKEN_SECRET, given);
       return done(true, await cleanUp(c, s, cf, given, ownId, names));
     }
     const kept = remembered(c.env);
-    // Nothing stored: nothing to delete.
-    if (!kept) return done(false);
+    // No token to ask with: nothing this Worker can delete. With a pasted one, even a lone
+    // STATS_READ_TOKEN goes.
+    if (!kept && !given) return done(false);
     const cf = api(c.bases.cloudflare, s, given || kept);
     const no = await unsafe(cf);
     if (no) return no;

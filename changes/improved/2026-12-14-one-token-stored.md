@@ -1,0 +1,1 @@
+- The admin's "remember" keeps your one Cloudflare token as `CLOUDFLARE_TOKEN`, including a token that can manage API tokens, then revokes the narrow tokens `blog` made for the updater and statistics. Blogs that have only the old tokens keep working (#908).

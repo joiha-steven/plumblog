@@ -202,6 +202,7 @@ export async function startFake() {
       return res.end(file);
     }
     if (tokenRoutes(state.cf, req, p, json)) return;
+    if (permissionRoutes(state.cf, req, p, body, json)) return;
     if (assetsRoutes(state.cf, req, url, body, json)) return;
     if (deployRoutes(state.cf, req, url, body, json)) return;
     if (jobsRoutes(state.cf, req, url, body, json)) return;
@@ -215,7 +216,7 @@ export async function startFake() {
       const newest = [cf.baseVersionId, ...cf.versions.filter((v) => v.id).map((v) => v.id)].at(-1);
       if (req.method !== "GET" && newest !== live) return json(400, { success: false, errors: [{ code: 10215, message: "Secret edit failed: the latest version isn't deployed" }] });
       if (req.method === "PUT" && !m[3]) {
-        if (cf.failSecretPut) return json(500, { success: false, errors: [{ code: 10013, message: "internal" }] });
+        if (cf.failSecretPut === true || cf.failSecretPut === JSON.parse(body).name) return json(500, { success: false, errors: [{ code: 10013, message: "internal" }] });
         const s = JSON.parse(body);
         cf.secrets[s.name] = s.text;
         return json(200, { success: true, result: { name: s.name, type: "secret_text" } });
@@ -263,7 +264,8 @@ async function counterRoute(state, req, res) {
  * account); `cf.token` with no entry is a user token, id `own-token-id`. A deleted token is gone
  * from the map and its id in `cf.revoked`. `cf.tokenEditors`, when set, lists the tokens that
  * may delete (others get 403 9109); `cf.tokenApiDown` (true, or a list of tokens) answers 500
- * to verify and delete alike; `cf.failSecretPut` makes storing a secret answer 500.
+ * to verify, read and delete alike; `cf.failSecretPut` (true, or a secret's name) makes storing
+ * a secret answer 500. `GET /accounts/<a>/tokens/<id>` answers one token's `{ id, name, status }`.
  */
 function tokenRoutes(cf, req, p, json) {
   const m = p.match(/^\/client\/v4\/(user|accounts\/([^/]+))\/tokens(?:\/([^/]+))?$/);
@@ -281,6 +283,11 @@ function tokenRoutes(cf, req, p, json) {
   if (!known || known.status !== "active") return invalid();
   if (cf.tokenEditors && !cf.tokenEditors.includes(bearer)) return json(403, { success: false, errors: [{ code: 9109, message: "Unauthorized to access requested resource" }] }), true;
   if (req.method === "GET" && !m[3]) return json(200, { success: true, result: Object.values(cf.tokens) }), true;
+  if (req.method === "GET" && m[2] && m[3]) {
+    const one = Object.values(cf.tokens).find((t) => t.id === m[3]);
+    if (!one) return json(404, { success: false, errors: [{ code: 1003, message: "token not found" }] }), true;
+    return json(200, { success: true, result: { id: one.id, name: one.name ?? "", status: one.status } }), true;
+  }
   if (req.method === "DELETE" && m[2] && m[3]) {
     const hit = Object.entries(cf.tokens).find(([, t]) => t.id === m[3]);
     if (!hit) return json(404, { success: false, errors: [{ code: 1003, message: "token not found" }] }), true;
@@ -289,6 +296,22 @@ function tokenRoutes(cf, req, p, json) {
     return json(200, { success: true, result: { id: m[3] } }), true;
   }
   return false;
+}
+
+/**
+ * The reads a saved token must pass (update-token.mjs): the account's D1 list and one Analytics
+ * Engine SQL query. `cf.noD1` / `cf.noAnalytics` refuse them (403 10000); `cf.permDown` answers
+ * 500 to both. Only the plain D1 list: the plugin deploy's `?name=` lookup is jobsRoutes'.
+ */
+function permissionRoutes(cf, req, p, body, json) {
+  const d1 = req.method === "GET" && /^\/client\/v4\/accounts\/[^/]+\/d1\/database$/.test(p) && !req.url.includes("?");
+  const ae = req.method === "POST" && /^\/client\/v4\/accounts\/[^/]+\/analytics_engine\/sql$/.test(p);
+  if (!d1 && !ae) return false;
+  if (req.headers.authorization !== `Bearer ${cf.token}`) return json(401, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }), true;
+  if (cf.permDown) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] }), true;
+  if ((d1 && cf.noD1) || (ae && cf.noAnalytics)) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }), true;
+  if (ae) return json(200, { meta: [], data: [], rows: 0, query: body }), true;
+  return json(200, { success: true, result: [] }), true;
 }
 
 // The owner's token, account and script as Cloudflare checks them; true when it answered a refusal.
