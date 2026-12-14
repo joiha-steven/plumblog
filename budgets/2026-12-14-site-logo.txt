@@ -1,5 +1,5 @@
 # why: the header logo (settings, size reading, theme data, spring rules, pickers); CI's numbers on PR 894
 theme-css 156
-wasm-gzip 6271
-wasm-raw 14861
+wasm-gzip 8623
+wasm-raw 20451
 guides-js 158
