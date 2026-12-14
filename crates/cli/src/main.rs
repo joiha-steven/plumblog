@@ -1,5 +1,6 @@
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use plumblog_cli::cloudflare::{Client, Credentials, TokenError, TokenKind, token};
+use plumblog_cli::cloudflare::token::connect;
+use plumblog_cli::cloudflare::{TokenError, TokenKind, token};
 use plumblog_cli::release::{self, Version, fetch::Source};
 use plumblog_cli::text::{Code, Text, pick_lang};
 use plumblog_cli::{
@@ -447,9 +448,9 @@ fn guide_output(text: &Text, topic: Option<&str>) -> Result<String, (Code, Strin
 /// `blog setup --check-token`: credentials from env or `.env` in the current folder.
 fn check_token(text: &Text) -> Result<String, (Code, String)> {
     let fail = |e: &TokenError| (e.code(), e.message(text));
-    let creds = Credentials::load_warn(Path::new("."), text).map_err(|e| fail(&e))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
-    let v = token::verify(&mut client, creds.account_id.as_deref()).map_err(|e| fail(&e))?;
+    let cf = token::connect(Path::new("."), text)?;
+    let mut client = cf.client;
+    let v = token::verify(&mut client, cf.account_id.as_deref()).map_err(|e| fail(&e))?;
     let kind = text.t(
         match v.kind {
             TokenKind::User => key!("cli.setup.kind_user"),

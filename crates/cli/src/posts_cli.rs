@@ -2,7 +2,7 @@
 //! with each post tool.
 
 use crate::now_ms;
-use plumblog_cli::cloudflare::{Client, Credentials};
+use plumblog_cli::cloudflare::token::connect;
 use plumblog_cli::text::{Code, Text};
 use plumblog_cli::{migrations, rerender, setup};
 use plumblog_i18n::{Key, key};
@@ -28,9 +28,8 @@ pub(crate) fn help(c: clap::Command, text: &Text) -> clap::Command {
 
 /// `blog posts rerender`: one line per batch, then a summary.
 pub(crate) fn rerender(text: &Text, dry_run: bool) -> Result<String, (Code, String)> {
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -39,7 +38,7 @@ pub(crate) fn rerender(text: &Text, dry_run: bool) -> Result<String, (Code, Stri
         text,
     };
     let mut out = std::io::stdout().lock();
-    let account = creds.account_id.as_deref();
+    let account = cf.account_id.as_deref();
     rerender::command(&mut client, account, &cx, &mut out, dry_run)
         .map_err(|f| (f.code, f.message))?;
     Ok(String::new())

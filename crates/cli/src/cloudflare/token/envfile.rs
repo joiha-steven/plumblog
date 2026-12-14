@@ -4,7 +4,7 @@
 //! A warning only: a shared folder or a CI checkout is the owner's call, and refusing would
 //! stop a deploy over a file mode.
 
-use super::token::{Credentials, TOKEN_VAR, parse_dotenv};
+use super::{Credentials, TOKEN_VAR, TokenError, parse_dotenv};
 use crate::text::Text;
 use plumblog_i18n::key;
 use std::path::{Path, PathBuf};
@@ -108,7 +108,7 @@ impl Credentials {
     ///
     /// # Errors
     /// As [`Credentials::load`].
-    pub fn load_warn(dir: &Path, text: &Text) -> Result<Self, super::token::TokenError> {
+    pub fn load_warn(dir: &Path, text: &Text) -> Result<Self, TokenError> {
         for line in warnings(&risks(dir), text) {
             eprintln!("{line}");
         }

@@ -30,7 +30,8 @@ mod stopped;
 use crate::backup::md5_hex;
 use crate::bundle::Bundle;
 use crate::cloudflare::client::base_override_ok;
-use crate::cloudflare::{Call, Client, Endpoint};
+use crate::cloudflare::token::scrub;
+use crate::cloudflare::{ApiToken, Call, Client, Endpoint};
 use crate::d1::{self, Database};
 use crate::deploy::{
     self, Clock, Lock, Site, at_ms, log_events, plain_agent, request_id, start, str_at, utc,
@@ -247,10 +248,11 @@ fn reply_words(run: &Run, r: &Value, hide: &str) -> String {
         }
     }
     let text = words.join("; ");
-    let text = if hide.is_empty() {
-        text
-    } else {
-        text.replace(hide, "[hidden]")
+    // `hide` is the signed upload URL; one that cannot be scrubbed hides every word.
+    let text = match ApiToken::new(hide) {
+        Ok(hidden) => scrub(&text, &[&hidden]),
+        Err(_) if hide.is_empty() => text,
+        Err(_) => "[hidden]".into(),
     };
     printable(&run.client.scrub(&text, &[]))
 }
