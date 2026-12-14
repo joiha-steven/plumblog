@@ -5,12 +5,11 @@
 
 use crate::pages::source::{ALL_LANGS, CORE_LOCALES, EMBEDDED_LANGS};
 use crate::theme_runtime::{Fetched, LogKind, fetch_asset, log_once};
-use std::cell::{Cell, RefCell};
+#[cfg(test)]
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::{Poll, Waker};
 use worker::Env;
 
 /// Where scripts/assemble-assets puts the document.
@@ -182,79 +181,59 @@ fn settle(fetched: Fetched) -> Settled {
     }
 }
 
-/// One fetch of the asset in flight. Requests that arrive while it runs wait for its answer
-/// instead of each fetching the same ~65 KB and spending a subrequest of their own.
-#[derive(Default)]
-struct Flight {
-    done: Cell<Option<bool>>,
-    wakers: RefCell<Vec<Waker>>,
-}
-
-thread_local! {
-    static FLIGHT: RefCell<Option<Rc<Flight>>> = const { RefCell::new(None) };
-}
-
-/// Held by the request that fetches. Dropped when it finishes or when its request is dropped
-/// mid-fetch (the client left): the waiters then get `false` (try again) and never hang.
-struct Lead(Rc<Flight>);
-
-impl Drop for Lead {
-    fn drop(&mut self) {
-        if self.0.done.get().is_none() {
-            self.0.done.set(Some(false));
+/// Puts `fetch`'s answer into `slot`. `None` when the copy is in: this request's, or one another
+/// request's load put there meanwhile (then this answer is not parsed). Else the problem, and
+/// whether it is final.
+async fn fill(
+    slot: &OnceLock<ReaderLocales>,
+    fetch: impl Future<Output = Fetched>,
+) -> Option<(String, bool)> {
+    let fetched = fetch.await;
+    if slot.get().is_some() {
+        return None;
+    }
+    match settle(fetched) {
+        Settled::Loaded(r) => {
+            let _ = slot.set(r);
+            None
         }
-        FLIGHT.with(|f| *f.borrow_mut() = None);
-        for w in self.0.wakers.borrow_mut().drain(..) {
-            w.wake();
-        }
+        Settled::Final(e) => Some((e, true)),
+        Settled::Retry(e) => Some((e, false)),
     }
 }
 
-/// Runs `fetch` unless one is in flight, else waits for that one's answer.
-async fn shared(fetch: impl Future<Output = bool>) -> bool {
-    if let Some(flight) = FLIGHT.with(|f| f.borrow().clone()) {
-        return std::future::poll_fn(|cx| {
-            if let Some(done) = flight.done.get() {
-                return Poll::Ready(done);
-            }
-            flight.wakers.borrow_mut().push(cx.waker().clone());
-            Poll::Pending
-        })
-        .await;
-    }
-    let lead = Lead(Rc::default());
-    FLIGHT.with(|f| *f.borrow_mut() = Some(Rc::clone(&lead.0)));
-    let done = fetch.await;
-    lead.0.done.set(Some(done));
-    done
-}
-
-/// Fetches the asset once per isolate. True when there is nothing more to wait for: the asset
-/// is in ([`locales_ready`]) or cannot be had (final, logged once, never fetched again). A
-/// network failure is logged once per isolate and leaves nothing set: false, and the next
-/// request tries again. Either way the request goes on: pages in the embedded languages need
-/// nothing from it.
+/// Fetches the asset until this isolate has it. True when there is nothing more to wait for:
+/// the asset is in ([`locales_ready`]) or cannot be had (final, logged once, never fetched
+/// again). A network failure is logged once per isolate and leaves nothing set: false, and the
+/// next request tries again. Either way the request goes on: pages in the embedded languages
+/// need nothing from it.
+///
+/// Requests that arrive before it is in each fetch their own copy. Never wait for another
+/// request's fetch here (or for any other request's I/O): Cloudflare cancels the waiting
+/// request as hung and answers 500.
 pub async fn load(env: &Env) -> bool {
     if locales_ready() || GAVE_UP.load(Ordering::Relaxed) {
         return true;
     }
     // Boxed: the fetch future is large, and every route that prepares a theme holds this one.
-    shared(Box::pin(fetch_and_settle(env))).await
+    Box::pin(fetch_and_settle(env)).await
 }
 
 async fn fetch_and_settle(env: &Env) -> bool {
-    let (problem, done) = match settle(fetch_asset(env, ASSET_PATH).await) {
-        Settled::Loaded(r) => {
-            // Two requests may race through the await; the first copy stands.
-            let _ = LOADED.set(r);
-            return true;
-        }
-        Settled::Final(e) => {
-            GAVE_UP.store(true, Ordering::Relaxed);
-            (e, true)
-        }
-        Settled::Retry(e) => (e, false),
+    // Test builds: holds the first request here, mid-load (coldburst.test.mjs).
+    #[cfg(feature = "contract-tests")]
+    crate::test_hooks::pause_env(
+        env,
+        &worker::Date::now().as_millis().to_string(),
+        "locales:before_fetch",
+    )
+    .await;
+    let Some((problem, done)) = fill(&LOADED, fetch_asset(env, ASSET_PATH)).await else {
+        return true;
     };
+    if done {
+        GAVE_UP.store(true, Ordering::Relaxed);
+    }
     log_once(
         LogKind::ReaderLocales,
         &format!(
@@ -395,63 +374,35 @@ mod tests {
         set_test_langs(None);
     }
 
-    /// A fetch that stays pending until `gate` opens, then answers `answer`; counts its runs.
-    fn gated(
-        gate: &std::rc::Rc<std::cell::Cell<bool>>,
-        runs: &std::rc::Rc<std::cell::Cell<u32>>,
-        answer: bool,
-    ) -> impl Future<Output = bool> {
-        let (gate, runs) = (gate.clone(), runs.clone());
-        async move {
-            runs.set(runs.get() + 1);
-            std::future::poll_fn(|_| {
-                if gate.get() {
-                    std::task::Poll::Ready(answer)
-                } else {
-                    std::task::Poll::Pending
-                }
-            })
-            .await
-        }
+    /// A fetch that answers `body` once `gate` opens.
+    async fn gated(gate: &std::cell::Cell<bool>, body: &str) -> Fetched {
+        std::future::poll_fn(|_| {
+            if gate.get() {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+        Fetched::Body(body.into())
     }
 
     #[test]
-    fn concurrent_cold_requests_share_one_fetch() {
+    fn overlapping_loads_each_fetch_but_parse_once() {
         use std::task::{Context, Poll, Waker};
         let mut cx = Context::from_waker(Waker::noop());
-        let gate = std::rc::Rc::new(std::cell::Cell::new(false));
-        let runs = std::rc::Rc::new(std::cell::Cell::new(0));
-        let mut first = Box::pin(super::shared(gated(&gate, &runs, true)));
-        let mut second = Box::pin(super::shared(gated(&gate, &runs, true)));
+        let slot = std::sync::OnceLock::new();
+        let (one, two) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
+        let mut first = Box::pin(super::fill(&slot, gated(&one, "{}")));
+        // Parsing this one would report a broken document.
+        let mut second = Box::pin(super::fill(&slot, gated(&two, "nope")));
         assert!(first.as_mut().poll(&mut cx).is_pending());
-        assert!(second.as_mut().poll(&mut cx).is_pending());
-        gate.set(true);
-        assert_eq!(first.as_mut().poll(&mut cx), Poll::Ready(true));
-        assert_eq!(second.as_mut().poll(&mut cx), Poll::Ready(true));
-        assert_eq!(runs.get(), 1, "one fetch, one subrequest");
-        // Done: the next cold request (after a retryable failure, say) fetches again.
-        let mut third = Box::pin(super::shared(gated(&gate, &runs, false)));
-        assert_eq!(third.as_mut().poll(&mut cx), Poll::Ready(false));
-        assert_eq!(runs.get(), 2);
-    }
-
-    #[test]
-    fn a_waiter_never_hangs_when_the_fetching_request_goes_away() {
-        use std::task::{Context, Poll, Waker};
-        let mut cx = Context::from_waker(Waker::noop());
-        let gate = std::rc::Rc::new(std::cell::Cell::new(false));
-        let runs = std::rc::Rc::new(std::cell::Cell::new(0));
-        let mut lead = Box::pin(super::shared(gated(&gate, &runs, true)));
-        let mut waiter = Box::pin(super::shared(gated(&gate, &runs, true)));
-        assert!(lead.as_mut().poll(&mut cx).is_pending());
-        assert!(waiter.as_mut().poll(&mut cx).is_pending());
-        drop(lead); // the client left mid-fetch
-        assert_eq!(
-            waiter.as_mut().poll(&mut cx),
-            Poll::Ready(false),
-            "try again later"
-        );
-        assert_eq!(runs.get(), 1);
+        assert!(second.as_mut().poll(&mut cx).is_pending(), "its own fetch");
+        one.set(true);
+        assert_eq!(first.as_mut().poll(&mut cx), Poll::Ready(None));
+        two.set(true);
+        assert_eq!(second.as_mut().poll(&mut cx), Poll::Ready(None));
+        assert!(slot.get().is_some());
     }
 
     #[test]
