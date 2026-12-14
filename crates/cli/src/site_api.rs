@@ -35,6 +35,9 @@ pub enum SiteError {
     /// 404 `api.not_found`: the site has no such route. A blog older than this `blog` answers so
     /// for an API it does not have yet; the owner's fix is to deploy, not to retry.
     RouteMissing,
+    /// 502 `update.partial`: a plugin Worker deploy stopped after some Cloudflare writes; the
+    /// ids of the steps that ran, in order (`d1_created`, `uninstalled:<name>`...).
+    Partial { done: Vec<String> },
     /// Any other error answer: its status and stable code (`auth.forbidden`, `input.invalid`...).
     Refused { status: u16, code: String },
     /// An answer that is not the API's JSON (a proxy page, a cut body): status and an excerpt.
@@ -57,6 +60,7 @@ impl fmt::Display for SiteError {
                 write!(f, "409 package.hosts_added ({})", hosts.join(", "))
             }
             Self::RouteMissing => write!(f, "404 api.not_found"),
+            Self::Partial { done } => write!(f, "502 update.partial ({})", done.join(", ")),
             Self::Refused { status, code } => write!(f, "{status} {code}"),
             Self::BadReply { status, excerpt } => {
                 write!(f, "{status}: not the API's JSON: {excerpt}")
@@ -114,6 +118,9 @@ pub fn parse_error(status: u16, body: &str) -> SiteError {
             hosts: strings(&v, "hosts"),
         },
         Some(ErrorCode::RouteNotFound) => SiteError::RouteMissing,
+        Some(ErrorCode::UpdatePartial) => SiteError::Partial {
+            done: strings(&v, "done"),
+        },
         _ => SiteError::Refused {
             status,
             code: code.to_string(),
@@ -173,6 +180,8 @@ pub struct SiteApi {
     agent: ureq::Agent,
     base: String,
     token: ApiTokenSecret,
+    /// Other secrets this caller sends (a Cloudflare token in the body): never in an error.
+    hidden: Vec<String>,
 }
 
 impl fmt::Debug for SiteApi {
@@ -196,7 +205,32 @@ impl SiteApi {
         timeout: Duration,
     ) -> Result<Self, SiteError> {
         let (agent, base) = connect(origin, base_override, timeout)?;
-        Ok(Self { agent, base, token })
+        Ok(Self {
+            agent,
+            base,
+            token,
+            hidden: Vec::new(),
+        })
+    }
+
+    /// `secret` is replaced in every answer before any of it is parsed, cut or kept.
+    #[must_use]
+    pub fn hide(mut self, secret: &str) -> Self {
+        if !secret.is_empty() {
+            self.hidden.push(secret.to_string());
+        }
+        self
+    }
+
+    /// The answer with this client's secrets replaced: the whole text, so an excerpt cut
+    /// afterwards can never hold part of one.
+    fn scrubbed(&self, text: &str) -> String {
+        let bearer = self.token.as_str();
+        self.hidden
+            .iter()
+            .map(String::as_str)
+            .chain((!bearer.is_empty()).then_some(bearer))
+            .fold(text.to_string(), |t, s| t.replace(s, "[hidden]"))
     }
 
     /// `GET <path>` (`path` starts with `/api/v1/`), the JSON answer of a 2xx.
@@ -279,6 +313,7 @@ impl SiteApi {
             .into_body()
             .read_to_string()
             .map_err(|e| SiteError::Network(format!("reading the reply: {e}")))?;
+        let text = self.scrubbed(&text);
         if !(200..300).contains(&status) {
             return Err(parse_error(status, &text));
         }
@@ -342,6 +377,12 @@ mod tests {
             parse_error(400, r#"{"error":"package.invalid","field":"id"}"#),
             SiteError::PackageInvalid {
                 field: Some("id".into())
+            }
+        );
+        assert_eq!(
+            parse_error(502, r#"{"error":"update.partial","done":["d1_created"]}"#),
+            SiteError::Partial {
+                done: vec!["d1_created".into()]
             }
         );
         assert!(matches!(

@@ -904,6 +904,7 @@ fn deploy_or_rollback(
         clock: &clock,
         smoke_base: Some(fake.base.clone()),
         smoke_budget: plumblog_cli::deploy::SMOKE_BUDGET,
+        site: plumblog_cli::theme::install::Env::default(),
     };
     let opts = plumblog_cli::deploy::Options {
         bundle: Some(bundle.to_path_buf()),

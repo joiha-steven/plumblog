@@ -70,6 +70,7 @@ fn run_in(fake: &Fake, dir: &TempDir, bundle: &Path, minute: i64, cmd: Cmd, text
         clock: &clock,
         smoke_base: Some(fake.base.clone()),
         smoke_budget: deploy::SMOKE_BUDGET,
+        site: plumblog_cli::theme::install::Env::default(),
     };
     let source = Options {
         bundle: Some(bundle.to_path_buf()),
