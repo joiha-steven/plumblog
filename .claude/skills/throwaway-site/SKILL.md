@@ -104,7 +104,7 @@ It names the account it works in, and refuses to run if the token sees more than
 and `CLOUDFLARE_ACCOUNT_ID` is unset. It does the following:
 1. Empties R2 through the REST API (the page store adds objects of its own) and deletes the bucket.
    A pass that deletes nothing stops with `LEFT: R2 objects ...`.
-2. Deletes the Worker, D1 and the Turnstile widget.
+2. Deletes the Worker, D1, the Turnstile widget and the API tokens named `plumblog <name> ...` or `<name> ...` (name a token you make for a drill so; a token that cannot list them prints `skipped:`).
 3. Prints `gone:` or `LEFT:` for each one, and exits 1 if anything is left.
 
 A KV "Authentication error [code: 10000]" from `wrangler delete` is harmless. If any line reads
