@@ -16,6 +16,14 @@
 /* The token field keeps the page's field rhythm; the saved state is one line and its button. */
 .upd-saved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-12); }
 .upd-saved[hidden] { display: none; }
+/* The stored token's view: its own line under the keys. A permission is its name and light, then what uses it. */
+.upd-view { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); max-width: var(--measure); overflow-wrap: anywhere; }
+.upd-view:empty { display: none; }
+.upd-masked { font: var(--type-mono); }
+.upd-perms { display: grid; gap: var(--sp-12); list-style: none; margin: 0; padding: 0; }
+.upd-perm { display: grid; gap: var(--sp-4); }
+.upd-perm-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); }
+.upd-perm-head strong { font: var(--type-item-strong); }
 /* What a save found about old tokens; empty most of the time. */
 .upd-note { display: grid; gap: var(--sp-8); max-width: var(--measure); overflow-wrap: anywhere; }
 .upd-note:empty { display: none; }

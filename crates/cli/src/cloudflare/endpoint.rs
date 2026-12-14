@@ -87,7 +87,8 @@ macro_rules! endpoints {
 }
 
 use Permission::{
-    ApiTokensEdit, D1Edit, TurnstileEdit, WorkersR2StorageEdit, WorkersScriptsEdit, ZoneRead,
+    AccountAnalyticsRead, ApiTokensEdit, D1Edit, TurnstileEdit, WorkersR2StorageEdit,
+    WorkersScriptsEdit, ZoneRead,
 };
 
 endpoints! {
@@ -243,8 +244,10 @@ endpoints! {
         Some(WorkersScriptsEdit), ApiToken, key!("cli.call.domain_detach"),
         "https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/delete/";
     // The body is the SQL text and the reply its rows, not the envelope; authorized by the
-    // read token (Account Analytics Read), so it adds nothing to the API token's permissions.
-    AnalyticsSql => Post "/accounts/{account_id}/analytics_engine/sql", None, StatsRead,
+    // read token. Its permission is still a row of the owner's token: the blog keeps that same
+    // kind of token (#908) and reads statistics with it.
+    AnalyticsSql => Post "/accounts/{account_id}/analytics_engine/sql", Some(AccountAnalyticsRead),
+        StatsRead,
         key!("cli.call.analytics_sql"),
         "https://developers.cloudflare.com/analytics/analytics-engine/sql-api/";
     ZonesList => Get "/zones", Some(ZoneRead), ApiToken, key!("cli.call.zones_list"),

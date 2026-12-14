@@ -25,6 +25,9 @@ pub enum Permission {
     WorkersScriptsEdit,
     WorkersR2StorageEdit,
     TurnstileEdit,
+    /// The one token the blog keeps (#908) reads statistics; without it a save is refused while
+    /// stats is on.
+    AccountAnalyticsRead,
     /// Make and remove the narrow tokens the blog holds (statistics, the admin's updater).
     ApiTokensEdit,
     /// Only with a custom domain: find the domain's zone.
@@ -40,6 +43,7 @@ impl Permission {
             Self::WorkersScriptsEdit => (Scope::Account, "Workers Scripts", "Edit"),
             Self::WorkersR2StorageEdit => (Scope::Account, "Workers R2 Storage", "Edit"),
             Self::TurnstileEdit => (Scope::Account, "Turnstile", "Edit"),
+            Self::AccountAnalyticsRead => (Scope::Account, "Account Analytics", "Read"),
             Self::ApiTokensEdit => (Scope::Account, "Account API Tokens", "Edit"),
             Self::ZoneRead => (Scope::Zone, "Zone", "Read"),
         }

@@ -8,6 +8,7 @@
  */
 
 import { type JsonBody, type Method, type Result, fail } from "./client";
+import type { UpdateTokenNeed, UpdateTokenView } from "./model.gen";
 import type { Run, StepName, UpdateInfo } from "../update/types";
 
 type Body = JsonBody | undefined;
@@ -49,6 +50,34 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
   ...over,
 });
 
+/** The token view. Flag `?perms=`: `full` (the token may read its own list), `bad` (a required one missing, one unknown, inactive), `short` (too short to mask); otherwise the usual token, whose list is hidden. */
+function tokenShown(perms: string | null, stored: boolean): UpdateTokenView {
+  const need = (group: string, required: boolean, present: boolean | null, used = true): UpdateTokenNeed => ({ group, required, used, probe: null, present });
+  const bad = perms === "bad";
+  const needed = [
+    need("Workers Scripts Write", true, true),
+    need("D1 Write", true, !bad),
+    need("Workers R2 Storage Write", false, false),
+    need("Turnstile Sites Write", false, null, false),
+    need("Account Analytics Read", false, bad ? null : true),
+    need("Account API Tokens Write", false, perms === "full"),
+  ];
+  const short = perms === "short";
+  const full = perms === "full";
+  return {
+    stored,
+    token_start: short ? null : "v1a9",
+    token_end: short ? null : "Qk3f",
+    token_length: short ? 12 : 40,
+    permissions: full ? needed.filter((n) => n.present).map((n) => n.group) : null,
+    permissions_unread: bad ? "inactive" : full ? null : "refused",
+    list_needs_tokens_read: !bad && !full,
+    lights_read_only: !full,
+    needed,
+    extra: full ? ["Workers KV Storage Write", "Zone Read", "DNS Write"] : [],
+  };
+}
+
 export function updateMock(params: URLSearchParams) {
   const flag = params.get("update");
   let remembered = flag === "remember" || flag === "disabled_remember";
@@ -78,7 +107,7 @@ export function updateMock(params: URLSearchParams) {
   return async <T>(method: Method, url: string, body: Body): Promise<Result<T> | undefined> => {
     // `?refresh=true` ("Check now") is the same route.
     const path = url.split("?")[0] ?? url;
-    if (!/^\/api\/v1\/(update(\/run|\/token|\/probe)?|settings\/admin_updates)$/.test(path)) return undefined;
+    if (!/^\/api\/v1\/(update(\/run|\/token(\/view)?|\/probe)?|settings\/admin_updates)$/.test(path)) return undefined;
     const mode = params.get("mock");
     if (mode === "loading") await new Promise(() => undefined);
     await new Promise((r) => setTimeout(r, 400));
@@ -88,6 +117,10 @@ export function updateMock(params: URLSearchParams) {
     if (path === "/api/v1/settings/admin_updates") {
       allowed = body?.["value"] === true;
       return { ok: true, value: undefined as T };
+    }
+    if (path === "/api/v1/update/token/view") {
+      if (!body?.["current_password"] && !body?.["reauth_credential_id"]) return fail("auth.reauth_required", 403);
+      return { ok: true, value: tokenShown(params.get("perms"), remembered) as T };
     }
     if (path === "/api/v1/update/token") {
       // As the Worker: saving or forgetting the token needs the owner's proof (password or passkey).

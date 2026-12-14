@@ -80,6 +80,7 @@ Owners never need Rust or Node: they download `blog`, and `blog` downloads the r
   each such deploy stores a new one, and switched off, the next deploy removes the secret and the token (`crates/cli/src/narrow_secrets.rs`).
   Remembering a pasted token stores it as `CLOUDFLARE_TOKEN` after read-only checks (secrets, active, D1, Analytics while the stats plugin is on or `STATS_ACCOUNT_ID` is set), then revokes the old minted tokens by id and name (decision `2026-12-14-one-token-stored`); the Worker reads `CLOUDFLARE_TOKEN` first and `UPDATE_TOKEN` only while it is absent.
   Saving, forgetting and `POST /api/v1/update/token/view` (the token masked, its groups as Cloudflare lists them) need fresh re-authentication, as adding a passkey does.
+  The view is Settings > Update "Show token" (`web/admin/src/update/token-view.ts`), read only on that press: one light per needed group, in words (unknown is never shown as missing), dropped when the token is replaced or forgotten.
 
 ## Client compatibility
 

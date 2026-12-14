@@ -16,6 +16,7 @@ import { canCancel, canRollback, openRun } from "./logic";
 import { type End, RUN_PATH, drive, firstBody } from "./run";
 import { type Screen, checkFailedView, idleView, runView } from "./screens";
 import { type TokenPanel, tokenPanel } from "./token";
+import { tokenView } from "./token-view";
 import type { Run, UpdateInfo } from "./types";
 import { callText, progressView } from "./view";
 
@@ -103,7 +104,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
     loadError = null;
     info = r.value;
     run = openRun(info.run) ? info.run : null;
-    panel ??= tokenPanel(api, { remembered: info.remember_token, me: o.me, offline: o.offline, forgotten: () => render() });
+    panel ??= tokenPanel(api, { remembered: info.remember_token, me: o.me, offline: o.offline, forgotten: () => render(), view: tokenView });
     allow?.set(info.admin_updates);
     allow ??= allowPanel(api, { allowed: info.admin_updates, offline: o.offline, changed: (on) => ((info!.admin_updates = on), render()) });
     if (run) progress.set(run);

@@ -172,7 +172,8 @@ changes a file opened on its own.
 
 `blog` runs on the owner's machine and talks to Cloudflare's API with the owner's token, kept in
 the site folder's env file (or the environment). That token needs account-wide D1, Workers Scripts
-and R2 Edit (`crates/cli/src/cloudflare/endpoint.rs`; Cloudflare cannot narrow them to one site).
+and R2 Edit, plus Account Analytics Read so the same kind of token can be the blog's stored one
+(`crates/cli/src/cloudflare/endpoint.rs`; Cloudflare cannot narrow them to one site).
 Whoever holds it can replace the site's code, read or overwrite the database and read every
 upload: it is the site. `blog setup` sends it to create the Worker, D1, R2 and Turnstile;
 `blog deploy` uploads code, assets and migrations; `blog backup` reads every row and media object

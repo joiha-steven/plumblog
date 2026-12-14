@@ -807,6 +807,11 @@ mod tests {
             assert_eq!(p.label(), label);
             assert!(text.contains(&format!("| {label} |")), "{label}");
         }
+        // The blog keeps this same kind of token (#908): statistics read with it.
+        assert!(
+            text.contains("| Account | Account Analytics | Read |"),
+            "{text}"
+        );
         // Account rows come before the custom-domain-only Zone rows.
         assert!(text.find("| Account |").unwrap() < text.find("| Zone |").unwrap());
     }
