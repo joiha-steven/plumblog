@@ -35,8 +35,9 @@ use json::{answer, answer_again, missing_sizes, post_fields, summary_fields};
 pub use read::{get, list};
 // Only the tests below name these through `super`.
 use validate::{
-    LangRule, MAX_EXCERPT, MAX_TITLE, goes_live, kind, lang, lang_rule, not_reserved,
-    not_router_owned, plain, positive, published_at, refuse_slug_clash, slug, status, word_goal,
+    LangRule, MAX_EXCERPT, MAX_TITLE, goes_live, kind, kind_and_group, lang, lang_rule,
+    not_reserved, not_router_owned, plain, positive, published_at, refuse_slug_clash, slug, status,
+    word_goal,
 };
 #[cfg(test)]
 use {
@@ -407,23 +408,7 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         ctx.now,
         true,
     )?;
-    let post_kind = kind(input)?.unwrap_or(PostKind::Post);
-    let translation_group = match positive("translation_of", input.int("translation_of"))? {
-        Some(id) => Some(
-            ctx.store
-                .get_post(PostId(id))
-                .await
-                .map_err(|e| {
-                    if e.code == ErrorCode::PostNotFound {
-                        invalid("translation_of", "no such post")
-                    } else {
-                        e
-                    }
-                })?
-                .translation_group,
-        ),
-        None => None,
-    };
+    let (post_kind, translation_group) = kind_and_group(ctx, input).await?;
     let markdown = input.str("markdown").unwrap_or_default().to_owned();
     let r = render(&markdown);
     let text = post_body::plain_text(&r.html);

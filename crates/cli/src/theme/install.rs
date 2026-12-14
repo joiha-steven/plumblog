@@ -95,7 +95,12 @@ impl PackageAction {
             Self::Install(a) => install(text, a),
             Self::Use(a) => use_theme(text, a),
             Self::Installed => installed(text),
-            Self::Update(a) => super::update::run(text, PackageKind::Theme, a, &[]),
+            Self::Update(a) => super::update::run(
+                text,
+                PackageKind::Theme,
+                a,
+                super::update::Accepted::default(),
+            ),
             Self::Pack(a) => finish(|out| pack::pack_to(text, a, out).map(drop)),
             Self::Keygen(a) => finish(|out| pack::keygen_to(text, a, out)),
             Self::Verify(a) => finish(|out| pack::verify_to(text, a, out)),

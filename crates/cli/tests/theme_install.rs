@@ -753,6 +753,7 @@ mod plugins {
             zip: zip.to_path_buf(),
             no_activate,
             accept_hosts: vec![],
+            accept_permissions: vec![],
         };
         let r = install_to(&en(), &t.0, &env(&f.base), &a, &mut out);
         (r, String::from_utf8(out).unwrap())
@@ -838,6 +839,7 @@ mod plugins {
             target: target.map(str::to_string),
             off: off.map(str::to_string),
             accept_hosts: accept.iter().map(|h| (*h).to_string()).collect(),
+            accept_permissions: vec![],
         };
         let r = use_to(&en(), &t.0, &env(&f.base), &a, &mut out);
         (r, String::from_utf8(out).unwrap())
@@ -897,8 +899,8 @@ mod plugins {
         let (r, _) = run_use(&f, &t, Some("me/badge@2.0.0"), None);
         let e = r.unwrap_err().message;
         for want in [
-            "me/badge@2.0.0 talks to outside sites",
-            "a.example.com, b.example.com",
+            "me/badge@2.0.0 asks for more",
+            "new outside sites a.example.com, b.example.com",
             "Nothing was switched",
             "blog plugin use me/badge@2.0.0 --accept-hosts a.example.com,b.example.com",
         ] {
@@ -910,6 +912,40 @@ mod plugins {
         assert_eq!(
             body(&f, 1),
             serde_json::json!({"id": "me/badge", "version": "2.0.0", "accept_hosts": hosts})
+        );
+    }
+
+    #[test]
+    fn added_permissions_alone_are_named_with_their_own_flag() {
+        let f = Fake::start(Box::new(|_, c| {
+            let body: serde_json::Value = serde_json::from_slice(&c.body).unwrap();
+            if body.get("accept_permissions").is_some() {
+                return (200, r#"{"packages":[]}"#.to_string());
+            }
+            let refusal =
+                r#"{"error":"package.hosts_added","hosts":[],"permissions_added":["posts.read"]}"#;
+            (409, refusal.to_string())
+        }));
+        let (t, _) = setup(&f.base);
+        let refused = run_use(&f, &t, Some("me/badge@2.0.0"), None).0;
+        let said = refused.unwrap_err().message;
+        assert!(said.contains("new permissions posts.read"), "{said}");
+        assert!(
+            said.contains("blog plugin use me/badge@2.0.0 --accept-permissions posts.read`"),
+            "{said}"
+        );
+        assert!(!said.contains("--accept-hosts"), "{said}");
+        let args = UseArgs {
+            target: Some("me/badge@2.0.0".to_string()),
+            off: None,
+            accept_hosts: vec![],
+            accept_permissions: vec!["posts.read".to_string()],
+        };
+        use_to(&en(), &t.0, &env(&f.base), &args, &mut Vec::new())
+            .unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(
+            body(&f, 1),
+            serde_json::json!({"id": "me/badge", "version": "2.0.0", "accept_permissions": ["posts.read"]})
         );
     }
 

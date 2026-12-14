@@ -1,0 +1,1 @@
+- A theme's Remove is now the same bordered button as a plugin's, clear of the screen edge on a phone.

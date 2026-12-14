@@ -106,13 +106,15 @@ async function change(c, refuse) {
       const names = await cf.secretNames();
       const ownId = await activeId(cf.call, c.bases.cloudflare, s.account);
       if (!ownId) return refuse("token_rejected", "the token is not active");
-      const missing = await lacking(c, s, cf, await statsUsed(c, names));
+      const stats = await statsUsed(c, names);
+      const missing = await lacking(c, s, cf, stats);
       if (missing) return refuse(missing, `the token cannot do what the old ones did: ${missing}`);
       const no = await unsafe(cf);
       if (no) return no;
       // The account id before the token, so a failed write never follows a stored token; and
       // both before any revoke, so a failed write leaves every old token as it was.
-      if (!names.includes(STATS_ACCOUNT)) await cf.putSecret(STATS_ACCOUNT, s.account);
+      // Only where stats is used: the id is what later saves read as "stats is connected".
+      if (stats && !names.includes(STATS_ACCOUNT)) await cf.putSecret(STATS_ACCOUNT, s.account);
       await cf.putSecret(TOKEN_SECRET, given);
       return done(true, await cleanUp(c, s, cf, given, ownId, names));
     }

@@ -36,6 +36,8 @@ export function postWrites(params: URLSearchParams, { settle, down, refusal, sto
       const origin = input.translation_of === undefined ? undefined : store.find((p) => p.id === input.translation_of);
       // One version per language in a group. `?tr=net` fails a translation's create like a dropped connection, `?tr=clash` like a held address.
       if (origin && store.some((p) => p.translation_group === origin.translation_group && p.lang === lang)) return fail("store.conflict", 409, { field: "lang", post_id: store.find((p) => p.translation_group === origin.translation_group && p.lang === lang)?.id ?? 0 });
+      const groupKind = (store.find((p) => p.id === origin?.translation_group) ?? origin)?.kind;
+      if (groupKind && input.kind && input.kind !== groupKind) return fail("input.invalid", 400, { field: "kind" });
       if (params.get("tr") === "net" && origin) return fail("network", 0);
       if (params.get("tr") === "clash" && origin) return fail("store.conflict", 409, { field: "slug", post_id: origin.id });
       const now = Date.now();
@@ -44,7 +46,7 @@ export function postWrites(params: URLSearchParams, { settle, down, refusal, sto
       const words = wordsOf(input.markdown);
       const post: Post = {
         id,
-        kind: input.kind ?? "post",
+        kind: groupKind ?? input.kind ?? "post",
         translation_group: origin?.translation_group ?? id,
         lang,
         slug: input.slug,

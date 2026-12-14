@@ -75,7 +75,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::PluginRemovalInterrupted
         | ErrorCode::PackageNoUpdate
         | ErrorCode::PackageUpdateUnsigned
-        | ErrorCode::PackageHostsAdded => 409,
+        | ErrorCode::PackageHostsAdded
+        | ErrorCode::PluginNeedsPaid => 409,
         ErrorCode::InviteInvalid | ErrorCode::MediaCleanUpdateBlog => 410,
         ErrorCode::LengthRequired => 411,
         ErrorCode::MediaTypeRefused => 415,

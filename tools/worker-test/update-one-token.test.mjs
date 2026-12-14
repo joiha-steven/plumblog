@@ -155,11 +155,11 @@ test("the new token must read D1, and Analytics while a stats token is stored; a
 });
 
 test("a failed STATS_ACCOUNT_ID write leaves the token unstored", async () => {
-  fake.state.cf.secrets = {};
+  fake.state.cf.secrets = { STATS_READ_TOKEN: OLD_STATS };
   fake.state.cf.failSecretPut = "STATS_ACCOUNT_ID";
   const r = await save(fresh);
   assert.equal(r.json.error, "update.cloudflare_error", r.text);
-  assert.deepEqual(fake.state.cf.secrets, {});
+  assert.deepEqual(fake.state.cf.secrets, { STATS_READ_TOKEN: OLD_STATS });
 });
 
 test("forget keeps the old stats read token: a blog from before #908 keeps its statistics", async () => {
@@ -279,14 +279,19 @@ test("a failed write revokes nothing; an inactive new token is refused before an
   assert.deepEqual(fake.state.cf.revoked, []);
 });
 
-test("no old tokens: one secret stored, nothing to revoke, nothing said", async () => {
+test("no old tokens and no stats: one secret stored, nothing to revoke, nothing said", async () => {
   fake.state.cf.secrets = {};
   const r = await save(fresh);
   assert.deepEqual(r.json, { remember_token: true, old_tokens_kept: [], old_token_left: null });
-  assert.deepEqual(fake.state.cf.secrets, { CLOUDFLARE_TOKEN: ONE, STATS_ACCOUNT_ID: ACCOUNT });
-  const puts = fake.calls.filter((c) => c.method === "PUT" && c.path.endsWith("/secrets")).map((c) => JSON.parse(c.body).name);
-  assert.deepEqual(puts, ["STATS_ACCOUNT_ID", "CLOUDFLARE_TOKEN"], "the account id first: a failed write never follows a stored token");
+  // No account id: it would make every later replace ask for Analytics on a blog without stats.
+  assert.deepEqual(fake.state.cf.secrets, { CLOUDFLARE_TOKEN: ONE });
   assert.ok(tokenCalls().every((c) => bearerOf(c) === ONE && c.method === "GET"), JSON.stringify(tokenCalls().map((c) => c.path)));
+  // With stats connected, the account id goes first: a failed write never follows a stored token.
+  fake.state.cf.secrets = { STATS_READ_TOKEN: OLD_STATS };
+  const from = fake.calls.length;
+  assert.equal((await save(fresh)).status, 200);
+  const puts = fake.calls.slice(from).filter((c) => c.method === "PUT" && c.path.endsWith("/secrets")).map((c) => JSON.parse(c.body).name);
+  assert.deepEqual(puts, ["STATS_ACCOUNT_ID", "CLOUDFLARE_TOKEN"]);
 });
 
 test("the one token is read first, the old one is the fallback; the module is handed both", async () => {

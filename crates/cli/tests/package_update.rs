@@ -11,7 +11,7 @@ use plumblog_cli::state::{self, SiteState};
 use plumblog_cli::text::{Code, Text};
 use plumblog_cli::theme;
 use plumblog_cli::theme::install::Env;
-use plumblog_cli::theme::update::{Request, UpdateArgs, update_to};
+use plumblog_cli::theme::update::{Accepted, Request, UpdateArgs, update_to};
 use plumblog_model::package_store::PackageKind;
 use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -256,7 +256,7 @@ fn run(t: &Temp, f: &Fake, id: &str, yes: bool, unsigned: bool, answer: Option<&
     let req = Request {
         kind: PackageKind::Theme,
         args: &a,
-        accept_hosts: &[],
+        accepted: Accepted::default(),
     };
     let result = update_to(&en(), &t.0, &env(&f.base), &req, input, &mut out);
     Run {
@@ -565,7 +565,7 @@ fn a_plugin_update_that_adds_outside_hosts_is_installed_but_never_silently_switc
         &Request {
             kind: PackageKind::Plugin,
             args: &a,
-            accept_hosts: &[],
+            accepted: Accepted::default(),
         },
         None,
         &mut out,

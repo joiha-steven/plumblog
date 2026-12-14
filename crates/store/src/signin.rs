@@ -112,11 +112,14 @@ pub const INTERNAL_SETTING_KEYS: &[&str] = &[
 /// push moving the content version costs one cache refresh.
 pub const BACKUP_RECIPIENT_KEY: &str = "backup_recipient";
 
-/// Whether `key` is in [`INTERNAL_SETTING_KEYS`] or is [`BACKUP_RECIPIENT_KEY`]: never shown,
-/// never written through the API.
+/// Whether `key` is in [`INTERNAL_SETTING_KEYS`], is [`BACKUP_RECIPIENT_KEY`] or lists held
+/// updates: never shown, never written through the API.
 #[must_use]
 pub fn is_internal_setting(key: &str) -> bool {
-    INTERNAL_SETTING_KEYS.contains(&key) || key == BACKUP_RECIPIENT_KEY
+    INTERNAL_SETTING_KEYS.contains(&key)
+        || key == BACKUP_RECIPIENT_KEY
+        // Only the scheduled update run says what it held.
+        || key == plumblog_model::package_auto::HELD_SETTING
 }
 
 /// Whether writing `key` changes a reader page, so moves the content version: not for the
