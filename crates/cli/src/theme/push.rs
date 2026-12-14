@@ -147,7 +147,6 @@ fn ship(
         pending: false,
         export: false,
         plugins_on,
-        seen: crate::plan::stored_only(&db),
         jobs: crate::deploy::PluginWorker::BindOnly,
     };
     let result = deploy::release(run, &site, &b, &mut rec, &flow);

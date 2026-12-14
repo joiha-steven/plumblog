@@ -106,16 +106,17 @@ describe("restore into an empty site", () => {
     console.log(report("A -> B (restored)", beforeSnap, lines));
     // `blog restore --allow-other-site` copies A's site id; `blog setup --change-origin` writes
     // B's address and B's Turnstile key; the restore deletes the device key (restore.rs
-    // reset_settings: a known-device cookie would stay valid).
+    // reset_settings: a known-device cookie would stay valid). B's deploy records the plan it
+    // saw in Cloudflare's answer to the upload (#901).
     assert.equal(stored.site_id, JSON.stringify(built.siteId), "A's site id");
     assert.notEqual(stored.site_id, bSiteId);
     assert.equal(stored.origin, JSON.stringify("https://b.example.org"), "B's address");
     assert.equal(stored.turnstile_site_key, bKey, "B's Turnstile key");
     assert.notEqual(bKey, JSON.stringify(beforeSnap["setting turnstile_site_key"].value));
     assert.equal(stored.device_key, undefined, "the device key is gone");
-    const expected = (l) => /^setting (origin|turnstile_site_key): (value|updated_at) /.test(l) || l === "setting device_key: missing after";
+    const expected = (l) => /^setting (origin|turnstile_site_key): (value|updated_at) /.test(l) || l === "setting device_key: missing after" || /^setting cloudflare_plan(_detected)?: new after$/.test(l);
     assert.deepEqual(lines.filter((l) => !expected(l)), [], "nothing else differs");
-    assert.equal(lines.length, 4, "the four expected lines, no more");
+    assert.equal(lines.length, 6, "the six expected lines, no more");
   });
 
   test("every table of the database: equal on A and B, except those the restore resets", () => {

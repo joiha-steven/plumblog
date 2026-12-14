@@ -9,8 +9,8 @@ Site creation, theme push, restore, the tail and teardown are in skill `throwawa
 first. Use one `plumblog-drill-<topic>` site per drill. Export the token from the owner's secret
 store in each shell.
 
-The token cannot read billing, so the plan is not detected: `blog deploy` says "uses the free
-limits" and sets the Free rate limiter. Label every result "plan unverified" unless you know it.
+`blog deploy` reads the plan from its own upload (`Cloudflare plan: free` or `paid`, decision
+2026-12-14-plan-probe); put that line beside every result.
 A `limits.cpu_ms` patch on a version did not stop a 177 ms cold request, so it does not emulate Free.
 
 ## Timings seen (2026-12-10, main 21faa1ca, APAC)
