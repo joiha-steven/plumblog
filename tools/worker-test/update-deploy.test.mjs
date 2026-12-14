@@ -417,3 +417,12 @@ test("the token is in no answer, log row, Worker output or stored file; at most 
   console.log(`max external subrequests per request: ${maxExternal}`);
   assert.ok(maxExternal <= 10, `${maxExternal} external calls in one request`);
 });
+
+test("a completion JWT Cloudflare already consumed (a request died before saving the run): a fresh session, not a failed run", async () => {
+  // Last in the file: it leaves its run at the canary.
+  await runTo(makeRelease(key, next), "upload_version");
+  // As after that death: the stored run still holds the token Cloudflare took.
+  fake.state.cf.spent.add(storedRun().completion_jwt);
+  refused(await step(), 502, "update.cloudflare_error");
+  assert.equal(ok(await step()).step, "deploy_canary", "the run goes on");
+});

@@ -166,8 +166,9 @@ export async function uploadVersion(c, run) {
 // Statuses a retry may fix: a request timeout and a rate limit.
 const TRANSIENT_4XX = [408, 429];
 // A completion JWT already spent or unknown (a request that sent it died before saving the run):
-// the retry opens a fresh assets session, so it is not a final refusal. Codes as the fake has them.
-const SPENT_JWT = [10200, 10201];
+// the retry opens a fresh assets session, so it is not a final refusal. 100312 is what Cloudflare
+// answers for a spent one (measured 2026-12-14); the other two are kept.
+const SPENT_JWT = [10200, 10201, 100312];
 
 /**
  * A 4xx Cloudflare will answer again to the same upload (a bundle over the plan's size limit,
