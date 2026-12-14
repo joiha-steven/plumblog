@@ -17,5 +17,6 @@ pub use uninstall::{before_remove, before_version, uninstall};
 mod send;
 pub(crate) mod store;
 
+pub(crate) use api::deploy_lines;
 pub(crate) use save::take;
 pub use save::{Saved, after};

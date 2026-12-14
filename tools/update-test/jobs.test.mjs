@@ -163,6 +163,8 @@ test("a blog without JOBS gets the D1, the Worker without an address, then the b
   noToken();
 });
 
+// What anonymity mode sends, written out here so a wrong constant in the module fails.
+const LOGS_OFF = { logpush: false, observability: { enabled: false, logs: { enabled: false, invocation_logs: false }, traces: { enabled: false } } };
 const D1_LISTED = [200, [{ name: "blog-jobs-old", uuid: "99999999-2222-3333-4444-555555555555" }, { name: "blog-jobs", uuid: DB_ID }]];
 const at = (name, installed = "1.0.0") => ({ name, version: "1.0.0", installed });
 
@@ -419,5 +421,48 @@ test("a lease stolen during one uninstall sends no further one: partial with wha
   assert.deepEqual(doneList(out), ["uninstalled:old1"]);
   assert.deepEqual(order.filter((k) => k.startsWith("uninstall ")), ["uninstall old1"]);
   assert.ok(!keys().some((k) => k.startsWith("PUT")), keys().join("\n"));
+  noToken();
+});
+
+test("a deploy answers the lines leaving parts logged during uninstall; a bad level is left out", async () => {
+  answers["GET /d1/database"] = D1_LISTED;
+  const jobs = fakeJobs({ api: 1, plugins: [], stale: [{ name: "gone", installed: "1.0.0" }] });
+  const out = await deploy(input([part("a")]), env({ JOBS: jobs }));
+  assert.ok(out.body, JSON.stringify(out));
+  assert.deepEqual(out.logs, [{ plugin: "gone", level: "info", entry: "bye" }]);
+  const odd = { ...fakeJobs({ api: 1, plugins: [], stale: [{ name: "gone", installed: "1.0.0" }] }) };
+  odd.uninstall = async (_event, api) => (await api.call({ op: "log", level: "loud", code: "x" }), { outcome: "ok", fetches: 0, calls: 1 });
+  assert.deepEqual((await deploy(input([part("a")]), env({ JOBS: odd }))).logs, []);
+});
+
+test("anonymity mode turns the plugin Worker's logs and traces off after each upload; off sends nothing", async () => {
+  answers["GET /d1/database"] = D1_LISTED;
+  const off = await deploy(input([part("a")]), env({ JOBS: fakeJobs({ api: 1, plugins: [] }) }));
+  assert.ok(off.body, JSON.stringify(off));
+  assert.ok(!keys().some((k) => k.endsWith("/script-settings")), keys().join(" | "));
+  const plain = JSON.parse(requests.find((r) => r.key === "PUT /workers/scripts/blog-jobs").body[0].text);
+  assert.ok(!("logpush" in plain) && !("observability" in plain), "mode off: the upload leaves logs as they are");
+  requests.length = 0;
+  const on = await deploy({ ...input([part("a")]), anonymous: true }, env({ JOBS: fakeJobs({ api: 1, plugins: [] }) }));
+  assert.ok(on.body, JSON.stringify(on));
+  assert.deepEqual(keys().slice(-2), ["PUT /workers/scripts/blog-jobs", "PATCH /workers/scripts/blog-jobs/script-settings"]);
+  assert.deepEqual(requests.at(-1).body, LOGS_OFF);
+  const meta = JSON.parse(requests.at(-2).body[0].text);
+  assert.deepEqual([meta.logpush, meta.observability], [LOGS_OFF.logpush, LOGS_OFF.observability], "the upload has logs off already");
+  noToken();
+});
+
+test("anonymity mode, the logs PATCH refused: update.partial after the upload; a rerun finishes", async () => {
+  answers["GET /d1/database"] = D1_LISTED;
+  answers["PATCH /workers/scripts/blog-jobs/script-settings"] = [500, null];
+  const inp = { ...input([part("a")]), anonymous: true };
+  const e = env({ JOBS: fakeJobs({ api: 1, plugins: [] }) });
+  const failed = await deploy(inp, e);
+  assert.equal(failed.error, "update.partial", JSON.stringify(failed));
+  assert.deepEqual(failed.extra.done, ["worker_uploaded"]);
+  delete answers["PATCH /workers/scripts/blog-jobs/script-settings"];
+  const again = await deploy(inp, e);
+  assert.ok(again.body, JSON.stringify(again));
+  assert.equal(keys().filter((k) => k.endsWith("/script-settings")).length, 2);
   noToken();
 });
