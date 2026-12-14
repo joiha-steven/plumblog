@@ -6,7 +6,6 @@
 
 use plumblog_model::logo::{LOGO_SETTINGS, LOGO_SIZE_SETTINGS};
 use plumblog_model::plan;
-use plumblog_model::site_image::site_image_ok;
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
 use plumblog_render::PluginMeta;
 use plumblog_store::{
@@ -163,11 +162,7 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         site::parse(&text).map_err(|why| invalid("value", &why))?;
     }
     if key == SITE_ICON_KEY || key == SITE_IMAGE_KEY || LOGO_SETTINGS.contains(&key) {
-        // The rule the reader reads them with, so what is stored is always shown.
-        let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
-        if !site_image_ok(&text) {
-            return Err(invalid("value", "a /media/... path or an https URL"));
-        }
+        value = logo::image_value(ctx, &value).await?;
     }
     if key == plan::PLAN_SETTING {
         let word = json_string(&value)

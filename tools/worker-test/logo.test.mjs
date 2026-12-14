@@ -86,6 +86,16 @@ test("media a site image setting names is in use: not listed as unused, and dele
   assert.equal((await anonymous(src)).status, 200, "still there for readers");
 });
 
+test("our own full address is stored as its path, and the item's answer names the settings using it", async () => {
+  const src = (await settings()).site_logo;
+  const id = Number(src.split("/")[2]);
+  assert.equal((await put("site_logo", `https://blog.test${src}`)).status, 204);
+  assert.equal((await settings()).site_logo, src);
+  assert.equal((await settings()).site_logo_size, `512x128 ${src}`);
+  const item = await (await fetch(`${worker.url}/api/v1/media/${id}`, { headers: auth() })).json();
+  assert.deepEqual(item.settings, ["site_logo"]);
+});
+
 test("deleting the logo brings the title back, drops its size and closes the file", async () => {
   const src = (await settings()).site_logo;
   const res = await fetch(`${worker.url}/api/v1/settings/site_logo`, { method: "DELETE", headers: auth() });

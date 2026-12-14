@@ -108,6 +108,22 @@ fn pixels(kind: Kind, side: i64) -> Out {
 }
 
 pub(super) fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
+    media_object(ctx, m, usage, &[])
+}
+
+/// The site image settings naming item `id`.
+async fn site_uses(ctx: &Ctx, id: MediaId) -> Result<Vec<&'static str>> {
+    let values = ctx.store.get_settings(&SITE_IMAGE_SETTINGS).await?;
+    Ok(settings_naming(&values, id))
+}
+
+/// `"settings"` as the answers carry it; nothing when no setting names the item.
+fn settings_field(settings: &[&str]) -> Option<(&'static str, Out)> {
+    let names: Vec<String> = settings.iter().map(|k| format!("\"{k}\"")).collect();
+    (!names.is_empty()).then(|| ("settings", Out::Raw(format!("[{}]", names.join(",")))))
+}
+
+fn media_object(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>, settings: &[&str]) -> String {
     let name = m.r2_key.rsplit('/').next().unwrap_or_default();
     let kind = media_types::kind_of(&m.mime);
     let mut fields = vec![
@@ -135,6 +151,7 @@ pub(super) fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> Stri
     if let Some(ids) = usage {
         fields.push(("usage", ids_json(ids)));
     }
+    fields.extend(settings_field(settings));
     object(&fields)
 }
 
@@ -161,11 +178,13 @@ pub(crate) fn lacks_sizes(m: &Media) -> bool {
     }
 }
 
-/// `GET /api/v1/media/<id>`, with the posts that use it.
+/// `GET /api/v1/media/<id>`, with the posts that use it and the site image settings naming it.
 pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let m = ctx.store.get_media(MediaId(input.id())).await?;
     let usage = ctx.store.media_usage(m.id).await?;
-    Ok(Reply::json(200, media_json(ctx, &m, Some(&usage))))
+    let settings = site_uses(ctx, m.id).await?;
+    let body = media_object(ctx, &m, Some(&usage), &settings);
+    Ok(Reply::json(200, body))
 }
 
 /// `GET /api/v1/media/<id>/original`: the stored bytes, streamed from R2 to the client by the
@@ -254,8 +273,7 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         Err(e) if e.code != ErrorCode::Conflict => return Err(e),
         Err(_) => {
             let usage = ctx.store.media_usage(m.id).await?;
-            let values = ctx.store.get_settings(&SITE_IMAGE_SETTINGS).await?;
-            let settings = settings_naming(&values, m.id);
+            let settings = site_uses(ctx, m.id).await?;
             worker::console_warn!(
                 "[{}] media {} in use by {} posts and settings {settings:?}",
                 ctx.request_id.as_str(),
@@ -266,10 +284,7 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
                 ("error", Out::Str(ErrorCode::Conflict.as_str().to_owned())),
                 ("posts", ids_json(&usage)),
             ];
-            if !settings.is_empty() {
-                let names: Vec<String> = settings.iter().map(|k| format!("\"{k}\"")).collect();
-                body.push(("settings", Out::Raw(format!("[{}]", names.join(",")))));
-            }
+            body.extend(settings_field(&settings));
             return Ok(Reply::json(409, object(&body)));
         }
     };

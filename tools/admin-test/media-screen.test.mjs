@@ -220,19 +220,22 @@ test("deleting the last picture puts focus on the current filter, not on the pag
   assert.equal(document.activeElement?.textContent, "All");
 });
 
-test("a refused delete of the logo says to change it in Settings, not to try again", async () => {
+test("the logo's card says so, and a refused delete gives every reason at once", async () => {
   const box = await mountAt("", {
     list: async () => okPage([pic(1)]),
     scan: async () => okPage([]),
-    mediaItem: async () => ({ ok: true, value: { ...pic(1), usage: [] } }),
-    deleteMedia: async () => ({ ok: false, error: { code: "store.conflict", status: 409, posts: [], settings: ["site_logo"] } }),
+    mediaItem: async () => ({ ok: true, value: { ...pic(1), usage: [], settings: ["site_logo"] } }),
+    deleteMedia: async () => ({ ok: false, error: { code: "store.conflict", status: 409, posts: [7], settings: ["site_logo"] } }),
   });
   box.querySelector(".tile").click();
   await settle();
+  assert.match(box.querySelector(".usage").textContent, /^Site logo$/);
   box.querySelector(".insp-card button.danger").click();
   document.querySelector(".confirm button.danger").click();
   for (let i = 0; i < 4; i++) await settle();
-  assert.match(box.querySelector(".del-note").textContent, /logo, icon or sharing image\. Change it in Settings/);
+  const note = box.querySelector(".del-note").textContent;
+  assert.match(note, /Take it out of them first\./);
+  assert.match(note, /logo, icon or sharing image\. Change it in Settings/);
   assert.equal(box.querySelectorAll(".tile").length, 1, "still there");
 });
 

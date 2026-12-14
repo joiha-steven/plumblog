@@ -111,8 +111,18 @@ async function loadUsage(ctx: Ctx, m: MediaItem, into: HTMLElement): Promise<voi
     return;
   }
   const posts = r.value.usage ?? [];
-  into.replaceChildren(posts.length ? h("span", { class: "chips" }, ...postLinks(posts)) : t("admin.media.unused_note"));
+  // The logo, the icon or the sharing image is a use too, though no post holds it.
+  const site = (r.value.settings ?? []).map((key) => SITE_USES[key]?.() ?? key).join(", ");
+  const chips = posts.length ? [h("span", { class: "chips" }, ...postLinks(posts))] : [];
+  into.replaceChildren(...chips, ...(site ? [h("div", {}, site)] : []), ...(chips.length || site ? [] : [t("admin.media.unused_note")]));
 }
+
+const SITE_USES: Partial<Record<string, () => string>> = {
+  site_logo: () => t("admin.media.use_site_logo"),
+  site_logo_dark: () => t("admin.media.use_site_logo_dark"),
+  site_icon: () => t("admin.media.use_site_icon"),
+  site_image: () => t("admin.media.use_site_image"),
+};
 
 function altForm(ctx: Ctx, m: MediaItem): HTMLElement {
   const id = `alt-${m.id}`;
@@ -200,17 +210,17 @@ function deleteBlock(ctx: Ctx, m: MediaItem): HTMLElement {
     // A refusal (not yours, in use) is an answer, which the client already logged; the rest is a fault.
     if (r.error.code !== "auth.forbidden" && r.error.code !== "store.conflict") console.error(`admin media: deleting ${m.id} failed: ${r.error.code} (${r.error.status})`);
     const used = r.error.code === "store.conflict" && r.error.posts?.length ? r.error.posts : [];
-    // A logo, the icon or the sharing image: no post to take it out of.
-    const site = r.error.code === "store.conflict" && !used.length && r.error.settings?.length;
+    // A logo, the icon or the sharing image: changed in Settings, not taken out of a post. Both can hold it.
+    const site = r.error.code === "store.conflict" && r.error.settings?.length ? [t("admin.media.err_used_site")] : [];
     const text =
-      r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : site ? t("admin.media.err_used_site") : used.length ? t("admin.media.err_used") : r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_delete"));
+      r.error.code === "auth.forbidden" ? t("admin.media.err_forbidden") : used.length ? t("admin.media.err_used") : site.length ? site.pop()! : r.error.code === "network" ? t("admin.state.network_title") : (limitText(r.error) ?? t("admin.media.err_delete"));
     // The card may have been closed (or another opened) while the request was out: then a toast says it.
     if (ctx.selected()?.id !== m.id || !note.isConnected) {
-      toast([text, ...used.map((id) => t("admin.media.post_n", { id }))].join(" "), 8000);
+      toast([text, ...used.map((id) => t("admin.media.post_n", { id })), ...site].join(" "), 8000);
       return;
     }
     del.focus();
-    note.replaceChildren(h("p", { class: "err" }, text), ...(used.length ? [h("div", { class: "chips" }, ...postLinks(used))] : []));
+    note.replaceChildren(h("p", { class: "err" }, text), ...(used.length ? [h("div", { class: "chips" }, ...postLinks(used))] : []), ...site.map((s) => h("p", { class: "err" }, s)));
     note.hidden = false;
     note.scrollIntoView({ block: "nearest" });
   };

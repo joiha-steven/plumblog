@@ -135,6 +135,8 @@ export interface MediaItem {
   uploaded_by: number | null;
   created_at: number;
   usage?: number[];
+  /** The site image settings naming it; with `usage`, only when there are any. */
+  settings?: string[];
 }
 
 export interface MediaPage {
