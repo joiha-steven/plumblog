@@ -2065,7 +2065,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` 必須是從 0 開始�
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API 權杖"
 intro = "如何建立 `blog` 使用的 API 權杖（由程式碼中的 API 呼叫表產生）。"
-narrow = "只需建立這一個權杖：部落格自己持有的受限權杖（統計、從管理後台更新）由 `blog` 用它來建立，你的權杖不會離開這台電腦。「Account API Tokens」這一列就是讓它能這樣做的權限。帶有這一列的權杖可以建立其他權杖，請像保管 Cloudflare 帳號的鑰匙一樣保管它。"
+narrow = "只需建立這一個權杖：部落格自己持有的受限權杖（統計、從管理後台更新）由 `blog` 用它來建立，除非你自己把它貼到管理後台，否則你的權杖不會離開這台電腦。「Account API Tokens」這一列就是讓它能這樣做的權限。帶有這一列的權杖可以建立其他權杖，請像保管 Cloudflare 帳號的鑰匙一樣保管它。"
 global_key = "千萬不要使用 Global API Key：它能變更你所有帳號中的一切，而且 `blog` 也無法使用。請改建立限定範圍的 API 權杖。"
 step_open = "1. 開啟 {page}，選擇 Create Token，再選 Custom token。"
 step_permissions = "2. 在 Permissions 下，依照下方每一行各加一列，並照所示選擇三個下拉選單。"
@@ -3687,7 +3687,7 @@ manual_hint = "匿名模式已開啟，部落格不會自行查找新版本。�
 checking = "檢查中…"
 token_label = "Cloudflare API 權杖"
 token_hint = "貼上你 Cloudflare 帳號的權杖。"
-token_help = "此權杖需要您帳戶的下列權限：{rows}。僅用於這一次，不會儲存。如果已開啟統計，還要加入 Account Analytics Read。"
+token_help = "此權杖需要您帳戶的下列權限：{rows}。僅用於這一次，不會儲存。如果要在開啟統計時讓部落格記住它，還要加入 Account Analytics Read。"
 token_link = "前往 Cloudflare 建立權杖"
 token_left = "舊權杖「{name}」可能還有其他地方在用，因此保留未動。如果確定沒有其他地方使用，請在 Cloudflare 中刪除它。"
 token_kept = "舊權杖暫時無法撤銷。下次儲存時會再試一次。"

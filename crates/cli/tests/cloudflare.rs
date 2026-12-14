@@ -831,6 +831,48 @@ fn network_failure_on_a_write_says_it_may_have_happened() {
     assert!(err.message(&en()).contains("after 3 tries"));
 }
 
+/// The admin refuses a stored token that cannot read analytics while stats is on (#908), so the
+/// token setup accepts is tried the Worker's way: `SHOW TABLES` on the SQL API.
+#[test]
+fn check_token_tries_analytics_read_as_the_worker_does() {
+    let without: Vec<&str> = setup::ALL
+        .iter()
+        .copied()
+        .filter(|p| !p.contains("Account Analytics"))
+        .collect();
+    let mut st = one_account();
+    st.tokens.insert(GOOD.into(), Token::user(&without));
+    let fake = Fake::start(st);
+    let dir = TempDir::new();
+    dir.write_env(GOOD);
+    let out = blog(&dir, &fake.base);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{err}");
+    assert!(err.contains("Account | Account Analytics | Read"), "{err}");
+    assert!(!err.contains("Account | D1 | Edit"), "{err}");
+    assert_no_token(&out, &dir, GOOD);
+
+    for (status, missing) in [(401, true), (403, true), (400, false), (500, false)] {
+        let fake = Fake::start(full_account());
+        fake.fail_body("SHOW TABLES", Failure::Status(status));
+        let out = blog(&dir, &fake.base);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(!out.status.success(), missing, "{status}: {err}");
+        assert_eq!(
+            err.contains("Account Analytics"),
+            missing,
+            "{status}: {err}"
+        );
+        let sql = fake
+            .requests()
+            .into_iter()
+            .find(|r| r.path.ends_with("/analytics_engine/sql"))
+            .expect("the SQL API was asked");
+        assert_eq!(sql.method, "POST");
+        assert_eq!(sql.body, "SHOW TABLES");
+    }
+}
+
 #[test]
 fn bad_arguments_exit_2_with_the_code_in_both_languages() {
     for lang in ["en", "vi"] {

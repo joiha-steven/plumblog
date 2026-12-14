@@ -2065,7 +2065,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts`는 0 이상의 정수(
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API 토큰"
 intro = "`blog`가 쓰는 API 토큰을 만드는 방법이에요(코드의 API 호출 표에서 생성했어요)."
-narrow = "토큰은 이것 하나만 만드세요. 블로그가 직접 가지는 제한 토큰(통계, 관리자 화면에서 업데이트)은 `blog`가 이 토큰으로 만들고, 내 토큰은 이 컴퓨터를 벗어나지 않아요. 그걸 가능하게 하는 것이 \"Account API Tokens\" 행이에요. 이 행이 있는 토큰은 다른 토큰을 만들 수 있으니 Cloudflare 계정의 열쇠처럼 다뤄 주세요."
+narrow = "토큰은 이것 하나만 만드세요. 블로그가 직접 가지는 제한 토큰(통계, 관리자 화면에서 업데이트)은 `blog`가 이 토큰으로 만들고, 내 토큰은 관리자 화면에 직접 붙여넣지 않는 한 이 컴퓨터를 벗어나지 않아요. 그걸 가능하게 하는 것이 \"Account API Tokens\" 행이에요. 이 행이 있는 토큰은 다른 토큰을 만들 수 있으니 Cloudflare 계정의 열쇠처럼 다뤄 주세요."
 global_key = "Global API Key는 절대 쓰지 마세요. 소유한 모든 계정의 모든 것을 바꿀 수 있고, `blog`도 쓸 수 없어요. 대신 범위를 좁힌 API 토큰을 만드세요."
 step_open = "1. 이 페이지를 여세요: {page}. Create Token, Custom token을 차례로 고르세요."
 step_permissions = "2. Permissions에서 아래 줄마다 행을 하나씩 추가하고, 세 드롭다운을 표에 나온 대로 고르세요."
@@ -3687,7 +3687,7 @@ manual_hint = "익명 모드가 켜져 있어 블로그가 새 버전을 스스�
 checking = "확인하는 중…"
 token_label = "Cloudflare API 토큰"
 token_hint = "Cloudflare 계정에서 만든 토큰을 붙여 넣으세요."
-token_help = "이 토큰에는 계정의 다음 권한이 필요합니다: {rows}. 이번 한 번만 사용되며 저장되지 않습니다. 통계가 켜져 있으면 Account Analytics Read도 추가하세요."
+token_help = "이 토큰에는 계정의 다음 권한이 필요합니다: {rows}. 이번 한 번만 사용되며 저장되지 않습니다. 통계가 켜진 상태에서 블로그가 토큰을 기억하게 하려면 Account Analytics Read도 추가하세요."
 token_link = "Cloudflare에서 토큰 만들기"
 token_left = "이전 토큰 \"{name}\"은(는) 다른 곳에서 사용 중일 수 있어 그대로 두었습니다. 사용하는 곳이 없으면 Cloudflare에서 삭제하세요."
 token_kept = "이전 토큰을 아직 폐기하지 못했습니다. 다음에 저장할 때 다시 시도합니다."

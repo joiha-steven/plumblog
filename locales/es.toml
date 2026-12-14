@@ -2065,7 +2065,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` debe ser un número en
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Token de API de Cloudflare"
 intro = "Cómo crear el token de API que usa `blog` (generado a partir de la tabla de llamadas a la API del código)."
-narrow = "Crea solo este token: con él `blog` crea los tokens limitados que guarda el propio blog (estadísticas, actualizaciones desde el panel), y el tuyo no sale de este equipo. La fila \"Account API Tokens\" es la que lo permite. Un token con esa fila puede crear otros tokens, así que trátalo como la llave de tu cuenta de Cloudflare."
+narrow = "Crea solo este token: con él `blog` crea los tokens limitados que guarda el propio blog (estadísticas, actualizaciones desde el panel), y el tuyo se queda en este equipo salvo que lo pegues tú en el panel. La fila \"Account API Tokens\" es la que lo permite. Un token con esa fila puede crear otros tokens, así que trátalo como la llave de tu cuenta de Cloudflare."
 global_key = "No uses nunca la Global API Key: puede cambiarlo todo en todas tus cuentas y `blog` no puede usarla. Crea un token de API con alcance limitado."
 step_open = "1. Abre {page}, elige Create Token y luego Custom token."
 step_permissions = "2. En Permissions, añade una fila por cada línea de abajo, eligiendo los tres menús desplegables como se indica."
@@ -3687,7 +3687,7 @@ manual_hint = "El modo anónimo está activado, así que tu blog no busca versio
 checking = "Comprobando…"
 token_label = "Token de API de Cloudflare"
 token_hint = "Pega un token de tu cuenta de Cloudflare."
-token_help = "El token necesita estos permisos en tu cuenta: {rows}. Solo se usa esta vez y no se guarda. Si las estadísticas están activadas, añade también Account Analytics Read."
+token_help = "El token necesita estos permisos en tu cuenta: {rows}. Solo se usa esta vez y no se guarda. Si dejas que el blog lo recuerde con las estadísticas activadas, añade también Account Analytics Read."
 token_link = "Crear un token en Cloudflare"
 token_left = "No se tocó el token antiguo \"{name}\" porque puede que otra cosa lo use. Si nada más lo usa, elimínalo en Cloudflare."
 token_kept = "Todavía no se pudo revocar el token antiguo. Se volverá a intentar al guardar de nuevo."

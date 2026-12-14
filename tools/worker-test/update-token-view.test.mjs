@@ -204,7 +204,9 @@ test("the token's own list unread: inactive and unreachable stay apart from refu
   delete fake.state.cf.tokenApiDown;
   const t = fresh();
   fake.state.cf.tokens[t] = { id: "off-id", status: "disabled" };
-  assert.equal((await direct(t)).permissions_unread, "inactive");
+  const dead = await direct(t);
+  assert.equal(dead.permissions_unread, "inactive");
+  assert.ok(dead.needed.every((g) => g.probe !== "missing" && g.present !== false), JSON.stringify(dead.needed));
 });
 
 test("no stored token: nothing masked, nothing asked of Cloudflare", async () => {

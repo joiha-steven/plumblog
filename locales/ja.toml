@@ -2065,7 +2065,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` は 0 以上の整数�
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare APIトークン"
 intro = "`blog`が使うAPIトークンの作り方です（コード内のAPI呼び出し一覧から自動生成されています）。"
-narrow = "作るトークンはこの1つだけです。ブログ自体が持つ限定トークン（統計、管理画面からの更新）は `blog` がこのトークンで作り、あなたのトークンはこのマシンから出ません。それを可能にするのが「Account API Tokens」の行です。この行を持つトークンは別のトークンを作れるため、Cloudflareアカウントの鍵として扱ってください。"
+narrow = "作るトークンはこの1つだけです。ブログ自体が持つ限定トークン（統計、管理画面からの更新）は `blog` がこのトークンで作り、あなたのトークンは、管理画面に自分で貼り付けない限り、このマシンから出ません。それを可能にするのが「Account API Tokens」の行です。この行を持つトークンは別のトークンを作れるため、Cloudflareアカウントの鍵として扱ってください。"
 global_key = "Global API Keyは使わないでください。所有するすべてのアカウントのあらゆる設定を変更できてしまううえ、`blog`では使えません。代わりに、権限を絞ったAPIトークンを作成してください。"
 step_open = "1. {page}を開き、Create Token、Custom tokenの順に選びます。"
 step_permissions = "2. Permissionsで、下の各行を1行ずつ追加し、3つのドロップダウンを表のとおりに選びます。"
@@ -3687,7 +3687,7 @@ manual_hint = "匿名モードがオンのため、ブログは新しいバー�
 checking = "確認中…"
 token_label = "Cloudflare APIトークン"
 token_hint = "Cloudflareアカウントで作成したトークンを貼り付けてください。"
-token_help = "このトークンにはアカウントの次の権限が必要です：{rows}。今回の一度だけ使われ、保存されません。統計がオンの場合は、Account Analytics Read も追加してください。"
+token_help = "このトークンにはアカウントの次の権限が必要です：{rows}。今回の一度だけ使われ、保存されません。統計がオンでブログに記憶させる場合は、Account Analytics Read も追加してください。"
 token_link = "Cloudflareでトークンを作成"
 token_left = "古いトークン「{name}」は、ほかで使われている可能性があるため、そのまま残しました。どこでも使っていなければ、Cloudflareで削除してください。"
 token_kept = "古いトークンはまだ無効にできていません。次に保存するときにもう一度試します。"

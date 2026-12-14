@@ -2066,7 +2066,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` must be a whole number
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API token"
 intro = "How to create the API token `blog` uses (generated from the code's table of API calls)."
-narrow = "Make this one token and nothing else: `blog` makes the narrow tokens the blog itself holds (statistics, updates from the admin) with it, and yours never leaves this machine. The row \"Account API Tokens\" is what lets it do that. A token with that row can create other tokens, so treat it as the key to your Cloudflare account."
+narrow = "Make this one token and nothing else: `blog` makes the narrow tokens the blog itself holds (statistics, updates from the admin) with it, and yours stays on this machine unless you paste it into the admin yourself. The row \"Account API Tokens\" is what lets it do that. A token with that row can create other tokens, so treat it as the key to your Cloudflare account."
 global_key = "Never use the Global API Key: it can change everything in every account you own, and `blog` cannot use it. Create a scoped API token instead."
 step_open = "1. Open {page}, choose Create Token, then Custom token."
 step_permissions = "2. Under Permissions, add one row per line below, choosing the three dropdowns as shown."
@@ -3689,7 +3689,7 @@ manual_hint = "Anonymity mode is on, so your blog doesn’t look for new version
 checking = "Checking…"
 token_label = "Cloudflare API token"
 token_hint = "Paste a token from your Cloudflare account."
-token_help = "The token needs these permissions on your account: {rows}. It's used just this once and isn't saved. If statistics are on, add Account Analytics Read too."
+token_help = "The token needs these permissions on your account: {rows}. It's used just this once and isn't saved. If you let the blog remember it while statistics are on, add Account Analytics Read too."
 token_link = "Create a token on Cloudflare"
 token_left = "An old token, \"{name}\", was left alone because something else may use it. If nothing else does, delete it in Cloudflare."
 token_kept = "The old token could not be revoked yet. The next save tries again."

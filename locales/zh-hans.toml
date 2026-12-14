@@ -2065,7 +2065,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` 必须是从 0 开始�
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API 令牌"
 intro = "如何创建 `blog` 使用的 API 令牌（根据代码中的 API 调用表生成）。"
-narrow = "只需创建这一个令牌：博客自己持有的受限令牌（统计、从管理后台更新）由 `blog` 用它来创建，你的令牌不会离开这台电脑。“Account API Tokens”这一行就是让它能这样做的权限。带有这一行的令牌可以创建其他令牌，请像保管 Cloudflare 账户的钥匙一样保管它。"
+narrow = "只需创建这一个令牌：博客自己持有的受限令牌（统计、从管理后台更新）由 `blog` 用它来创建，除非你自己把它粘贴到管理后台，否则你的令牌不会离开这台电脑。“Account API Tokens”这一行就是让它能这样做的权限。带有这一行的令牌可以创建其他令牌，请像保管 Cloudflare 账户的钥匙一样保管它。"
 global_key = "不要使用 Global API Key：它可以修改你名下所有账号里的一切，而且 `blog` 也无法使用它。请改为创建一个限定范围的 API 令牌。"
 step_open = "1. 打开 {page}，选择 Create Token，然后选择 Custom token。"
 step_permissions = "2. 在 Permissions 下，为下面的每一行添加一行权限，并按所示选择三个下拉菜单。"
@@ -3687,7 +3687,7 @@ manual_hint = "匿名模式已开启，博客不会自行查找新版本。点�
 checking = "正在检查…"
 token_label = "Cloudflare API 令牌"
 token_hint = "粘贴你 Cloudflare 账号中的令牌。"
-token_help = "该令牌需要您账户的以下权限：{rows}。它只用于这一次，不会保存。如果已开启统计，还要添加 Account Analytics Read。"
+token_help = "该令牌需要您账户的以下权限：{rows}。它只用于这一次，不会保存。如果要在开启统计时让博客记住它，还要添加 Account Analytics Read。"
 token_link = "在 Cloudflare 创建令牌"
 token_left = "旧令牌“{name}”可能还有别处在用，因此保留未动。如果确实没有别处使用，请在 Cloudflare 中删除它。"
 token_kept = "旧令牌暂时无法撤销。下次保存时会再试。"

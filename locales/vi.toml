@@ -2044,7 +2044,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` phải là số nguyê
 [cli.guide_token]
 title = "# API token Cloudflare"
 intro = "Cách tạo API token mà `blog` dùng (sinh từ bảng các lệnh gọi API trong code)."
-narrow = "Chỉ cần tạo đúng một token này: `blog` dùng nó để tạo các token quyền hẹp mà blog giữ (thống kê, cập nhật từ trang quản trị), còn token của bạn không rời máy này. Dòng \"Account API Tokens\" là quyền cho phép việc đó. Token có dòng này tạo được token khác, nên hãy giữ nó như chìa khoá tài khoản Cloudflare."
+narrow = "Chỉ cần tạo đúng một token này: `blog` dùng nó để tạo các token quyền hẹp mà blog giữ (thống kê, cập nhật từ trang quản trị), còn token của bạn ở lại máy này, trừ khi chính bạn dán nó vào trang quản trị. Dòng \"Account API Tokens\" là quyền cho phép việc đó. Token có dòng này tạo được token khác, nên hãy giữ nó như chìa khoá tài khoản Cloudflare."
 global_key = "Đừng bao giờ dùng Global API Key: khoá đó sửa được mọi thứ trong mọi tài khoản của bạn, và `blog` cũng không dùng được nó. Hãy tạo một API token chỉ có đúng các quyền cần thiết."
 step_open = "1. Mở {page}, chọn Create Token, rồi chọn Custom token."
 step_permissions = "2. Ở mục Permissions, thêm mỗi dòng dưới đây thành một hàng, chọn ba ô đúng như trong bảng."
@@ -3650,7 +3650,7 @@ manual_hint = "Chế độ ẩn danh đang bật nên blog không tự tìm phi�
 checking = "Đang kiểm tra…"
 token_label = "Mã API của Cloudflare"
 token_hint = "Dán một mã lấy từ tài khoản Cloudflare của bạn."
-token_help = "Mã cần các quyền sau trên tài khoản của bạn: {rows}. Mã chỉ dùng cho lần này và không được lưu. Nếu đang bật thống kê, hãy thêm cả Account Analytics Read."
+token_help = "Mã cần các quyền sau trên tài khoản của bạn: {rows}. Mã chỉ dùng cho lần này và không được lưu. Nếu để blog nhớ mã khi đang bật thống kê, hãy thêm cả Account Analytics Read."
 token_link = "Tạo mã trên Cloudflare"
 token_left = "Token cũ \"{name}\" được giữ nguyên vì có thể nơi khác đang dùng. Nếu không còn nơi nào dùng, hãy xoá nó trên Cloudflare."
 token_kept = "Chưa thu hồi được token cũ. Lần lưu sau sẽ thử lại."
