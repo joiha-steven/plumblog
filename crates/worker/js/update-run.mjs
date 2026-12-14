@@ -7,7 +7,8 @@
 // run.json is written only over the copy read (R2 conditional put), so two tabs or a resent
 // request never both move the run. The token is never stored, answered or logged.
 
-import { api, CfError, scrub, site, tokenShaped } from "./update-cloudflare.mjs";
+import { remembered, scrub, tokenShaped } from "./update-cf-token.mjs";
+import { api, CfError, site } from "./update-cloudflare.mjs";
 import { askCounter, VIA } from "./update-counter.mjs";
 import { releaseFiles, Unreachable } from "./update-github.mjs";
 import { compareVersions, parseVersion, versionString } from "./update-pack.mjs";
@@ -70,10 +71,9 @@ function refuse(c, code, detail) {
   return { error: `update.${code}`, detail: clean(c, detail) };
 }
 
-function clean(c, text) {
-  let out = String(text);
-  for (const t of [c.token, String(c.env.UPDATE_TOKEN ?? "").trim()]) if (t) out = scrub(out, t);
-  return out;
+/** Scrubbed and always cut: it goes to the reply, the System log and the run's record in R2. */
+export function clean(c, text) {
+  return scrub(text, c.token, remembered(c.env));
 }
 
 /** The pasted token, else the remembered one; the run's API calls use it. */

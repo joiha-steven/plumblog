@@ -4,7 +4,8 @@
 // The token only goes in the Authorization header; errors are sorted and scrubbed as the
 // updater's (update-cloudflare.mjs).
 
-import { classify, CfError, scrub } from "./update-cloudflare.mjs";
+import { authorization, scrub } from "./update-cf-token.mjs";
+import { classify, CfError } from "./update-cloudflare.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 
 // An answer worth reading is a few KB; a D1 list page maybe tens.
@@ -45,7 +46,7 @@ export function jobsApi(base, s, token) {
   const script = (name, rest = "") => `${account}/workers/scripts/${name}${rest}`;
   /** One call (`body`: a FormData or JSON); the answer's `result`. Throws CfError. */
   async function call(method, url, body) {
-    const headers = { authorization: `Bearer ${token}` };
+    const headers = authorization(token);
     let sent = body;
     if (body !== undefined && !(body instanceof FormData)) {
       headers["content-type"] = "application/json";
