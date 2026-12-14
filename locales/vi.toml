@@ -1456,6 +1456,7 @@ slot_twice = 'plugin.toml: vị trí "{slot}" được liệt kê hai lần.'
 slot_not_known = 'slot("{slot}") không phải một vị trí; các vị trí có sẵn: {known}.'
 slot_not_declared = 'slot("{slot}") chưa được khai báo; hãy thêm nó vào `slots` trong theme.toml (đã khai báo: {declared}).'
 value_marker_missing = "{path} không có {marker} để điền giá trị vào."
+post_only_unbalanced = '{path}: `/* post-only */` và `/* end post-only */` phải đi thành cặp trong tệp này, bao trọn các quy tắc.'
 plugin_name_invalid = "Tên plugin chỉ gồm chữ thường, chữ số và dấu -, và bắt đầu bằng một chữ cái."
 plugin_name_mismatch = 'plugin.toml: tên "{name}" phải trùng với tên thư mục.'
 requires_invalid = 'plugin.toml: requires "{name}" không phải tên liên kết Worker (A-Z, 0-9, _, bắt đầu bằng một chữ cái).'

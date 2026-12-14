@@ -12,10 +12,13 @@ cleanup() { [ -z "$srv" ] || kill "$srv" 2> /dev/null || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 
 # The fake API. ACCOUNTS: how many accounts the token sees. DELETE: the status every object
-# DELETE answers; a 2xx removes the object. Every request is logged to $tmp/log.
+# DELETE answers; a 2xx removes the object or token. TOKENS: the status of the account-token list
+# (paged two at a time, whatever the caller asks). Every request is logged to $tmp/log.
 cat > "$tmp/api.py" << 'PY'
 import http.server, json, os, sys
 objects = {"a.txt", "dir/b c.avif"}
+tokens = {"t1": "plumblog plumblog-drill-test stats", "t2": "jk-sv1", "t3": "plumblog plumblog-drill-test-2 stats",
+          "t4": "plumblog plumblog-drill-test updater", "t5": "plumblog-drill-test probe", "t6": "plumblog-drill-test-2 probe"}
 log = open(sys.argv[2], "a", buffering=1)
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -28,6 +31,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if p.endswith("/accounts"):
             n = int(os.environ["ACCOUNTS"])
             return self.send(200, {"result": [{"id": f"acc{i}", "name": f"Account {i}"} for i in range(n)]})
+        if p.endswith("/tokens"):
+            code = int(os.environ.get("TOKENS", "200"))
+            if code != 200: return self.send(code, {"success": False, "errors": [{"code": 9109}]})
+            from urllib.parse import parse_qs, urlsplit
+            page = int(parse_qs(urlsplit(self.path).query).get("page", ["1"])[0])
+            items = [{"id": i, "name": n} for i, n in sorted(tokens.items())]
+            return self.send(200, {"result": items[(page - 1) * 2 : page * 2]})
         if p.endswith("/objects"): return self.send(200, {"result": [{"key": k} for k in sorted(objects)]})
         if p.endswith("/r2/buckets"): return self.send(200, {"result": {"buckets": []}})
         return self.send(200, {"result": []})
@@ -35,7 +45,8 @@ class H(http.server.BaseHTTPRequestHandler):
         log.write("DELETE " + self.path + "\n"); code = int(os.environ["DELETE"])
         if 200 <= code < 300:
             from urllib.parse import unquote
-            objects.discard(unquote(self.path.rsplit("/objects/", 1)[1]))
+            if "/tokens/" in self.path: tokens.pop(self.path.rsplit("/", 1)[1], None)
+            else: objects.discard(unquote(self.path.rsplit("/objects/", 1)[1]))
         self.send(code, {"success": code < 300})
 s = http.server.HTTPServer(("127.0.0.1", 0), H)
 open(sys.argv[1], "w").write(str(s.server_port))
@@ -72,14 +83,27 @@ ACC="" run ACCOUNTS=1 DELETE=403
 [ "$rc" = 1 ] || fail "failing deletes: exit $rc, want 1 (143 = killed, looping): $out"
 grep -q "teardown: account acc0 (Account 0)" <<< "$out" || fail "failing deletes: account not named: $out"
 grep -q "^LEFT: R2 objects in plumblog-drill-test-media (2 after pass 1)" <<< "$out" || fail "failing deletes: no LEFT line: $out"
-[ "$(grep -c "^DELETE" "$tmp/log")" = 2 ] || fail "failing deletes: want 2 DELETEs, got $(grep -c "^DELETE" "$tmp/log")"
+[ "$(grep -c "^DELETE .*/objects/" "$tmp/log")" = 2 ] || fail "failing deletes: want 2 DELETEs, got $(grep -c "^DELETE .*/objects/" "$tmp/log")"
+grep -q "^LEFT: API tokens of plumblog-drill-test (3)" <<< "$out" || fail "failing deletes: tokens not reported: $out"
 
 # 3. Deletes succeed (one key needs URL encoding): bucket emptied, everything gone, exit 0.
 ACC=acc9 run ACCOUNTS=2 DELETE=204
 [ "$rc" = 0 ] || fail "working deletes: exit $rc, want 0: $out"
 grep -q "teardown: account acc9$" <<< "$out" || fail "explicit account: not used: $out"
 grep -q "DELETE .*/objects/dir%2Fb%20c.avif" "$tmp/log" || fail "working deletes: key not encoded"
-[ "$(grep -c "^gone:" <<< "$out")" = 6 ] || fail "working deletes: want 6 gone lines (blog and plugin Worker, both D1, R2, Turnstile): $out"
+[ "$(grep -c "^gone:" <<< "$out")" = 7 ] || fail "working deletes: want 7 gone lines (blog and plugin Worker, both D1, R2, Turnstile, tokens): $out"
+# Only this site's tokens, from every page: never another drill's (-2) or anyone else's.
+deleted=$(grep -o "^DELETE .*/tokens/.*" "$tmp/log" | sed 's#.*/##' | sort | tr '\n' ' ')
+[ "$deleted" = "t1 t4 t5 " ] || fail "tokens: deleted '$deleted', want 't1 t4 t5 '"
+
+# A token that cannot list API tokens says so and does not fail the teardown.
+ACC=acc9 run ACCOUNTS=1 DELETE=204 TOKENS=403
+[ "$rc" = 0 ] || fail "no token permission: exit $rc, want 0: $out"
+grep -q "^skipped: API tokens" <<< "$out" || fail "no token permission: not said: $out"
+# Any other refusal leaves them unchecked: that is a failure.
+ACC=acc9 run ACCOUNTS=1 DELETE=204 TOKENS=500
+[ "$rc" = 1 ] || fail "token list down: exit $rc, want 1: $out"
+grep -q "^LEFT: API tokens of plumblog-drill-test (listing them: HTTP 500)" <<< "$out" || fail "token list down: not said: $out"
 
 # 4. PLUMBLOG_CF_API naming a non-loopback host: refused before any request carries the token.
 for bad in https://evil.example/client/v4 http://127.0.0.1.evil.example:80 http://localhostx:1 \

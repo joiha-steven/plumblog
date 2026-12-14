@@ -514,11 +514,15 @@ pub(super) fn look(
     for sheet in &sheets {
         css.push_str(sheet);
     }
+    let mut list_css = crate::css::without_post_only(&css);
+    list_css.push_str(&plugin_css);
+    let mut css = crate::css::with_post_only(&css);
     css.push_str(&plugin_css);
 
     (
         Look {
             css,
+            list_css,
             sizes,
             colors,
             options: options::template_values(&shared.schema, &values),

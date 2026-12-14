@@ -30,16 +30,19 @@
   --ty-caption-font: inherit;
   --ty-caption-style: inherit;
 }
+/* post-only */
 :where(.prose, .comment-body) { font-family: var(--ty-font); font-size: var(--ty-size); line-height: var(--ty-lh); letter-spacing: var(--ty-track); overflow-wrap: break-word; }
 :where(.prose, .comment-body) :where(p, ul, ol, blockquote, dl, figure) { margin: 0 0 var(--ty-gap); }
 /* Compact context: comment text, one step down. */
 :where(.comment-body) { --ty-size: var(--ty-sm); --ty-line: calc(var(--ty-size) * var(--ty-lh)); --ty-gap: calc(var(--ty-line) * .75); }
+/* end post-only */
 p, li, dd, blockquote, figcaption { text-wrap: pretty; }
 strong, b { font-weight: var(--ty-strong); }
 sub, sup { line-height: 0; }
 .nowrap { white-space: nowrap; } /* the renderer keeps punctuation with inline math */
 
 /* Headings sit on body lines, with four times the space above as below. */
+/* post-only */
 .prose :is(h2, h3, h4) { margin: 0; font-weight: var(--ty-head); line-height: var(--ty-line); text-wrap: balance; }
 .prose h2 { font-family: var(--ty-head-font); font-size: var(--ty-lg); letter-spacing: var(--ty-h2-track); margin: calc(var(--ty-line) * 2) 0 calc(var(--ty-line) * .5); }
 /* No specificity: a theme's own h3 look wins. */
@@ -47,6 +50,7 @@ sub, sup { line-height: 0; }
 .prose h3 { font-weight: var(--ty-h3-weight); font-size: var(--ty-md); letter-spacing: var(--ty-h3-track); margin: calc(var(--ty-line) * 1.5) 0 calc(var(--ty-line) * .25); }
 .prose h4 { font-size: var(--ty-size); margin: var(--ty-line) 0 0; }
 .prose h2 + h3 { margin-top: calc(var(--ty-line) * .5); }
+/* end post-only */
 
 /* Underlines sit below Vietnamese dot-below marks and descenders, and skip ink. */
 a { color: inherit; text-decoration: underline .075em color-mix(in srgb, var(--c-accent) 70%, transparent); text-underline-offset: .3em; text-decoration-skip-ink: auto; }
@@ -89,15 +93,18 @@ blockquote { font-family: var(--ty-quote-font); font-style: var(--ty-quote-style
 blockquote > :last-child { margin-bottom: 0; }
 figcaption { font-family: var(--ty-caption-font); font-style: var(--ty-caption-style); }
 
+/* post-only */
 :is(.prose, .comment-body) :is(ul, ol) { margin-block: 0 var(--ty-gap); padding-inline-start: 1.4em; }
 .prose li { margin-block: .35em; padding-inline-start: 0; }
 .prose li > :is(ul, ol) { margin-block: .35em 0; }
 .prose ::marker { color: var(--c-text-2); font-variant-numeric: tabular-nums; }
+/* end post-only */
 
 /* The renderer writes a column's alignment as data-align. */
 :is(th, td)[data-align="right"] { text-align: right; }
 :is(th, td)[data-align="center"] { text-align: center; }
 
+/* post-only */
 .fnref { font-size: .72em; line-height: 0; vertical-align: baseline; position: relative; top: -.55em; font-variant-numeric: tabular-nums; }
 .fnref a { padding: 0 .1em; color: var(--c-accent); font-weight: var(--ty-strong); text-decoration: none; }
 .footnotes { font-size: var(--ty-sm); line-height: 1.6; color: var(--c-text-2); }
@@ -109,6 +116,7 @@ figcaption { font-family: var(--ty-caption-font); font-style: var(--ty-caption-s
    baseline up; a scrolling block would not, and WebKit would hang the number beside the formula. */
 .prose li > .math-scroll { display: inline-grid; width: 100%; vertical-align: baseline; }
 .callout .math-scroll { --ty-scroll-bg: var(--c-surface); }
+/* end post-only */
 @media print { .math-scroll { overflow: visible; background: none; } }
 /* A formula in a sentence (the browser's compact style) may reach into the leading, so a
    fraction does not push its line apart. One the author made tall keeps its room: it would
@@ -120,6 +128,7 @@ math { font-size: 1.1em; }
 math mtext, math > mn:first-child:nth-last-child(-n+2) { font-family: var(--ty-font); }
 math mtext, math > mn:only-child { font-size: .91em; }
 /* Column alignment for aligned, cases and matrices (pulldown-latex's menv-* classes). */
+/* post-only */
 .menv-alignlike mtd:nth-child(odd) { text-align: right; justify-items: end; justify-content: end; padding-right: 0; }
 .menv-alignlike mtd:nth-child(2n), .menv-cells-left mtd { text-align: left; justify-items: start; justify-content: start; padding-left: 0; }
 .menv-cases mtd:first-child { padding-right: 1em; }
@@ -127,13 +136,20 @@ math mtext, math > mn:only-child { font-size: .91em; }
 
 /* Japanese and Chinese: more leading, no Latin tracking, strict line breaks, a thin space beside
    Latin words (never in code, whose columns it would shift); Japanese headings break by phrase. */
+/* end post-only */
 :is(:lang(ja), :lang(zh)) { --ty-track: 0em; --ty-h2-track: 0em; --ty-h3-track: 0em; }
+/* post-only */
 .prose:is(:lang(ja), :lang(zh)) { line-height: 1.8; letter-spacing: 0; line-break: strict; text-autospace: normal; }
 .prose :is(pre, code, kbd) { text-autospace: no-autospace; }
+/* end post-only */
 :is(h1, h2, h3):lang(ja) { word-break: auto-phrase; }
 
 /* Phones: hyphenate English so a narrow ragged edge stays even; never an address or code. */
 @media (max-width: 30rem) {
+/* post-only */
   .prose :is(p, li):lang(en) { -webkit-hyphens: auto; hyphens: auto; hyphenate-limit-chars: 6 3 3; }
+/* end post-only */
 }
+/* post-only */
 .prose :is(a, code) { -webkit-hyphens: manual; hyphens: manual; }
+/* end post-only */

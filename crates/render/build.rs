@@ -18,7 +18,7 @@ fn main() {
     for (name, path) in SHEETS {
         println!("cargo:rerun-if-changed={path}");
         let src = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
-        std::fs::write(out.join(format!("{name}.css")), css::minify(&src))
+        std::fs::write(out.join(format!("{name}.css")), css::minify_marked(&src))
             .unwrap_or_else(|e| panic!("write {name}.css: {e}"));
     }
     println!("cargo:rerun-if-changed=src/css.rs");

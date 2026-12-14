@@ -12,6 +12,8 @@ pub(super) struct Context<'a> {
 #[derive(Serialize)]
 pub(super) struct ThemeData<'a> {
     pub(super) css: &'a str,
+    /// `css` without the post-only rules.
+    pub(super) list_css: &'a str,
     pub(super) js: &'a [String],
     pub(super) preload: Vec<&'a str>,
     pub(super) colors: &'a Colors,

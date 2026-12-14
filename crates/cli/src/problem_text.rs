@@ -32,6 +32,7 @@ pub fn key_of(kind: ProblemKind) -> Key {
         ProblemKind::SlotNotKnown => key!("cli.problem.slot_not_known"),
         ProblemKind::SlotNotDeclared => key!("cli.problem.slot_not_declared"),
         ProblemKind::ValueMarkerMissing => key!("cli.problem.value_marker_missing"),
+        ProblemKind::PostOnlyUnbalanced => key!("cli.problem.post_only_unbalanced"),
         ProblemKind::PluginNameInvalid => key!("cli.problem.plugin_name_invalid"),
         ProblemKind::PluginNameMismatch => key!("cli.problem.plugin_name_mismatch"),
         ProblemKind::RequiresInvalid => key!("cli.problem.requires_invalid"),
