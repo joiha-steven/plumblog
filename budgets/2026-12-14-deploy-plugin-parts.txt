@@ -1,0 +1,2 @@
+# why: the plugin Worker deploy route's doc names the steps `blog deploy` now runs after the blog (token from PLUMBLOG_TOKEN, the retry), which reaches the generated route guide; measured 48503 by CI on a merge with main 29d51e102
+guides-js 72
