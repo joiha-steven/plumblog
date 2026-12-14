@@ -701,6 +701,7 @@ markers_failed = "無法更新網站標示為開啟的外掛程式（{error}）�
 key_moved = "部落格原本在沒有對應 Worker 金鑰時自行產生了 {name}，現已把它以相同的值移入真正的 Worker 金鑰。Webhook 簽章與登入限制都會照常運作。"
 key_row_kept = "{name} 已經是 Worker 金鑰，網站會使用它。部落格先前自行產生的金鑰仍保留在資料庫中，因為在設定這個金鑰之前儲存的 webhook 可能是用它加密的：如果某個 webhook 停止送出，請到管理後台輪替它的金鑰，並把新金鑰交給接收端。"
 anonymity_logs_off = "匿名模式：這個 Worker 的 Workers Logs 與 Logpush 已關閉。"
+anonymity_jobs_logs_off = "匿名模式：外掛 Worker 的 Workers Logs 與 Logpush 也已關閉。"
 anonymity_tail_consumers = "警告：紀錄仍會送到這些 tail Worker：{services}。如果不想這樣，請在 Cloudflare 中移除它們。"
 anonymity_workers_dev_off = "匿名模式：workers.dev 位址與其預覽網址已關閉；網站只會在 {origin} 回應。"
 anonymity_no_domain = "匿名模式：網站沒有自訂網域，所以仍可透過 workers.dev 位址連上。請用 blog setup --domain <host> 加上網域，再執行一次 blog deploy。"

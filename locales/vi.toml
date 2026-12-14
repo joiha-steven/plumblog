@@ -688,6 +688,7 @@ markers_failed = "Chưa cập nhật được danh sách tiện ích trang đán
 key_moved = "Đã chuyển {name}, khoá blog tự tạo khi chưa có Worker secret này, thành Worker secret thật với cùng giá trị. Chữ ký webhook và giới hạn đăng nhập vẫn chạy như cũ."
 key_row_kept = "{name} đã là Worker secret và trang đang dùng nó. Khoá blog tự tạo trước đó vẫn được giữ trong cơ sở dữ liệu, vì các webhook lưu trước khi đặt secret có thể đã được niêm phong bằng khoá đó: webhook nào ngừng gửi được thì hãy đổi secret của nó trong trang quản trị và đưa secret mới cho bên nhận."
 anonymity_logs_off = "Chế độ ẩn danh: Workers Logs và Logpush của Worker này đã tắt."
+anonymity_jobs_logs_off = "Chế độ ẩn danh: Workers Logs và Logpush của Worker plugin cũng đã tắt."
 anonymity_tail_consumers = "Cảnh báo: log vẫn được gửi tới các tail Worker này: {services}. Hãy gỡ chúng trong Cloudflare nếu bạn không muốn vậy."
 anonymity_workers_dev_off = "Chế độ ẩn danh: địa chỉ workers.dev và các URL xem trước của nó đã tắt; trang chỉ trả lời ở {origin}."
 anonymity_no_domain = "Chế độ ẩn danh: blog vẫn vào được qua địa chỉ workers.dev, vì blog chưa có tên miền riêng. Hãy thêm bằng blog setup --domain <host>, rồi chạy lại blog deploy."
