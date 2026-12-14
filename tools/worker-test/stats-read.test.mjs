@@ -24,6 +24,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const TOKEN = "test-read-token";
+// The read token from before #908: used only while CLOUDFLARE_TOKEN is absent.
+const OLD_TOKEN = "test-old-read-token";
 const MIN = 60_000;
 const DAY = 86_400_000;
 const COOKIE = "__Host-plumblog_session";
@@ -44,7 +46,7 @@ before(async () => {
   const dir = mkdtempSync(join(process.env.WORKER_TEST_RUN_DIR ?? tmpdir(), "plumblog-statsread-"));
   const main = join(dir, "stats-wrapper.mjs");
   writeFileSync(main, wrapperSource(join(OUT, "entry.mjs")));
-  w = await startWorker({ main, vars: { STATS_ACCOUNT_ID: ACCOUNT, STATS_READ_TOKEN: TOKEN, PLUMBLOG_SITE_ID: "dev", PLUMBLOG_TEST_AE_URL: fake.url } });
+  w = await startWorker({ main, vars: { STATS_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_TOKEN: TOKEN, STATS_READ_TOKEN: OLD_TOKEN, PLUMBLOG_SITE_ID: "dev", PLUMBLOG_TEST_AE_URL: fake.url } });
   await seedSample(w);
   const now = Date.now();
   w.exec(
@@ -228,7 +230,7 @@ test("plugin off or no secrets: no Analytics Engine call at all, the stored days
   r = await ok(await stats());
   assert.equal(r.live, null, "no live readers with the plugin off");
   plugin(true);
-  for (const name of ["STATS_READ_TOKEN", "STATS_ACCOUNT_ID"]) {
+  for (const name of ["CLOUDFLARE_TOKEN,STATS_READ_TOKEN", "STATS_ACCOUNT_ID"]) {
     await control(`/__stats/env?drop=${name}`);
     r = await ok(await stats());
     assert.deepEqual([r.plugin_on, r.connected, r.live, r.estimate, r.error], [true, false, null, false, null], name);
@@ -239,6 +241,13 @@ test("plugin off or no secrets: no Analytics Engine call at all, the stored days
   const p = await ok(await get(`/api/v1/stats/posts/${postId("stats-alpha")}`), "stats_post_report");
   assert.deepEqual([p.connected, p.detail_since, p.breakdowns.channel], [false, null, []]);
   assert.equal(aeCalls(), 0);
+  // A blog from before #908: the old read token stands in while the one token is absent.
+  await control("/__stats/env?drop=CLOUDFLARE_TOKEN");
+  fake.token = OLD_TOKEN;
+  r = await ok(await stats());
+  assert.deepEqual([r.connected, r.error], [true, null]);
+  await control("/__stats/env?drop=");
+  fake.token = TOKEN;
 });
 
 test("Analytics Engine failing: the answer carries error, the stored part is whole, the first failure ends the live part", async () => {
@@ -258,7 +267,7 @@ test("Analytics Engine failing: the answer carries error, the stored part is who
   assert.equal(r.error, "stats.token_rejected");
   assert.equal(r.totals.views, 5);
   assert.equal(aeCalls(), 1);
-  assert.ok(!w.log().includes(TOKEN), "the token is never logged");
+  assert.ok(!w.log().includes(TOKEN) && !w.log().includes(OLD_TOKEN), "the token is never logged");
 });
 
 test("a range that ends before today asks Analytics Engine nothing; an unrolled yesterday is pending", async () => {

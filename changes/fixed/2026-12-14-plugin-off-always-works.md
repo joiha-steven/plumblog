@@ -1,0 +1,1 @@
+- Switching off a plugin with a background part now always works, even when Cloudflare is down or no token is at hand: it stops running at once, and Retry clears its leftover code. A plugin removed from the build but still on keeps its Off switch. Automatic updates no longer install and undo such a plugin every day: the update waits on its row with "press Update".

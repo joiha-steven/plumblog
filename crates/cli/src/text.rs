@@ -150,6 +150,8 @@ codes! {
     AdminResetAmbiguous => "admin.reset_ambiguous",
     AdminResetNotOwner => "admin.reset_not_owner",
     AdminResetNoOwner => "admin.reset_no_owner",
+    AdminTwoStepOffNoUser => "admin.two_step_off_no_user",
+    AdminTwoStepOffUnconfirmed => "admin.two_step_off_unconfirmed",
     StatsTokenMalformed => "stats.token_malformed",
     StatsTokenIsApiToken => "stats.token_is_api_token",
     StatsTokenInvalid => "stats.token_invalid",

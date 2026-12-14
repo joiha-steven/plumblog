@@ -12,14 +12,14 @@ use worker::js_sys::{JSON, Object, Reflect};
 use worker::wasm_bindgen::{JsCast, JsValue};
 
 use super::Input;
-use crate::api::{Ctx, Principal, Reply};
+use crate::api::body::Fields;
+use crate::api::{Ctx, Principal, Reply, passkey};
 use crate::cf_token;
 use crate::lazy_js;
 
 /// Where the updater keeps its R2 objects (`STATE_PREFIX` in update-plan.mjs; a test pins
 /// the two). No media listing or cleanup walks the whole bucket, so these are never media.
-/// Only the writes table (a test) names it here: the JS owns the objects.
-#[cfg(test)]
+/// The JS owns the objects; Rust only reads the lease (`plugin_deploy::lease_busy`).
 pub const STATE_PREFIX: &str = "_plumblog/update/";
 /// The health probe's path: its every answer carries the answering version
 /// ([`crate::VERSION_HEADER`], set in `api::handle`), errors included, so the admin can tell a
@@ -184,8 +184,8 @@ pub(super) fn admin_disabled() -> Error {
     )
 }
 
-/// `GET /api/v1/update`, `PUT /api/v1/update/token`, `POST /api/v1/update/run` and
-/// `POST /api/v1/update/probe`.
+/// `GET /api/v1/update`, `PUT /api/v1/update/token`, `POST /api/v1/update/token/view`,
+/// `POST /api/v1/update/run` and `POST /api/v1/update/probe`.
 ///
 /// # Errors
 /// The module's refusal as its `update.*` code (detail logged, never answered), or
@@ -194,6 +194,16 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     let allowed = admin_updates_on(ctx).await?;
     if !allowed && starts_something(route, input) {
         return Err(admin_disabled());
+    }
+    // Storing, forgetting or looking at the stored token: a stolen session cookie alone must not
+    // swap the blog's Cloudflare token or read what it may do. The same proof as adding a passkey.
+    if matches!(route, "token" | "token_view") {
+        let proof = Fields::from_strings(
+            passkey::REAUTH_FIELDS
+                .iter()
+                .filter_map(|n| input.str(n).map(|v| ((*n).to_owned(), v.to_owned()))),
+        );
+        passkey::reauthenticate(ctx, p.session_user()?, &proof, "update token").await?;
     }
     // Anonymity mode: the module asks nothing by itself, only on the owner's "Check now".
     let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;
@@ -210,6 +220,7 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     let names: &[&str] = match route {
         "status" => &["refresh"],
         "token" => &["token", "remember"],
+        "token_view" => &[],
         // The probe's version is `running.version_id`: this Worker's own CF_VERSION_METADATA,
         // never a field the browser sends.
         "probe" => &["nonce"],
@@ -242,6 +253,9 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     if anonymous {
         set(&handed, "anonymous", &true.into());
     }
+    if route == "token_view" {
+        set(&handed, "needed", &needed());
+    }
     set_test(&handed, test);
     let out = lazy_js::call(&ctx.env, "update", &handed, None)
         .await
@@ -254,14 +268,13 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
             set(latest.unchecked_ref(), "notes_html", &html.into());
         }
     }
-    let secrets: Vec<String> = [
-        input.str("token").map(|t| t.trim().to_owned()),
-        cf_token::remembered(&ctx.env),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|t| !t.is_empty())
-    .collect();
+    let secrets: Vec<String> = input
+        .str("token")
+        .map(|t| t.trim().to_owned())
+        .into_iter()
+        .chain(cf_token::held(&ctx.env))
+        .filter(|t| !t.is_empty())
+        .collect();
     if route == "status" {
         let body = lazy_js::field(&out, "body");
         if body.is_object() {
@@ -270,6 +283,26 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
         }
     }
     lazy_js::answer(ctx, p, &out, 200, &secrets).await
+}
+
+/// `cloudflare::ONE_TOKEN_GROUPS` as `[{group, required, probe_method, probe_path, probe_body,
+/// used_when}]`, for the token view's probes and lights: the module has no copy of its own.
+fn needed() -> JsValue {
+    let list = worker::js_sys::Array::new();
+    for g in plumblog_model::cloudflare::ONE_TOKEN_GROUPS {
+        let o = Object::new();
+        set(&o, "group", &g.group.into());
+        set(&o, "required", &g.required.into());
+        let (method, path, body) = g.probe;
+        set(&o, "probe_method", &method.into());
+        set(&o, "probe_path", &path.into());
+        if let Some(b) = body {
+            set(&o, "probe_body", &b.into());
+        }
+        set(&o, "used_when", &g.used.name().into());
+        list.push(&o);
+    }
+    list.into()
 }
 
 /// What the owner's switch "Allow updates from the admin" holds back: a new run, and storing the
@@ -321,6 +354,21 @@ mod tests {
     fn release_builds_ignore_override_variables() {
         let var = |_: &str| -> Option<String> { panic!("a release build read a variable") };
         assert_eq!(trust(var), (RELEASE_KEY.to_owned(), None));
+    }
+
+    /// The token routes take exactly the proof fields the passkey routes check.
+    #[test]
+    fn token_routes_take_the_reauth_fields() {
+        use plumblog_model::api::{ROUTES, RouteId};
+        for id in [RouteId::UpdateToken, RouteId::UpdateTokenView] {
+            let r = ROUTES.iter().find(|r| r.id == id);
+            let names: Vec<&str> = r
+                .map(|r| r.fields.iter().map(|f| f.name).collect())
+                .unwrap_or_default();
+            for n in passkey::REAUTH_FIELDS {
+                assert!(names.contains(n), "{id:?}: {n}");
+            }
+        }
     }
 
     #[test]

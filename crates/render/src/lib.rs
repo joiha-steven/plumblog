@@ -50,8 +50,8 @@ pub use problem::{Problem, ProblemKind};
 pub use pushed::{PushedTheme, THEME_API};
 pub use pushed_plugin::{DocumentHead, PushedPlugin};
 pub use theme::{
-    PluginMeta, Report, SCRIPT_HOSTS_MARK, Theme, ThemeError, ThemeFiles, UNTRUSTED_CLOSE,
-    UNTRUSTED_OPEN, is_rtl,
+    PluginMeta, PluginServer, Report, SCRIPT_HOSTS_MARK, Theme, ThemeError, ThemeFiles,
+    UNTRUSTED_CLOSE, UNTRUSTED_OPEN, is_rtl,
 };
 
 /// Flattens a locale file, as the JSON the runtime takes, into `section.key` strings (core `locales/` use the same shape).

@@ -163,6 +163,10 @@ describe("the demo role", () => {
       ["POST", "/api/auth/passkey/register/options"],
       ["DELETE", "/api/auth/tokens/1"],
       ["DELETE", "/api/auth/passkey/1"],
+      ["POST", "/api/auth/two-step/setup"],
+      ["POST", "/api/auth/two-step/enable"],
+      ["POST", "/api/auth/two-step/recovery"],
+      ["POST", "/api/auth/two-step/disable"],
     ]) {
       const res = await call(on, method, path, { as: "demo", body: {} });
       assert.equal(res.json?.error, "demo.read_only", `${method} ${path}: ${res.text.slice(0, 120)}`);
@@ -201,6 +205,14 @@ describe("the demo role", () => {
       assert.ok(mcp.status >= 400, `${name} /mcp: ${mcp.status}`);
       assert.ok(text.includes("demo.read_only"), `${name} /mcp: ${text}`);
     }
+  });
+
+  test("a demo session can still finish another account's two-step sign-in", async () => {
+    // Signing in from a browser that holds a demo session (the owner on the demo site): the code
+    // step is reached, not refused as a demo write. An unknown challenge is the route's own answer.
+    const r = await call(on, "POST", "/api/auth/login/two-step", { as: "demo", body: { challenge: "x".repeat(43), code: "123456" }, ip: "203.0.113.77" });
+    assert.equal(r.status, 401, r.text);
+    assert.equal(r.json?.error, "auth.two_step_expired");
   });
 
   test("a demo session can still sign out", async () => {

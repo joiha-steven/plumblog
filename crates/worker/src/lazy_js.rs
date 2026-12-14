@@ -27,13 +27,15 @@ const HOOK: &str = "__plumblogLazy";
 pub const MODULES: &[(&str, &[&str])] = &[
     // The guides MCP serves (guides-api.mjs): text only, no binding.
     ("guides", &[]),
-    // The admin updater (update-api.mjs): its state and migrations, the remembered token, and
-    // this Worker's account and script.
+    // The admin updater (update-api.mjs): its state and migrations, the one token and the old
+    // updater token (its fallback, and asked its own id when the one replaces it), and this
+    // Worker's account and script.
     (
         "update",
         &[
             "MEDIA",
             "DB",
+            crate::cf_token::TOKEN_SECRET,
             crate::cf_token::UPDATE_SECRET,
             "CF_ACCOUNT_ID",
             "CF_SCRIPT_NAME",
@@ -297,10 +299,12 @@ mod tests {
             .iter()
             .find(|(m, _)| *m == "jobs")
             .expect("jobs is listed");
-        assert!(
-            !names.contains(&crate::cf_token::UPDATE_SECRET),
-            "{names:?}"
-        );
+        for secret in [
+            crate::cf_token::TOKEN_SECRET,
+            crate::cf_token::UPDATE_SECRET,
+        ] {
+            assert!(!names.contains(&secret), "{names:?}");
+        }
     }
 
     /// entry.mjs imports exactly the listed modules, each from `<name>-api.mjs`.

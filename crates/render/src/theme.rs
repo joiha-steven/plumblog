@@ -28,6 +28,7 @@ mod data;
 mod env;
 mod pages;
 mod results;
+mod server;
 use data::{
     IndexData, NotFoundData, PostPage, SearchData, YearsData, archive_data, author_data, home_data,
     html_formatter, kwargs_strings, listed, page_lang, plain, ser, series_data, subscription_data,
@@ -35,6 +36,7 @@ use data::{
 };
 pub use data::{Report, SCRIPT_HOSTS_MARK, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 pub(crate) use env::*;
+pub use server::PluginServer;
 
 /// Read-only access to one theme folder (paths relative to it, `/`-separated).
 pub trait ThemeFiles {
@@ -75,8 +77,7 @@ pub(crate) struct Manifest {
     typography: Option<EngineAsked>,
     #[serde(default)]
     js: Js,
-    /// Plugin slots this theme's templates fill with `slot()`; a plugin partial for any
-    /// other slot is not shown.
+    /// Plugin slots templates fill with `slot()`; a plugin partial for another slot is not shown.
     #[serde(default)]
     slots: Vec<String>,
     /// The `sizes` attribute of body images: how wide the theme draws them.
@@ -124,8 +125,7 @@ pub(crate) struct Shared {
     pub(crate) engine_output_missing: bool,
     image_sizes: String,
     colors: Colors,
-    /// Minified `faces.css` (font URLs filled in) and `style.css`, the latter with the
-    /// theme's core sheets in front of it.
+    /// Minified `faces.css` (font URLs filled in) and `style.css` with the core sheets in front.
     faces_css: String,
     /// The type the admin editor takes from this theme ([`Theme::editor_css`]).
     pub(crate) editor_css: String,
@@ -141,8 +141,7 @@ pub(crate) struct Shared {
     plugins: Vec<PluginInfo>,
 }
 
-/// What rendering needs of a loaded plugin (its templates and locales live in `env` and the
-/// `t` function).
+/// What rendering needs of a loaded plugin; its templates and locales live in `env` and `t`.
 struct PluginInfo {
     name: String,
     version: String,
@@ -155,10 +154,10 @@ struct PluginInfo {
     css: String,
     js: Vec<String>,
     requires: Vec<String>,
-    /// `[capabilities] hosts`: where its scripts may load from at run time (`SCRIPT_HOSTS_MARK`).
+    /// `[capabilities] hosts` (`SCRIPT_HOSTS_MARK`), `frames`, `frames_any`: what its scripts
+    /// may load from at run time and may frame.
     hosts: Vec<String>,
-    /// Whether it has a usable server part (`[server]`), whose results pages read.
-    server: bool,
+    server: crate::plugin::Server,
     /// `[capabilities] frames` and `frames_any`: what its scripts may frame.
     frames: Vec<crate::plugin::Frame>,
     frames_any: bool,
@@ -582,7 +581,7 @@ impl Theme {
                 self.shared
                     .plugins
                     .iter()
-                    .any(|p| p.server && p.name == a.name)
+                    .any(|p| p.name == a.name && p.server.usable().is_some())
             })
             .map(|a| a.name.as_str())
             .collect()

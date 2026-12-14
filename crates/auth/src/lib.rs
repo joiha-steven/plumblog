@@ -14,6 +14,7 @@ pub mod setup_secret;
 pub mod sha256;
 #[cfg(test)]
 mod testutil;
+pub mod totp;
 pub mod webauthn;
 
 use plumblog_model::{Error, ErrorCode, Permission, Result, Role, TokenScope};

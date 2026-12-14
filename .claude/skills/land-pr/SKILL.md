@@ -56,8 +56,8 @@ Don't poll CI: Auto-fix and the main session watch it.
 
 | job | runs | typical |
 |---|---|---|
-| `check shard 1/9` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
-| `check shard 2/9` to `9/9` | each builds and runs an eighth of the Worker test files, balanced on measured time | ~10 min |
+| `check shard 1/7` | all of `scripts/check` (no Worker test file: its build is skipped), then `scripts/perf` | ~15 min |
+| `check shard 2/7` to `7/7` | each builds and runs a sixth of the Worker test files, balanced on measured time | ~10 min |
 | `admin in WebKit` | `scripts/webkit-smoke`: the admin in Safari's engine | minutes |
 | `dependency audit` | `scripts/deps-audit pr`: licenses, bans, sources; advisories when a manifest or lockfile changed | ~30 s |
 | `check` | the required status; passes only if every shard, the WebKit job and the dependency audit passed | seconds |

@@ -16,6 +16,16 @@ pub const TURNSTILE_AFTER: i64 = 5;
 /// From this many, sign-in is refused before the password is even checked.
 pub const LOCK_AFTER: i64 = 20;
 
+/// Wrong two-step codes in a row for one user that lock that user's codes, from any address
+/// (the sign-in limit above is per window and would let ~1,900 guesses a day through).
+pub const CODE_LOCK_EVERY: i64 = 5;
+/// The first code lock; each next one doubles, up to [`CODE_LOCK_MAX_MS`].
+pub const CODE_LOCK_FIRST_MS: i64 = WINDOW_MS;
+pub const CODE_LOCK_MAX_MS: i64 = 24 * 60 * 60 * 1000;
+/// How long a user's count of wrong codes is kept after the last lock ends (or the last wrong
+/// code): waiting out a lock does not start the doubling again.
+pub const CODE_KEEP_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
 /// The site-wide `login_failures` key. Not a hash: other keys are 64 hex characters, so it
 /// can never collide with one.
 pub const GLOBAL_KEY: &str = "global";

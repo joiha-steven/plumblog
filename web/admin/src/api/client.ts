@@ -5,7 +5,6 @@
 
 import type { Variant } from "../encode/protocol";
 import {
-  ERROR_CODES,
   type ErrorCode,
   type LogKind,
   type LogLevel,
@@ -61,8 +60,9 @@ export interface ApiError {
   served_by?: string;
   /** Which rule a refused package broke (400 `package.invalid`: `hash`, `size`, a zip rule) or why a download failed. */
   reason?: string;
-  /** 409 `package.hosts_added`: the outside hosts a plugin update adds, as sent (packages/update.ts checks them). */
+  /** 409 `package.hosts_added`: the outside hosts and permissions a plugin version adds, as sent (packages/update.ts checks them). */
   hosts?: unknown[];
+  permissions_added?: unknown[];
 }
 type Extra = Omit<ApiError, "code" | "status">;
 
@@ -261,8 +261,12 @@ export const fail = <T>(code: ApiError["code"], status: number, extra: Extra = {
   return { ok: false, error: { code, status, ...extra } };
 };
 
-export const isCode = (c: unknown): c is ErrorCode =>
-  typeof c === "string" && (ERROR_CODES as readonly string[]).includes(c);
+/**
+ * An error code's shape (`area.reason`, lowercase), not membership in ERROR_CODES: the list would put every code
+ * in app.js, which is at its size cap. The admin ships with its Worker, so a code it does not know only comes from a
+ * cached older admin, and every screen falls back to a plain message for a code it does not handle.
+ */
+export const isCode = (c: unknown): c is ErrorCode => typeof c === "string" && /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)?$/.test(c);
 
 /** What an error answer carries besides its code: the fields the screens use, and the raw `Retry-After`. */
 export function extraOf(err: unknown, retryAfter: string | null | undefined): Extra {

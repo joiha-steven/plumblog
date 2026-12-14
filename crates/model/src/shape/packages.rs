@@ -16,19 +16,24 @@ const PACKAGE_PROPS: &[Prop] = &[
     p("installed_at", Ty::Int),
     nullable("update", Ty::Shape("package_update")),
     nullable("auto_update", Ty::Bool),
+    // A plugin's server part, in the list and the upload answer; absent without one.
+    nullable("server", Ty::Shape("plugin_server_facts")),
 ];
 
 /// An update `POST /api/v1/packages/update` can install: its version, the zip's size in bytes
 /// and the publisher's changelog (plain text, at most 4,000 characters). `url` and `sha256`: the
 /// zip's address and checksum the daily check accepted, so `blog theme update` can fetch it on
 /// the owner's computer and hold it to the same checksum; absent on a row cached before they were
-/// listed, never null on the wire.
+/// listed, never null on the wire. `held`: the automatic run left it for the owner's yes (it asks
+/// for more); `held_token`: left for a click as it redeploys a running background part.
 const UPDATE_PROPS: &[Prop] = &[
     p("version", Ty::Str),
     p("size", Ty::Int),
     p("changelog", Ty::Str),
     p("url", Ty::Str),
     p("sha256", Ty::Str),
+    nullable("held", Ty::Bool),
+    nullable("held_token", Ty::Bool),
 ];
 
 const LIST_PROPS: &[Prop] = &[list("packages", Ty::Shape("package"))];

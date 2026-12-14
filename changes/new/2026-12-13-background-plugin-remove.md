@@ -1,0 +1,1 @@
+- Uploaded plugins have no Stop button: switch one off, then Remove takes the whole plugin, and says when that deletes what it saved.

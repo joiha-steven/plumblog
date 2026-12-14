@@ -88,6 +88,12 @@ const OTHER: &[Write] = &[
     w("POST", "/api/auth/login", "anonymous", Guard::SignIn),
     w(
         "POST",
+        "/api/auth/login/two-step",
+        "anonymous, sign-in challenge",
+        Guard::SignIn,
+    ),
+    w(
+        "POST",
         "/api/auth/setup",
         "anonymous, setup code",
         Guard::SignIn,
@@ -117,6 +123,25 @@ const OTHER: &[Write] = &[
         Guard::PasskeySignIn,
     ),
     w("POST", "/api/auth/password", "session", Guard::Reauth),
+    w("POST", "/api/auth/two-step/setup", "session", Guard::Reauth),
+    w(
+        "POST",
+        "/api/auth/two-step/recovery",
+        "session",
+        Guard::Reauth,
+    ),
+    w(
+        "POST",
+        "/api/auth/two-step/disable",
+        "session",
+        Guard::Reauth,
+    ),
+    w(
+        "POST",
+        "/api/auth/two-step/enable",
+        "session",
+        Guard::WriteCounter,
+    ),
     w(
         "POST",
         "/api/auth/passkey/register/verify",

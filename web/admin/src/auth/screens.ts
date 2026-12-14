@@ -13,7 +13,8 @@ import { versionLink } from "../seg";
 import { langSwitch } from "./lang-switch";
 import { type NewAccount, acceptInvite, params, redeemReset, setup, signIn, signInPasskey } from "./flows";
 import { safeNext } from "./next";
-import { type Kind, chars, field, message } from "./fields";
+import { swapForCodeStep } from "./two-step-signin";
+import { type Field, type Kind, chars, field, message } from "./fields";
 
 export type { Kind };
 
@@ -101,6 +102,21 @@ export function turnstileBox(api: Api, box: HTMLElement, onToken: (token: string
       }
     },
   };
+}
+
+/** The demo site's notice: its sign-in as code, and a button that fills the fields in and focuses `submit`. */
+function demoNotice(values: [Field, string][], submit: HTMLElement): HTMLElement {
+  const [demoLogin, demoPassword] = [values[0]?.[1] ?? "", values[1]?.[1] ?? ""];
+  const parts = t("admin.auth.demo_hint", { login: "\u0001", password: "\u0002" }).split(/([\u0001\u0002])/);
+  const text = parts.map((x) => (x === "\u0001" ? h("code", {}, demoLogin) : x === "\u0002" ? h("code", {}, demoPassword) : x));
+  const fill = h("button", { class: "btn", type: "button", onclick: () => {
+    for (const [f, v] of values) {
+      f.input.value = v;
+      f.input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    submit.focus();
+  } }, t("admin.auth.demo_fill"));
+  return h("div", { class: "auth-notice", role: "note" }, h("p", { class: "grow" }, ...text), fill);
 }
 
 export function mountAuth(o: AuthOptions): void {
@@ -216,6 +232,7 @@ export function mountAuth(o: AuthOptions): void {
     say(undefined);
     setBusy(true, viaPasskey);
     const r = await run(token);
+    if (r.ok && swapForCodeStep(r.value, { api, next: o.query.get("next"), form, clear: () => (password.input.value = ""), say, focus: () => password.input.focus() })) return setBusy(false, viaPasskey);
     if (r.ok) {
       // Stay busy: the page is about to change.
       location.assign(signin ? safeNext(o.query.get("next")) : "/admin/");
@@ -307,17 +324,7 @@ export function mountAuth(o: AuthOptions): void {
       if (p.ok && p.value.setup_required === true) location.replace("/admin/setup");
       // A demo site publishes its sign-in: a quiet notice above the fields, the two values as code, and a button that fills them in.
       const { demo_login: demoLogin, demo_password: demoPassword } = p.ok ? p.value : {};
-      if (!demoLogin || !demoPassword) return;
-      const parts = t("admin.auth.demo_hint", { login: "\u0001", password: "\u0002" }).split(/([\u0001\u0002])/);
-      const text = parts.map((x) => (x === "\u0001" ? h("code", {}, demoLogin) : x === "\u0002" ? h("code", {}, demoPassword) : x));
-      const fill = h("button", { class: "btn", type: "button", onclick: () => {
-        for (const [f, v] of [[login, demoLogin], [password, demoPassword]] as const) {
-          f.input.value = v;
-          f.input.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-        submit.focus();
-      } }, t("admin.auth.demo_fill"));
-      form.prepend(h("div", { class: "auth-notice", role: "note" }, h("p", { class: "grow" }, ...text), fill));
+      if (demoLogin && demoPassword) form.prepend(demoNotice([[login, demoLogin], [password, demoPassword]], submit));
     });
   }
 }

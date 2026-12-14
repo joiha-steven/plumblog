@@ -2,8 +2,9 @@
 
 import settingsFixture from "../../fixtures/settings.json";
 import { menuRefused, seedMenu } from "./mock-menu";
-import { type JsonBody, type Method, type Result, fail } from "./client";
+import { type ApiError, type JsonBody, type Method, type Result, fail } from "./client";
 import { type PluginInfo, type ThemeInfo } from "./model.gen";
+import { mockServer } from "./mock-server";
 
 type Body = JsonBody | undefined;
 
@@ -179,6 +180,7 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
   const done = (value: unknown): Result<T> => ({ ok: true, value: structuredClone(value) as T });
   const writer = params.get("role") === "writer";
   const l = lang?.startsWith("vi") ? "vi" : "en";
+  const part = params.get("server");
   let state = optionStates.get(params);
   if (!state) {
     state = {
@@ -186,7 +188,7 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
         "themes/spring": mode === "empty" ? {} : structuredClone(themeFixtures.stored),
         ...Object.fromEntries(Object.entries(pluginFixtures.stored).map(([n, v]) => [`plugins/${n}`, mode === "empty" ? {} : structuredClone(v)])),
       },
-      plugins: mode === "empty" ? [] : structuredClone(pluginFixtures.plugins).map((x) => (flag === "removed" ? { ...x, available: false } : x)),
+      plugins: mode === "empty" ? [] : [...structuredClone(pluginFixtures.plugins).map((x) => ({ ...x, server: null })), ...(part ? [{ ...structuredClone(pluginFixtures.uploaded), server: mockServer(part) }] : [])].map((x) => ({ ...x, ...(flag === "removed" ? { available: false } : {}) })),
     };
     optionStates.set(params, state);
   }
@@ -205,6 +207,10 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
     // Like the API: a plugin that is not in the build cannot be switched on, only off.
     if (!p || (!p.available && body?.["enabled"] === true)) return fail("store.not_found", 404);
     if (flag === "plugin-error") return fail("internal", 500);
+    if (part === "fail" && p.server) return fail("update.cloudflare_error", 502);
+    // Cast until the model has the code (it comes with the jobs deploy).
+    if (part === "partial" && p.server) return fail("update.partial" as ApiError["code"], 502);
+    if (part === "token" && p.server && !body?.["token"]) return fail("update.token_missing", 409);
     p.enabled = body?.["enabled"] === true;
     p.disabled_reason = null;
     return { ok: true, value: undefined as T };
@@ -221,7 +227,8 @@ export async function optionsCall<T>(params: URLSearchParams, method: Method, pa
       return done(flag === "bare" ? { ...d, groups: [], options: [] } : d);
     }
     const all = pluginFixtures.declarations as Record<string, Record<string, unknown>>;
-    return done(all[name ?? ""]?.[l]);
+    // An uploaded plugin with nothing to set (the mailer) declares no options.
+    return done(all[name ?? ""]?.[l] ?? { name, version: "1.1.0", lang: l, groups: [], options: [] });
   }
   const values = (optionValues[owner] ??= {});
   if (what === "options" && method === "GET" && key === undefined) return done({ options: values });

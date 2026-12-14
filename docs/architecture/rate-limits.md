@@ -6,9 +6,12 @@
   which would cost a row written per read, so on the Free plan, where the binding never refuses (#197), reads of a leaked token are bounded only by Cloudflare's own request limits; a missing
   binding allows. A token minted by `POST /api/auth/tokens` or `blog token create` expires after `api::TOKEN_DEFAULT_TTL_DAYS` (90) when no expiry is named, and at most
   `api::TOKEN_MAX_TTL_DAYS` (365) ahead is accepted (400 `input.invalid`); tokens made before keep their own expiry (or none) until revoked.
-- Rate limits (`plumblog_model::api::RateLimit::all`, numbers from the plan table, `crates/worker/src/limits.rs`; `blog deploy` declares both bindings with the numbers of the plan it resolved, so a binding keeps the numbers of the last deploy and a plan change in Settings reaches the limiter only after the next `blog deploy`, which `blog deploy` says in one line; the D1 minute counter reads the
-  plan on every write): Cloudflare's Workers Rate Limiting binding, which counts per data centre and approximately, in fixed windows. `SEARCH_LIMIT` 30 per 60 s per client (60 on the paid plan) on anonymous searches wasm answers (`pages/search_limit.rs`); cache hits, answered by entry.mjs before wasm, are never counted. Every miss is counted; one over the limit is still answered when its session
-  or API token validates (`resolve_read_only`, only then, so a search under the limit costs no D1 read), so a forged `Cookie` or `Authorization` header is refused like any other. Key `search:` + hex SHA-256 of the address prefix (IPv4 /32, IPv6 /64, `plumblog_auth::ratelimit::ip_key`); the address is never stored or logged. Over: 429, `Retry-After: 60`, `Cache-Control: no-store` (so neither cache
+- Rate limits (`plumblog_model::api::RateLimit`, numbers from the plan table, `crates/worker/src/limits.rs`). A binding's numbers are fixed at deploy, so every deploy declares the free ones and the paid plan,
+  exactly twice as much, counts a caller over its limit on a second key (`<key>#2`, `RateLimit::buckets`): the plan chosen in Settings applies at once, with no deploy (decision 2026-12-14-plan-probe).
+  Cloudflare's Workers Rate Limiting binding, which counts per data centre and approximately, in fixed windows. `SEARCH_LIMIT` 30 per 60 s per client (60 on the paid plan) on anonymous searches wasm answers (`pages/search_limit.rs`); cache hits, answered by entry.mjs before wasm, are never counted. Every miss is counted; one over the limit is still answered when its session
+  or API token validates (`resolve_read_only`, only then, so a search under the limit costs no D1 read; over the free numbers the plan is read, for the paid second key, at most once in ten seconds per isolate), so a forged `Cookie` or
+  `Authorization` header is refused like any other. Key `search:` + hex SHA-256 of the address prefix (IPv4 /32, IPv6 /64, `plumblog_auth::ratelimit::ip_key`); the address is never stored or logged.
+  Over: 429, `Retry-After: 60`, `Cache-Control: no-store` (so neither cache
   keeps it), plain text `error.search_rate_limited` in the path's language, else the first `Accept-Language` match, else English: no system log entry, as a bot would turn refusals into D1 rows; one Worker log line with the request id. `WRITE_LIMIT` 300 per 60 s (600 on paid) on every API and MCP route but GET, and on the session-only writes a stolen session could repeat to mint rows, `POST
   /api/auth/tokens` and both passkey steps `POST /api/auth/passkey/register/options` and `/register/verify` (`api::counted_auth_write`, #235: counted before the body is parsed, reserved and settled exactly like an `/api/v1` write; not revoking a token, which writes only a token not yet revoked, so once per counted create, and must work when a runaway token used up its user's day), per user
   (`write:user:<id>`: all of a user's tokens and sessions share one count, since a signed-in writer can mint tokens at no cost, #235; the owner's own signed-in session counts its minute apart on `write:user:<id>:session`, so the owner's tokens at the limit, an agent or an import, never block the editor), checked after access and before input and side effects (uploads in `v1::check_before_body`,
@@ -39,18 +42,31 @@
   is left, and otherwise that the picture is bigger than what is left (both numbers), with when uploads open again; a limit of 0 says uploads are off and names no time, in the upload row and the sizes run; it has no Retry button, and ends the whole backfill. The admin client (`api/client.ts`) retries a write answered 429 `api.rate_limited` once after `Retry-After` (the wait lives in
   `api/retry.ts`, loaded only on that 429, to keep it out of the shell every page loads; likewise the picture calls `upload`, `addVariant` and `original` live in `api/media-client.ts`, loaded on the first upload, sizes run or original, so no page load fetches it; if it does not load, offline is a dropped connection that a retry recovers from, online means a deploy renamed it: `outdated`, worded as
   "the admin was updated" with a reload) (at most 60 s, 60 s when absent; uploads and sizes send their file again; GET and daily-cap refusals never retry; a second 429 shows "too many changes in a minute").
+- Two-step codes (`/api/auth/login/two-step`, turning off, new recovery codes) count per address (and site-wide at sign-in) like any sign-in, and per user under their own lock, with no known-device
+  share on purpose: unlike a login, a known browser must not get more guesses at the second factor. Every 5th wrong code in a row locks the user's codes for 15 minutes, then 30, 60 and so on, at most 24 hours
+  (`CODE_LOCK_*` in `plumblog_auth::ratelimit`, `plumblog_store::GrowingLock`); while locked every code is refused unchecked (429 `auth.locked`), from any address. A correct code clears it; the count is forgotten 30 days after its last change.
+  One `login_failures` row under the HMAC of `twostep:<user id>` holds it, no new table: `count` is the wrong codes in a row, and `window_start` is the lock's end (or the last wrong code) plus 30 days minus
+  the 15-minute window, so the shared sweep and reads keep the row exactly as long as it matters. The count goes up before the code is checked, in one statement that writes nothing while locked, so
+  parallel guesses get at most 5 checks per lock. Each wrong code writes an `auth.two_step_failed` log entry (never the code; `wrong` and, when it starts a lock, `locked_minutes`), and `GET /api/auth/me`
+  gives the count as `two_step.wrong_since_sign_in`, shown on the Account page. So someone who has the password can lock the code step; the owner then changes the password, or signs in with a passkey.
+  A changed limit key (a new epoch, or `blog deploy` turning the generated key into `LIMIT_KEY`) carries rows over only for 20 minutes, so a longer code lock then starts again at 15 minutes: accepted, since only the operator changes the key.
 - Writes and what limits each: every request the Worker answers that writes to D1 or R2. The `/api/v1` rows come from the route table the router dispatches on; the rest from `crates/worker/src/writes.rs`, and a test fails when this table differs from them.
 
 <!-- write-routes:begin: generated by crates/worker/src/writes.rs; BLESS=1 cargo test -p plumblog-worker writes:: -->
 | Method | Path | Who | Protection |
 |---|---|---|---|
 | POST | `/api/auth/login` | anonymous | sign-in counters |
+| POST | `/api/auth/login/two-step` | anonymous, sign-in challenge | sign-in counters |
 | POST | `/api/auth/setup` | anonymous, setup code | sign-in counters |
 | POST | `/api/auth/reset` | anonymous, reset code | sign-in counters |
 | POST | `/api/auth/invite/accept` | anonymous, invite code | sign-in counters |
 | POST | `/api/auth/passkey/login/options` | anonymous | options counter |
 | POST | `/api/auth/passkey/login/verify` | anonymous | passkey counters |
 | POST | `/api/auth/password` | session | re-auth counters |
+| POST | `/api/auth/two-step/setup` | session | re-auth counters |
+| POST | `/api/auth/two-step/recovery` | session | re-auth counters |
+| POST | `/api/auth/two-step/disable` | session | re-auth counters |
+| POST | `/api/auth/two-step/enable` | session | write counter |
 | POST | `/api/auth/passkey/register/verify` | session | write counter + re-auth |
 | DELETE | `/api/auth/passkey/{id}` | session | re-auth counters |
 | PATCH | `/api/auth/me` | session | write counter |
@@ -115,6 +131,7 @@
 | PUT | `/api/v1/plugins/{name}/options/{key}` | token or session, `plugin.manage` | write counter |
 | DELETE | `/api/v1/plugins/{name}/options` | token or session, `plugin.manage` | write counter |
 | PUT | `/api/v1/update/token` | session, `settings.manage` | write counter |
+| POST | `/api/v1/update/token/view` | session, `settings.manage` | write counter |
 | POST | `/api/v1/update/run` | session, `settings.manage` | write counter |
 | POST | `/api/v1/update/probe` | session, `settings.manage` | write counter |
 | PUT | `/api/v1/packages/blobs/{sha}` | token or session, `theme.manage` | write counter |

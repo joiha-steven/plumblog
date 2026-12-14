@@ -1,9 +1,11 @@
 //! `GET /api/v1/plugins` and `PUT /api/v1/plugins/:id`: the plugin list and switching one on or off, with the marker that survives a half-done switch.
 
+use super::super::plugin_parts;
 use super::{
     Ctx, Error, ErrorCode, EventKind, Input, Out, Permission, PluginMeta, PluginState, Principal,
     Reply, Result, SettingsStore, changed, object, owner_name, pause,
 };
+use plumblog_model::plan::Plan;
 
 /// One row of `GET /api/v1/plugins`.
 #[derive(Debug, PartialEq, Eq)]
@@ -14,6 +16,8 @@ pub(super) struct PluginRow {
     /// Worker bindings its plugin.toml `requires` that this deployment lacks; with any, the
     /// plugin is not active even when enabled (the admin says to redeploy).
     pub(super) missing: Vec<String>,
+    /// Its server part as JSON ([`plugin_parts::facts`]), for a plugin that has one.
+    pub(super) server: Option<String>,
 }
 
 /// Every bundled plugin with its stored state (none: disabled), then stored states of
@@ -33,6 +37,7 @@ pub(super) fn merge_plugins(
                 .map(|i| stored.remove(i)),
             meta: Some(m),
             missing: Vec::new(),
+            server: None,
         })
         .collect();
     rows.extend(stored.into_iter().map(|s| PluginRow {
@@ -40,6 +45,7 @@ pub(super) fn merge_plugins(
         meta: None,
         state: Some(s),
         missing: Vec::new(),
+        server: None,
     }));
     rows
 }
@@ -80,6 +86,7 @@ impl PluginRow {
                         .join(",")
                 )),
             ),
+            ("server", self.server.clone().map_or(Out::Null, Out::Raw)),
         ])
     }
 }
@@ -97,8 +104,13 @@ pub async fn plugins(ctx: &Ctx, input: &Input) -> Result<Reply> {
     })?;
     let bundled = theme.plugin_meta(input.str("lang").unwrap_or("en"));
     let mut rows = merge_plugins(bundled, ctx.store.list_plugins().await?);
+    let free = ctx.plan().await == Plan::Free;
+    let first = plugin_parts::first_deploy(ctx);
     for row in &mut rows {
         row.missing = rt::missing(theme.plugin_requires(&row.name));
+        row.server = theme
+            .plugin_server(&row.name)
+            .map(|s| plugin_parts::facts(&s, free, first));
     }
     let items: Vec<String> = rows.iter().map(PluginRow::json).collect();
     Ok(Reply::json(
@@ -115,8 +127,13 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     p.require(Permission::ManagePlugins)?;
     let n = owner_name(input)?;
     let enabled = input.bool("enabled").unwrap_or(false);
+    let token = plugin_parts::token(input);
+    // Loads the theme, too: both directions weigh the plugin's server part below.
+    let before = plugin_parts::before(ctx, n).await?;
     if enabled {
-        crate::theme_package::prepare(&ctx.env, &ctx.store).await;
+        if plugin_parts::locked(ctx, n).await? {
+            return Err(plugin_parts::plan_refusal(n));
+        }
         let bundled = rt::current().is_ok_and(|t| t.plugin_names().contains(&n));
         if !bundled {
             return Err(Error::new(
@@ -125,6 +142,7 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
             )
             .at("name"));
         }
+        plugin_parts::refuse_if_busy(ctx, n, &before).await?;
     }
     let state = PluginState {
         id: n.to_owned(),
@@ -150,6 +168,13 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         if let Err(f) = converge(ctx, n, true).await {
             return Err(failed_enable(ctx, p, n, was, written, f).await);
         }
+        if let Err(error) = plugin_parts::apply(ctx, p, n, &before, token).await {
+            let f = Failed {
+                step: "deploy",
+                error,
+            };
+            return Err(failed_enable(ctx, p, n, was, written, f).await);
+        }
     } else {
         marker(ctx, n, false).await?;
         pause(ctx, "disable:before_d1").await;
@@ -157,6 +182,14 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
         pause(ctx, "disable:before_marker").await;
         if let Err(f) = converge(ctx, n, false).await {
             failed_disable(ctx, p, n, f).await?;
+        }
+        // Off stands even when the redeploy fails (Cloudflare down, no token): the blog sends
+        // no event to a part that is off, so stopping a plugin always works (decision
+        // 2026-12-14-plugin-off-always-works). The answer says what is left to do.
+        if let Err(error) = plugin_parts::apply(ctx, p, n, &before, token).await {
+            plugin_parts::off_kept(ctx, p, n, "plugin.disable", &error).await;
+            changed(ctx, p, "plugin.disable", n).await;
+            return Ok(redeploy_pending(&error));
         }
     }
     let action = if enabled {
@@ -219,8 +252,9 @@ pub(super) async fn failed_enable(
     f.error
 }
 
-/// A disable whose D1 write landed but whose marker did not converge. Never undone: off is
-/// the safe side, and an undo could turn on a plugin another request has just switched off.
+/// A disable whose D1 write landed but whose marker did not converge. Never undone, like a
+/// disable whose redeploy failed: off is the safe side, and an undo could turn on a plugin
+/// another request has just switched off.
 /// The marker delete is tried once more; if that works, the disable stands: 204, a warning
 /// line, and no error entry (the caller writes the usual "changed" one). If not, D1 is read
 /// again: still off (or unreadable), the answer is 503 `plugin.cleanup_pending`, off in
@@ -253,6 +287,13 @@ pub(super) async fn failed_disable(ctx: &Ctx, p: &Principal, id: &str, f: Failed
         ErrorCode::PluginCleanupPending,
         format!("plugin {id}: off in settings; its R2 marker is still to be removed"),
     ))
+}
+
+/// 200 `{"redeploy": {"error": code}}`: switched off, but the plugin Worker still holds its
+/// code until a deploy works (the Plugins screen offers Retry).
+fn redeploy_pending(error: &Error) -> Reply {
+    let body = serde_json::json!({"redeploy": {"error": error.code.as_str()}});
+    Reply::json(200, body.to_string())
 }
 
 /// One more marker delete after a failure (the safe direction); `point` is a test hook.

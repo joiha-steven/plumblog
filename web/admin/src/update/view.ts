@@ -50,12 +50,11 @@ export function errorText(code: string): string {
   switch (plainCode(code)) {
     case "token_missing":
       return t("admin.update.err_token_missing");
+    case "token_invalid":
     case "token_rejected":
       return t("admin.update.err_token_rejected");
     case "account_mismatch":
       return t("admin.update.err_account_mismatch");
-    case "token_too_strong":
-      return t("admin.update.err_token_too_strong");
     case "signature_invalid":
       return t("admin.update.err_signature_invalid");
     case "hash_mismatch":

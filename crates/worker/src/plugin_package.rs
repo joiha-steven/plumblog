@@ -136,7 +136,16 @@ pub async fn read(value: Option<&str>, fetch: Fetch<'_>, quiet: bool) -> Set {
         }
         match fetch(r.clone()).await {
             Ok(Some(json)) => match check(&r, &json, &bundled) {
-                Ok(doc) => set.docs.push((r, doc)),
+                Ok((doc, plugin)) => {
+                    // A part the core runs only in part, or not at all, is said here once per
+                    // new value; the browser part loads all the same.
+                    if !quiet {
+                        for p in plugin.server_problems() {
+                            log(&format!("plugin.server_problem package={raw} detail={p}"));
+                        }
+                    }
+                    set.docs.push((r, doc));
+                }
                 Err(e) => {
                     refuse(&e);
                     set.rejected.push(Unloaded {
@@ -165,14 +174,22 @@ pub async fn read(value: Option<&str>, fetch: Fetch<'_>, quiet: bool) -> Set {
 /// Parses an installed plugin's document and checks it as install did: its hash, its name,
 /// the contract `api` range (`Plugin::load`) and `package_problems` (no `requires`, no
 /// undeclared host, not a bundled plugin's name).
-pub fn check(r: &PackageRef, json: &str, bundled: &[&str]) -> Result<PushedPlugin, String> {
+pub fn check(
+    r: &PackageRef,
+    json: &str,
+    bundled: &[&str],
+) -> Result<(PushedPlugin, Plugin), String> {
     let doc = PushedPlugin::parse(json, &r.id.name)?;
-    check_parsed(r, &doc, bundled)?;
-    Ok(doc)
+    let plugin = check_parsed(r, &doc, bundled)?;
+    Ok((doc, plugin))
 }
 
 /// [`check`] of a document already parsed (install parses it once to hash it).
-pub fn check_parsed(r: &PackageRef, doc: &PushedPlugin, bundled: &[&str]) -> Result<(), String> {
+pub fn check_parsed(
+    r: &PackageRef,
+    doc: &PushedPlugin,
+    bundled: &[&str],
+) -> Result<Plugin, String> {
     if !doc.hash.starts_with(&r.hash16) {
         return Err(format!("document hash {} is not {}", doc.hash, r.hash16));
     }
@@ -182,7 +199,7 @@ pub fn check_parsed(r: &PackageRef, doc: &PushedPlugin, bundled: &[&str]) -> Res
         let said: Vec<String> = problems.iter().map(ToString::to_string).collect();
         return Err(said.join("; "));
     }
-    Ok(())
+    Ok(plugin)
 }
 
 #[cfg(test)]

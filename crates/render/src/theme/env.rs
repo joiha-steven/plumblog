@@ -115,10 +115,8 @@ pub(super) fn partial_env(
         for (slot, src) in &p.partials {
             partials.add_template_owned(p.template_name(slot), src.clone())?;
         }
-        let server = p.server().is_some();
         let catalogs = Arc::new(p.catalogs);
         infos.push(PluginInfo {
-            server,
             slots: p.partials.iter().map(|(s, _)| s.clone()).collect(),
             name: p.name.clone(),
             version: p.version,
@@ -130,6 +128,7 @@ pub(super) fn partial_env(
             js: p.js,
             requires: p.requires,
             hosts: p.hosts,
+            server: p.server,
             frames: p.frames,
             frames_any: p.frames_any,
             embed_pages: p.embed_pages,

@@ -124,10 +124,10 @@ pub fn connect(dir: &Path, text: &Text) -> Result<Connection, (Code, String)> {
 }
 
 /// The rows of `blog guide token` this token visibly lacks, one read each (a read cannot prove
-/// Edit). Billing and Zone are optional and not asked about.
+/// Edit). Zone is optional and not asked about.
 #[must_use]
 pub fn missing_rows(client: &Client) -> Vec<Permission> {
-    [
+    let mut rows: Vec<Permission> = [
         Endpoint::D1List,
         Endpoint::DomainList,
         Endpoint::R2BucketList,
@@ -141,7 +141,23 @@ pub fn missing_rows(client: &Client) -> Vec<Permission> {
         }
         _ => None,
     })
-    .collect()
+    .collect();
+    if analytics_refused(client) {
+        rows.push(Permission::AccountAnalyticsRead);
+    }
+    rows
+}
+
+/// Analytics tried the way the Worker tries a token it is asked to keep (`SHOW TABLES`), so one
+/// that passes here is not refused there. Only a refusal counts; any other failure is unknown.
+fn analytics_refused(client: &Client) -> bool {
+    let call = Call::new(Endpoint::AnalyticsSql)
+        .raw("text/plain", b"SHOW TABLES".to_vec())
+        .stats_token(ApiToken(client.token().0.clone()));
+    matches!(
+        client.status_only(&call),
+        Err(e) if matches!(e.kind, ApiErrorKind::InvalidToken | ApiErrorKind::MissingPermission(_))
+    )
 }
 
 /// Token and optional account id, from the environment or `.env`.

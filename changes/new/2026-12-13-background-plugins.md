@@ -1,0 +1,1 @@
+- Uploaded plugins can have a part that runs in the background: before and after install, the Plugins screen says what it does, what it may read and which sites it connects to.

@@ -479,8 +479,8 @@ test("the account page shows tokens only once the passkeys above have settled, s
 test("lists started early at boot are read once, not fetched again", async () => {
   let gets = 0;
   const call = async (method, path) => {
-    // The account page also reads the settings once (anonymity mode): not one of the early lists.
-    if (method === "GET" && path !== "/api/v1/settings") gets++;
+    // The account page also reads the settings once (anonymity mode) and `me` once (the two-step state): not early lists.
+    if (method === "GET" && path !== "/api/v1/settings" && path !== "/api/auth/me") gets++;
     if (path === "/api/auth/passkey") return { ok: true, value: { passkeys: [] } };
     if (path === "/api/auth/tokens") return { ok: true, value: { tokens: [T(1, "CI", "writer")] } };
     return { ok: false, error: { code: "network", status: 0 } };
@@ -567,10 +567,10 @@ const confirmEl = () => document.querySelector(".confirm.inline");
 const confirmBtn = () => document.querySelector(".confirm.inline button.danger");
 const toastText = () => document.querySelector(".toast")?.textContent;
 
-test("sessions: the section sits between passkeys and tokens, and nothing is sent before the confirm", async () => {
+test("sessions: the section sits between two-step and tokens, and nothing is sent before the confirm", async () => {
   const { box, btn, calls } = await account(async () => ({ ok: true, value: { ended: 2 } }));
   const heads = [...box.querySelectorAll("h2")].map((h) => h.textContent);
-  assert.deepEqual(heads, [en["admin.account.you"], en["admin.account.passkeys"], en["admin.account.sessions"], en["admin.tokens.title"]]);
+  assert.deepEqual(heads, [en["admin.account.you"], en["admin.account.passkeys"], en["admin.account.two_step"], en["admin.account.sessions"], en["admin.tokens.title"]]);
   btn.click();
   assert.ok(confirmBtn(), "a confirm opens");
   assert.ok(confirmEl().textContent.includes(en["admin.account.sessions_title"]));

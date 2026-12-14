@@ -6,7 +6,7 @@
 
 // The save bar is imported by General (two chunks) and Appearance: a chunk of its own, which each of them used to ask for only once it had arrived, a round trip after itself. Named here it is asked for with the Settings chunk, which arrives first (#229).
 import "./settings-savebar";
-import { type Api } from "./api/client";
+import { type Api, type Me } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { loadArea, t } from "./i18n";
@@ -40,6 +40,8 @@ export interface SettingsOptions {
   role: Role;
   /** The signed-in user, marked "you" in People. */
   userId: number;
+  /** The same user: the update token's proof is stretched with their login. */
+  me: Me;
   /** Read at each use: a page that goes offline keeps its values but cannot save. */
   offline: () => boolean;
   /** The section id from the route; General when absent. */

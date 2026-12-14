@@ -52,6 +52,7 @@ export const ERROR_CODES = [
   "api.daily_write_limit",
   "plugin.marker_failed",
   "plugin.cleanup_pending",
+  "plugin.needs_paid",
   "plugin.uninstall_unanswered",
   "plugin.removal_interrupted",
   "package.invalid",
@@ -79,7 +80,8 @@ export const ERROR_CODES = [
   "update.token_invalid",
   "update.token_rejected",
   "update.account_mismatch",
-  "update.token_too_strong",
+  "update.token_needs_d1",
+  "update.token_needs_analytics",
   "update.cloudflare_error",
   "update.needs_deploy",
   "update.run_busy",
@@ -108,6 +110,9 @@ export const ERROR_CODES = [
   "package.download_failed",
   "package.hosts_added",
   "package.revert_failed",
+  "auth.two_step_wrong",
+  "auth.two_step_expired",
+  "two_step.no_password",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -250,6 +255,8 @@ export const LOG_KINDS = [
   "auth.sign_out",
   "auth.passkey_added",
   "auth.passkey_removed",
+  "auth.two_step_changed",
+  "auth.two_step_failed",
   "auth.token_created",
   "auth.token_revoked",
   "user.created",
@@ -680,6 +687,19 @@ export interface PluginInfo {
   updated_at: number | null;
   available: boolean;
   missing: string[];
+  server: PluginServer | null;
+}
+export interface PluginServerFacts {
+  events: string[];
+  hosts: string[];
+  permissions: string[];
+  plan: string;
+}
+export interface PluginServer extends PluginServerFacts {
+  browser_hosts: string[];
+  locked: string | null;
+  problem: string | null;
+  first: boolean;
 }
 export interface OptionDeclarations {
   name: string;
@@ -746,6 +766,28 @@ export interface UpdateLatest {
 }
 export interface UpdateToken {
   remember_token: boolean;
+  old_tokens_kept: string[];
+  old_token_left: string | null;
+  stats_stopped: boolean;
+}
+export interface UpdateTokenView {
+  stored: boolean;
+  token_start: string | null;
+  token_end: string | null;
+  token_length: number | null;
+  permissions: string[] | null;
+  permissions_unread: string | null;
+  list_needs_tokens_read: boolean;
+  lights_read_only: boolean;
+  needed: UpdateTokenNeed[];
+  extra: string[];
+}
+export interface UpdateTokenNeed {
+  group: string;
+  required: boolean;
+  used: boolean | null;
+  probe: string | null;
+  present: boolean | null;
 }
 export interface BackupStatus {
   enabled: boolean;
@@ -780,6 +822,7 @@ export interface Package {
   installed_at: number;
   update: PackageUpdate | null;
   auto_update: boolean | null;
+  server: PluginServerFacts | null;
 }
 export interface PackageUpdate {
   version: string;
@@ -787,6 +830,8 @@ export interface PackageUpdate {
   changelog: string;
   url: string;
   sha256: string;
+  held: boolean | null;
+  held_token: boolean | null;
 }
 export interface PackageList {
   packages: Package[];
@@ -1386,6 +1431,23 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "updated_at": "integer|null",
     "available": "boolean",
     "missing": "string[]",
+    "server": "shape:plugin_server|null",
+  },
+  "plugin_server_facts": {
+    "events": "string[]",
+    "hosts": "string[]",
+    "permissions": "string[]",
+    "plan": "string",
+  },
+  "plugin_server": {
+    "events": "string[]",
+    "hosts": "string[]",
+    "permissions": "string[]",
+    "plan": "string",
+    "browser_hosts": "string[]",
+    "locked": "string|null",
+    "problem": "string|null",
+    "first": "boolean",
   },
   "option_declarations": {
     "name": "string",
@@ -1452,6 +1514,28 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "update_token": {
     "remember_token": "boolean",
+    "old_tokens_kept": "string[]",
+    "old_token_left": "string|null",
+    "stats_stopped": "boolean",
+  },
+  "update_token_view": {
+    "stored": "boolean",
+    "token_start": "string|null",
+    "token_end": "string|null",
+    "token_length": "integer|null",
+    "permissions": "string[]|null",
+    "permissions_unread": "string|null",
+    "list_needs_tokens_read": "boolean",
+    "lights_read_only": "boolean",
+    "needed": "shape:update_token_need[]",
+    "extra": "string[]",
+  },
+  "update_token_need": {
+    "group": "string",
+    "required": "boolean",
+    "used": "boolean|null",
+    "probe": "string|null",
+    "present": "boolean|null",
   },
   "backup_status": {
     "enabled": "boolean",
@@ -1486,6 +1570,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "installed_at": "integer",
     "update": "shape:package_update|null",
     "auto_update": "boolean|null",
+    "server": "shape:plugin_server_facts|null",
   },
   "package_update": {
     "version": "string",
@@ -1493,6 +1578,8 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "changelog": "string",
     "url": "string",
     "sha256": "string",
+    "held": "boolean|null",
+    "held_token": "boolean|null",
   },
   "package_list": {
     "packages": "shape:package[]",

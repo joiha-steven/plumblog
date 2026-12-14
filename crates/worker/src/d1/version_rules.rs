@@ -374,6 +374,9 @@ pub const TABLES: &[(&str, Class)] = &[
             delete: Some(TAG_LIVE),
         }),
     ),
+    ("two_step", Class::Hidden(SIGN_IN)),
+    ("two_step_challenges", Class::Hidden(SIGN_IN)),
+    ("two_step_recovery", Class::Hidden(SIGN_IN)),
     ("upload_usage", Class::Hidden(UPLOADS)),
     (
         "users",

@@ -87,8 +87,8 @@ macro_rules! endpoints {
 }
 
 use Permission::{
-    ApiTokensEdit, BillingRead, D1Edit, TurnstileEdit, WorkersR2StorageEdit, WorkersScriptsEdit,
-    ZoneRead,
+    AccountAnalyticsRead, ApiTokensEdit, D1Edit, TurnstileEdit, WorkersR2StorageEdit,
+    WorkersScriptsEdit, ZoneRead,
 };
 
 endpoints! {
@@ -113,13 +113,6 @@ endpoints! {
         "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/delete/";
     AccountsList => Get "/accounts", None, ApiToken, key!("cli.call.accounts_list"),
         "https://developers.cloudflare.com/api/resources/accounts/methods/list/";
-
-    // `result` lists the account's subscriptions; the Workers plan is the one whose rate plan
-    // names Workers (not documented: the rate plan ids the schema lists are zone plans). The
-    // read is optional for the run: a refusal only means the plan is not detected.
-    SubscriptionsList => Get "/accounts/{account_id}/subscriptions", Some(BillingRead), ApiToken,
-        key!("cli.call.subscriptions_list"),
-        "https://developers.cloudflare.com/api/resources/accounts/subresources/subscriptions/methods/get/";
 
     D1List => Get "/accounts/{account_id}/d1/database", Some(D1Edit), ApiToken,
         key!("cli.call.d1_list"),
@@ -251,8 +244,10 @@ endpoints! {
         Some(WorkersScriptsEdit), ApiToken, key!("cli.call.domain_detach"),
         "https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/delete/";
     // The body is the SQL text and the reply its rows, not the envelope; authorized by the
-    // read token (Account Analytics Read), so it adds nothing to the API token's permissions.
-    AnalyticsSql => Post "/accounts/{account_id}/analytics_engine/sql", None, StatsRead,
+    // read token. Its permission is still a row of the owner's token: the blog keeps that same
+    // kind of token (#908) and reads statistics with it.
+    AnalyticsSql => Post "/accounts/{account_id}/analytics_engine/sql", Some(AccountAnalyticsRead),
+        StatsRead,
         key!("cli.call.analytics_sql"),
         "https://developers.cloudflare.com/analytics/analytics-engine/sql-api/";
     TurnstileUpdate => Put "/accounts/{account_id}/challenges/widgets/{sitekey}",

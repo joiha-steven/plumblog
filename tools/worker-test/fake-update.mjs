@@ -120,6 +120,7 @@ export async function startFake() {
     counter: { mode: "off", slowMs: 6500, tag: null, calls: [] },
     cf: {
       token: null,
+      plan: "paid",
       account: "00000000000000000000000000000000",
       script: "plumblog-dev",
       secrets: {},
@@ -130,6 +131,7 @@ export async function startFake() {
         { type: "assets", name: "ASSETS" },
         { type: "version_metadata", name: "CF_VERSION_METADATA" },
         { type: "secret_text", name: "WEBHOOK_KEY" },
+        { type: "secret_text", name: "CLOUDFLARE_TOKEN" },
       ],
       // Assets upload: hashes Cloudflare already has, how it groups the rest, and what came.
       known: [],
@@ -199,15 +201,9 @@ export async function startFake() {
       res.writeHead(200, { "content-type": "application/octet-stream", "content-length": file.length });
       return res.end(file);
     }
-    // Cloudflare answers these only for a token that may read or create API tokens; 403
-    // (9109) otherwise, seen on real user tokens (2026-12-14).
-    if (/^\/client\/v4\/(user|accounts\/[^/]+)\/tokens\/permission_groups$/.test(p)) {
-      const bearer = String(req.headers.authorization ?? "").slice("Bearer ".length);
-      if (state.cf.tokensDown) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] });
-      if (state.cf.tokenMakers?.includes(bearer)) return json(200, { success: true, result: [] });
-      const [status, code] = state.cf.tokensAnswer ?? [403, 9109];
-      return json(status, { success: false, errors: [{ code, message: "Unauthorized to access requested resource" }] });
-    }
+    if (probeRoutes(state.cf, req, url, json)) return;
+    if (tokenRoutes(state.cf, req, p, json)) return;
+    if (permissionRoutes(state.cf, req, p, body, json)) return;
     if (assetsRoutes(state.cf, req, url, body, json)) return;
     if (deployRoutes(state.cf, req, url, body, json)) return;
     if (jobsRoutes(state.cf, req, url, body, json)) return;
@@ -221,6 +217,7 @@ export async function startFake() {
       const newest = [cf.baseVersionId, ...cf.versions.filter((v) => v.id).map((v) => v.id)].at(-1);
       if (req.method !== "GET" && newest !== live) return json(400, { success: false, errors: [{ code: 10215, message: "Secret edit failed: the latest version isn't deployed" }] });
       if (req.method === "PUT" && !m[3]) {
+        if (cf.failSecretPut === true || cf.failSecretPut === JSON.parse(body).name) return json(500, { success: false, errors: [{ code: 10013, message: "internal" }] });
         const s = JSON.parse(body);
         cf.secrets[s.name] = s.text;
         return json(200, { success: true, result: { name: s.name, type: "secret_text" } });
@@ -259,6 +256,81 @@ async function counterRoute(state, req, res) {
   if (c.mode === "slow") await new Promise((ok) => setTimeout(ok, c.slowMs));
   if ((c.mode === "ok" || c.mode === "slow") && trimmed()) return send(200, trimmed());
   send(404, "{}");
+}
+
+/**
+ * The token API: `GET /user/tokens/verify` (user tokens), `GET /accounts/<a>/tokens/verify`
+ * (account tokens), `DELETE /accounts/<a>/tokens/<id>`, and the list by name a cleanup must
+ * never use. `cf.tokens` maps a token to `{ id, status, account? }` (`account`: owned by that
+ * account); `cf.token` with no entry is a user token, id `own-token-id`. A deleted token is gone
+ * from the map and its id in `cf.revoked`. `cf.tokenEditors`, when set, lists the tokens that
+ * may delete (others get 403 9109); `cf.tokenApiDown` (true, or a list of tokens) answers 500
+ * to verify, read and delete alike; `cf.failSecretPut` (true, or a secret's name) makes storing
+ * a secret answer 500. `GET /accounts/<a>/tokens/<id>` (and `/user/tokens/<id>`) answers one
+ * token's `{ id, name, status, policies }`, its policies holding the entry's `groups` (names) as
+ * Cloudflare's token object lists them.
+ */
+function tokenRoutes(cf, req, p, json) {
+  const m = p.match(/^\/client\/v4\/(user|accounts\/([^/]+))\/tokens(?:\/([^/]+))?$/);
+  if (!m) return false;
+  const bearer = String(req.headers.authorization ?? "").slice("Bearer ".length);
+  cf.tokens ??= {};
+  cf.revoked ??= [];
+  const known = cf.tokens[bearer] ?? (bearer && bearer === cf.token ? { id: "own-token-id", status: "active" } : null);
+  const invalid = () => (json(401, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }), true);
+  if (cf.tokenApiDown === true || cf.tokenApiDown?.includes?.(bearer)) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] }), true;
+  if (m[3] === "verify" && req.method === "GET") {
+    if (!known || (m[1] === "user") !== !known.account || (known.account && known.account !== m[2])) return invalid();
+    return json(200, { success: true, result: { id: known.id, status: known.status } }), true;
+  }
+  if (!known || known.status !== "active") return invalid();
+  if (cf.tokenEditors && !cf.tokenEditors.includes(bearer)) return json(403, { success: false, errors: [{ code: 9109, message: "Unauthorized to access requested resource" }] }), true;
+  if (req.method === "GET" && !m[3]) return json(200, { success: true, result: Object.values(cf.tokens) }), true;
+  if (req.method === "GET" && m[3]) {
+    const one = Object.values(cf.tokens).find((t) => t.id === m[3]);
+    if (!one) return json(404, { success: false, errors: [{ code: 1003, message: "token not found" }] }), true;
+    const policies = one.groups ? [{ id: `${one.id}-p`, effect: "allow", resources: {}, permission_groups: one.groups.map((name, i) => ({ id: `g${i}`, name })) }] : [];
+    return json(200, { success: true, result: { id: one.id, name: one.name ?? "", status: one.status, policies } }), true;
+  }
+  if (req.method === "DELETE" && m[2] && m[3]) {
+    const hit = Object.entries(cf.tokens).find(([, t]) => t.id === m[3]);
+    if (!hit) return json(404, { success: false, errors: [{ code: 1003, message: "token not found" }] }), true;
+    delete cf.tokens[hit[0]];
+    cf.revoked.push(m[3]);
+    return json(200, { success: true, result: { id: m[3] } }), true;
+  }
+  return false;
+}
+
+/**
+ * The reads a saved token must pass (update-token.mjs): the account's D1 list and one Analytics
+ * Engine SQL query. `cf.noD1` / `cf.noAnalytics` refuse them (403 10000); `cf.permDown` answers
+ * 500 to both. Only the plain D1 list: the plugin deploy's `?name=` lookup is jobsRoutes'.
+ */
+function permissionRoutes(cf, req, p, body, json) {
+  const d1 = req.method === "GET" && /^\/client\/v4\/accounts\/[^/]+\/d1\/database$/.test(p) && !req.url.includes("?");
+  const ae = req.method === "POST" && /^\/client\/v4\/accounts\/[^/]+\/analytics_engine\/sql$/.test(p);
+  if (!d1 && !ae) return false;
+  if (req.headers.authorization !== `Bearer ${cf.token}`) return json(401, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }), true;
+  if (cf.permDown) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] }), true;
+  if ((d1 && cf.noD1) || (ae && cf.noAnalytics)) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }), true;
+  if (ae) return json(200, { meta: [], data: [], rows: 0, query: body }), true;
+  return json(200, { success: true, result: [] }), true;
+}
+
+/**
+ * The token view's read probes (update-token-view.mjs): one item of an account list.
+ * `cf.probeRefused` names the lists ("workers", "d1", "r2", "challenges") that answer 403 (10000),
+ * `cf.probeDown` those that answer 500. The token list's probe is tokenRoutes'.
+ */
+function probeRoutes(cf, req, url, json) {
+  const m = url.pathname.match(/^\/client\/v4\/accounts\/[^/]+\/(workers\/scripts|d1\/database|r2\/buckets|challenges\/widgets)$/);
+  if (!m || req.method !== "GET" || url.search !== "?per_page=1") return false;
+  const name = m[1].split("/")[0];
+  if (req.headers.authorization !== `Bearer ${cf.token}`) return json(401, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }), true;
+  if (cf.probeDown?.includes(name)) return json(500, { success: false, errors: [{ code: 10000, message: "down" }] }), true;
+  if (cf.probeRefused?.includes(name)) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }), true;
+  return json(200, { success: true, result: [] }), true;
 }
 
 // The owner's token, account and script as Cloudflare checks them; true when it answered a refusal.
@@ -335,11 +407,13 @@ function deployRoutes(cf, req, url, body, json) {
     const metadata = got[0]?.name === "metadata" ? JSON.parse(got[0].data) : null;
     cf.versions.push({ query: url.search, length: Number(req.headers["content-length"]), metadata, parts: got });
     const jwt = metadata?.assets?.jwt;
-    if (cf.spent.has(jwt)) return json(400, { success: false, errors: [{ code: 10200, message: "Completion token has already been consumed" }] }), true;
+    if (cf.spent.has(jwt)) return json(400, { success: false, errors: [{ code: 100312, message: "Completion token has already been consumed" }] }), true;
     if (!cf.completions.has(jwt)) return json(400, { success: false, errors: [{ code: 10201, message: "Invalid completion token" }] }), true;
     // `bindings_inherit=strict`: an inherited name the running version lacks fails the upload.
     const lost = (metadata?.bindings ?? []).find((b) => b.type === "inherit" && !cf.bindings.some((r) => r.name === b.name));
     if (lost) return json(400, { success: false, errors: [{ code: 10021, message: `binding ${lost.name} could not be inherited` }] }), true;
+    // Workers Free refuses a CPU limit, before the completion token is spent.
+    if (metadata?.limits && cf.plan === "free") return json(400, { success: false, errors: [{ code: 100328, message: "CPU limits are not supported for the Free plan." }] }), true;
     cf.spent.add(jwt);
     if (cf.failUpload) {
       const status = cf.failUpload === true ? 500 : cf.failUpload;

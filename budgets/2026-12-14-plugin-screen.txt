@@ -1,0 +1,7 @@
+# why: the Plugins screen for background plugins: its strings in 7 languages (most of the wasm growth), the redeploy, hold and consent code behind the screen; CI's growth + 3 on run 49258620104
+wasm-gzip 13741
+wasm-raw 35769
+packages 280
+packages-check 227
+packages-update 335
+guides-js 55

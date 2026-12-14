@@ -46,9 +46,13 @@ function hashOf(files) {
   }
   return sha(Buffer.concat(parts));
 }
-const boxZip = (version, hosts) => {
+const boxZip = (version, hosts, server) => {
   const m = { name: "lightbox", id: BOX, version, api: { min: 1, max: 1 }, slots: ["body_end"], update_url: BOX_INDEX, capabilities: { hosts } };
   const files = { "plugin.toml.json": JSON.stringify(m), "partials/body_end.html": `<p class="pkg-mark">${version}</p>` };
+  if (server) {
+    m.server = { entry: "server/jobs.mjs", api: { min: 1, max: 1 }, events: ["daily"], ...server };
+    Object.assign(files, { "plugin.toml.json": JSON.stringify(m), "server/jobs.mjs": `export default {}; // ${version}\n` });
+  }
   return packageZip(Buffer.from(JSON.stringify({ kind: "plugin", id: BOX, api: 2, name: "lightbox", version, hash: hashOf(files), files })), [], K);
 };
 const offer = (base, version, bytes, api) => ({ version, url: `${base}/${version}.zip`, sha256: sha(bytes), size: bytes.length, api, changelog: "" });
@@ -98,7 +102,7 @@ async function release({ paper, box, serveZip = true }) {
     const { version, options } = typeof paper === "string" ? { version: paper } : paper;
     publishIndex(PAPER, "themes", version, paperZip(version, options), { min: 1, max: 9 }, serveZip);
   }
-  if (box) publishIndex(BOX, "plugins", box.version, boxZip(box.version, box.hosts), { min: 1, max: 1 }, serveZip);
+  if (box) publishIndex(BOX, "plugins", box.version, boxZip(box.version, box.hosts, box.server), { min: 1, max: 1 }, serveZip);
   await cron(w, DAILY + day * DAY);
   await subrequests(w, ++runs);
 }
@@ -220,6 +224,34 @@ test("a plugin patch that adds an outside host is refused (package.hosts_added);
   assert.equal(rows()["plugin 1.0.2"], "active");
   assert.equal(rows()["plugin 1.0.0"], "previous");
   assert.equal(autoLogs().at(-1).kind, "plugin.changed");
+});
+
+test("a patch that adds a background host or permission waits for the owner, who can then accept it", async () => {
+  const boxRow = async (version) => (await call(w, "GET", "/packages")).json.packages.find((p) => p.id === BOX && p.version === version);
+  await release({ box: { version: "1.0.3", hosts: ["a.example.com"], server: { hosts: ["api.example.com"], permissions: ["posts.read"] } } });
+  const before = state();
+  await auto();
+  assert.deepEqual(state(), before);
+  assert.equal(autoLogs().at(-1).error_code, "package.hosts_added");
+  assert.equal((await boxRow("1.0.2")).update.held, true);
+  const stored = () => w.query("SELECT value_json, updated_at FROM settings WHERE key = 'package_update_held'")[0];
+  const first = { ...stored() };
+  assert.equal(first.value_json, `["plugin:${BOX}@1.0.3"]`);
+  day++;
+  await auto();
+  assert.deepEqual({ ...stored() }, first, "the same refusal again writes nothing");
+  assert.ok(!("package_update_held" in (await call(w, "GET", "/settings")).json.settings), "the list of held updates is not a setting");
+
+  const body = { kind: "plugin", id: BOX };
+  let r = await call(w, "POST", "/packages/update", body);
+  assert.equal(r.json.error, "package.hosts_added", r.text);
+  assert.deepEqual([r.json.hosts, r.json.permissions_added], [["api.example.com"], ["posts.read"]]);
+  r = await call(w, "POST", "/packages/update", { ...body, accept_hosts: ["api.example.com"] });
+  assert.equal(r.json.error, "package.hosts_added", "hosts alone do not accept the permission");
+  r = await call(w, "POST", "/packages/update", { ...body, accept_hosts: ["api.example.com"], accept_permissions: ["posts.read"] });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(rows()["plugin 1.0.3"], "active");
+  assert.equal((await boxRow("1.0.3")).update, undefined);
 });
 
 test("the run's subrequests stay inside its budget", () => {

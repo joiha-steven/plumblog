@@ -20,6 +20,12 @@ stable_codes! {
         SignOut => "auth.sign_out",
         PasskeyAdded => "auth.passkey_added",
         PasskeyRemoved => "auth.passkey_removed",
+        // Someone turned two-step sign-in on or off, made new recovery codes, or `blog admin`
+        // cleared it (`action`: on, off, recovery_codes, cleared). Never the secret or a code.
+        TwoStepChanged => "auth.two_step_changed",
+        // A wrong two-step code (subject: sign-in, recovery_codes or off; `wrong`: how many in a
+        // row, `locked_minutes` when this one locked the user's codes). Never the code.
+        TwoStepFailed => "auth.two_step_failed",
         TokenCreated => "auth.token_created",
         TokenRevoked => "auth.token_revoked",
         UserCreated => "user.created",
@@ -130,6 +136,7 @@ impl EventKind {
             | Self::SignOut
             | Self::PasskeyAdded
             | Self::PasskeyRemoved
+            | Self::TwoStepChanged
             | Self::TokenCreated
             | Self::TokenRevoked
             | Self::UserCreated
@@ -148,6 +155,7 @@ impl EventKind {
             | Self::PluginLog => Severity::Info,
             Self::SignInFailed
             | Self::SignInLocked
+            | Self::TwoStepFailed
             | Self::GlobalCap
             | Self::PluginDisabled
             | Self::OwnerReset
@@ -167,10 +175,11 @@ impl EventKind {
 
     /// Kinds anonymity mode never stores (docs/decisions/2026-12-05-anonymity-mode.md): each
     /// dates a visit by the owner or a writer. Sign-out dates a session as well as a sign-in.
-    pub const SIGN_IN: [Self; 4] = [
+    pub const SIGN_IN: [Self; 5] = [
         Self::SignIn,
         Self::SignInFailed,
         Self::SignInLocked,
+        Self::TwoStepFailed,
         Self::SignOut,
     ];
 
@@ -430,6 +439,8 @@ mod tests {
                 (EventKind::SignOut, "auth.sign_out"),
                 (EventKind::PasskeyAdded, "auth.passkey_added"),
                 (EventKind::PasskeyRemoved, "auth.passkey_removed"),
+                (EventKind::TwoStepChanged, "auth.two_step_changed"),
+                (EventKind::TwoStepFailed, "auth.two_step_failed"),
                 (EventKind::TokenCreated, "auth.token_created"),
                 (EventKind::TokenRevoked, "auth.token_revoked"),
                 (EventKind::UserCreated, "user.created"),

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# scripts/ci-apt-sources against a fake apt whose `update` fails while a Microsoft source is
+# listed, as the real one did on 403s (#915). Run by scripts/check; needs no root and no apt.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() { echo "ci-apt-sources-test: FAIL: $1" >&2; cat "$tmp/out" >&2 || true; exit 1; }
+
+mkdir -p "$tmp/bin" "$tmp/apt/sources.list.d"
+printf '#!/bin/sh\nexec "$@"\n' > "$tmp/bin/sudo"
+cat > "$tmp/bin/apt-get" <<'F'
+#!/bin/sh
+grep -hs '^[^#]*packages\.microsoft\.com' "$APT_ETC"/sources.list "$APT_ETC"/sources.list.d/*.list \
+  "$APT_ETC"/sources.list.d/*.sources > /dev/null && { echo "403 Forbidden" >&2; exit 100; }
+exit 0
+F
+printf '#!/bin/sh\necho " release o=Ubuntu"\n' > "$tmp/bin/apt-cache"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sleep"
+chmod +x "$tmp"/bin/*
+
+echo "deb https://packages.microsoft.com/repos/azure-cli noble main" > "$tmp/apt/sources.list.d/azure-cli.list"
+printf 'Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\n' > "$tmp/apt/sources.list.d/microsoft-prod.sources"
+# Only a comment names Microsoft: the file stays.
+printf '# was: deb https://packages.microsoft.com/x\nTypes: deb\n' > "$tmp/apt/sources.list.d/ubuntu.sources"
+printf 'deb http://archive.ubuntu.com/ubuntu noble main\ndeb https://packages.microsoft.com/x noble main\n' > "$tmp/apt/sources.list"
+
+APT_ETC="$tmp/apt" PATH="$tmp/bin:$PATH" scripts/ci-apt-sources > "$tmp/out" 2>&1 || fail "a failing Microsoft source still fails the job"
+[ -f "$tmp/apt/sources.list.d/ubuntu.sources" ] || fail "the Ubuntu source was moved"
+[ -f "$tmp/apt/sources.list.d/azure-cli.list.disabled" ] || fail "azure-cli.list was not switched off"
+[ -f "$tmp/apt/sources.list.d/microsoft-prod.sources.disabled" ] || fail "microsoft-prod.sources was not switched off"
+grep -q '^deb http://archive.ubuntu.com' "$tmp/apt/sources.list" || fail "the Ubuntu line of sources.list was lost"
+echo "ci-apt-sources-test: ok"

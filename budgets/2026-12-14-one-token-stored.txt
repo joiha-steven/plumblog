@@ -1,0 +1,6 @@
+# why: one Cloudflare token per blog (#908): the save that checks and revokes, forget, the masked view with its read probes, and their words in 7 languages; CI's growth + 3 on runs 49333300721 and 49340316110
+wasm-gzip 1435
+wasm-raw 3540
+entry 47
+update-js 3878
+guides-js 82

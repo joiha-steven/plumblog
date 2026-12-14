@@ -2,18 +2,21 @@ use super::*;
 use std::path::Path;
 
 /// What only the token modules may say: a secret's name or its constant, a Bearer header being
-/// built (`bearer`, any case) and the probe for a token that can make tokens.
+/// built (`bearer`, any case) and a call to Cloudflare's token API (verify, revoke).
 const NEEDLES: &[&str] = &[
+    "CLOUDFLARE_TOKEN",
     "UPDATE_TOKEN",
     "STATS_READ_TOKEN",
     "TOKEN_SECRET",
     "UPDATE_SECRET",
     "STATS_SECRET",
     "bearer",
-    "tokens/permission_groups",
+    "tokens/verify",
+    "/tokens/${",
 ];
 /// The names and constants that hold a token.
 const SECRETS: &[&str] = &[
+    "CLOUDFLARE_TOKEN",
     "UPDATE_TOKEN",
     "STATS_READ_TOKEN",
     "TOKEN_SECRET",
@@ -41,10 +44,35 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     (
         "js/update-token.mjs",
         "TOKEN_SECRET",
-        "names the secret it stores, deletes and logs",
+        "names the secrets it stores, deletes and logs",
+    ),
+    (
+        "js/update-token.mjs",
+        "STATS_SECRET",
+        "asks for Analytics while stats uses the token (a stats token stored among them)",
     ),
     (
         "js/update-api.mjs",
+        "TOKEN_SECRET",
+        "the module's binding list",
+    ),
+    (
+        "js/update-api.mjs",
+        "UPDATE_SECRET",
+        "the module's binding list",
+    ),
+    (
+        "js/update-token-cleanup.mjs",
+        "UPDATE_SECRET",
+        "deletes the old updater token's secret once revoked",
+    ),
+    (
+        "js/update-token-cleanup.mjs",
+        "STATS_SECRET",
+        "deletes the old stats token's secret once revoked",
+    ),
+    (
+        "src/lazy_js.rs",
         "TOKEN_SECRET",
         "the module's binding list",
     ),
@@ -179,7 +207,10 @@ fn every_spelling_of_a_bypass_is_caught() {
         "const headers = { authorization: `Bearer ${token}` };",
         "const value = \"Bearer\" + \" \" + token;",
         "h.set(\"authorization\", &format!(\"bearer {}\", token))?;",
-        "await call(\"GET\", `${base}/user/tokens/permission_groups`);",
+        "const t = env.CLOUDFLARE_TOKEN;",
+        "let t = env.secret(cf_token::TOKEN_SECRET);",
+        "await call(\"GET\", `${base}/user/tokens/verify`);",
+        "await call(\"DELETE\", `${base}/accounts/${a}/tokens/${id}`);",
     ] {
         assert!(!found("js/new.mjs", line).is_empty(), "{line}");
     }
@@ -200,6 +231,14 @@ fn an_allowed_file_may_not_read_a_secret() {
         ("js/update-api.mjs", "const t = env?.[TOKEN_SECRET];"),
         ("js/update-api.mjs", "const { [TOKEN_SECRET]: t } = env;"),
         (
+            "js/update-token-cleanup.mjs",
+            "const t = c.env[UPDATE_SECRET];",
+        ),
+        (
+            "js/update-token-cleanup.mjs",
+            "const t = c.env?.[STATS_SECRET];",
+        ),
+        (
             "src/lazy_js.rs",
             "env.secret(crate::cf_token::UPDATE_SECRET)",
         ),
@@ -218,7 +257,8 @@ fn an_allowed_file_may_not_read_a_secret() {
 #[test]
 fn the_js_twin_names_the_same_secrets() {
     let js = include_str!("../../js/cf-secrets.mjs");
-    assert!(js.contains(&format!("TOKEN_SECRET = \"{UPDATE_SECRET}\"")));
+    assert!(js.contains(&format!("TOKEN_SECRET = \"{TOKEN_SECRET}\"")));
+    assert!(js.contains(&format!("UPDATE_SECRET = \"{UPDATE_SECRET}\"")));
     let stats = plumblog_model::STATS_READ_TOKEN;
     assert!(js.contains(&format!("STATS_SECRET = \"{stats}\"")));
 }

@@ -1,6 +1,7 @@
 //! Library half of the `blog` binary, so integration tests can drive the same code.
 
 pub mod admin;
+pub mod admin_two_step;
 mod anonymity;
 pub mod backup;
 pub mod bundle;

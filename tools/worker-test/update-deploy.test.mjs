@@ -20,12 +20,13 @@ import { after, before, test } from "node:test";
 
 import { bump, makeKey, makeRelease, startFake } from "./fake-update.mjs";
 import { d1Sql, r2File, startWorker, wrangler } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 
 const T = Date.now();
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const SESSION = randomBytes(32).toString("base64url");
 const seedSql = [
-  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});`,
+  `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (1, 'olga', 'olga', 'Olga', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T});`,
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + 86_400_000});`,
   `INSERT INTO settings (key, value_json, updated_at) VALUES ('admin_updates', 'true', ${T});`,
 ].join("\n");
@@ -61,6 +62,7 @@ after(async () => {
 async function call(method, path, body, extra = {}) {
   const n = fake.calls.length;
   const headers = { cookie: `__Host-plumblog_session=${SESSION}`, origin: w.url, ...extra };
+  body = withProof(path, body);
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(`${w.url}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
@@ -91,6 +93,9 @@ function storedRun() {
 }
 const proofRow = () => d1Sql(w.state, "SELECT value_json FROM settings WHERE key = 'update_probe'");
 const applied = () => d1Sql(w.state, "SELECT name FROM d1_migrations WHERE name LIKE '%upd%' ORDER BY name").map((r) => r.name);
+const planRows = () => Object.fromEntries(d1Sql(w.state, "SELECT key, value_json FROM settings WHERE key LIKE 'cloudflare_plan%'").map((r) => [r.key, r.value_json]));
+const setPlan = (plan, detected) =>
+  d1Sql(w.state, `INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('cloudflare_plan', '"${plan}"', ${T}), ('cloudflare_plan_detected', '"${detected}"', ${T})`);
 const tableExists = (name) => d1Sql(w.state, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${name}'`).length === 1;
 
 /** Stores `r` as run.json (R2 is written by wrangler only while no Worker runs: stop, put, start on the same state). */
@@ -138,13 +143,20 @@ test("free plan: bookmark, migrations, version upload, canary, health proof, pro
   assert.ok(tableExists("upd_b"));
 
   // The version: running bindings kept, secrets inherited, account and script set, strict.
+  // Workers Free refuses the CPU limit, so it ships without it and the site is stored as free.
+  setPlan("paid", "paid");
+  fake.state.cf.plan = "free";
   r = ok(await step());
+  fake.state.cf.plan = "paid";
   assert.equal(r.step, "deploy_canary");
-  const [v] = fake.state.cf.versions;
+  const [asked, v] = fake.state.cf.versions;
+  assert.deepEqual([asked.metadata.limits, v.metadata.limits], [{ cpu_ms: 30000 }, undefined]);
+  assert.deepEqual(planRows(), { cloudflare_plan: '"free"', cloudflare_plan_detected: '"free"' });
   assert.equal(v.query, "?bindings_inherit=strict");
   const byName = Object.fromEntries(v.metadata.bindings.map((b) => [b.name, b]));
   for (const b of fake.state.cf.bindings.filter((b) => b.type !== "secret_text")) assert.deepEqual(byName[b.name], b);
   assert.deepEqual(byName.WEBHOOK_KEY, { name: "WEBHOOK_KEY", type: "inherit" });
+  assert.deepEqual(byName.CLOUDFLARE_TOKEN, { name: "CLOUDFLARE_TOKEN", type: "inherit" }, "the one token survives an update");
   assert.deepEqual(byName.CF_ACCOUNT_ID, { name: "CF_ACCOUNT_ID", type: "plain_text", text: fake.state.cf.account });
   assert.deepEqual(byName.CF_SCRIPT_NAME, { name: "CF_SCRIPT_NAME", type: "plain_text", text: fake.state.cf.script });
   assert.deepEqual([v.metadata.main_module, v.metadata.keep_bindings], ["entry.mjs", ["secret_text", "secret_key"]]);
@@ -266,8 +278,12 @@ test("a spent completion JWT, then a canary that answers 5xx: health_failed and 
   fake.state.cf.failUpload = true;
   refused(await step(), 502, "update.cloudflare_error");
   assert.equal(storedRun().completion_jwt, null, "a sent JWT is not used again");
+  // A paid owner who chose free in Settings: the upload takes the limit, the choice stays.
+  setPlan("free", "paid");
   let r = ok(await step());
   assert.equal(r.step, "deploy_canary");
+  assert.deepEqual(fake.state.cf.versions.at(-1).metadata.limits, { cpu_ms: 30000 });
+  assert.deepEqual(planRows(), { cloudflare_plan: '"free"', cloudflare_plan_detected: '"paid"' });
   const jwts = fake.state.cf.versions.slice(-2).map((v) => v.metadata.assets.jwt);
   assert.ok(jwts[0] !== jwts[1] && jwts[1].startsWith("session-"), `a fresh session's JWT: ${jwts}`);
 
@@ -340,7 +356,7 @@ test("a 4xx Cloudflare repeats at upload_version (bundle too large) fails the ru
 // (docs/decisions/2026-12-08-first-run-setup.md): the running version has no such secret.
 test("a site without the WEBHOOK_KEY secret: the upload inherits only the running secrets and succeeds", async () => {
   const all = fake.state.cf.bindings;
-  fake.state.cf.bindings = all.filter((b) => b.name !== "WEBHOOK_KEY");
+  fake.state.cf.bindings = all.filter((b) => b.type !== "secret_text");
   try {
     await runTo(makeRelease(key, next, { migrations: { "0043_upd_g.sql": "CREATE TABLE upd_g (id INTEGER);\n" } }), "upload_version");
     const r = ok(await step());
@@ -403,4 +419,13 @@ test("the token is in no answer, log row, Worker output or stored file; at most 
   for (const f of filesUnder(w.state)) assert.ok(!readFileSync(f).toString("latin1").includes(CF_TOKEN), `token in stored file ${f}`);
   console.log(`max external subrequests per request: ${maxExternal}`);
   assert.ok(maxExternal <= 10, `${maxExternal} external calls in one request`);
+});
+
+test("a completion JWT Cloudflare already consumed (a request died before saving the run): a fresh session, not a failed run", async () => {
+  // Last in the file: it leaves its run at the canary.
+  await runTo(makeRelease(key, next), "upload_version");
+  // As after that death: the stored run still holds the token Cloudflare took.
+  fake.state.cf.spent.add(storedRun().completion_jwt);
+  refused(await step(), 502, "update.cloudflare_error");
+  assert.equal(ok(await step()).step, "deploy_canary", "the run goes on");
 });

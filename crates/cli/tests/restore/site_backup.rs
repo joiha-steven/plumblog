@@ -27,7 +27,12 @@ const MAX: usize = 100_000;
 /// Bytes per part: small, so the tiny site still spans several parts.
 const PART: usize = 40_000;
 /// The plugin's dump carries no rows of these (spec, "File format").
-const NO_ROWS: &[&str] = &["sessions", "login_failures", "generated_keys"];
+const NO_ROWS: &[&str] = &[
+    "sessions",
+    "login_failures",
+    "generated_keys",
+    "two_step_challenges",
+];
 /// A link written after its post was deleted mid-dump: the cleanup removes it.
 pub(super) const ORPHAN: &str =
     "INSERT INTO \"post_tags\"(\"post_id\",\"tag_id\",\"position\") VALUES(999,1,0);";
@@ -341,6 +346,7 @@ const CHANGED_BY_RESTORE: &[&str] = &[
     "sessions",
     "login_failures",
     "generated_keys",
+    "two_step_challenges",
 ];
 
 /// The restored database holds exactly the source's rows, apart from what the restore itself
@@ -747,8 +753,13 @@ fn the_jobs_own_copy_restores_through_the_command() {
     // to `posts`) and count its reconciled tag link (the cleanup runs before the triggers
     // exist). The restore drops that row and counts one link fewer; nothing else differs.
     let healed = ["listing", "tag_listing", "listing_counts", "tag_counts"];
+    // A migration newer than the plugin's copy is applied on top of it, and recorded.
+    let recorded = &got["d1_migrations"];
+    assert!(want["d1_migrations"].iter().all(|r| recorded.contains(r)));
+    assert_eq!(recorded.len(), migrations::bundled().len());
     for (t, rows) in &want {
-        if !CHANGED_BY_RESTORE.contains(&t.as_str()) && !healed.contains(&t.as_str()) {
+        let apart = t == "d1_migrations" || healed.contains(&t.as_str());
+        if !CHANGED_BY_RESTORE.contains(&t.as_str()) && !apart {
             assert_eq!(rows, &got[t], "table {t}");
         }
     }

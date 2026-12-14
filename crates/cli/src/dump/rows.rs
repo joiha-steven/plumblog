@@ -6,12 +6,16 @@
 /// site's users (docs/decisions/2026-12-05-backup-skips-sessions-and-limiters.md). `media_uploads`
 /// and `media_upload_parts`: uploads in progress, each an R2 multipart upload that only the source
 /// bucket has (docs/decisions/2026-12-07-chunked-upload.md). `generated_keys`: the Worker's keys.
+/// `two_step_challenges`: a sign-in's five-minute code step, holding the password hash that
+/// verified; dead after a restore (a session's reasoning). The secret (`two_step`) and recovery
+/// codes travel, like passwords and passkeys: dropping them would turn two-step off unasked.
 pub(crate) const NO_ROWS: &[&str] = &[
     "sessions",
     "login_failures",
     "media_uploads",
     "media_upload_parts",
     "generated_keys",
+    "two_step_challenges",
 ];
 
 /// Rows a dump leaves out of a table it otherwise carries, as `(table, condition kept)`. The

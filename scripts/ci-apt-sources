@@ -5,7 +5,23 @@
 # 48545819752). When no Ubuntu index shows up after the update, this prints what apt was given
 # and writes the official deb822 source (archive.ubuntu.com, security.ubuntu.com) from the
 # image's own release name and keyring. No third-party source. Fails if still missing.
+# Microsoft's source is switched off first: we install nothing from it, and its 403s failed
+# `apt-get update` before any test ran (#915). APT_ETC: scripts/ci-apt-sources-test only.
 set -euo pipefail
+etc=${APT_ETC:-/etc/apt}
+
+drop_third_party() {
+  local f
+  for f in "$etc"/sources.list.d/*.list "$etc"/sources.list.d/*.sources; do
+    [ -f "$f" ] && grep -q '^[^#]*packages\.microsoft\.com' "$f" || continue
+    sudo mv "$f" "$f.disabled"
+    echo "ci-apt-sources: switched off $f"
+  done
+  if [ -f "$etc/sources.list" ] && grep -q '^[^#]*packages\.microsoft\.com' "$etc/sources.list"; then
+    sudo sed -i.disabled '/packages\.microsoft\.com/s/^/# /' "$etc/sources.list"
+    echo "ci-apt-sources: switched off Microsoft lines in $etc/sources.list"
+  fi
+}
 
 update() {
   local try
@@ -23,6 +39,7 @@ has_ubuntu() {
   grep -q 'o=Ubuntu' <<< "$policy"
 }
 
+drop_third_party
 update
 if has_ubuntu; then
   echo "ci-apt-sources: the Ubuntu index is present"
@@ -30,8 +47,8 @@ if has_ubuntu; then
 fi
 
 echo "ci-apt-sources: no Ubuntu index after apt-get update; apt was given:"
-ls -la /etc/apt/sources.list /etc/apt/sources.list.d 2>&1 || true
-grep -rHv '^#' /etc/apt/sources.list /etc/apt/sources.list.d 2>&1 | grep -v ':$' | head -60 || true
+ls -la "$etc/sources.list" "$etc/sources.list.d" 2>&1 || true
+grep -rHv '^#' "$etc/sources.list" "$etc/sources.list.d" 2>&1 | grep -v ':$' | head -60 || true
 
 # shellcheck disable=SC1091
 codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
@@ -44,7 +61,7 @@ else
   main=http://ports.ubuntu.com/ubuntu-ports
   security=$main
 fi
-sudo tee /etc/apt/sources.list.d/ubuntu-ci.sources > /dev/null << EOF
+sudo tee "$etc/sources.list.d/ubuntu-ci.sources" > /dev/null << EOF
 Types: deb
 URIs: $main
 Suites: $codename $codename-updates $codename-backports
@@ -57,7 +74,7 @@ Suites: $codename-security
 Components: main universe restricted multiverse
 Signed-By: $keyring
 EOF
-echo "ci-apt-sources: wrote /etc/apt/sources.list.d/ubuntu-ci.sources for $codename"
+echo "ci-apt-sources: wrote $etc/sources.list.d/ubuntu-ci.sources for $codename"
 update
 has_ubuntu || { echo "ci-apt-sources: the Ubuntu index is still missing" >&2; exit 1; }
 echo "ci-apt-sources: the Ubuntu index is present now"

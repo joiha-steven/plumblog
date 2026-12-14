@@ -54,13 +54,13 @@ Never use the Global API Key. It can change everything in every account you own,
 | Workers Scripts | Edit | Uploads the blog itself, its secrets and its schedule, and sets up your address. |
 | Workers R2 Storage | Edit | Creates the bucket that holds your images and reads and writes the files in it. |
 | Turnstile | Edit | Creates the spam check for sign-in and comments. |
+| Account Analytics | Read | Reads your statistics, so the same kind of token keeps working if your blog stores one. |
 | Account API Tokens | Edit | Lets `blog` make the narrow tokens your blog keeps (statistics, one-click updates), so you make a token only once. |
 
 **Optional, but worth adding**
 
 | Type | Permission | Access | Why |
 |---|---|---|---|
-| Account | Billing | Read | Lets plumblog see which Workers plan you are on. Without it, setup still works and says it could not tell. The site then uses the free limits until you pick the plan in Settings. |
 | Zone | Zone | Read | Only for a custom domain: plumblog uses it to find the domain's zone. Without it, `blog setup --domain` stops with a message that no zone holds your domain. Leave this row out if you use `workers.dev`. |
 
 Then set where the token applies:
@@ -185,7 +185,7 @@ A new custom domain may need a few minutes to get its certificate. A warning fro
 
 **The domain is not active yet.** If you just moved the nameservers, wait. Cloudflare marks the domain active when it sees them. Try again later.
 
-**"Cloudflare plan: could not be detected."** This is a warning. Add the optional Account, Billing, Read row to the token and run `blog setup` again, or pick your plan in Settings.
+**"Cloudflare plan: not detected."** This is a warning: the site works with the free limits, or the plan it already had. Run `blog deploy` again; if it repeats, pick your plan in Settings.
 
 **The Mac says the file cannot be opened or is from an unidentified developer.** Run `xattr -d com.apple.quarantine blog` in the folder that holds it (step 4a.3).
 

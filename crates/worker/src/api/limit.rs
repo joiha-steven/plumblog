@@ -36,7 +36,7 @@ pub struct Keys {
 /// is not in D1 (`crate::limit_key`), never a bare hash. Within the carry window after a
 /// rotation, a row made under the previous key moves to this one first, so the count in its
 /// window survives the rotation.
-async fn hash_key(ctx: &Ctx, text: &str) -> Result<String> {
+pub(crate) async fn hash_key(ctx: &Ctx, text: &str) -> Result<String> {
     let rid = ctx.request_id.as_str();
     let keys = limit_key::keys(&ctx.env, &ctx.store, ctx.now, rid).await?;
     let key = limit_key::mac(&keys.current, text).await?;
@@ -92,7 +92,8 @@ impl Keys {
         Self::build(ctx, Some(format!("passkey:{credential_id}"))).await
     }
 
-    /// One-time codes (setup, invites): the address only; a code has no stable subject.
+    /// One-time codes (setup, invites, two-step codes): the address only. A two-step code's
+    /// user has its own growing lock (`auth::two_step_lock`).
     ///
     /// # Errors
     ///

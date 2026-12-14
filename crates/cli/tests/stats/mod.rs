@@ -200,6 +200,12 @@ fn a_token_without_analytics_read_is_a_403_message_naming_it() {
         "{msg}"
     );
     assert!(msg.contains("acc1"), "{msg}");
+    // About the token pasted for statistics, never the owner's API token.
+    assert!(
+        msg.contains("The token in STATS_READ_TOKEN may not read analytics"),
+        "{msg}"
+    );
+    assert!(!msg.contains("API token"), "{msg}");
     assert_eq!(secret(&fake, "STATS_READ_TOKEN"), None);
     assert_eq!(secret_puts(&fake), 0);
 }

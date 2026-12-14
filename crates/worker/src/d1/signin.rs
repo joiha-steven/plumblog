@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use plumblog_model::{Error, ErrorCode, Result, Role, UserId};
 use plumblog_store::{
-    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, LoginLimitStore, MAX_FAILURE_KEYS,
-    NewSession, NewUser, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
+    ChallengePurpose, ChallengeStore, DEVICE_KEY_KEY, GrowingLock, LockCount, LoginLimitStore,
+    MAX_FAILURE_KEYS, NewSession, NewUser, ORIGIN_KEY, OWNER_RESET_AT_KEY, OWNER_RESET_EXPIRES_KEY,
     OWNER_RESET_HASH_KEY, OWNER_RESET_KEEP_TOKENS_KEY, OWNER_RESET_KEYS,
     OWNER_RESET_SINCE_MARGIN_MS, OWNER_RESET_USER_KEY, ProfileUpdate, Proof, Recorded,
     SETUP_CODE_EXPIRES_KEY, SETUP_CODE_HASH_KEY, SITE_ID_KEY, SetupStore, setup_hash_json,
@@ -19,6 +19,61 @@ use super::{
 const WINDOW_ENDED: &str = "window_start + ? <= ?";
 
 impl LoginLimitStore for D1Store {
+    // 1 batch of 2 statements on the primary key; nothing written while a lock holds.
+    async fn count_toward_lock(
+        &self,
+        key_hash: &str,
+        now: i64,
+        lock: GrowingLock,
+    ) -> Result<LockCount> {
+        // As in record_failure: one statement, so parallel attempts each get their own count.
+        // ?3 turns a mark into the stored window_start ([`GrowingLock::stamp`]); the row is live
+        // while `window_start + ?4 > ?2`, and locked while its count starts a lock and its mark
+        // is still ahead. `<<` stands for 2^n, capped at 20 doublings as in `lock_ms`.
+        let upsert = self.stmt(
+            "count_toward_lock",
+            "INSERT INTO login_failures (key_hash, count, window_start) VALUES (?1, 1, ?2 + ?3) \
+             ON CONFLICT (key_hash) DO UPDATE SET \
+             count = CASE WHEN window_start + ?4 <= ?2 THEN 1 ELSE count + 1 END, \
+             window_start = ?2 + ?3 + CASE WHEN window_start + ?4 > ?2 AND (count + 1) % ?5 = 0 \
+             THEN min(?7, ?6 << min((count + 1) / ?5 - 1, 20)) ELSE 0 END \
+             WHERE window_start + ?4 <= ?2 OR count % ?5 <> 0 OR window_start - ?3 <= ?2 \
+             RETURNING count",
+            &[
+                text(key_hash),
+                int(now)?,
+                bound(lock.keep_ms - lock.window_ms),
+                bound(lock.window_ms),
+                bound(lock.every),
+                bound(lock.first_ms),
+                bound(lock.max_ms),
+            ],
+        )?;
+        let read = self.stmt(
+            "count_toward_lock_read",
+            "SELECT count AS c, window_start AS w FROM login_failures WHERE key_hash = ?",
+            &[text(key_hash)],
+        )?;
+        let results = self.batch("count_toward_lock", vec![upsert, read]).await?;
+        let rows = |i: usize| -> Result<Vec<HashMap<String, i64>>> {
+            results
+                .get(i)
+                .ok_or_else(|| storage("count_toward_lock", "batch result missing"))?
+                .results()
+                .map_err(|e| storage("count_toward_lock", &format!("{e}")))
+        };
+        let counted = !rows(0)?.is_empty();
+        let row = rows(1)?.into_iter().next();
+        match row.as_ref().map(|r| (r.get("c"), r.get("w"))) {
+            Some((Some(&count), Some(&w))) => Ok(LockCount {
+                count,
+                until: lock.mark(w),
+                counted,
+            }),
+            _ => Err(storage("count_toward_lock", "row missing after upsert")),
+        }
+    }
+
     async fn record_failure(
         &self,
         key_hash: &str,

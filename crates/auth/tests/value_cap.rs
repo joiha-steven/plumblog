@@ -45,9 +45,14 @@ fn largest_legitimate_bodies_stay_far_under_the_value_cap() {
         let n: usize = doc.iter().map(|(_, v)| 1 + values(v)).sum();
         eprintln!("{} {}: {n} values", r.method.as_str(), r.path);
         let has_list = r.fields.iter().any(|f| f.ty == Type::IntList);
+        // A package update or activation sends back the hosts (32 at most) and permissions (16)
+        // the owner agreed to: under 60 values for real, so it gets 2%, still 80 times under.
+        let consents = r.fields.iter().any(|f| f.name == "accept_permissions");
         // A full tag list is a quarter of the cap; everything else under 1%.
         let limit = if has_list {
             MAX_VALUES / 4
+        } else if consents {
+            MAX_VALUES / 50
         } else {
             MAX_VALUES / 100
         };

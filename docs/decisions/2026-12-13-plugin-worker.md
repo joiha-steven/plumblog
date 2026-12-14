@@ -3,6 +3,8 @@
 Status: Accepted
 
 Superseded in part by `2026-12-13-plugin-off-keeps-data.md`: switching off keeps data; only removing the package uninstalls.
+Superseded in part by `2026-12-14-plugin-off-always-works.md`: a switch-off or a stop stands when its redeploy fails.
+The blog mints an `UPDATE_TOKEN` secret (joiha-steven/plumblog#885); the scheduled run does not use it yet.
 
 Owner decisions of 2026-12-13 on issue #723; contract v1 written the same day.
 
