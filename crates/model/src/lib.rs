@@ -283,8 +283,8 @@ stable_codes! {
         // a start, or storing the token, is refused until it is turned on in Settings > Update.
         UpdateAdminDisabled => "update.admin_disabled",
         // The plugin Worker deploy failed after it had already changed something on Cloudflare.
-        // What was done (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`)
-        // goes in the error's `detail` and the System log, not in the owner text; running it
+        // What was done (`d1_created`, `uninstalled:<name>`, `worker_uploaded`, `address_off`,
+        // `logs_off`) goes in the error's `detail` and the System log, not in the owner text; running it
         // again finishes the job.
         UpdatePartial => "update.partial",
         SetupSecretWeak => "setup.secret_weak",

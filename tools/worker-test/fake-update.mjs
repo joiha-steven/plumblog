@@ -147,6 +147,10 @@ export async function startFake() {
       // The plugin Worker deploy's reads and its D1 create (`update-jobs-cf.mjs`), when true; the
       // upload of `<script>-jobs` has no route, so a deploy stops after `d1_created`.
       jobs: false,
+      // With `jobs`: the upload of `<script>-jobs` and its script settings answer too, and each
+      // script-settings body lands in `jobsSettings`.
+      jobsUpload: false,
+      jobsSettings: [],
       // Deployment bodies, in order, and Time Travel bookmarks handed out. Before any, the
       // version `baseVersionId` (uploaded first) is live at 100%.
       deployments: [],
@@ -205,7 +209,7 @@ export async function startFake() {
     }
     if (assetsRoutes(state.cf, req, url, body, json)) return;
     if (deployRoutes(state.cf, req, url, body, json)) return;
-    if (jobsRoutes(state.cf, req, url, json)) return;
+    if (jobsRoutes(state.cf, req, url, body, json)) return;
     m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/secrets(?:\/([^/]+))?$/);
     if (m) {
       const cf = state.cf;
@@ -374,14 +378,22 @@ function deployRoutes(cf, req, url, body, json) {
   return false;
 }
 
-/** The blog's settings and the D1 list and create of a plugin Worker deploy (`cf.jobs`). */
-function jobsRoutes(cf, req, url, json) {
+/** The blog's settings, the D1 list and create of a plugin Worker deploy (`cf.jobs`), and its
+ * upload and script settings (`cf.jobsUpload`). */
+function jobsRoutes(cf, req, url, body, json) {
   if (!cf.jobs) return false;
   const p = url.pathname;
   let m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)\/settings$/);
   if (m && req.method === "GET") {
     if (refused(cf, req, m[1], m[2], json)) return true;
     return json(200, { success: true, result: { compatibility_date: "2026-11-01", bindings: cf.bindings, tags: [] } }), true;
+  }
+  m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/workers\/scripts\/([^/]+)-jobs(\/script-settings)?$/);
+  if (m && cf.jobsUpload && req.method === (m[3] ? "PATCH" : "PUT")) {
+    if (refused(cf, req, m[1], m[2], json)) return true;
+    if (!m[3]) return json(200, { success: true, result: {} }), true;
+    cf.jobsSettings.push(JSON.parse(body));
+    return json(200, { success: true, result: {} }), true;
   }
   m = p.match(/^\/client\/v4\/accounts\/([^/]+)\/d1\/database$/);
   if (!m || (req.method !== "GET" && req.method !== "POST")) return false;
