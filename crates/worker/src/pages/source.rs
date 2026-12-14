@@ -171,6 +171,9 @@ pub struct Settings {
     /// The inputs hash each uploaded PNG icon was drawn from, in `ICON_PNG_SIZES` order; a size
     /// is served and linked only while its hash is the current one (`docs::icon_inputs_hash`).
     pub icon_png: [Option<String>; 3],
+    /// The header logo and its dark variant (`plumblog_model::logo`), as `site.logo` and
+    /// `site.logo_dark`; a variant without a logo is `None`.
+    pub logo: [Option<plumblog_render::Logo>; 2],
     /// The main menu in the owner's order (`api::SITE_MENU_SETTING`, else the deprecated
     /// `site_menu_tags`); empty for no menu or a bad value.
     pub menu: Vec<super::menu::MenuItem>,

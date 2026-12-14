@@ -6,7 +6,7 @@ import { setSiteZone } from "./zone-clock";
 import { closePop, openPop } from "./ui";
 import { type Ctx, type Parts } from "./settings-general-ctx";
 import { SITE_TITLE_EVENT } from "./settings-title";
-import type { Key } from "./settings-general-text";
+import { IMAGE_KEYS, isImageKey, type Key } from "./settings-general-text";
 
 /** Called for each key a save wrote; true when the saved key changes what the page icons show. */
 function savedKey(key: string, value: string): boolean {
@@ -51,7 +51,7 @@ export function savePart(c: Ctx, p: Parts): (confirmed?: boolean) => Promise<voi
     }
     // Only what is being saved: a bad value stored before the rule (an old dump) shows its
     // message on the field but never blocks saving the title or anything else.
-    for (const k of ["site_icon", "site_image"] as const) {
+    for (const k of IMAGE_KEYS) {
       if (!todo.includes(k)) continue;
       const bad = img.imageError(cur[k]);
       if (bad) {
@@ -96,7 +96,7 @@ export function savePart(c: Ctx, p: Parts): (confirmed?: boolean) => Promise<voi
         }
         drawn ||= savedKey(key, cur[key]);
       } else {
-        setError(key, explain(r.error, key === "site_icon" || key === "site_image", key, key === "multilang" && cur.multilang === OFF), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
+        setError(key, explain(r.error, isImageKey(key), key, key === "multilang" && cur.multilang === OFF), r.error.code === "settings.multilang_slug_clash" ? (r.error.clashes ?? []).filter((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number")) : undefined, (r.error.clash_posts ?? []).filter((p) => typeof p?.id === "number" && typeof p.slug === "string"));
         firstBad ??= key;
         // Another session switched the mode on: the server has no zone and refuses one, so the form shows that state.
         if (key === "site_timezone" && r.error.code === "settings.anonymity_on") {

@@ -108,6 +108,8 @@ span.lang-chips{display:inline-flex;margin:0}
 .site-name{display:inline-flex;align-items:center;min-height:var(--tap);overflow-wrap:anywhere;font:var(--w-head) var(--t-md)/1.3 var(--ty-head-font);letter-spacing:-.01em;color:var(--c-text);text-decoration:none}
 /* A long name ends in an ellipsis; it never wraps or pushes the tools out. */
 .site-head .site-name{display:block;flex:1 1 0;min-width:0;line-height:var(--tap);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.site-head .has-logo{display:flex;align-items:center;height:var(--tap)}
+.site-logo{width:auto;height:var(--logo-h,2rem);object-fit:contain;object-position:var(--logo-at,left)}
 .tools{display:flex;align-items:center;gap:var(--s-1);flex:none;font-size:var(--t-sm)}
 .icon-btn{display:inline-grid;place-items:center;width:var(--ctl);height:var(--ctl);flex:none;padding:0;border:0;border-radius:var(--r-round);background:transparent;font:inherit;color:var(--c-text-2);cursor:pointer;transition:background-color var(--state), box-shadow var(--state), color var(--state), transform var(--state)}
 /* A 44px finger target around a smaller key with a mouse. */
@@ -120,11 +122,11 @@ span.lang-chips{display:inline-flex;margin:0}
 .icon-btn svg { width: 1.25rem; height: 1.25rem; } /* one fixed size, whatever the text size around it */
 .toggle { display: none; } /* needs JS */
 .js .toggle { display: inline-grid; } /* centred like every icon button */
-.toggle .moon, [data-theme="dark"] .toggle .sun{display:none}
-[data-theme="dark"] .toggle .moon{display:block}
+.on-dark, [data-theme="dark"] .on-light{display:none}
+[data-theme="dark"] .on-dark{display:block}
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .toggle .sun{display:none}
-  :root:not([data-theme="light"]) .toggle .moon{display:block}
+  :root:not([data-theme="light"]) .on-light{display:none}
+  :root:not([data-theme="light"]) .on-dark{display:block}
 }
 
 /* Menu: a popover under the header, right-aligned with the column, over the page so opening it moves nothing. Rows are flat items in the shared state system. */

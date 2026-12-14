@@ -4,6 +4,12 @@
 
 Home, pagination, tag/author/series pages, yearly archive, search (accent-insensitive; Vietnamese `d-stroke (U+0111)` normalised to `d`), related posts by tag, RSS/Atom/JSON Feed per language, sitemap, `robots.txt`, `llms.txt`, full SEO (meta, JSON-LD, hreflang, canonical), friendly 404 with suggestions, light/dark toggle.
 
+Header logo (decision `2026-12-14-site-logo`): core stores `site_logo` and `site_logo_dark` and
+hands themes `site.logo` and `site.logo_dark` (`url`, `width`, `height`, `alt` = the site name;
+`width`/`height` none for SVG or when unknown). A theme decides where and how big (spring: `--logo-h`, the dark
+one following the light/dark switch) and shows `site.title` when there is none. Core also names the
+logo as the JSON-LD publisher's `logo`.
+
 Navigation feels instant without JS frameworks: Speculation Rules prefetch, cross-document View Transitions.
 
 Security headers on every answer, set by the JS entry (`crates/worker/js/entry.mjs`, `secure`) so Cache API and R2 hits carry them like wasm answers, 304s and 404s included: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'`, and over https

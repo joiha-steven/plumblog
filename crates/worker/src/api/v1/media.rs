@@ -11,7 +11,7 @@ use plumblog_model::api::MAX_STORED_OBJECT;
 use plumblog_model::media_types::{self, Kind};
 use plumblog_model::sizes::{self, Stored};
 use plumblog_model::{Error, ErrorCode, MediaId, Permission, PostId, Result};
-use plumblog_store::{Media, MediaStore};
+use plumblog_store::{Media, MediaStore, SITE_IMAGE_SETTINGS, SettingsStore, settings_naming};
 use worker::Bucket;
 
 use super::{Input, Principal, changed, stored_json};
@@ -108,6 +108,29 @@ fn pixels(kind: Kind, side: i64) -> Out {
 }
 
 pub(super) fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> String {
+    media_object(ctx, m, usage, &[])
+}
+
+/// The site image settings naming item `id`.
+async fn site_uses(ctx: &Ctx, id: MediaId) -> Result<Vec<&'static str>> {
+    let values = ctx.store.get_settings(&SITE_IMAGE_SETTINGS).await?;
+    Ok(settings_naming(&values, id))
+}
+
+/// `"settings"` as the answers carry it; nothing when no setting names the item.
+fn settings_field(settings: &[&str]) -> Option<(&'static str, Out)> {
+    let mut list = String::new();
+    for key in settings {
+        list.push_str(if list.is_empty() { "[\"" } else { "\",\"" });
+        list.push_str(key);
+    }
+    (!list.is_empty()).then(|| {
+        list.push_str("\"]");
+        ("settings", Out::Raw(list))
+    })
+}
+
+fn media_object(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>, settings: &[&str]) -> String {
     let name = m.r2_key.rsplit('/').next().unwrap_or_default();
     let kind = media_types::kind_of(&m.mime);
     let mut fields = vec![
@@ -135,6 +158,7 @@ pub(super) fn media_json(ctx: &Ctx, m: &Media, usage: Option<&[PostId]>) -> Stri
     if let Some(ids) = usage {
         fields.push(("usage", ids_json(ids)));
     }
+    fields.extend(settings_field(settings));
     object(&fields)
 }
 
@@ -161,11 +185,13 @@ pub(crate) fn lacks_sizes(m: &Media) -> bool {
     }
 }
 
-/// `GET /api/v1/media/<id>`, with the posts that use it.
+/// `GET /api/v1/media/<id>`, with the posts that use it and the site image settings naming it.
 pub async fn get(ctx: &Ctx, input: &Input) -> Result<Reply> {
     let m = ctx.store.get_media(MediaId(input.id())).await?;
     let usage = ctx.store.media_usage(m.id).await?;
-    Ok(Reply::json(200, media_json(ctx, &m, Some(&usage))))
+    let settings = site_uses(ctx, m.id).await?;
+    let body = media_object(ctx, &m, Some(&usage), &settings);
+    Ok(Reply::json(200, body))
 }
 
 /// `GET /api/v1/media/<id>/original`: the stored bytes, streamed from R2 to the client by the
@@ -244,7 +270,8 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
 }
 
 /// `DELETE /api/v1/media/<id>`: another uploader's (or an orphan's) needs `media.delete_any`;
-/// refused while posts use it (409 with their ids).
+/// refused while posts use it (409 with their ids) or a site image setting names it (409 with
+/// `settings`).
 pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     // Ownership before the in-use check, so a refused caller learns nothing about usage.
     let m = owned(ctx, p, MediaId(input.id())).await?;
@@ -253,19 +280,20 @@ pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         Err(e) if e.code != ErrorCode::Conflict => return Err(e),
         Err(_) => {
             let usage = ctx.store.media_usage(m.id).await?;
+            let settings = site_uses(ctx, m.id).await?;
             worker::console_warn!(
-                "[{}] media {} in use by {} posts",
+                "[{}] media {} in use by {} posts and {} settings",
                 ctx.request_id.as_str(),
                 m.id.0,
-                usage.len()
+                usage.len(),
+                settings.len()
             );
-            return Ok(Reply::json(
-                409,
-                object(&[
-                    ("error", Out::Str(ErrorCode::Conflict.as_str().to_owned())),
-                    ("posts", ids_json(&usage)),
-                ]),
-            ));
+            let mut body = vec![
+                ("error", Out::Str(ErrorCode::Conflict.as_str().to_owned())),
+                ("posts", ids_json(&usage)),
+            ];
+            body.extend(settings_field(&settings));
+            return Ok(Reply::json(409, object(&body)));
         }
     };
     // The sizes as the delete found them, so one added after the read above goes too.
