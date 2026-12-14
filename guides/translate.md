@@ -19,7 +19,7 @@ blog guide write
 3. Pick a slug in the target language's words: Latin scripts as `a-z`, `0-9`, `-` (drop marks),
    other scripts in their own lowercase letters (`привет-мир`, `日本語`).
 4. `POST /api/v1/posts` with the target `lang` (a tag like `vi`, `pt-br`), the new `slug`,
-   `title`, `markdown`, the same `kind`, `tags`, `series_id` and `cover_media_id`, and
+   `title`, `markdown`, the same `tags`, `series_id` and `cover_media_id` (not `kind`: it follows the source), and
    `translation_of` = the source post's id (any post of the group works), plus the
    translated `excerpt` only when the source's `excerpt_auto` is false (written by hand); an
    automatic one is cut from the translated body by itself.

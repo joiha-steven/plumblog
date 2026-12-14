@@ -1,9 +1,9 @@
 //! Field rules and the language rule a post must pass before it is saved.
 
 use super::{
-    Ctx, Error, ErrorCode, Input, MAX_WORD_GOAL, MULTILANG_KEY, Multilang, Nullable, PostKind,
-    PostStatus, RESERVED, Result, SITE_LANG_KEY, SettingsStore, SlugProbe, invalid, json_string,
-    parse_settings, slug_clash_error,
+    Ctx, Error, ErrorCode, Input, MAX_WORD_GOAL, MULTILANG_KEY, Multilang, Nullable, PostId,
+    PostKind, PostStatus, PostStore, RESERVED, Result, SITE_LANG_KEY, SettingsStore, SlugProbe,
+    invalid, json_string, parse_settings, slug_clash_error,
 };
 
 pub(super) const MAX_TITLE: usize = 300;
@@ -175,6 +175,26 @@ pub(super) fn kind(input: &Input) -> Result<Option<PostKind>> {
         .str("kind")
         .map(|k| PostKind::parse(k).ok_or_else(|| invalid("kind", "post or page")))
         .transpose()
+}
+
+/// The kind and translation group of a new post. A translation is what it translates, whichever
+/// client makes it (the admin's copy names no kind); asking for the other kind is refused.
+pub(super) async fn kind_and_group(ctx: &Ctx, input: &Input) -> Result<(PostKind, Option<PostId>)> {
+    let asked = kind(input)?;
+    let Some(id) = positive("translation_of", input.int("translation_of"))? else {
+        return Ok((asked.unwrap_or(PostKind::Post), None));
+    };
+    let source = ctx.store.get_post(PostId(id)).await.map_err(|e| {
+        if e.code == ErrorCode::PostNotFound {
+            invalid("translation_of", "no such post")
+        } else {
+            e
+        }
+    })?;
+    if asked.is_some_and(|k| k != source.kind) {
+        return Err(invalid("kind", "differs from the post it translates"));
+    }
+    Ok((source.kind, Some(source.translation_group)))
 }
 
 /// A status a save may set: never `trashed` (that is the trash route).
