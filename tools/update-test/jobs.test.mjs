@@ -219,7 +219,9 @@ test("token refusals: missing, malformed, rejected; none of them in the detail o
   assert.equal((await deploy(input([], {}), env())).error, "update.token_missing");
   // The remembered secret is Rust's to hand over (an admin session only): the module is never
   // given it, and refuses an env that carries it.
-  assert.equal((await handle({ ...input([], {}), op: "deploy" }, env({ UPDATE_TOKEN: TOKEN }))).error, "internal");
+  for (const name of ["CLOUDFLARE_TOKEN", "UPDATE_TOKEN"]) {
+    assert.equal((await handle({ ...input([], {}), op: "deploy" }, env({ [name]: TOKEN }))).error, "internal", name);
+  }
   assert.equal((await deploy(input([], { token: "short" }), env())).error, "update.token_invalid");
   answers["GET /workers/scripts/blog/secrets"] = [401, null];
   const out = await deploy(input([part("a")]), env());

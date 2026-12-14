@@ -17,7 +17,14 @@ import { errorText } from "../update/view";
 export async function askToken(slot: HTMLElement, api: Api, code: string, offline: () => boolean, resend: (token?: string) => void): Promise<void> {
   const status = await api.call<UpdateStatus>("GET", "/api/v1/update");
   if (!status.ok) console.error(`admin plugins: reading the update status failed: ${status.error.code} (${status.error.status})`);
-  const panel = tokenPanel(api, { remembered: status.ok && status.value.remember_token, offline });
+  // Who is signed in: keeping the token asks them to confirm it's them, with their login.
+  const me = await api.me();
+  if (!me.ok) {
+    console.error(`admin plugins: reading the signed-in user failed: ${me.error.code} (${me.error.status})`);
+    slot.replaceChildren(h("p", { class: "auth-alert", role: "alert" }, errorText(me.error.code)));
+    return;
+  }
+  const panel = tokenPanel(api, { remembered: status.ok && status.value.remember_token, me: me.value, offline });
   const why = errorText(code);
   const go = h("button", { class: "btn primary", type: "button" }, t("admin.options.server_continue"));
   const stay = h("button", { class: "btn", type: "button", onclick: () => slot.replaceChildren() }, t("admin.common.cancel"));

@@ -57,12 +57,15 @@ const plugin = (server, enabled = false) => ({ name: "mailer", title: "Mailer", 
 
 const start = () => m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
 
+const OWNER = { ok: true, value: { id: 1, login: "owner", role: "owner" } };
+
 async function mount(row, put, status = { remember_token: false }) {
   const sent = [];
   const posts = [];
   start();
   document.body.replaceChildren();
   const api = {
+    me: async () => OWNER,
     call: async (method, path, body) => {
       if (method === "POST") posts.push([path, body]);
       if (method === "PUT") {
@@ -227,6 +230,7 @@ test("Use and Update of an uploaded plugin ask for the token in its row and send
     document.body.replaceChildren();
     const sent = [];
     const api = {
+      me: async () => OWNER,
       call: async (method, path, body) => {
         if (path === "/api/v1/update") return { ok: true, value: { remember_token: false } };
         if (method === "GET") return { ok: true, value: { packages: structuredClone(rows) } };
@@ -277,6 +281,7 @@ async function screen(rows, enabled) {
   document.body.replaceChildren();
   const calls = [];
   const api = {
+    me: async () => OWNER,
     call: async (method, path) => {
       calls.push([method, path]);
       if (method !== "GET") return { ok: true, value: {} };
@@ -338,6 +343,7 @@ async function removed({ deploys = [], del = { ok: true, value: {} }, enabledAft
   const calls = [];
   let deleted = false;
   const api = {
+    me: async () => OWNER,
     call: async (method, path, body) => {
       calls.push([method, path, body]);
       if (method === "DELETE") return ((deleted = true), del);

@@ -245,8 +245,9 @@ stable_codes! {
         // The admin updater (docs/decisions/2026-12-07-update-js.md). `token_missing`: remember
         // asked without a token; `token_invalid`: not a token's shape; `token_rejected`:
         // Cloudflare says the token is not valid; `account_mismatch`: valid, but not for this
-        // Worker's account or script; `token_too_strong`: it can manage API tokens, so the
-        // blog never stores it; `cloudflare_error`: the Cloudflare API failed otherwise
+        // Worker's account or script, or is not active; `token_needs_d1` /
+        // `token_needs_analytics`: it cannot read D1, or Analytics while a stats token is stored,
+        // so it would not do what the old tokens did (#908); `cloudflare_error`: the Cloudflare API failed otherwise
         // (the log has its scrubbed text); `needs_deploy`: the Worker lacks `CF_ACCOUNT_ID` /
         // `CF_SCRIPT_NAME`, run `blog deploy` once; `run_busy`: an update is running;
         // `state_unreadable`: the updater's R2 state could not be read; `not_ready`: this build
@@ -265,7 +266,8 @@ stable_codes! {
         UpdateTokenInvalid => "update.token_invalid",
         UpdateTokenRejected => "update.token_rejected",
         UpdateAccountMismatch => "update.account_mismatch",
-        UpdateTokenTooStrong => "update.token_too_strong",
+        UpdateTokenNeedsD1 => "update.token_needs_d1",
+        UpdateTokenNeedsAnalytics => "update.token_needs_analytics",
         UpdateCloudflareError => "update.cloudflare_error",
         UpdateNeedsDeploy => "update.needs_deploy",
         UpdateRunBusy => "update.run_busy",
@@ -336,8 +338,12 @@ pub const STATS_BINDING: &str = "STATS";
 /// The id of the plugin that requires [`STATS_BINDING`]: `blog deploy` binds it only while
 /// this plugin is enabled.
 pub const STATS_PLUGIN: &str = "stats";
+/// Worker secret holding the owner's one Cloudflare token (issue #908): the updater, the
+/// plugin Worker deploy and stats all use it. It replaces `UPDATE_TOKEN` and
+/// [`STATS_READ_TOKEN`], which are read only while it is absent.
+pub const CLOUDFLARE_TOKEN: &str = "CLOUDFLARE_TOKEN";
 /// Worker secret holding a token with only Account Analytics Read, set by `blog stats
-/// connect`, for the Analytics Engine SQL API.
+/// connect` before #908, for the Analytics Engine SQL API; the fallback of [`CLOUDFLARE_TOKEN`].
 pub const STATS_READ_TOKEN: &str = "STATS_READ_TOKEN";
 /// Worker secret holding the Cloudflare account id the SQL API URL names; with
 /// [`STATS_READ_TOKEN`] it makes the site "connected".
@@ -758,7 +764,11 @@ mod tests {
         (ErrorCode::UpdateTokenInvalid, "update.token_invalid"),
         (ErrorCode::UpdateTokenRejected, "update.token_rejected"),
         (ErrorCode::UpdateAccountMismatch, "update.account_mismatch"),
-        (ErrorCode::UpdateTokenTooStrong, "update.token_too_strong"),
+        (ErrorCode::UpdateTokenNeedsD1, "update.token_needs_d1"),
+        (
+            ErrorCode::UpdateTokenNeedsAnalytics,
+            "update.token_needs_analytics",
+        ),
         (ErrorCode::UpdateCloudflareError, "update.cloudflare_error"),
         (ErrorCode::UpdateNeedsDeploy, "update.needs_deploy"),
         (ErrorCode::UpdateRunBusy, "update.run_busy"),

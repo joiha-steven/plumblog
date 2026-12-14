@@ -331,6 +331,7 @@ pub enum RouteId {
     PluginJobsDeploy,
     UpdateStatus,
     UpdateToken,
+    UpdateTokenView,
     UpdateRun,
     UpdateProbe,
     BackupStatus,

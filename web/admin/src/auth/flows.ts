@@ -234,6 +234,15 @@ export function createToken<T>(api: Api, fields: Body, how: Reauth, token?: stri
   });
 }
 
+/** Any other call that needs the proof in its body, as adding a passkey does (the update token's save, forget and view). */
+export function withProof<T>(api: Api, method: "PUT" | "POST", path: string, fields: Body, how: Reauth): Promise<Result<T>> {
+  return guard(`${method} ${path}`, async () => {
+    const proof = await reauthFields(api, how);
+    if (!proof.ok) return failed(proof.error);
+    return api.call<T>(method, path, { ...fields, ...proof.value });
+  });
+}
+
 /** Ends every other session of the signed-in user; the answer says how many. */
 export function signOutOthers(api: Api): Promise<Result<{ ended: number }>> {
   return guard("sign-out others", () => api.call<{ ended: number }>("POST", "/api/auth/logout/others"));

@@ -103,5 +103,6 @@ export const wantsToken = (code: string): boolean => /^update\.(token_missing|to
 export function answerInRow(slot: HTMLElement, api: Api, code: string, offline: () => boolean, again: (token?: string) => void, sent?: string): Promise<void> | null {
   if (stoppedPartway(code)) return Promise.resolve(retryLine(slot, deployFailure(code), () => again(sent)));
   if (!wantsToken(code)) return null;
-  return Promise.all([import("./token-ask"), loadArea("update")]).then(([m]) => m.askToken(slot, api, code, offline, again));
+  // account, auth: keeping the token asks the owner to confirm it is them (update/token.ts).
+  return Promise.all([import("./token-ask"), loadArea("update"), loadArea("account"), loadArea("auth")]).then(([m]) => m.askToken(slot, api, code, offline, again));
 }

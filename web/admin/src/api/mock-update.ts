@@ -90,8 +90,10 @@ export function updateMock(params: URLSearchParams) {
       return { ok: true, value: undefined as T };
     }
     if (path === "/api/v1/update/token") {
+      // As the Worker: saving or forgetting the token needs the owner's proof (password or passkey).
+      if (!body?.["current_password"] && !body?.["reauth_credential_id"]) return fail("auth.reauth_required", 403);
       remembered = body?.["remember"] === true;
-      return { ok: true, value: { remember_token: remembered } as T };
+      return { ok: true, value: { remember_token: remembered, old_tokens_kept: [], old_token_left: null } as T };
     }
     if (path === "/api/v1/update/probe") {
       proofed = true;

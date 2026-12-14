@@ -4,7 +4,7 @@
 //! their `server/` files; the lazy JS module `jobs` (`crates/worker/js/jobs-api.mjs`,
 //! `update-jobs*.mjs`) does the Cloudflare work with the owner's token, under the updater's
 //! lease. The token is the one-click updater's: pasted, else (an admin session only) the
-//! remembered `UPDATE_TOKEN` secret; it is never logged, and every error text is scrubbed of it
+//! remembered one (`cf_token::remembered`); it is never logged, and every error text is scrubbed of it
 //! here a second time.
 
 use plumblog_model::plugin_server::SERVER_DIR;

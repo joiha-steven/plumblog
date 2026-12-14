@@ -105,6 +105,10 @@ const EXEMPT: &[(RouteId, &str)] = &[
         "the update token is a secret; admin only",
     ),
     (
+        RouteId::UpdateTokenView,
+        "reads the stored token's masked view; writes nothing",
+    ),
+    (
         RouteId::UpdateRun,
         "a core update deploys a new Worker version, which is in every page key",
     ),

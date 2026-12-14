@@ -2,7 +2,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { helpProblems } from "./help-check.mjs";
-import { $, btn, clip, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW } from "./update-setup.mjs";
+import { $, btn, clip, confirmIt, en, info, leaks, m, paste, PROBE, ready, runAt, SECRET, setup, settle, T, tick, updateBtn, visible, win, FLOW } from "./update-setup.mjs";
+
+/** A token call's body without its proof. */
+const plain = (c) => Object.fromEntries(Object.entries(c.body).filter(([k]) => k !== "current_password"));
 
 test("logic: what a run state allows", () => {
   const { canCancel, canRollback, percent } = m.logic;
@@ -349,10 +352,10 @@ test("remember: needs a token, asks plainly, then PUTs with remember true; Forge
   $(s.box, "#upd-remember").checked = true;
   $(s.box, "#upd-remember").dispatchEvent(new win.Event("change", { bubbles: true }));
   await settle();
-  btn(document.querySelector(".pop, .confirm.inline"), T("remember_confirm")).click();
-  await settle();
+  await confirmIt();
   const puts = s.calls.filter((c) => c.method === "PUT");
-  assert.deepEqual(puts.map((c) => c.body), [{ token: SECRET, remember: true }]);
+  assert.deepEqual(puts.map(plain), [{ token: SECRET, remember: true }]);
+  assert.ok(puts.every((c) => c.body.current_password && c.body.current_password !== "hunter2"), "the stretched proof goes out, never the password");
   assert.match(s.box.textContent, new RegExp(T("remembered")));
   assert.equal($(s.box, "#upd-token").closest("[hidden]") !== null, true, "the field is hidden while the saved token is used");
   assert.deepEqual(leaks(), []);
@@ -369,8 +372,26 @@ test("forget sends remember false and brings the field back", async () => {
   assert.match(s.box.textContent, new RegExp(T("remembered")));
   btn(s.box, T("forget")).click();
   await settle();
-  assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map((c) => c.body), [{ remember: false }]);
+  await confirmIt();
+  assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map(plain), [{ remember: false }]);
   assert.equal($(s.box, "#upd-token").closest("[hidden]"), null);
+});
+
+test("forget says up front that statistics may stop, and afterwards when they did", async () => {
+  for (const stopped of [false, true]) {
+    const s = await ready({ i: info({ remember_token: true }), forgetAnswer: { stats_stopped: stopped } });
+    btn(s.box, T("forget")).click();
+    await settle();
+    assert.ok(document.body.textContent.includes(T("forget_body")), "the confirm names statistics");
+    await confirmIt();
+    assert.equal($(s.box, ".upd-note").textContent.includes(T("forget_stats_stopped")), stopped, `stats_stopped ${stopped}`);
+  }
+});
+
+test("storage unreadable: the refusal says nothing changed, in plain words", async () => {
+  const s = await ready({ refuse: "update.state_unreadable" });
+  await remember(s);
+  assert.equal($(document.body, ".confirm .auth-alert").textContent, T("token_state_unreadable"));
 });
 
 test("while a run goes, leaving the page asks first; once it ends it does not", async () => {
@@ -415,4 +436,91 @@ test("only the owner has the Update entry in the settings list", () => {
   assert.ok(owner.includes("/admin/settings/update"));
   assert.equal(m.settingsNav("writer", "general").querySelectorAll("a").length, 0);
   assert.equal([...m.settingsNav("admin", "general").querySelectorAll("a")].some((a) => a.getAttribute("href") === "/admin/settings/update"), false);
+});
+
+const remember = async (s) => {
+  paste(s);
+  $(s.box, "#upd-remember").checked = true;
+  $(s.box, "#upd-remember").dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+  await confirmIt();
+};
+
+test("after saving, an old token left alone or not yet revoked is said, with the tokens page", async () => {
+  const quiet = await ready();
+  await remember(quiet);
+  assert.equal($(quiet.box, ".upd-note").textContent, "");
+
+  const s = await ready({ tokenAnswer: { old_token_left: "my own token", old_tokens_kept: ["stats"] } });
+  await remember(s);
+  const note = $(s.box, ".upd-note");
+  assert.equal(note.getAttribute("role"), "status");
+  assert.ok(note.textContent.includes(T("token_left", { name: "my own token" })), note.textContent);
+  assert.ok(note.textContent.includes(T("token_kept")), note.textContent);
+  // The tokens blog minted are account tokens: /profile lists only user tokens.
+  assert.equal($(note, "a").getAttribute("href"), "https://dash.cloudflare.com/?to=/:account/api-tokens");
+  btn(s.box, T("forget")).click();
+  await settle();
+  await confirmIt();
+  assert.equal(note.textContent, "");
+});
+
+test("a token lacking a permission: the missing one is named and nothing is said to have changed", async () => {
+  for (const key of ["token_needs_d1", "token_needs_analytics"]) {
+    const s = await ready({ refuse: `update.${key}` });
+    await remember(s);
+    assert.equal($(document.body, ".confirm .auth-alert").textContent, T(key));
+    assert.equal($(s.box, "#upd-token").value, SECRET);
+  }
+});
+
+test("save and forget ask the owner to confirm it's them; a refused proof reads as on the passkey screen", async () => {
+  for (const [code, key] of [
+    ["auth.reauth_required", "admin.account.err_reauth"],
+    ["auth.invalid_credentials", "admin.account.err_wrong_password"],
+    ["auth.locked", "admin.auth.err_locked"],
+  ]) {
+    const s = await ready({ reauth: code });
+    await remember(s);
+    const form = document.querySelector("form.reauth-pop");
+    assert.equal($(form, ".auth-alert").textContent, en[key], code);
+    assert.equal($(s.box, ".upd-saved").hidden, true, `${code}: nothing saved`);
+    const f = await ready({ reauth: code, i: info({ remember_token: true }) });
+    btn(f.box, T("forget")).click();
+    await settle();
+    await confirmIt();
+    assert.equal($(document.querySelector("form.reauth-pop"), ".auth-alert").textContent, en[key], `forget: ${code}`);
+    assert.equal($(f.box, ".upd-saved").hidden, false, `${code}: still remembered`);
+  }
+  // No password typed: said before anything is sent.
+  const s = await ready({ i: info({ remember_token: true }) });
+  btn(s.box, T("forget")).click();
+  await settle();
+  const form = document.querySelector("form.reauth-pop");
+  form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  assert.equal($(form, ".auth-alert").textContent, en["admin.account.err_password_empty"]);
+  assert.equal(s.calls.filter((c) => c.method === "PUT").length, 0);
+});
+
+test("Replace shows the paste field again without forgetting the saved token; Cancel puts it back", async () => {
+  const s = await ready({ i: info({ remember_token: true }) });
+  const hidden = (q) => $(s.box, q).closest("[hidden]") !== null;
+  assert.equal(hidden("#upd-token"), true);
+  btn(s.box, T("replace")).click();
+  await settle();
+  assert.equal(hidden("#upd-token"), false, "the paste field is back");
+  assert.equal(hidden("#upd-remember"), false);
+  assert.equal(document.activeElement, $(s.box, "#upd-token"));
+  assert.equal(s.calls.filter((c) => c.method === "PUT").length, 0, "nothing forgotten");
+  btn(s.box, "Cancel").click();
+  await settle();
+  assert.equal(hidden("#upd-token"), true);
+  assert.match(s.box.textContent, new RegExp(T("remembered")));
+  // Replace for real: the new token is saved over the old one, no forget first.
+  btn(s.box, T("replace")).click();
+  await remember(s);
+  assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map(plain), [{ token: SECRET, remember: true }]);
+  assert.equal(hidden("#upd-token"), true, "the saved view again");
+  assert.deepEqual(leaks(), []);
 });

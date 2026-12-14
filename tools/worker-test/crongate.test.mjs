@@ -138,6 +138,9 @@ describe("cron gate", () => {
     assert.match(w.log(), /stats\.rollup skipped: STATS_ACCOUNT_ID missing or malformed/);
     await fresh({ ...stats, STATS_READ_TOKEN: "" });
     assert.equal((await fire(w, window)).idle, true, "no read token: the window is not a reason");
+    // The one token alone (an updater-only blog, issue #908): stats is not connected.
+    await fresh({ CLOUDFLARE_TOKEN: "t", PLUMBLOG_SITE_ID: "dev" });
+    assert.equal((await fire(w, window)).idle, true, "a CLOUDFLARE_TOKEN without STATS_ACCOUNT_ID opens nothing");
   });
 
   test("a D1 failure in the gate loads the wasm and is logged", async () => {
