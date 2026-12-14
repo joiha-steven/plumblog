@@ -13,6 +13,7 @@ use worker::wasm_bindgen::{JsCast, JsValue};
 
 use super::Input;
 use crate::api::{Ctx, Principal, Reply};
+use crate::cf_token;
 use crate::lazy_js;
 
 /// Where the updater keeps its R2 objects (`STATE_PREFIX` in update-plan.mjs; a test pins
@@ -253,14 +254,12 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
             set(latest.unchecked_ref(), "notes_html", &html.into());
         }
     }
-    let stored = ctx.env.secret("UPDATE_TOKEN").ok().map(|s| s.to_string());
     let secrets: Vec<String> = [
-        input.str("token").map(str::to_owned),
-        stored.or_else(|| var("UPDATE_TOKEN")),
+        input.str("token").map(|t| t.trim().to_owned()),
+        cf_token::remembered(&ctx.env),
     ]
     .into_iter()
     .flatten()
-    .map(|t| t.trim().to_owned())
     .filter(|t| !t.is_empty())
     .collect();
     if route == "status" {

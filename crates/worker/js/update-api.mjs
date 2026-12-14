@@ -7,7 +7,7 @@
 // wasm renders `notes` into `latest.notes_html`, writes `logs` to the system log and turns
 // `error` (an ErrorCode string) into the API's error answer, `detail` only logged.
 
-import { scrub } from "./update-cloudflare.mjs";
+import { TOKEN_SECRET, pasted, redact, remembered } from "./update-cf-token.mjs";
 import { cron } from "./update-cron.mjs";
 import { VIA } from "./update-counter.mjs";
 import { bases } from "./update-fetch.mjs";
@@ -18,7 +18,7 @@ import { status } from "./update-status.mjs";
 import { token } from "./update-token.mjs";
 
 const INPUT = ["route", "request_id", "fields", "plan", "running", "release_key", "anonymous", "test"];
-const BINDINGS = ["MEDIA", "DB", "UPDATE_TOKEN", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME"];
+const BINDINGS = ["MEDIA", "DB", TOKEN_SECRET, "CF_ACCOUNT_ID", "CF_SCRIPT_NAME"];
 
 /**
  * The request context every route gets: `now` (ms), `log` (`[request id]`), `fields` (the
@@ -42,7 +42,7 @@ export function context(input, env) {
     bases: bases(input.test),
     healthWindowMs: Number.isInteger(input.test?.health_window_ms) ? input.test.health_window_ms : HEALTH_WINDOW_MS,
     env,
-    token: (typeof input.fields?.token === "string" ? input.fields.token.trim() : "") || String(env.UPDATE_TOKEN ?? "").trim(),
+    token: pasted(input.fields) || remembered(env),
   };
 }
 
@@ -71,8 +71,6 @@ export async function handle(input, env) {
   } catch (e) {
     // A bug, not a refusal: the wasm logs it as `internal`. Scrubbed, since a stack or message
     // could quote a value that held the token.
-    let detail = String(e?.stack ?? e);
-    for (const t of [c.fields.token, env.UPDATE_TOKEN]) if (typeof t === "string" && t.trim()) detail = scrub(detail, t.trim());
-    return { error: "internal", detail };
+    return { error: "internal", detail: redact(e?.stack ?? e, pasted(c.fields), remembered(env)) };
   }
 }

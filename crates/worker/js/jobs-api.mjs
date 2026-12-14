@@ -8,7 +8,7 @@
 // Cloudflare write; detail token-free); a deploy's also has `logs`, the lines leaving parts
 // wrote during `uninstall`, which the wasm writes to the System log.
 
-import { scrub } from "./update-cloudflare.mjs";
+import { pasted, scrub } from "./update-cf-token.mjs";
 import { bases } from "./update-fetch.mjs";
 import { deployJobs, giveBack, leaseFor } from "./update-jobs.mjs";
 
@@ -17,12 +17,11 @@ const BINDINGS = ["MEDIA", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME", "JOBS"];
 
 /** The deploy context. Its token is the one Rust hands over, never the secret read here. */
 export function context(input, env) {
-  const pasted = typeof input.fields?.token === "string" ? input.fields.token.trim() : "";
   return {
     now: Date.now(),
     log: `[${input.request_id}]`,
     requestId: String(input.request_id),
-    token: pasted,
+    token: pasted(input.fields),
     env,
     bases: bases(input.test),
     parts: Array.isArray(input.parts) ? input.parts : [],

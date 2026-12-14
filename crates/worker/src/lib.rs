@@ -1,5 +1,6 @@
 mod admin;
 mod api;
+mod cf_token;
 mod comments;
 #[cfg(feature = "contract-tests")]
 mod contract;

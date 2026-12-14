@@ -3,6 +3,7 @@
 // SHA256SUMS, index), from the cached copy: a few ms of CPU. Never fails: what cannot be
 // learnt is null, `github_unreachable` or an `error` code, and the reason is logged.
 
+import { remembered } from "./update-cf-token.mjs";
 import { site } from "./update-cloudflare.mjs";
 import { RELEASE_PAGE } from "./update-fetch.mjs";
 import { latest, Unreachable } from "./update-github.mjs";
@@ -23,7 +24,7 @@ export async function status(c) {
     blocked: null,
     error: null,
     min_from: null,
-    remember_token: Boolean(String(c.env.UPDATE_TOKEN ?? "").trim()),
+    remember_token: Boolean(remembered(c.env)),
     batch_files: c.plan === "free" ? FREE_BATCH_FILES : null,
     run: null,
   };
