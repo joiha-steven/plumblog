@@ -50,16 +50,18 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
   ...over,
 });
 
-/** The token view. Flag `?perms=`: `full` (the token may read its own list), `bad` (a required one missing, one unknown, inactive), `short` (too short to mask); otherwise the usual token, whose list is hidden. */
+/** The token view. Flag `?perms=`: `full` (the token may read its own list), `missing` (a required one missing, one unknown), `dead` (no longer active: nothing could be checked), `short` (too short to mask), `network` (the call drops); otherwise the usual token, whose list is hidden. */
 function tokenShown(perms: string | null, stored: boolean): UpdateTokenView {
-  const need = (group: string, required: boolean, present: boolean | null, used = true): UpdateTokenNeed => ({ group, required, used, probe: null, present });
-  const bad = perms === "bad";
+  // As the server (update-token-view.mjs): a dead token is refused everything, so no light says "missing".
+  const dead = perms === "dead";
+  const need = (group: string, required: boolean, present: boolean | null, used = true): UpdateTokenNeed => ({ group, required, used, probe: null, present: dead ? null : present });
+  const missing = perms === "missing";
   const needed = [
     need("Workers Scripts Write", true, true),
-    need("D1 Write", true, !bad),
+    need("D1 Write", true, !missing),
     need("Workers R2 Storage Write", false, false),
     need("Turnstile Sites Write", false, null, false),
-    need("Account Analytics Read", false, bad ? null : true),
+    need("Account Analytics Read", false, missing ? null : true),
     need("Account API Tokens Write", false, perms === "full"),
   ];
   const short = perms === "short";
@@ -70,8 +72,8 @@ function tokenShown(perms: string | null, stored: boolean): UpdateTokenView {
     token_end: short ? null : "Qk3f",
     token_length: short ? 12 : 40,
     permissions: full ? needed.filter((n) => n.present).map((n) => n.group) : null,
-    permissions_unread: bad ? "inactive" : full ? null : "refused",
-    list_needs_tokens_read: !bad && !full,
+    permissions_unread: dead ? "inactive" : full ? null : "refused",
+    list_needs_tokens_read: !dead && !full,
     lights_read_only: !full,
     needed,
     extra: full ? ["Workers KV Storage Write", "Zone Read", "DNS Write"] : [],
@@ -120,6 +122,7 @@ export function updateMock(params: URLSearchParams) {
     }
     if (path === "/api/v1/update/token/view") {
       if (!body?.["current_password"] && !body?.["reauth_credential_id"]) return fail("auth.reauth_required", 403);
+      if (params.get("perms") === "network") return fail("network", 0);
       return { ok: true, value: tokenShown(params.get("perms"), remembered) as T };
     }
     if (path === "/api/v1/update/token") {

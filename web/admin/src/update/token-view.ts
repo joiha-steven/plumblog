@@ -55,7 +55,8 @@ function shown(v: UpdateTokenView): HTMLElement[] {
   out.push(h("ul", { class: "upd-perms" }, ...v.needed.map(row)));
   if (v.permissions !== null && v.extra.length > 0) out.push(hint(t("admin.update.perm_extra", { names: v.extra.join(", ") })));
   if (v.list_needs_tokens_read) out.push(hint(t("admin.update.token_list_hidden")));
-  if (v.lights_read_only) out.push(hint(t("admin.update.view_read_only")));
+  // A token that is not active was not checked at all: the note about the checks would be noise.
+  if (v.lights_read_only && v.permissions_unread !== "inactive") out.push(hint(t("admin.update.view_read_only")));
   return out;
 }
 

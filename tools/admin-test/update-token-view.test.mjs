@@ -71,6 +71,7 @@ test("a readable list names the extra permissions; a short token shows only its 
   await show(short);
   assert.equal($(short.box, ".upd-masked").textContent, T("view_length", { length: "12" }));
   assert.equal($(short.box, ".upd-view .err").textContent, T("view_inactive"));
+  assert.ok(!$(short.box, ".upd-view").textContent.includes(T("view_read_only")), "nothing was checked, so nothing is said about the checks");
 });
 
 test("no stored token is said; a refusal stays in the confirm pop and shows nothing", async () => {
