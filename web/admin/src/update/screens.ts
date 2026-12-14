@@ -36,7 +36,13 @@ export function checkFailedView(again: () => void): HTMLElement[] {
   return [why, h("div", { class: "btn-row" }, button)];
 }
 
-/** With the switch off, a token the server still holds (sites from before the switch) can be forgotten. */
+/** The token stays in reach on every screen with no run under way: under a screen that does not use it, never twice. */
+function withToken(out: HTMLElement[], p: TokenPanel): HTMLElement[] {
+  const used = out.includes(p.el);
+  p.alone(!used);
+  return used ? out : [...out, p.el];
+}
+
 export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
   c.checkBtn.textContent = i.manual_check ? t("admin.update.check_now") : t("admin.update.check_again");
   let out = idleBody(c, i, p);
@@ -48,7 +54,7 @@ export function idleView(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[]
     if (row < 0) out.push(hint, h("div", { class: "btn-row" }, c.checkBtn));
     else out.splice(row, 0, hint);
   }
-  return !i.admin_updates && p.remembered() ? [...out, p.el] : out;
+  return withToken(out, p);
 }
 
 function idleBody(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
@@ -78,6 +84,13 @@ function idleBody(c: Screen, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
 }
 
 export function runView(c: Screen, r: Run, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
+  const out = runBody(c, r, i, p);
+  if (r.status !== "running") return withToken(out, p);
+  p.alone(false);
+  return out;
+}
+
+function runBody(c: Screen, r: Run, i: UpdateInfo, p: TokenPanel): HTMLElement[] {
   c.cancelBtn.hidden = !canCancel(r);
   switch (r.status) {
     case "running": {

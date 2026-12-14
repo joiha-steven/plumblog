@@ -2,7 +2,7 @@
  * The mock's self-update (`/api/v1/update`, Settings > Update): in memory, one step per call as the server does.
  * Flags `?update=`: `uptodate`, `older`, `min_from`, `tool` (no pack), `deploy` (needs a deploy first), `github` (unreachable), `error` (the read fails),
  * `running` (a run found open, at step 5 of 12), `health` (found at the health check, third try), `unsafe` (the newest release failed its safety check), `failed` (found failed after the canary, with a restore point), `timeout` (found failed at health with no migration run: no restore card),
- * `remember` (the server holds a token), `disabled_remember` (the same with a token still held), `disabled` (the switch "Allow updates from the admin" is off; every other flag has it on), `long` (very long notes), `drop` (the connection drops once, at step 5),
+ * `remember` (the server holds a token), `uptodate_remember` (up to date with a token held), `disabled_remember` (the same with a token still held), `disabled` (the switch "Allow updates from the admin" is off; every other flag has it on), `long` (very long notes), `drop` (the connection drops once, at step 5),
  * `failpre` (a migration fails during the run), `failpost` (the health check fails, after the canary).
  * `?role=writer`: 403. Mock only: no token is checked, none is stored.
  */
@@ -82,7 +82,7 @@ function tokenShown(perms: string | null, stored: boolean): UpdateTokenView {
 
 export function updateMock(params: URLSearchParams) {
   const flag = params.get("update");
-  let remembered = flag === "remember" || flag === "disabled_remember";
+  let remembered = flag === "remember" || flag === "uptodate_remember" || flag === "disabled_remember";
   let allowed = flag !== "disabled" && flag !== "disabled_remember";
   let at = flag === "running" ? 4 : flag === "stalled" ? 7 : flag === "failed" || flag === "timeout" || flag === "health" ? 9 : -1;
   let dropped = false;
@@ -90,8 +90,8 @@ export function updateMock(params: URLSearchParams) {
   let cleared = false;
   let tries = flag === "health" ? 2 : 0;
   const info = (): UpdateInfo => {
-    const same = flag === "uptodate" || flag === "older";
-    const latest = flag === "uptodate" ? null : { version: "0.1.2", published_at: Date.now() - 86_400_000, url: "https://github.com/joiha-steven/plumblog/releases/tag/v0.1.2", notes_html: flag === "long" ? LONG : NOTES };
+    const same = flag === "uptodate" || flag === "uptodate_remember" || flag === "older";
+    const latest = flag === "uptodate" || flag === "uptodate_remember" ? null : { version: "0.1.2", published_at: Date.now() - 86_400_000, url: "https://github.com/joiha-steven/plumblog/releases/tag/v0.1.2", notes_html: flag === "long" ? LONG : NOTES };
     return {
       running: { version: "0.1.1", version_id: "mock-version-old" },
       latest: flag === "github" ? null : latest,

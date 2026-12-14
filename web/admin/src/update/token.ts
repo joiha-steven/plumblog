@@ -31,6 +31,8 @@ export interface TokenPanel {
   remembered: () => boolean;
   /** Nothing to send, which is then said at the field. */
   missing: () => boolean;
+  /** No button on this screen uses a pasted token: the words speak of keeping it only. */
+  alone: (on: boolean) => void;
 }
 
 export interface TokenOptions {
@@ -140,24 +142,36 @@ export function confirmCall<T>(api: Api, o: TokenOptions, q: Ask<T>): void {
   });
 }
 
+/** What the field says beside a button that uses the token, and on its own, where only Remember does anything. */
+function words(alone: boolean) {
+  return {
+    help: alone ? t("admin.update.token_help_keep", { rows: UPDATER_TOKEN_ROWS }) : t("admin.update.token_help", { rows: UPDATER_TOKEN_ROWS }),
+    remember: alone ? t("admin.update.remember_label_keep") : t("admin.update.remember_label"),
+    toast: alone ? t("admin.update.remember_toast_keep") : t("admin.update.remember_toast"),
+  };
+}
+
 /** The paste field and the "Remember" switch, built once per panel. */
 function pasteFields() {
   const input = h("input", { class: "input mono", type: "password", id: "upd-token", autocomplete: "new-password", autocapitalize: "off", spellcheck: "false", "aria-describedby": "upd-token-hint upd-token-help" });
   const err = h("span", { class: "err", id: "upd-token-err", hidden: true });
   const sw = h("input", { class: "sw", type: "checkbox", role: "switch", id: "upd-remember", "aria-describedby": "upd-remember-hint" });
+  const help = h("span", {});
+  const label = h("label", { class: "opt", for: "upd-remember" });
+  const none = h("p", { class: "upd-none", hidden: true }, t("admin.update.token_none"));
   const fieldBox = h(
     "div",
     { class: "field" },
     h("label", { for: "upd-token" }, t("admin.update.token_label")),
     input,
     h("span", { class: "hint", id: "upd-token-hint" }, t("admin.update.token_hint")),
-    h("span", { class: "hint", id: "upd-token-help" }, t("admin.update.token_help", { rows: UPDATER_TOKEN_ROWS }), " ", tokensLink(t("admin.update.token_link"))),
+    h("span", { class: "hint", id: "upd-token-help" }, help, " ", tokensLink(t("admin.update.token_link"))),
     err,
   );
   const rememberRow = h(
     "div",
     { class: "field upd-remember" },
-    h("div", { class: "lab between acts" }, h("label", { class: "opt", for: "upd-remember" }, t("admin.update.remember_label")), h("label", { class: "sw-hit", for: "upd-remember" }, sw)),
+    h("div", { class: "lab between acts" }, label, h("label", { class: "sw-hit", for: "upd-remember" }, sw)),
     h("span", { class: "hint", id: "upd-remember-hint" }, t("admin.update.remember_hint")),
   );
   const ask = (text: string): void => {
@@ -171,7 +185,13 @@ function pasteFields() {
     err.hidden = true;
     input.removeAttribute("aria-invalid");
   });
-  return { input, err, sw, fieldBox, rememberRow, ask };
+  const say = (alone: boolean): void => {
+    const w = words(alone);
+    help.textContent = w.help;
+    label.textContent = w.remember;
+  };
+  say(false);
+  return { input, err, sw, none, fieldBox, rememberRow, ask, say };
 }
 
 export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
@@ -179,7 +199,8 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   // Replacing: the paste field is back while the stored token stays until a new one is saved.
   let replacing = false;
   let busy = false;
-  const { input, err, sw, fieldBox, rememberRow, ask } = pasteFields();
+  let alone = false;
+  const { input, err, sw, none, fieldBox, rememberRow, ask, say } = pasteFields();
   const msg = h("div", { class: "auth-alert", role: "alert" });
   const found = h("div", { class: "upd-note", role: "status" });
   const stopReplace = h("button", { class: "btn", type: "button" }, t("admin.common.cancel"));
@@ -188,10 +209,11 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   const forget = h("button", { class: "btn", type: "button" }, t("admin.update.forget"));
   const view = o.view?.(api, o, (on) => waiting(on), () => gone());
   const savedBox = h("div", { class: "upd-saved" }, h("p", {}, t("admin.update.remembered")), h("div", { class: "btn-row" }, view?.button ?? null, replace, forget), view?.el ?? null);
-  const el = h("div", { class: "upd-token" }, fieldBox, rememberRow, replaceRow, savedBox, found, msg);
+  const el = h("div", { class: "upd-token" }, none, fieldBox, rememberRow, replaceRow, savedBox, found, msg);
 
   function paint(): void {
     const pasting = !saved || replacing;
+    none.hidden = !(alone && !saved);
     fieldBox.hidden = !pasting;
     rememberRow.hidden = !pasting;
     replaceRow.hidden = !(saved && replacing);
@@ -250,7 +272,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
         view?.clear();
         paint();
         found.replaceChildren(...oldTokens(r));
-        toast(t("admin.update.remember_toast"));
+        toast(words(alone).toast);
       },
       // The token does not stay on screen after a save that did not happen.
       failed: () => (input.value = ""),
@@ -312,6 +334,7 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
       input.value = "";
     },
     ask,
+    alone: (on) => ((alone = on), say(on), paint()),
     remembered: () => saved,
     missing: () => {
       const none = !saved && input.value.trim() === "";
