@@ -25,7 +25,7 @@ export interface Mount {
 }
 
 /** What the connect step tells the owner to run (a command, not text for translation). */
-const CONNECT_COMMAND = "blog stats connect";
+const CONNECT_COMMAND = "blog deploy";
 
 const rangeName = (r: Range): string =>
   // i18n: admin.stats.range_7d admin.stats.range_30d admin.stats.range_90d

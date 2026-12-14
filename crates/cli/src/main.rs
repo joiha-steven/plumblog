@@ -1,10 +1,10 @@
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use plumblog_cli::cloudflare::token::connect;
-use plumblog_cli::cloudflare::{TokenError, TokenKind, token};
+use plumblog_cli::cloudflare::{Permission, TokenError, TokenKind, token};
 use plumblog_cli::release::{self, Version, fetch::Source};
 use plumblog_cli::text::{Code, Text, pick_lang};
 use plumblog_cli::{
-    admin, backup, deploy, migrations, region, restore, setup, state, stats, theme,
+    admin, backup, deploy, migrations, narrow_secrets, region, restore, setup, state, stats, theme,
 };
 use plumblog_cli::{
     guides::{GENERATED, GUIDES},
@@ -451,6 +451,15 @@ fn check_token(text: &Text) -> Result<String, (Code, String)> {
     let cf = token::connect(Path::new("."), text)?;
     let mut client = cf.client;
     let v = token::verify(&mut client, cf.account_id.as_deref()).map_err(|e| fail(&e))?;
+    let missing = token::missing_rows(&client);
+    if !missing.is_empty() {
+        let rows: Vec<String> = missing.into_iter().map(Permission::label).collect();
+        let args = [("rows", rows.join("\n  "))];
+        return Err((
+            Code::TokenRowsMissing,
+            text.t(key!("cli.error.token_rows_missing"), &args),
+        ));
+    }
     let kind = text.t(
         match v.kind {
             TokenKind::User => key!("cli.setup.kind_user"),

@@ -2,7 +2,8 @@
 
 use super::{
     AdminAction, Code, Command, Path, StatsAction, Text, TokenAction, admin, api_token_cmd, backup,
-    backup_cli, connect, deploy, migrations, now_ms, release, restore, setup, stats, theme,
+    backup_cli, connect, deploy, migrations, narrow_secrets, now_ms, release, restore, setup,
+    stats, theme,
 };
 
 /// The commands that make or switch Worker versions.
@@ -45,6 +46,8 @@ pub(super) fn deploy_or_rollback(text: &Text, action: Versions) -> Result<String
     match action {
         Versions::Deploy(mut opts) => {
             baked(&mut opts)?;
+            // Before the upload, which keeps the secrets; after it would be one more version.
+            narrow_secrets::sync(&mut client, account, &cx, &mut out);
             deploy::run(&mut client, account, &opts, &cx, &rt, &mut out)
         }
         Versions::Rollback(opts) => {
@@ -186,8 +189,12 @@ pub(super) fn stats_command(text: &Text, action: StatsAction) -> Result<String, 
     }
     let token = stats::read_token(Path::new("."), &|k| std::env::var(k).ok(), &cx)
         .map_err(|f| (f.code, f.message))?;
-    stats::connect(&mut client, cf.account_id.as_deref(), &token, &cx, &mut out)
-        .map_err(|f| (f.code, f.message))?;
+    let account = cf.account_id.as_deref();
+    match token {
+        Some(token) => stats::connect(&mut client, account, &token, &cx, &mut out),
+        None => narrow_secrets::connect_stats(&mut client, account, &cx, &mut out),
+    }
+    .map_err(|f| (f.code, f.message))?;
     Ok(String::new())
 }
 

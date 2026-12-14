@@ -25,6 +25,8 @@ pub enum Permission {
     WorkersScriptsEdit,
     WorkersR2StorageEdit,
     TurnstileEdit,
+    /// Make and remove the narrow tokens the blog holds (statistics, the admin's updater).
+    ApiTokensEdit,
     /// Only to read which Workers plan the account is on (`blog setup`, `blog deploy`); without
     /// it the plan stays as it is and a warning says so.
     BillingRead,
@@ -41,6 +43,7 @@ impl Permission {
             Self::WorkersScriptsEdit => (Scope::Account, "Workers Scripts", "Edit"),
             Self::WorkersR2StorageEdit => (Scope::Account, "Workers R2 Storage", "Edit"),
             Self::TurnstileEdit => (Scope::Account, "Turnstile", "Edit"),
+            Self::ApiTokensEdit => (Scope::Account, "Account API Tokens", "Edit"),
             Self::BillingRead => (Scope::Account, "Billing", "Read"),
             Self::ZoneRead => (Scope::Zone, "Zone", "Read"),
         }
@@ -51,5 +54,35 @@ impl Permission {
     pub fn label(self) -> String {
         let (scope, group, access) = self.parts();
         format!("{} | {group} | {access}", scope.label())
+    }
+}
+
+/// Permission group names, as Cloudflare's API lists them, of the token the admin reads
+/// statistics with.
+pub const STATS_TOKEN_GROUPS: &[&str] = &["Account Analytics Read"];
+/// Of the token the admin's one-click update holds: the calls in `crates/worker/js/update-*.mjs`.
+pub const UPDATER_TOKEN_PERMISSIONS: &[Permission] =
+    &[Permission::WorkersScriptsEdit, Permission::D1Edit];
+
+/// The same two, as the API names their groups.
+pub const UPDATER_TOKEN_GROUPS: &[&str] = &["Workers Scripts Write", "D1 Write"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_updaters_group_names_are_its_permissions() {
+        let named: Vec<String> = UPDATER_TOKEN_PERMISSIONS
+            .iter()
+            .map(|p| {
+                let (_, group, access) = p.parts();
+                format!(
+                    "{group} {}",
+                    if access == "Edit" { "Write" } else { access }
+                )
+            })
+            .collect();
+        assert_eq!(named, UPDATER_TOKEN_GROUPS);
     }
 }

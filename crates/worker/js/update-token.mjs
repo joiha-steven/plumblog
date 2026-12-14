@@ -4,7 +4,7 @@
 // whenever the newest uploaded version is not the one live alone at 100% (a rolled back canary):
 // Cloudflare then refuses the change itself (error 10215, drill 2026-12-07), so the owner gets a
 // plain answer instead. The token is checked against this account and script before it is
-// stored, and never logged or answered. It holds the run's lease while it works: a run step
+// stored (one that can manage API tokens is refused), and never logged or answered. It holds the run's lease while it works: a run step
 // started meanwhile (another tab) would otherwise redeploy the version from before the secret
 // change at its canary or rollback, silently undoing it.
 
@@ -60,6 +60,7 @@ async function change(c, refuse) {
       if (!pasted) return refuse("token_missing", "remember without token");
       const cf = api(c.bases.cloudflare, s, pasted);
       await cf.check();
+      if (await cf.managesTokens()) return refuse("token_too_strong", "the token can manage API tokens");
       const no = await unsafe(cf);
       if (no) return no;
       await cf.putSecret(TOKEN_SECRET, pasted);

@@ -19,6 +19,7 @@ pub(crate) const ALL: &[&str] = &[
     "Account | Turnstile | Edit",
     "Account | Billing | Read",
     "Zone | Zone | Read",
+    "Account | Account API Tokens | Edit",
 ];
 const NOW: i64 = 1_790_000_000_000;
 const ORIGIN: &str = "https://plumblog.steven.workers.dev";
