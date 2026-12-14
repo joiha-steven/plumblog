@@ -1,3 +1,5 @@
-# why: the logo pickers in Settings and the header logo rules in spring; local measure, to be replaced by CI numbers
-appjs 4
-theme-css 200
+# why: the header logo (settings, size reading, theme data, spring rules, pickers); CI's numbers on PR 894
+theme-css 156
+wasm-gzip 6271
+wasm-raw 14861
+guides-js 158

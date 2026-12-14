@@ -2,6 +2,8 @@
 .settings { display: grid; grid-template-columns: var(--subnav-w) minmax(0, 1fr); gap: var(--sp-32); align-items: start; max-width: var(--measure-wide); }
 /* General: the previews under the site icon, logo and social image fields. Tiles borrow the light and dark themes (.t-light, .t-dark) so both read at a glance whatever the admin's own theme is. */
 .img-prev { display: grid; gap: var(--sp-8); justify-items: start; }
+/* An empty note keeps its place as a live region, not its gap. */
+.img-prev > [aria-live]:empty { margin-block-start: calc(-1 * var(--sp-8)); }
 .img-tiles { display: flex; flex-wrap: wrap; gap: var(--sp-12); }
 .img-tile { display: flex; align-items: center; gap: var(--sp-16); padding: var(--sp-12) var(--sp-16); border-radius: var(--r-12); border: 1px solid var(--line); }
 .img-tab { width: var(--sp-16); height: var(--sp-16); object-fit: contain; }

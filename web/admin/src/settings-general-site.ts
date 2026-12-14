@@ -37,7 +37,7 @@ export function sitePart(c: Ctx) {
   const image = (key: ImageKey): { input: HTMLInputElement; choose: HTMLButtonElement | undefined; below: HTMLElement } => {
     const input = h("input", { class: canEdit ? "input fill" : "input", type: "text", value: initial[key], placeholder: t("admin.settings.image_placeholder"), autocomplete: "off", spellcheck: false, maxlength: 2100 });
     input.addEventListener("change", () => setError(key, img.imageError(input.value)));
-    return { input, choose: canEdit ? img.chooseButton(api, input, offline) : undefined, below: img.preview(KIND[key], input, painted, canEdit) };
+    return { input, choose: canEdit ? img.chooseButton(KIND[key], api, input, offline) : undefined, below: img.preview(KIND[key], input, painted, canEdit) };
   };
   const icon = image("site_icon");
   const logo = image("site_logo");

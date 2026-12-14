@@ -17,6 +17,8 @@ const MAX_BYTES = 2048;
 const FORBIDDEN = /[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"'<>\\]/;
 /** How long typing pauses before the preview follows. */
 const DEBOUNCE_MS = 300;
+/** What the Worker takes for a logo (`LOGO_MIMES`, crates/model/src/logo.rs), as stored names end. */
+const LOGO_TYPES = ["SVG", "PNG", "WEBP", "JPG"];
 
 /**
  * The Worker's rule for `site_icon`, `site_logo`, `site_logo_dark` and `site_image` (`site_image_ok`, crates/model): a `/media/...`
@@ -46,7 +48,7 @@ export function imageError(v: string): string | undefined {
  * shows the admin's usual chunk message in the popover: online, Retry reloads the page (a deploy
  * renamed the file); offline, it tries the load again.
  */
-export function chooseButton(api: Api, input: HTMLInputElement, offline: () => boolean): HTMLButtonElement {
+export function chooseButton(kind: ImageKind, api: Api, input: HTMLInputElement, offline: () => boolean): HTMLButtonElement {
   const btn = h("button", { class: "btn", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false" }, t("admin.settings.choose"));
   let loading = false;
   const open = (): void => {
@@ -60,6 +62,7 @@ export function chooseButton(api: Api, input: HTMLInputElement, offline: () => b
           // The editor's picture library, without its Upload choice: this is a pick, not an upload.
           const content = m.libraryContent({
             api,
+            ...(kind === "logo" || kind === "logoDark" ? { types: LOGO_TYPES } : {}),
             canUpload: false,
             onUpload: () => undefined,
             onPick: (item: MediaItem) => {
@@ -128,6 +131,8 @@ export function preview(kind: ImageKind, input: HTMLInputElement, painted: Promi
       if (mine !== seq) return;
       console.error(`settings: the ${kind} preview did not load: ${src}`);
       note.textContent = t("admin.settings.preview_failed");
+      // A tile with a broken picture in it shows nothing: the sentence is the whole answer.
+      box.hidden = true;
     });
     return img;
   };
