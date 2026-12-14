@@ -32,7 +32,7 @@ import { created, fromPost, label as pubLabel, newPub } from "./pub";
 import type { PubHost, PubUi } from "./publish";
 import type { Sync } from "./sync";
 import { wordCount } from "./goal";
-import { createPreview } from "./preview";
+import { createSplit } from "./split";
 import { postOnce } from "../early";
 import { chunkFailed, failed } from "../ui";
 import { createAutosave, lastSave, tidied } from "./autosave";
@@ -256,7 +256,10 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   );
   // The Worker renders the draft with the site's theme into a sandboxed frame (preview.ts).
   // The unsaved text is posted, so the preview never waits for a save.
-  const pv = createPreview({
+  const split = createSplit({
+    write,
+    tools: toolsWrap,
+    view: () => view,
     user: o.user,
     url: () => o.api.previewUrl,
     offline: () => o.offline(),
@@ -272,10 +275,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       cover_media_id: fields.cover_media_id === null ? "" : String(fields.cover_media_id),
     }),
   });
-  const previewPane = pv.pane;
-  const preview = pv.request;
-
-  const edBody = h("main", { class: "ed-body" }, write, previewPane); // the landmark the writing sits in
+  const { body: edBody, request: preview } = split;
   const root = h(
     "div",
     { class: "ed", "data-mode": mode },
@@ -298,12 +298,12 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
   let outline: Outline | undefined;
   /* ---------- modes and preview ---------- */
   const drawModes = () => {
-    const split = canSplit();
-    if (mode === "split" && !split) mode = "write";
+    const two = canSplit();
+    if (mode === "split" && !two) mode = "write";
     root.dataset["mode"] = mode;
     root.classList.toggle("wide", wide());
     outline?.place();
-    const opts: [Mode, IconName][] = [["write", "pen"], ...(split ? ([["split", "split"]] as [Mode, IconName][]) : []), ["preview", "eye"]];
+    const opts: [Mode, IconName][] = [["write", "pen"], ...(two ? ([["split", "split"]] as [Mode, IconName][]) : []), ["preview", "eye"]];
     // A key is named by its label, which a phone hides from sight only (never display: none), as the frame's keys are. Keys are drawn again only when the set changes (the split key at 900 px); a resize or rotation just shows the icon or the text in CSS.
     const key = ([m, ic]: [Mode, IconName]) => h("button", { type: "button", onclick: () => setMode(m) }, icon(ic, "mi"), h("span", { class: "lbl" }, modeName(m)));
     const redraw = modes.children.length !== opts.length;
@@ -590,7 +590,7 @@ export async function mountEditor(o: EditorOptions): Promise<void> {
       bubble.hide();
       slash.close();
       outline?.destroy();
-      pv.dispose();
+      split.dispose();
       obs.disconnect();
     }
   }).observe(o.root, { childList: true });

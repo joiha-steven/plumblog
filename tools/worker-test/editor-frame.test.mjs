@@ -1114,7 +1114,12 @@ test("Preview: the frame is as wide as the device and scaled into the pane, and 
     const pane = () => page.evaluate(() => ({ frame: document.querySelector(".pv-frame:not([data-wait])").offsetWidth, shown: document.querySelector(".pv-frame:not([data-wait])").getBoundingClientRect().width, stage: document.querySelector(".pv-stage").clientWidth }));
     const key = (n) => page.locator(".pv-bar button", { hasText: tx(`admin.editor.preview_${n}`) });
     let g = await pane();
-    assert.equal(g.frame, 1440, "desktop is the default: laid out at 1440");
+    assert.equal(g.frame, g.stage, "fit is the default: laid out at the pane's width");
+    assert.equal(g.shown, g.stage, "and never scaled");
+    assert.equal(await key("fit").getAttribute("aria-pressed"), "true");
+    await key("desktop").click();
+    g = await pane();
+    assert.equal(g.frame, 1440);
     assert.ok(g.shown <= g.stage + 1 && g.shown > g.stage * 0.9, `scaled to fill the pane: ${JSON.stringify(g)}`);
     assert.equal(await key("desktop").getAttribute("aria-pressed"), "true");
     await key("phone").click();

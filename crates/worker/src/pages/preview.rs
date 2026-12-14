@@ -73,8 +73,12 @@ pub async fn preview(
         results: RefCell::new(None),
     };
     p.site.touch_icon_url = p.touch_icon_url();
-    let mut body =
-        plumblog_markdown::render(&draft.markdown, plumblog_markdown::Options::default());
+    // Source lines for the editor's scroll sync; the preview is the only page that carries them.
+    let options = plumblog_markdown::Options {
+        source_lines: true,
+        ..plumblog_markdown::Options::default()
+    };
+    let mut body = plumblog_markdown::render(&draft.markdown, options);
     // As stored on save: a written excerpt replaces the automatic one, and the post page
     // shows it as written.
     let written = (!draft.excerpt.trim().is_empty()).then(|| draft.excerpt.clone());

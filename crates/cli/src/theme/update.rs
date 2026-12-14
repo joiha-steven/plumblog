@@ -37,13 +37,36 @@ pub struct UpdateArgs {
     pub accept_unsigned: bool,
 }
 
-// `blog plugin update <id>`: also the outside sites the new version may add.
+// `blog plugin update <id>`: also the outside sites and permissions the new version may add.
 #[derive(clap::Args, Clone, Debug)]
 pub struct PluginUpdateArgs {
     #[command(flatten)]
     pub base: UpdateArgs,
     #[arg(long, value_delimiter = ',', value_name = "HOSTS")]
     pub accept_hosts: Vec<String>,
+    #[arg(long, value_delimiter = ',', value_name = "PERMISSIONS")]
+    pub accept_permissions: Vec<String>,
+}
+
+/// What the owner accepts of a plugin version's additions, as typed.
+#[derive(Clone, Copy, Default)]
+pub struct Accepted<'a> {
+    pub hosts: &'a [String],
+    pub permissions: &'a [String],
+}
+
+impl Accepted<'_> {
+    /// Adds the accepted lists to a request body; an empty one is left out.
+    pub(super) fn put_into(self, body: &mut Value) {
+        for (key, list) in [
+            ("accept_hosts", self.hosts),
+            ("accept_permissions", self.permissions),
+        ] {
+            if !list.is_empty() {
+                body[key] = json!(list);
+            }
+        }
+    }
 }
 
 /// The update the site listed on a row: where to get it and what it must be.
@@ -57,12 +80,11 @@ struct Offer {
     sha256: String,
 }
 
-/// What `update` was asked: the kind, its arguments and, for a plugin, the outside hosts the
-/// owner accepts.
+/// What `update` was asked: the kind, its arguments and, for a plugin, what the owner accepts.
 pub struct Request<'a> {
     pub kind: PackageKind,
     pub args: &'a UpdateArgs,
-    pub accept_hosts: &'a [String],
+    pub accepted: Accepted<'a>,
 }
 
 /// `blog <kind> update`, with the state folder and environment given. `input`: where the answer
@@ -81,7 +103,7 @@ pub fn update_to(
     let Request {
         kind,
         args: a,
-        accept_hosts,
+        accepted,
     } = *req;
     let api = open(text, site, env)?;
     let listed = api.get(LIST).map_err(|e| failure(text, &e))?;
@@ -152,7 +174,7 @@ pub fn update_to(
         say(out, text, key!("cli.package.update.not_in_use"), &name);
         return Ok(());
     }
-    let body = switch_body(kind, &a.id, &offer.version, accept_hosts);
+    let body = switch_body(kind, &a.id, &offer.version, accepted);
     match kind {
         PackageKind::Theme => activate(&api, text, &body)?,
         PackageKind::Plugin => super::plugin::activate(&api, text, &body)?,
@@ -169,7 +191,7 @@ pub fn run(
     text: &Text,
     kind: PackageKind,
     a: &UpdateArgs,
-    accept_hosts: &[String],
+    accepted: Accepted,
 ) -> std::result::Result<String, (Code, String)> {
     use std::io::IsTerminal;
     super::install::finish(|out| {
@@ -180,7 +202,7 @@ pub fn run(
         let req = Request {
             kind,
             args: a,
-            accept_hosts,
+            accepted,
         };
         update_to(text, Path::new("."), &Env::from_process(), &req, input, out)
     })
@@ -198,11 +220,11 @@ pub fn help(c: clap::Command, text: &Text, about: Key) -> clap::Command {
         })
 }
 
-/// `{id, version}`, and for a plugin the outside hosts the owner accepts.
-fn switch_body(kind: PackageKind, id: &str, version: &str, accept_hosts: &[String]) -> Value {
+/// `{id, version}`, and for a plugin what the owner accepts.
+fn switch_body(kind: PackageKind, id: &str, version: &str, accepted: Accepted) -> Value {
     let mut body = json!({"id": id, "version": version});
-    if kind == PackageKind::Plugin && !accept_hosts.is_empty() {
-        body["accept_hosts"] = json!(accept_hosts);
+    if kind == PackageKind::Plugin {
+        accepted.put_into(&mut body);
     }
     body
 }

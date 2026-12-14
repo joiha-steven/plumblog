@@ -159,6 +159,8 @@ stable_codes! {
         // A plugin was turned off in D1 but its R2 marker could not be removed, so code that
         // reads the marker may still act for it until the next toggle or `blog deploy`.
         PluginCleanupPending => "plugin.cleanup_pending",
+        // A plugin's server part needs the Workers Paid plan and this blog is on Free; nothing changed.
+        PluginNeedsPaid => "plugin.needs_paid",
         // Removing a plugin: its plugin Worker did not answer `uninstall`, so its last version
         // and data are kept; the same call again retries (not `package.in_use`: nothing to switch).
         PluginUninstallUnanswered => "plugin.uninstall_unanswered",
@@ -724,6 +726,7 @@ mod tests {
         (ErrorCode::DailyWriteLimit, "api.daily_write_limit"),
         (ErrorCode::PluginMarkerFailed, "plugin.marker_failed"),
         (ErrorCode::PluginCleanupPending, "plugin.cleanup_pending"),
+        (ErrorCode::PluginNeedsPaid, "plugin.needs_paid"),
         (
             ErrorCode::PluginUninstallUnanswered,
             "plugin.uninstall_unanswered",

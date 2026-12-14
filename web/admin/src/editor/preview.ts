@@ -9,13 +9,13 @@
  * Each preview loads into a fresh frame, laid out but invisible,, swapped in once it has applied the colors and
  * the reading position: a frame's first load replaces its blank page instead of adding to the
  * history, so Back still leaves the editor, and a newer preview removes an older one still
- * loading, so a stale answer never wins. The frame renders at a device's real width and is
- * scaled into the pane, so the layout and the type are the device's.
+ * loading, so a stale answer never wins. The frame is as wide as the pane ("fit"), or renders at
+ * a device's real width and is scaled into the pane (decision 2026-12-14-preview-true-size).
  */
 import { h } from "../dom";
-import { icon } from "../icons";
 import { t } from "../i18n";
-import { DEVICES, type Device, type Prefs, type Scheme, WIDTH, fromFrame, newNonce, prefsKey, readPrefs, scaleFor } from "./preview-logic";
+import { DEVICES, type Device, type Place, type Prefs, type Scheme, WIDTH, fromFrame, newNonce, prefsKey, readPrefs, writePrefs } from "./preview-logic";
+import { createStage } from "./preview-stage";
 
 export interface PreviewOpts {
   /** The signed-in user: the device and colors are remembered per user. */
@@ -26,12 +26,18 @@ export interface PreviewOpts {
   offline: () => boolean;
   /** Where focus goes when a note without a button goes away (the pressed mode button). */
   fallbackFocus: () => HTMLElement | null | undefined;
+  /** Where the writing side is now, for a new frame to open at; undefined when not side by side. */
+  place: () => Place | undefined;
+  /** The preview was scrolled by its reader to this source line. */
+  moved: (line: number) => void;
 }
 
 export interface Preview {
   pane: HTMLElement;
   /** Show the draft as it is now, after a short pause. */
   request: () => void;
+  /** Scroll the shown page to the writing side's place. */
+  follow: (place: Place) => void;
   /** The editor closed: stop listening and drop the frames. */
   dispose: () => void;
 }
@@ -61,47 +67,34 @@ const HUNG_MS = 30000;
 /** After `ready`, how long to wait for `applied` before showing the frame anyway. */
 const APPLY_MS = 2500;
 
-function loadPrefs(user: number): Prefs {
-  let raw: string | null = null;
+function stored(user: number): string | null {
   try {
-    raw = localStorage.getItem(prefsKey(user));
+    return localStorage.getItem(prefsKey(user));
   } catch {
     // A browser that keeps nothing: the default shows.
+    return null;
   }
-  return readPrefs(raw, typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
 }
 
-function savePrefs(user: number, p: Prefs): void {
+export function loadPrefs(user: number): Prefs {
+  return readPrefs(stored(user), typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
+}
+
+export function savePrefs(user: number, next: Partial<Prefs>): void {
   try {
-    localStorage.setItem(prefsKey(user), JSON.stringify(p));
+    localStorage.setItem(prefsKey(user), writePrefs(stored(user), next));
   } catch {
     // Kept for this visit only.
   }
 }
 
-/** The plain note that stands in for the page: offline, or a failure with Try again. */
-function previewNote(k: "offline" | "error", retry: () => void): HTMLElement {
-  const off = k === "offline";
-  return h(
-    "div",
-    { class: "pv-note" },
-    h(
-      "div",
-      { class: "empty full", role: off ? "status" : "alert" },
-      icon(off ? "offline" : "eye"),
-      h("strong", {}, off ? t("admin.editor.preview_offline_title") : t("admin.editor.preview_error_title")),
-      h("span", {}, off ? t("admin.editor.preview_offline_hint") : t("admin.editor.preview_error_hint")),
-      off ? null : h("button", { type: "button", class: "btn", onclick: retry }, t("admin.state.retry")),
-    ),
-  );
-}
-
 /** The bar's two groups of keys; `pick` is told the one value that changed. */
 function previewKeys(pick: (next: Partial<Prefs>) => void) {
-  const names: Record<Device, string> = { phone: t("admin.editor.preview_phone"), tablet: t("admin.editor.preview_tablet"), desktop: t("admin.editor.preview_desktop") };
+  const names: Record<Device, string> = { fit: t("admin.editor.preview_fit"), phone: t("admin.editor.preview_phone"), tablet: t("admin.editor.preview_tablet"), desktop: t("admin.editor.preview_desktop") };
+  const tip = (d: Device) => (d === "fit" ? t("admin.editor.preview_fit_tip") : t("admin.editor.preview_device_tip", { name: names[d], w: WIDTH[d] }));
   const schemes: Record<Scheme, string> = { light: t("admin.editor.preview_light"), dark: t("admin.editor.preview_dark") };
   const deviceKeys = DEVICES.map((d) =>
-    h("button", { type: "button", title: t("admin.editor.preview_device_tip", { name: names[d], w: WIDTH[d] }), onclick: () => pick({ device: d }) }, names[d]),
+    h("button", { type: "button", title: tip(d), onclick: () => pick({ device: d }) }, names[d]),
   );
   const schemeKeys = (["light", "dark"] as const).map((s) => h("button", { type: "button", onclick: () => pick({ scheme: s }) }, schemes[s]));
   const bar = h(
@@ -128,24 +121,18 @@ function previewWarn() {
   return { el, set };
 }
 
-/** Lays the stage out for the device: its width and the scale that fits the pane. */
-function fitStage(stage: HTMLElement, device: Device): void {
-  stage.style.setProperty("--pv-w", `${WIDTH[device]}px`);
-  stage.style.setProperty("--pv-s", String(scaleFor(stage.clientWidth, device)));
-}
-
 export function createPreview(o: PreviewOpts): Preview {
   let prefs = loadPrefs(o.user);
   const inputs = Object.fromEntries(FIELDS.map((n) => [n, h("input", { type: "hidden", name: n })])) as Record<(typeof FIELDS)[number], HTMLInputElement>;
   const form = h("form", { method: "post", class: "sr", "aria-hidden": "true" }, ...Object.values(inputs));
-  const view = h("div", { class: "pv-view" });
-  const stage = h("div", { class: "pv-stage" }, view);
+  const stage = createStage();
+  const { view } = stage;
   const { el: warn, set: setWarn } = previewWarn();
 
   /* ---------- the device and color switches ---------- */
   const keys = previewKeys((next) => pick({ ...prefs, ...next }));
   const { bar, draw } = keys;
-  const pane = h("div", { class: "pane ed-preview" }, form, bar, warn, stage);
+  const pane = h("div", { class: "pane ed-preview" }, form, bar, warn, stage.el);
 
   let frame: Slot | undefined;
   /** The frame still loading; a newer preview removes it, which cancels its request. */
@@ -154,11 +141,12 @@ export function createPreview(o: PreviewOpts): Preview {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const post = (s: Slot | undefined, msg: Record<string, unknown>) => s?.el.contentWindow?.postMessage({ pb: "preview", n: s.nonce, ...msg }, "*");
-  const fit = () => fitStage(stage, prefs.device);
+  const fit = () => stage.fit(prefs.device);
+  const follow = (place: Place) => post(frame, { k: "goto", ...stage.toFrame(place) });
   const pick = (next: Prefs) => {
     const schemeChanged = next.scheme !== prefs.scheme;
     prefs = next;
-    savePrefs(o.user, prefs);
+    savePrefs(o.user, { device: prefs.device, ...(schemeChanged ? { scheme: prefs.scheme } : {}) });
     draw(prefs);
     fit();
     // The page is told, not reloaded: a switch of colors keeps the reading position. A frame still
@@ -174,10 +162,9 @@ export function createPreview(o: PreviewOpts): Preview {
   draw(prefs);
   fit();
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : undefined;
-  resize?.observe(stage);
+  resize?.observe(stage.el);
 
   /* ---------- notes and swaps ---------- */
-  const note = () => stage.querySelector<HTMLElement>(":scope > .pv-note");
   const drop = (s: Slot | undefined) => {
     if (!s) return;
     clearTimeout(s.timer);
@@ -192,14 +179,7 @@ export function createPreview(o: PreviewOpts): Preview {
     drop(frame);
     frame = undefined;
     setWarn("");
-    const focused = note()?.contains(document.activeElement) ?? false;
-    const n = previewNote(k, () => request());
-    note()?.remove();
-    view.hidden = true;
-    stage.append(n);
-    // Try again pressed and failed again: focus goes to the new note's button (the offline note
-    // has none: the pressed mode button), never to the page.
-    if (focused) (n.querySelector("button") ?? o.fallbackFocus())?.focus();
+    stage.showNote(k, () => request(), o.fallbackFocus);
   };
   const commit = (s: Slot) => {
     if (pending !== s) return;
@@ -210,11 +190,9 @@ export function createPreview(o: PreviewOpts): Preview {
     s.el.removeAttribute("data-wait");
     setWarn(s.notice);
     if (s.scheme !== prefs.scheme) post(s, { k: "scheme", scheme: prefs.scheme });
-    // Focus in the note about to go (its Try again) moves to the page, never drops to the body.
-    const focused = note()?.contains(document.activeElement) ?? false;
-    note()?.remove();
-    view.hidden = false;
-    if (focused) s.el.focus();
+    stage.showPage(s.el);
+    const place = o.place();
+    if (place) follow(place);
   };
   const fail = (s: Slot, why: string) => {
     if (pending !== s) return;
@@ -228,7 +206,10 @@ export function createPreview(o: PreviewOpts): Preview {
       if (!s) continue;
       const m = fromFrame(e, s.el.contentWindow, s.nonce);
       if (!m) continue;
-      if (m.k === "scroll") s.y = m.y;
+      if (m.k === "scroll") {
+        s.y = m.y;
+        if (s === frame && m.line !== undefined) o.moved(m.line);
+      }
       else if (m.k === "script-error") {
         const n = m.s ? "storage" : "script";
         console.warn(`preview: a script of the theme ${m.s ? "used storage, which the preview blocks" : "failed"}: ${m.m}`);
@@ -238,7 +219,8 @@ export function createPreview(o: PreviewOpts): Preview {
         s.ready = true;
         clearTimeout(s.timer);
         s.scheme = prefs.scheme;
-        post(s, { k: "init", scheme: prefs.scheme, y: frame?.y ?? 0 });
+        const place = o.place();
+        post(s, { k: "init", scheme: prefs.scheme, y: frame?.y ?? 0, ...(place && stage.toFrame(place)) });
         s.timer = setTimeout(() => commit(s), APPLY_MS);
       } else if (m.k === "applied" && s === pending) commit(s);
       return;
@@ -282,5 +264,5 @@ export function createPreview(o: PreviewOpts): Preview {
     drop(frame);
     pending = frame = undefined;
   };
-  return { pane, request, dispose };
+  return { pane, request, follow, dispose };
 }

@@ -321,3 +321,29 @@ test("tag and series indexes render once per content version, not per request", 
   assert.equal(await cache("/series"), "miss", "/series also rebuilds once after any write");
   assert.equal(await cache("/series"), "hit");
 });
+
+// Last: it adds rows the tests above count. The body is what the admin's "translate" sends: no kind.
+test("a translation takes the kind of what it translates", async () => {
+  const id = async (kind, slug) => (await api("GET", `/posts?kind=${kind}`)).json.posts.find((p) => p.slug === slug).id;
+  const page = await id("page", "e-page");
+  const copy = { title: "Trang", markdown: "Some words here.", lang: "vi", translation_of: page, slug: "trang" };
+  const made = await api("POST", "/posts", { ...copy, status: "published", published_at: T - DAY });
+  assert.equal(made.status, 201, made.raw);
+  assert.equal(made.json.kind, "page");
+  assert.equal((await text("/vi/trang")).status, 200);
+  assert.ok(!(await text("/vi")).body.includes('href="/vi/trang"'), "a page is in no list");
+  assert.ok(!(await text("/vi/feed.xml")).body.includes("/vi/trang"), "nor in the feed");
+
+  const post = await api("POST", "/posts", { ...copy, translation_of: await id("post", "e1"), slug: "e-mot" });
+  assert.equal(post.json.kind, "post", post.raw);
+
+  // A member wrongly made a post must not spread it: the group's first row decides.
+  assert.equal((await api("PATCH", `/posts/${made.json.id}`, { kind: "post", expected_version: made.json.version })).status, 200);
+  const third = await api("POST", "/posts", { ...copy, lang: "fr", slug: "page-fr", translation_of: made.json.id });
+  assert.equal(third.json.kind, "page", third.raw);
+
+  // Asking for the other kind is refused, not quietly overridden.
+  const other = await api("POST", "/posts", { ...copy, kind: "post", slug: "khac" });
+  assert.equal(other.status, 400, other.raw);
+  assert.equal(other.json.field, "kind", other.raw);
+});

@@ -31,11 +31,17 @@ pub const WARNING_CODES: &[&str] = &[MATH_INVALID];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
     pub excerpt_words: usize,
+    /// Each block says its Markdown line (`data-src-line`): the editor preview's scroll sync only,
+    /// never for stored or public HTML.
+    pub source_lines: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { excerpt_words: 55 }
+        Self {
+            excerpt_words: 55,
+            source_lines: false,
+        }
     }
 }
 

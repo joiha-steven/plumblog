@@ -4410,6 +4410,17 @@
     },
     {
       "expect": {
+        "count": 1,
+        "sha256": "cd262238c3f100c3ff47544693250d5e8c0186b2d8d9bc0bf1f8b7017e7de83e"
+      },
+      "input": {
+        "migration": "0054_translation_kind.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0054_translation_kind.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

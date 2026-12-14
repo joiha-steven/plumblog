@@ -8,11 +8,22 @@ import { build } from "esbuild";
 
 const root = new URL("../../", import.meta.url).pathname;
 const out = await build({ entryPoints: [`${root}web/admin/src/editor/preview-logic.ts`], bundle: true, write: false, format: "esm", platform: "neutral" });
-const { WIDTH, DEVICES, scaleFor, readPrefs, prefsKey, fromFrame, newNonce } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+const { WIDTH, DEVICES, MIN_WRITE, MIN_PREVIEW, scaleFor, splitWidth, readPrefs, writePrefs, prefsKey, fromFrame, newNonce } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 
 test("the widths are the devices readers hold", () => {
   assert.deepEqual(WIDTH, { phone: 390, tablet: 768, desktop: 1440 });
-  assert.deepEqual([...DEVICES], ["phone", "tablet", "desktop"]);
+  assert.deepEqual([...DEVICES], ["fit", "phone", "tablet", "desktop"]);
+});
+
+test("fit is never scaled: text is the reader's size", () => {
+  for (const avail of [360, 512, 960, 2400, 0]) assert.equal(scaleFor(avail, "fit"), 1, `pane ${avail}`);
+});
+
+test("the divider keeps both columns usable", () => {
+  assert.equal(splitWidth(0.5, 1440), 720);
+  assert.equal(splitWidth(0, 1440), MIN_WRITE);
+  assert.equal(splitWidth(1, 1440), 1440 - MIN_PREVIEW);
+  assert.equal(splitWidth(0.9, 900), 900 - MIN_PREVIEW);
 });
 
 test("a device is scaled down into a narrower pane, never up, never to nothing", () => {
@@ -26,11 +37,22 @@ test("a device is scaled down into a narrower pane, never up, never to nothing",
 
 test("the remembered choice is per user, and anything unreadable is the default", () => {
   assert.notEqual(prefsKey(1), prefsKey(2));
-  assert.deepEqual(readPrefs(JSON.stringify({ device: "phone", scheme: "dark" }), false), { device: "phone", scheme: "dark" });
-  assert.deepEqual(readPrefs(null, false), { device: "desktop", scheme: "light" });
-  assert.deepEqual(readPrefs(null, true), { device: "desktop", scheme: "dark" }, "the system's colors until chosen");
-  assert.deepEqual(readPrefs("{not json", false), { device: "desktop", scheme: "light" });
-  assert.deepEqual(readPrefs(JSON.stringify({ device: "watch", scheme: 3 }), true), { device: "desktop", scheme: "dark" });
+  const fit = { device: "fit", scheme: "light", split: 0.5 };
+  assert.deepEqual(readPrefs(JSON.stringify({ size: "phone", scheme: "dark", split: 0.62 }), false), { device: "phone", scheme: "dark", split: 0.62 });
+  assert.deepEqual(readPrefs(null, false), fit);
+  assert.deepEqual(readPrefs(null, true), { ...fit, scheme: "dark" }, "the system's colors until chosen");
+  assert.deepEqual(readPrefs("{not json", false), fit);
+  assert.deepEqual(readPrefs("null", false), fit);
+  assert.deepEqual(readPrefs(JSON.stringify({ size: "watch", scheme: 3, split: 7 }), true), { ...fit, scheme: "dark" });
+  // Saved before "fit" existed, with every color switch: no sign of a chosen size.
+  assert.equal(readPrefs(JSON.stringify({ device: "desktop", scheme: "dark" }), false).device, "fit");
+});
+
+test("saving one choice keeps the others, and saves nothing that was not chosen", () => {
+  const one = writePrefs(null, { split: 0.6 });
+  assert.deepEqual(JSON.parse(one), { split: 0.6 });
+  assert.deepEqual(JSON.parse(writePrefs(one, { device: "tablet" })), { split: 0.6, size: "tablet" });
+  assert.deepEqual(JSON.parse(writePrefs("{not json", { scheme: "dark" })), { scheme: "dark" });
 });
 
 const win = {};
@@ -58,6 +80,12 @@ test("a scroll position is a finite non-negative number, and a note is cut short
   assert.equal(fromFrame(msg({}, { k: "script-error", m: "x".repeat(900) }), win, "abc").m.length, 200);
   assert.equal(fromFrame(msg({}, { k: "script-error", s: true }), win, "abc").s, true, "a storage error says so");
   assert.equal(fromFrame(msg({}, { k: "script-error", s: "yes" }), win, "abc").s, false, "only a real true counts");
+});
+
+test("a source line comes only as a finite number", () => {
+  assert.equal(fromFrame(msg({}, { k: "scroll", y: 1, line: 12.5 }), win, "abc").line, 12.5);
+  assert.equal(fromFrame(msg({}, { k: "scroll", y: 1, line: -3 }), win, "abc").line, 0);
+  for (const line of [undefined, "4", NaN, Infinity, null]) assert.equal(fromFrame(msg({}, { k: "scroll", line }), win, "abc").line, undefined, String(line));
 });
 
 test("a nonce is 32 hex characters and new each time", () => {

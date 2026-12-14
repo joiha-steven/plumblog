@@ -236,6 +236,23 @@ test("hosts that changed meanwhile are asked again, never sent unseen; unsigned 
   assert.match(box.querySelector(".confirm").textContent, /isn't signed/, "the unsigned warning stays");
 });
 
+test("an added permission is asked in its own words and sent back as accept_permissions", async () => {
+  const added = { hosts: ["api.example.net"], permissions_added: ["comments.read"] };
+  const held = PLUGIN_ROWS.map((r) => (r.update ? { ...r, update: { ...r.update, held: true } } : r));
+  const { box, sent } = await mount(held, [no("package.hosts_added", 409, added), { ok: true, value: { packages: structuredClone(PLUGIN_AFTER) } }], { kind: "plugin" });
+  assert.equal(box.querySelector(".pk-held").textContent, en["admin.packages.update_held"].replace("{version}", "1.2.0"), "the held automatic update says it waits");
+  button(box, "Update to 1.2.0").click();
+  await settle();
+  confirmBtn(box, "Update").click();
+  await settle();
+  const q = box.querySelector(".confirm");
+  assert.match(q.textContent, /do more\?/);
+  assert.deepEqual([...q.querySelectorAll(".pk-hosts li")].map((li) => li.textContent), ["Read approved comments", "api.example.net"]);
+  confirmBtn(box, en["admin.packages.update_hosts_yes"]).click();
+  await settle();
+  assert.deepEqual(sent()[1][2], { kind: "plugin", id: "acme/lightbox", accept_hosts: ["api.example.net"], accept_permissions: ["comments.read"] });
+});
+
 test("offline: nothing is sent", async () => {
   const { box, sent } = await mount(ROWS, [], { offline: true });
   button(box, "Update to 1.3.0").click();

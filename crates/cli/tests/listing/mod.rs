@@ -10,6 +10,7 @@ mod fallback;
 mod plan;
 mod rule;
 mod scale;
+mod translation_kind;
 
 use super::{GOOD, TempDir, client};
 use crate::fake_cf::{Failure, Fake};

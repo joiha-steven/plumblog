@@ -11,7 +11,8 @@ import { h } from "../dom";
 import { activeThemePaths, getOnce, listPath } from "../early";
 import { lang, loadArea, t } from "../i18n";
 import { tabFromUrl, tabs } from "./tabs";
-import { afterPaint, chunkFailed, empty, extRow, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
+import { extRow } from "../ext-row";
+import { afterPaint, chunkFailed, empty, failed, forbidden, loadingRows, sectionTop, withCode } from "../ui";
 
 const themeRow = (x: ThemeInfo): HTMLElement =>
   extRow({
