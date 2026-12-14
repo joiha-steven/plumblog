@@ -84,7 +84,7 @@ test("a release that failed its safety check says so once, links to the issues p
     assert.match(s.box.textContent, new RegExp(T("unsafe")));
     assert.equal($(s.box, 'a[href="https://github.com/joiha-steven/plumblog/issues"]').getAttribute("rel"), "noopener noreferrer");
     assert.equal(updateBtn(s), undefined);
-    assert.equal($(s.box, "#upd-token"), null);
+    assert.equal($(s.box, ".upd-none").hidden, false, "no button uses a token");
   }
   const worse = await ready({ i: info({ error: "pack_invalid", available: true }) });
   assert.equal(updateBtn(worse), undefined, "even if the status also says available");
@@ -172,7 +172,7 @@ test("Allow updates from the admin: off hides the token and the start button and
   assert.equal(sw.checked, false);
   assert.ok(s.box.textContent.includes(T("admin_label")) && s.box.textContent.includes(T("admin_off")), s.box.textContent);
   assert.equal(updateBtn(s), undefined, "no start button while off");
-  assert.equal($(s.box, "#upd-token"), null, "no token field while off");
+  assert.equal($(s.box, ".upd-none").hidden, false, "off: the token panel only speaks of keeping one");
   assert.ok(s.box.textContent.includes("0.1.2"), "the release and its notes are still shown");
   sw.click();
   await settle();
@@ -208,8 +208,8 @@ test("Allow updates from the admin: off with a token still remembered, the owner
   await settle();
   await confirmIt();
   assert.deepEqual(s.calls.filter((c) => c.method === "PUT").map((c) => [c.path, c.body.remember, typeof c.body.current_password]), [["/api/v1/update/token", false, "string"]]);
-  assert.equal(s.box.querySelector("#upd-token"), null, "no paste field once forgotten while off");
-  assert.equal(s.box.querySelector("#upd-remember"), null, "no Remember toggle either");
+  assert.equal(s.box.querySelector("#upd-token").closest("[hidden]"), null, "nothing kept: the field to paste one is there");
+  assert.equal(s.box.querySelector(".upd-none").textContent, T("token_none"));
 });
 
 test("Allow updates from the admin: a start refused as admin_disabled reads the switch again", async () => {

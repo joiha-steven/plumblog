@@ -48,7 +48,7 @@ test("nothing newer reads as one calm line, also when the release is older or th
   for (const o of [{ available: false, latest: null }, { available: false, blocked: "same" }, { available: false, blocked: "older" }]) {
     const s = await ready({ i: info(o) });
     assert.match(s.box.textContent, new RegExp(T("up_to_date")));
-    assert.equal($(s.box, "#upd-token"), null);
+    assert.equal($(s.box, ".upd-none").hidden, false, "no button uses a token: the panel speaks of keeping one");
     assert.equal(s.box.textContent.includes("Version 0.1.2 is ready"), false);
   }
 });
@@ -96,7 +96,7 @@ test("each blocked reason says one plain thing and offers no Update button", asy
     assert.match(s.box.textContent, new RegExp(text.replace(/[.?]/g, "\\$&")));
     assert.ok($(s.box, `a[href^="https://github.com/"]`), "a link to how to update with the tool");
     assert.equal(updateBtn(s), undefined);
-    assert.equal($(s.box, "#upd-token"), null);
+    assert.equal($(s.box, ".upd-none").hidden, false, "no button uses a token: the panel speaks of keeping one");
   }
   const s = await ready({ i: info({ available: false, latest: null, blocked: "github_unreachable" }) });
   assert.match(s.box.textContent, /Couldn't check/);
@@ -122,7 +122,7 @@ test("start sends the token and version, then next until done; the token never l
   assert.equal(runs.length, FLOW.length + 1, "one step per call");
   assert.match(s.box.textContent, new RegExp(T("done", { version: "0.1.2" })));
   assert.deepEqual([...seen, ...leaks()], []);
-  assert.equal($(s.box, "#upd-token"), null, "the field is gone with the run");
+  assert.equal($(s.box, "#upd-token").value, "", "the field is back, empty, once the run ends");
   assert.equal(document.body.innerHTML.includes(SECRET), false);
   btn(s.box, T("reload")).click();
   assert.equal(s.reloaded(), 1);
@@ -264,7 +264,7 @@ test("a health timeout with no migration run is one message and one Roll back, w
   assert.match(text, /The new version didn't come online within 3 minutes\. No visitor saw it\. Roll back to stay on 0\.1\.1\./);
   for (const gone of ["It stopped at", "Roll back first", "Roll back to remove it"]) assert.equal(text.includes(gone), false, gone);
   assert.equal($(s.box, 'input[aria-label="Database restore point"]'), null, "no migration ran: nothing to restore");
-  assert.equal(s.box.querySelectorAll('[role="alert"]').length, 1, "one alert");
+  assert.equal([...s.box.querySelectorAll('[role="alert"]')].filter((a) => a.textContent !== "").length, 1, "one alert");
   assert.equal([...s.box.querySelectorAll("button")].filter((b) => b.textContent === T("rollback")).length, 1);
 });
 
@@ -276,7 +276,7 @@ test("a timeout after a migration ran keeps the restore card beside the one mess
   await settle();
   assert.match(s.box.textContent, /No visitor saw it\. Roll back to stay on 0\.1\.1\./);
   assert.equal($(s.box, 'input[aria-label="Database restore point"]').value, "blog rollback --db bm-0123 --yes");
-  assert.equal(s.box.querySelectorAll('[role="alert"]').length, 1);
+  assert.equal([...s.box.querySelectorAll('[role="alert"]')].filter((a) => a.textContent !== "").length, 1);
 });
 
 test("a failure before the canary has no Roll back; it keeps the restore point until the owner clears it", async () => {
