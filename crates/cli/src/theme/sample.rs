@@ -76,6 +76,7 @@ fn make_post(name: &str, text: &str, site_lang: &str, own_lang: bool) -> (Post, 
         lang: lang.to_owned(),
         published_at: at,
         pinned: field(&f, "pinned") == "yes",
+        is_page: false,
         excerpt: (!excerpt.is_empty()).then(|| excerpt.to_owned()),
         body: plumblog_markdown::render(body, Options::default()),
         tags: field(&f, "tags")

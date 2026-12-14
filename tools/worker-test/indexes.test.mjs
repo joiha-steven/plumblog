@@ -90,6 +90,15 @@ async function seed() {
   await create({ lang: "en", slug: "e-page", title: "Page", kind: "page", tags: [an], published_at: T - 5 * DAY });
 }
 
+test("a static page shows no publish date, on its page or in a search row", async () => {
+  assert.doesNotMatch((await text("/e-page")).body, /<time /);
+  assert.match((await text("/e1")).body, /<time /);
+  const found = (await text("/search?q=words")).body.split('<ol class="posts">')[1].split("</ol>")[0];
+  const items = found.split("</li>");
+  assert.doesNotMatch(items.find((i) => i.includes('href="/e-page"')), /<time /);
+  assert.match(items.find((i) => i.includes('href="/e1"')), /<time /);
+});
+
 test("the tag index is alphabetical per language, accents folded, with counts", async () => {
   const en = await text("/tag");
   assert.equal(en.status, 200, en.body);

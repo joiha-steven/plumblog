@@ -4,6 +4,7 @@
 mod common;
 mod css_cap;
 mod list_css;
+mod page_date;
 mod paging;
 mod rtl;
 mod sections;
@@ -100,6 +101,7 @@ fn post(slug: &str, title: &str, at: i64, pinned: bool) -> Post {
         lang: "en".into(),
         published_at: at,
         pinned,
+        is_page: false,
         excerpt: None,
         body: Rendered {
             html: "<p>Some words <em>here</em> &amp; there.</p>".into(),

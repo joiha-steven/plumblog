@@ -250,6 +250,7 @@ fn a_post() -> Post {
         lang: "en".into(),
         published_at: 1_772_668_800,
         pinned: false,
+        is_page: false,
         excerpt: None,
         body: Rendered {
             html: "<p>Some words.</p>".into(),
