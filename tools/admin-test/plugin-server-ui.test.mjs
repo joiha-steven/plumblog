@@ -59,10 +59,12 @@ const start = () => m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en",
 
 async function mount(row, put, status = { remember_token: false }) {
   const sent = [];
+  const posts = [];
   start();
   document.body.replaceChildren();
   const api = {
     call: async (method, path, body) => {
+      if (method === "POST") posts.push([path, body]);
       if (method === "PUT") {
         sent.push(body);
         return typeof put === "function" ? put(body) : (put ?? { ok: true });
@@ -80,7 +82,7 @@ async function mount(row, put, status = { remember_token: false }) {
     sw.dispatchEvent(new win.Event("change"));
     await settle();
   };
-  return { sent, box, sw, flip, state: () => box.querySelector("#pks-mailer"), block: () => box.querySelector(".pk-server") };
+  return { sent, posts, box, sw, flip, state: () => box.querySelector("#pks-mailer"), block: () => box.querySelector(".pk-server") };
 }
 
 test("a plugin with a background part says so, with what it does, reads and connects to", async () => {
@@ -395,4 +397,42 @@ test("a 409 because the plugin was switched on elsewhere says to switch it off, 
   assert.equal(box.querySelector("input.sw").checked, true);
   assert.equal(box.querySelector("button[data-whole]").hidden, true);
   assert.deepEqual(posts(), []);
+});
+
+test("a switch-off whose redeploy failed stays off, says the plugin no longer runs, and Retry only redeploys", async () => {
+  const { box, sw, flip, sent, posts } = await mount(plugin(part(), true), { ok: true, value: { redeploy: { error: "update.cloudflare_error" } } });
+  await flip();
+  assert.equal(sw.checked, false);
+  assert.deepEqual(sent, [{ enabled: false }]);
+  const said = box.querySelector(".err[role=alert]");
+  assert.equal(said.hidden, false);
+  assert.equal(said.textContent, en["admin.options.plugin_off_left"].replace("{name}", "Mailer"));
+  const retry = [...box.querySelectorAll(".pk-token button")].find((b) => b.textContent === en["admin.state.retry"]);
+  assert.ok(retry, "Retry is offered");
+  retry.click();
+  await settle();
+  assert.deepEqual(posts, [["/api/v1/plugins/jobs/deploy", {}]], "Retry redeploys; it never switches the plugin again");
+  assert.equal(sent.length, 1);
+  assert.equal(said.hidden, true, "a redeploy that worked clears the line");
+});
+
+test("a plugin gone from the build but still on keeps its switch, which only switches it off", async () => {
+  const gone = { ...plugin(part(), true), available: false };
+  const { sw, flip, sent } = await mount(gone);
+  assert.ok(sw, "the switch is there");
+  assert.equal(sw.disabled, false);
+  await flip();
+  assert.deepEqual(sent, [{ enabled: false }]);
+  const off = await mount({ ...gone, enabled: false });
+  assert.equal(off.sw, null, "gone and off: nothing to switch");
+});
+
+test("an uploaded plugin whose background part is on: its held update says press Update, and the auto switch says it waits", async () => {
+  const update = { version: "1.0.1", size: 10, changelog: "", url: "https://x.example/1.0.1.zip", sha256: "b".repeat(64), held_token: true };
+  const rows = [version("1.0.0", "active", { update, auto_update: true })];
+  const { box } = await screen(rows, true);
+  assert.equal(box.querySelector(".pk-held").textContent, en["admin.packages.update_held_token"].replace("{version}", "1.0.1"));
+  assert.equal(box.querySelector(".pk-auto .hint").textContent, en["admin.packages.auto_hint_background"]);
+  const off = await screen(rows, false);
+  assert.equal(off.box.querySelector(".pk-auto .hint").textContent, en["admin.packages.auto_hint"], "switched off, its patches can install by themselves");
 });

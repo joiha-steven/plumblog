@@ -1,6 +1,7 @@
 // A plugin package with a server part (decision 2026-12-13-plugin-worker): it installs, the lists
 // show what it would do, a Paid-only part is refused on Free, an unknown event still loads, and a
-// failed jobs rebuild (injected through test_fail) undoes the switch or the Use.
+// failed jobs rebuild (injected through test_fail) undoes a switch-on or a Use; a switch-off or a
+// stop stands (decision 2026-12-14-plugin-off-always-works).
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
@@ -75,7 +76,7 @@ const row = async (name) => (await call("GET", "/plugins")).json.plugins.find((p
 const enabledInD1 = (name) => w.query(`SELECT enabled FROM plugins WHERE id = '${name}'`)[0]?.enabled ?? 0;
 const active = (name) => w.query(`SELECT version FROM packages WHERE id = 'test/${name}' AND status = 'active'`)[0]?.version ?? null;
 const plan = (value) => w.exec(`INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('cloudflare_plan', '"${value}"', ${T})`);
-const failDeploy = () => w.exec("INSERT INTO test_fail (point) VALUES ('plugin:deploy_jobs')");
+const failDeploy = () => w.exec("INSERT OR IGNORE INTO test_fail (point) VALUES ('plugin:deploy_jobs')");
 const deployWorks = () => w.exec("DELETE FROM test_fail");
 
 test("a server part installs, is listed before and after use, and a failed rebuild undoes each change", async () => {
@@ -108,15 +109,23 @@ test("a server part installs, is listed before and after use, and a failed rebui
 
   failDeploy();
   r = await enable("mailer", false);
-  assert.equal(r.json?.error, "update.cloudflare_error", r.text);
-  assert.equal(enabledInD1("mailer"), 1, "a failed disable is undone");
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { redeploy: { error: "update.cloudflare_error" } }, "off, and the redeploy left to retry");
+  assert.equal(enabledInD1("mailer"), 0, "a switch-off stands when its redeploy fails");
+  assert.equal((await row("mailer")).enabled, false);
+  deployWorks();
+  assert.equal((await enable("mailer", true)).status, 204);
+  failDeploy();
 
   r = await use("mailer", "2.0.0");
   assert.equal(r.json?.error, "update.cloudflare_error", r.text);
   assert.equal(active("mailer"), "1.0.0", "a failed Use puts the version back");
   r = await off("mailer");
-  assert.equal(r.json?.error, "update.cloudflare_error", r.text);
-  assert.equal(active("mailer"), "1.0.0", "a failed stop puts the version back");
+  assert.equal(r.status, 200, r.text);
+  assert.equal(active("mailer"), null, "a stop stands when its redeploy fails");
+  deployWorks();
+  assert.equal((await use("mailer", "1.0.0")).status, 200);
+  failDeploy();
   const logged = w.query("SELECT COUNT(*) AS n FROM system_log WHERE kind = 'plugin.changed' AND error_code = 'update.cloudflare_error'")[0].n;
   assert.ok(logged >= 4, `each failure is in the system log: ${logged}`);
 
@@ -149,4 +158,38 @@ test("an unknown event and key still load the plugin, and the problem is logged"
   assert.equal((await use("future", "1.0.0")).status, 200);
   assert.deepEqual((await row("future")).server.events, ["daily"]);
   await w.waitLog(/plugin\.server_problem package=test\/future@1\.0\.0/);
+});
+
+test("a plugin gone from the build but stored on can always be switched off, even while redeploys fail", async () => {
+  w.exec(`INSERT OR REPLACE INTO plugins (id, enabled, disabled_reason, updated_at) VALUES ('ghost', 1, NULL, ${T})`);
+  assert.equal((await row("ghost")).available, false);
+  failDeploy();
+  try {
+    const r = await enable("ghost", false);
+    assert.equal(r.status, 204, r.text);
+    assert.equal(enabledInD1("ghost"), 0);
+    assert.equal((await enable("ghost", true)).json?.error, "store.not_found", "a gone plugin cannot be switched on");
+  } finally {
+    deployWorks();
+  }
+});
+
+test("a switch-on racing another deploy's lease is turned away before it writes anything", async () => {
+  w.exec("DELETE FROM test_fail; DELETE FROM test_pause; INSERT INTO test_pause (point) VALUES ('plugin:deploy_jobs:leased')");
+  const before = w.query("SELECT enabled, updated_at FROM plugins WHERE id = 'mailer'").map((r) => ({ ...r }));
+  const held = call("POST", "/plugins/jobs/deploy", { body: CF });
+  try {
+    for (let i = 0; i < 80 && !w.query("SELECT holder FROM test_pause")[0]?.holder; i++) await new Promise((ok) => setTimeout(ok, 100));
+    assert.ok(w.query("SELECT holder FROM test_pause")[0]?.holder, "the deploy holds at plugin:deploy_jobs:leased");
+    const r = await enable("mailer", true);
+    assert.equal(r.status, 409, r.text);
+    assert.equal(r.json?.error, "update.run_busy");
+    assert.deepEqual(w.query("SELECT enabled, updated_at FROM plugins WHERE id = 'mailer'").map((x) => ({ ...x })), before, "the flag was never written");
+  } finally {
+    w.exec("UPDATE test_pause SET released = 1");
+  }
+  assert.equal((await held).status, 200);
+  w.exec("DELETE FROM test_pause");
+  assert.equal((await enable("mailer", true)).status, 204, "once the lease is free the switch works");
+  assert.equal((await enable("mailer", false)).status, 204);
 });

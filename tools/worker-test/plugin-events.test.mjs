@@ -414,7 +414,14 @@ test("results reach pages: site on every page, post on its own page, escaped; st
   assert.equal(board((await html("/on-the-board")).text), "&lt;b&gt;7&lt;/b&gt;|two");
   await hourRun();
   assert.deepEqual((await events(99, 2_000)).events.map((e) => e.kind), ["hourly"]);
-  assert.equal((await call("PUT", "/api/v1/plugins/board", { enabled: false, ...CF })).status, 204);
+  // Off with a failed redeploy (no Cloudflare token): off stands, and the blog sends it nothing,
+  // though the plugin Worker still carries its code (decision 2026-12-14-plugin-off-always-works).
+  const r = await call("PUT", "/api/v1/plugins/board", { enabled: false });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json, { redeploy: { error: "update.token_missing" } });
+  assert.equal(w.query("SELECT enabled FROM plugins WHERE id = 'board'")[0].enabled, 0);
+  for (let i = 0; i < 2; i++) await hourRun();
+  assert.deepEqual((await events(99, 1_500)).events, [], "nothing goes to a part switched off while its redeploy failed");
 });
 
 /** `method path` refused with 403 for a writer and every token in NOT_OWNERS. */

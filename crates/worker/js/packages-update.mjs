@@ -40,7 +40,8 @@ export function offerFor(entry, version) {
 /**
  * List rows with `update: {version, size, changelog}` on the row an update was found for: the
  * id's active row, or, when none of the id is active, the row of the version the check read.
- * `held: true` on one the automatic run left for the owner's yes ([`readHeld`]).
+ * `held: true` on one the automatic run left for the owner's yes ([`readHeld`]), `held_token: true` on one it left
+ * because it redeploys a running background part, which needs the owner's Cloudflare token.
  */
 export function withUpdates(rows, cache, held = new Set()) {
   const active = new Set(rows.filter((r) => r.status === "active").map((r) => `${r.kind} ${r.id}`));
@@ -50,6 +51,8 @@ export function withUpdates(rows, cache, held = new Set()) {
     if (!o) return r;
     const update = { version: o.version, size: o.size, changelog: o.changelog, url: o.url, sha256: o.sha256 };
     if (held.has(`${r.kind}:${r.id}@${o.version}`)) update.held = true;
+    // Held for the owner's Cloudflare token (package_auto.rs `TOKEN_MARK`): asks for nothing more.
+    else if (held.has(`${r.kind}:${r.id}@${o.version}!token`)) update.held_token = true;
     return { ...r, update };
   });
 }

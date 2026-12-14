@@ -799,6 +799,7 @@ export interface PackageUpdate {
   url: string;
   sha256: string;
   held: boolean | null;
+  held_token: boolean | null;
 }
 export interface PackageList {
   packages: Package[];
@@ -1524,6 +1525,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "url": "string",
     "sha256": "string",
     "held": "boolean|null",
+    "held_token": "boolean|null",
   },
   "package_list": {
     "packages": "shape:package[]",

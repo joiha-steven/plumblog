@@ -142,6 +142,7 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
             )
             .at("name"));
         }
+        plugin_parts::refuse_if_busy(ctx, n, &before).await?;
     }
     let state = PluginState {
         id: n.to_owned(),
@@ -177,13 +178,18 @@ pub async fn plugin_put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply
     } else {
         marker(ctx, n, false).await?;
         pause(ctx, "disable:before_d1").await;
-        let written = ctx.store.toggle_plugin(&state).await?;
+        ctx.store.toggle_plugin(&state).await?;
         pause(ctx, "disable:before_marker").await;
         if let Err(f) = converge(ctx, n, false).await {
             failed_disable(ctx, p, n, f).await?;
         }
+        // Off stands even when the redeploy fails (Cloudflare down, no token): the blog sends
+        // no event to a part that is off, so stopping a plugin always works (decision
+        // 2026-12-14-plugin-off-always-works). The answer says what is left to do.
         if let Err(error) = plugin_parts::apply(ctx, p, n, &before, token).await {
-            return Err(undo_disable(ctx, p, n, written, error).await);
+            plugin_parts::off_kept(ctx, p, n, "plugin.disable", &error).await;
+            changed(ctx, p, "plugin.disable", n).await;
+            return Ok(redeploy_pending(&error));
         }
     }
     let action = if enabled {
@@ -246,8 +252,9 @@ pub(super) async fn failed_enable(
     f.error
 }
 
-/// A disable whose D1 write landed but whose marker did not converge. Never undone: off is
-/// the safe side, and an undo could turn on a plugin another request has just switched off.
+/// A disable whose D1 write landed but whose marker did not converge. Never undone, like a
+/// disable whose redeploy failed: off is the safe side, and an undo could turn on a plugin
+/// another request has just switched off.
 /// The marker delete is tried once more; if that works, the disable stands: 204, a warning
 /// line, and no error entry (the caller writes the usual "changed" one). If not, D1 is read
 /// again: still off (or unreadable), the answer is 503 `plugin.cleanup_pending`, off in
@@ -282,38 +289,11 @@ pub(super) async fn failed_disable(ctx: &Ctx, p: &Principal, id: &str, f: Failed
     ))
 }
 
-/// A disable whose jobs Worker rebuild failed: switched on again, only while D1 still holds
-/// this request's own write. Returns the error to answer.
-async fn undo_disable(ctx: &Ctx, p: &Principal, id: &str, written: i64, error: Error) -> Error {
-    let ours = ctx.store.list_plugins().await.map(|all| {
-        all.iter()
-            .any(|s| s.id == id && !s.enabled && s.updated_at == written)
-    });
-    let undo = match ours {
-        Ok(true) => {
-            let back = PluginState {
-                id: id.to_owned(),
-                enabled: true,
-                disabled_reason: None,
-                updated_at: ctx.now,
-            };
-            match ctx.store.toggle_plugin(&back).await {
-                Ok(_) => match converge(ctx, id, true).await {
-                    Ok(()) => "undone".to_owned(),
-                    Err(g) => format!("undone, marker {} failed: {}", g.step, g.error.detail),
-                },
-                Err(e) => format!("failed: {}", e.detail),
-            }
-        }
-        Ok(false) => "kept: D1 changed since this write".to_owned(),
-        Err(e) => format!("failed: {}", e.detail),
-    };
-    let f = Failed {
-        step: "deploy",
-        error,
-    };
-    report(ctx, p, id, Toggle::Disable(Some(true)), &f, "none", &undo).await;
-    f.error
+/// 200 `{"redeploy": {"error": code}}`: switched off, but the plugin Worker still holds its
+/// code until a deploy works (the Plugins screen offers Retry).
+fn redeploy_pending(error: &Error) -> Reply {
+    let body = serde_json::json!({"redeploy": {"error": error.code.as_str()}});
+    Reply::json(200, body.to_string())
 }
 
 /// One more marker delete after a failure (the safe direction); `point` is a test hook.

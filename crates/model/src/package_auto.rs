@@ -29,6 +29,31 @@ pub fn hold(value: Option<&str>, kind: PackageKind, id: &str, version: &str) -> 
     serde_json::Value::from(&list[from..]).to_string()
 }
 
+/// Marks a held version that asks for nothing more but needs the owner's Cloudflare token: its
+/// update redeploys a running background part (`kind:id@version!token`; the list says
+/// "press Update", not "it asks for more").
+pub const TOKEN_MARK: &str = "!token";
+
+/// [`hold`] for a plugin update that waits for the owner's token ([`TOKEN_MARK`]).
+#[must_use]
+pub fn hold_token(value: Option<&str>, id: &str, version: &str) -> String {
+    hold(
+        value,
+        PackageKind::Plugin,
+        id,
+        &format!("{version}{TOKEN_MARK}"),
+    )
+}
+
+/// Whether plugin `id`'s `version` is held for the owner's token.
+#[must_use]
+pub fn held_token(value: Option<&str>, id: &str, version: &str) -> bool {
+    let want = format!("{}@{version}{TOKEN_MARK}", entry(PackageKind::Plugin, id));
+    value
+        .and_then(|v| serde_json::from_str::<Vec<String>>(v).ok())
+        .is_some_and(|l| l.contains(&want))
+}
+
 /// The entry for a package: `theme:<author>/<name>` or `plugin:<author>/<name>`.
 #[must_use]
 pub fn entry(kind: PackageKind, id: &str) -> String {
@@ -109,6 +134,19 @@ mod tests {
         ] {
             assert!(!patch_only(&v(from), &v(to)), "{from} -> {to}");
         }
+    }
+
+    #[test]
+    fn a_version_held_for_the_token_is_told_apart_and_replaces_a_plain_hold() {
+        let id = "a/box";
+        let plain = hold(None, PackageKind::Plugin, id, "1.0.1");
+        assert!(!held_token(Some(&plain), id, "1.0.1"));
+        let token = hold_token(Some(&plain), id, "1.0.1");
+        assert_eq!(token, r#"["plugin:a/box@1.0.1!token"]"#);
+        assert!(held_token(Some(&token), id, "1.0.1"));
+        assert!(!held_token(Some(&token), id, "1.0.2"));
+        assert!(!held_token(Some(&token), "a/other", "1.0.1"));
+        assert!(!held_token(Some("not json"), id, "1.0.1"));
     }
 
     #[test]

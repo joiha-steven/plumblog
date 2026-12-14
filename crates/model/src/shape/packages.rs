@@ -24,7 +24,8 @@ const PACKAGE_PROPS: &[Prop] = &[
 /// and the publisher's changelog (plain text, at most 4,000 characters). `url` and `sha256`: the
 /// zip's address and checksum the daily check accepted, so `blog theme update` can fetch it on
 /// the owner's computer and hold it to the same checksum; absent on a row cached before they were
-/// listed, never null on the wire.
+/// listed, never null on the wire. `held`: the automatic run left it for the owner's yes (it asks
+/// for more); `held_token`: left for a click as it redeploys a running background part.
 const UPDATE_PROPS: &[Prop] = &[
     p("version", Ty::Str),
     p("size", Ty::Int),
@@ -32,6 +33,7 @@ const UPDATE_PROPS: &[Prop] = &[
     p("url", Ty::Str),
     p("sha256", Ty::Str),
     nullable("held", Ty::Bool),
+    nullable("held_token", Ty::Bool),
 ];
 
 const LIST_PROPS: &[Prop] = &[list("packages", Ty::Shape("package"))];

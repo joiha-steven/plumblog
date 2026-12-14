@@ -17,8 +17,7 @@ use crate::lazy_js;
 
 /// Where the updater keeps its R2 objects (`STATE_PREFIX` in update-plan.mjs; a test pins
 /// the two). No media listing or cleanup walks the whole bucket, so these are never media.
-/// Only the writes table (a test) names it here: the JS owns the objects.
-#[cfg(test)]
+/// The JS owns the objects; Rust only reads the lease (`plugin_deploy::lease_busy`).
 pub const STATE_PREFIX: &str = "_plumblog/update/";
 /// The health probe's path: its every answer carries the answering version
 /// ([`crate::VERSION_HEADER`], set in `api::handle`), errors included, so the admin can tell a

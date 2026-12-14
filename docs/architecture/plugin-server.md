@@ -15,8 +15,10 @@ What a browser part is (options, slots, JS/CSS) stays in `plugins.md`.
 - Then, last, `blog deploy` calls `POST /api/v1/plugins/jobs/deploy` with the owner token in `PLUMBLOG_TOKEN` and its own Cloudflare token in the body (`crates/cli/src/deploy/plugins.rs`), so the parts follow every deploy.
   Not finished (a refusal, `update.partial` with its `done` steps, no answer), or no token while a bundled plugin with a `[server]` table or any installed plugin is on: exit 1 `deploy.plugins_incomplete`, nothing rolled back; `blog deploy` again finishes it. `blog theme push` never calls it.
 - One Install for the owner: installing, updating, switching on or off, or removing a plugin with a server part redeploys `<name>-jobs` in the same action, through the admin's one-click updater path (the owner's own Cloudflare token, `crates/worker/js/update-*.mjs`, `release.md`), with progress and a plain error if it fails.
-- In those actions the token and the admin switch follow the deploy route's rules below. The daily auto-update has neither, so an update that changes a running part fails and is undone.
-  A failed deploy undoes the change, so the screen never shows a part as on that is not deployed.
+- In those actions the token and the admin switch follow the deploy route's rules below. The daily auto-update has neither.
+  A plugin whose part is on is held for a click before any download (`package_update_held` entry `kind:id@version!token`, `held_token` on the list), and the next package still installs; an update that adds a part is installed, undone when its redeploy fails, held the same way, and ends the run (`package-auto-update-server.test.mjs`).
+  A failed deploy undoes a switch-on, an install or a Use of a running version, so the screen never shows a part as on that is not deployed; a switch-on is refused (`update.run_busy`, nothing written) while another deploy holds the lease.
+  A switch-off or a stop stands (decision `2026-12-14-plugin-off-always-works`): the blog sends no event to a part that is off, so it stops at once; its code stays in `<name>-jobs` until a deploy works, and the switch-off answers `{"redeploy": {"error"}}` for the row's Retry.
 - The row says "not working yet" only while that deploy runs, or when the updater is not set up; then it names the one command to run, `blog deploy`. Loading plugin code without a redeploy (measurement 3) is a later improvement, not a precondition.
 - Reader pages never call the plugin Worker. Server parts write results ahead of time into the blog's D1; pages read them like any other row.
 

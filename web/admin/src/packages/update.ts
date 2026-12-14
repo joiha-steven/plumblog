@@ -22,6 +22,8 @@ export interface Offer {
   changelog: string;
   /** The automatic update left it: it asks for more than the version in use. */
   held?: boolean | null;
+  /** The automatic update left it for a click: it redeploys a running background part, which needs the owner's token. */
+  held_token?: boolean | null;
 }
 
 export interface UpdateRow {
@@ -220,6 +222,8 @@ export function updateButton<R>(r: UpdateRow, describedBy: string, x: UpdateHook
   b.addEventListener("click", () => {
     if (!x.busy()) confirmUpdate(b, r, offer, x);
   });
-  const held = offer.held ? h("p", { class: "hint pk-held" }, t("admin.packages.update_held", { version: offer.version })) : null;
+  const v = { version: offer.version };
+  const why = offer.held ? t("admin.packages.update_held", v) : offer.held_token ? t("admin.packages.update_held_token", v) : null;
+  const held = why ? h("p", { class: "hint pk-held" }, why) : null;
   return h("div", {}, held, h("div", { class: "btn-row" }, b));
 }

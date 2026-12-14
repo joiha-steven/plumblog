@@ -291,6 +291,7 @@ pub async fn install(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
         token: plugin_parts::token(input),
         auto: false,
         planned: std::cell::RefCell::default(),
+        stage: std::cell::Cell::default(),
     };
     run(ctx, p, &req).await
 }
@@ -308,6 +309,17 @@ struct Req<'a> {
     auto: bool,
     /// An automatic update's `(from, version)`, set once its plan is read, for the log line.
     planned: std::cell::RefCell<Option<(String, String)>>,
+    /// Where an automatic update stopped: held before the download, or past the install.
+    stage: std::cell::Cell<Stage>,
+}
+
+/// How far an automatic update got, for [`Auto`].
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Stage {
+    #[default]
+    Before,
+    Held,
+    Installed,
 }
 
 /// How a scheduled update ended.
@@ -323,6 +335,11 @@ pub enum Auto {
     Manual,
     /// Refused, nothing changed. `version`: the one offered, empty when refused before the plan.
     Refused { error: Error, version: String },
+    /// Left for the owner's click before anything was fetched: it redeploys a running background
+    /// part, which needs the owner's Cloudflare token.
+    Held { from: String, version: String },
+    /// Installed, then put back by a failure after it (a background part's redeploy, say).
+    Undone { error: Error, version: String },
 }
 
 /// The scheduled run's update of one package (a plugin only with no new hosts or permissions:
@@ -338,9 +355,18 @@ pub async fn install_auto(ctx: &Ctx, p: &Principal, kind: PackageKind, id: &str)
         token: None,
         auto: true,
         planned: std::cell::RefCell::default(),
+        stage: std::cell::Cell::default(),
     };
     let ran = run(ctx, p, &req).await;
     let (from, version) = req.planned.take().unwrap_or_default();
+    match (ran, req.stage.get()) {
+        (Err(_), Stage::Held) => Auto::Held { from, version },
+        (Err(error), Stage::Installed) => Auto::Undone { error, version },
+        (ran, _) => auto_end(ran, from, version),
+    }
+}
+
+fn auto_end(ran: Result<Reply>, from: String, version: String) -> Auto {
     match ran {
         Ok(reply) => Auto::Installed {
             from,
@@ -408,6 +434,14 @@ async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
     if req.auto {
         auto_rule(id, &plan)?;
         *req.planned.borrow_mut() = Some((plan.from.clone(), plan.offer.version_text.clone()));
+        let version = &plan.offer.version_text;
+        if kind == PackageKind::Plugin && plugin_parts::needs_click(ctx, id, version).await? {
+            req.stage.set(Stage::Held);
+            return Err(Error::new(
+                ErrorCode::UpdateTokenMissing,
+                "held for a click",
+            ));
+        }
     }
     if !plan.pinned && !req.accept_unsigned {
         return Err(Error::new(
@@ -471,6 +505,7 @@ async fn run(ctx: &Ctx, p: &Principal, req: &Req<'_>) -> Result<Reply> {
         ("from", plan.from.as_str()),
     ]);
     let out = module(ctx, &call("update_finish", &finish), None).await?;
+    req.stage.set(Stage::Installed);
     plugin_parts::settle(ctx, p, used, &out, req.token).await?;
     // `activated`: the update's reference when it became active. Only a theme is tried: a
     // plugin partial that fails is left out of the page and logged as `plugin.broken`.

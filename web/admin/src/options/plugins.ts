@@ -9,7 +9,7 @@ import type { Api } from "../api/client";
 import type { PluginInfo, PluginList } from "../api/model.gen";
 import { h } from "../dom";
 import { getOnce, listPath } from "../early";
-import { answerInRow, busyText, deployFailure, serverBlock } from "../packages/server";
+import { answerInRow, busyText, deployFailure, retryLine, serverBlock } from "../packages/server";
 import { loadArea, t } from "../i18n";
 import { seg } from "../seg";
 import { tabs } from "./tabs";
@@ -117,6 +117,26 @@ function serverLine({ p, busy }: Switch): string {
   return s.first && !p.enabled ? t("admin.options.server_after_on") : "";
 }
 
+/**
+ * A switch-off that stood while its redeploy failed (decision 2026-12-14-plugin-off-always-works): the plugin no longer
+ * runs, as the blog sends nothing to a part that is off, but the background Worker keeps its code until a deploy works.
+ * Said in `err`, with Retry (or the token prompt) in `slot`, which redeploys only.
+ */
+function offLeft(api: Api, slot: HTMLElement, err: HTMLElement, name: string, offline: () => boolean, code: string, token?: string): void {
+  const again = (pasted?: string): void => {
+    slot.replaceChildren();
+    void api.call<unknown>("POST", "/api/v1/plugins/jobs/deploy", pasted ? { token: pasted } : {}).then(
+      (r) => (r.ok ? (err.hidden = true) : offLeft(api, slot, err, name, offline, r.error.code, pasted)),
+      (e: unknown) => (console.error("admin: the plugin Worker redeploy failed unexpectedly", e), offLeft(api, slot, err, name, offline, "internal", pasted)),
+    );
+  };
+  err.textContent = t("admin.options.plugin_off_left", { name });
+  err.hidden = false;
+  const inRow = answerInRow(slot, api, code, offline, again, token);
+  if (!inRow) retryLine(slot, deployFailure(code), () => again(token));
+  else void inRow.catch((e: unknown) => (console.error("admin: the token prompt failed to load", e), retryLine(slot, deployFailure(code), () => again(token))));
+}
+
 /** One plugin's row with its switch; `follow` sets every switch's disabled state again. */
 function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: boolean, follow: () => void): HTMLElement {
   const { p, sw } = me;
@@ -151,7 +171,7 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
     prompt.replaceChildren();
     follow();
     paint();
-    const r = await api.call<undefined>("PUT", `/api/v1/plugins/${enc(p.name)}`, { enabled: want, ...(token ? { token } : {}) });
+    const r = await api.call<{ redeploy?: { error?: string } } | undefined>("PUT", `/api/v1/plugins/${enc(p.name)}`, { enabled: want, ...(token ? { token } : {}) });
     me.busy = false;
     if (r.ok) {
       p.enabled = want;
@@ -159,6 +179,8 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
       // The jobs Worker exists now, so the line about the first install goes.
       if (p.server && want) p.server.first = false;
       note?.();
+      const left = r.value?.redeploy?.error;
+      if (left) offLeft(api, prompt, err, p.title ?? p.name, offline, left, token);
     } else {
       // The server may have kept part of it (a disable stays off while its marker is still to
       // remove): show the row as it now reports, or the old state if that cannot be read.
@@ -188,8 +210,10 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
   sw.addEventListener("change", () => void change(sw.checked));
   const about = p.server ? serverBlock(p.server, p.server.browser_hosts) : null;
   const extra = note || about ? h("div", {}, about, note?.el, err, about ? prompt : null) : err;
-  // A plugin gone from the build has nothing to switch: its note is all there is.
-  return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end: p.available ? h("label", { class: "sw-hit" }, sw) : null });
+  // A plugin gone from the build has nothing to switch on; one still on there keeps its switch, so it can always be
+  // switched off (decision 2026-12-14-plugin-off-always-works).
+  const end = p.available || p.enabled ? h("label", { class: "sw-hit" }, sw) : null;
+  return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end });
 }
 
 function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, canManage: boolean, moved: () => void): HTMLElement & { reshow: () => void } {
@@ -208,7 +232,7 @@ function pluginList(api: Api, plugins: PluginInfo[], offline: () => boolean, can
       removeEventListener("offline", follow);
       return;
     }
-    for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || (Boolean(s.p.server?.locked) && !s.p.enabled);
+    for (const s of switches) s.sw.disabled = !canManage || s.busy || offline() || (Boolean(s.p.server?.locked) && !s.p.enabled) || (!s.p.available && !s.p.enabled);
     moved();
   };
   const rows = switches.map((me) => pluginRow(api, me, offline, canManage, follow));

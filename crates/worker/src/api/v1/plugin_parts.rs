@@ -2,6 +2,7 @@
 //! set changed, the blog's jobs Worker is rebuilt, and a failure makes the caller undo the change
 //! (decision 2026-12-13-plugin-worker). Also the facts the Plugins screen shows about a part.
 
+use plumblog_model::package_auto;
 use plumblog_model::plan::Plan;
 use plumblog_model::plugin_server::{PluginPlan, ServerManifest};
 use plumblog_model::{Error, ErrorCode, Result};
@@ -14,7 +15,7 @@ use worker::wasm_bindgen::JsValue;
 
 use super::Input;
 use super::packages::{module, set};
-use super::plugin_deploy::{Readiness, Remembered, can_deploy, deploy_jobs};
+use super::plugin_deploy::{Readiness, Remembered, can_deploy, deploy_jobs, lease_busy};
 use crate::api::{Ctx, Principal};
 use crate::lazy_js;
 use crate::theme_runtime::{self as rt, ActiveTheme};
@@ -129,6 +130,45 @@ pub(super) async fn apply(
     deploy(ctx, p, name, token).await
 }
 
+/// Refuses switching `name` on (`update.run_busy`, nothing written) while another deploy holds
+/// the updater's lease and this switch would redeploy: that deploy could read the flag, then
+/// this one's refused deploy would undo it (`lease_busy`).
+///
+/// # Errors
+/// `update.run_busy`, or the lease's read error.
+pub(super) async fn refuse_if_busy(ctx: &Ctx, name: &str, was: &Before) -> Result<()> {
+    let usable = theme(ctx)
+        .await?
+        .plugin_server(name)
+        .is_some_and(|p| p.usable);
+    if usable && was.running.is_none() && lease_busy(&ctx.env, ctx.now).await? {
+        return Err(Error::new(
+            ErrorCode::UpdateRunBusy,
+            format!("plugin {name}: another deploy is running; nothing changed, try again"),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether the scheduled run must leave the update of plugin package `id` to `version` for the
+/// owner's click, before it downloads anything: its background part is switched on, so the update
+/// redeploys the plugin Worker, and the run has no Cloudflare token of its own
+/// (`Remembered::for_principal`); or a run already failed that redeploy (`held_token`).
+///
+/// # Errors
+/// A failed read of the theme or the plugin list.
+pub(super) async fn needs_click(ctx: &Ctx, id: &str, version: &str) -> Result<bool> {
+    if Remembered::for_principal(&Principal::Auto) == Remembered::Allowed {
+        return Ok(false);
+    }
+    let name = id.split_once('/').map_or(id, |(_, n)| n);
+    if before(ctx, name).await?.running.is_some() {
+        return Ok(true);
+    }
+    let held = ctx.store.get_setting(package_auto::HELD_SETTING).await?;
+    Ok(package_auto::held_token(held.as_deref(), id, version))
+}
+
 /// A Paid-only server part on the Free plan.
 pub(super) fn plan_refusal(name: &str) -> Error {
     Error::new(
@@ -200,10 +240,41 @@ pub(super) async fn settle(
     if lazy_js::field(out, "error").is_string() {
         return Ok(());
     }
-    match apply(ctx, p, &u.name, &u.before, token).await {
-        Ok(()) => Ok(()),
-        Err(error) => Err(undo_use(ctx, p, &u.id, u.before, error).await),
+    let Err(error) = apply(ctx, p, &u.name, &u.before, token).await else {
+        return Ok(());
+    };
+    // A change that left no background part running (a stop, or a version without one) stands:
+    // the blog sends no event to a part that is not running, so stopping always works, even
+    // while Cloudflare is down (decision 2026-12-14-plugin-off-always-works).
+    if before(ctx, &u.name)
+        .await
+        .is_ok_and(|now| now.running.is_none())
+    {
+        off_kept(ctx, p, &u.id, "plugin.activate", &error).await;
+        return Ok(());
     }
+    Err(undo_use(ctx, p, &u.id, u.before, error).await)
+}
+
+/// A change that stopped `id`'s background part whose redeploy failed: kept, and said so. The
+/// plugin Worker still holds its code, but gets no event for it; the next deploy drops it.
+pub(super) async fn off_kept(ctx: &Ctx, p: &Principal, id: &str, action: &str, error: &Error) {
+    worker::console_warn!(
+        "plugin.off_redeploy_failed id={id} error={} kept=off",
+        error.detail
+    );
+    ctx.syslog(
+        p.event(ctx, EventKind::PluginChanged)
+            .subject(id)
+            .field("action", action)
+            .field("step", "deploy")
+            .field(
+                "undo",
+                "never: off stands; no event is sent to it, the next deploy drops its code",
+            )
+            .error(error.code),
+    )
+    .await;
 }
 
 /// Puts back what was in use before a Use or an update of package `id` whose rebuild failed;
