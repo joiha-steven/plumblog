@@ -2205,3 +2205,70 @@ fn a_bad_saved_region_names_the_file_and_stops_only_a_create() {
         r.out
     );
 }
+
+/// The widget's hostnames as the fake account holds them.
+fn widget_domains(fake: &Fake) -> Vec<String> {
+    fake.state().widgets[0].domains.clone()
+}
+
+fn widget_updates(fake: &Fake) -> usize {
+    let put = |r: &crate::fake_cf::Recorded| r.method == "PUT" && r.path.contains("/widgets/");
+    fake.requests().iter().filter(|r| put(r)).count()
+}
+
+fn with_domain() -> Options {
+    Options {
+        domain: Some("blog.example.com".into()),
+        ..Options::default()
+    }
+}
+
+#[test]
+fn a_domain_added_later_joins_the_widget_and_the_owners_hosts_stay() {
+    let (fake, dir, _r) = fresh();
+    let dev = widget_domains(&fake)[0].clone();
+    fake.state().widgets[0]
+        .domains
+        .push("mine.example.net".into());
+    let r = run(&fake, &dir, &with_domain());
+    ok(&r);
+    assert_eq!(
+        widget_domains(&fake),
+        [dev.as_str(), "mine.example.net", "blog.example.com"]
+    );
+    assert_eq!(fake.state().widgets[0].mode, "managed");
+    assert!(r.out.contains("added blog.example.com"), "{}", r.out);
+    assert!(!r.out.contains("does not list"), "{}", r.out);
+    ok(&run(&fake, &dir, &with_domain()));
+    assert_eq!(widget_updates(&fake), 1, "nothing to add the second time");
+}
+
+#[test]
+fn a_full_widget_is_left_as_it_is_and_the_owner_is_told() {
+    let (fake, dir, _r) = fresh();
+    let full: Vec<String> = (0..10).map(|i| format!("h{i}.example.net")).collect();
+    fake.state().widgets[0].domains.clone_from(&full);
+    let r = run(&fake, &dir, &with_domain());
+    ok(&r);
+    assert_eq!(widget_domains(&fake), full);
+    assert!(
+        r.out.contains("does not list blog.example.com"),
+        "{}",
+        r.out
+    );
+    assert!(r.out.contains("1 to 10"), "Cloudflare's words: {}", r.out);
+}
+
+#[test]
+fn a_kept_workers_dev_address_is_listed_beside_the_domain() {
+    let fake = Fake::start(site(ALL));
+    let dir = TempDir::new();
+    let opts = Options {
+        workers_dev: setup::WorkersDev::Keep,
+        ..with_domain()
+    };
+    ok(&run(&fake, &dir, &opts));
+    let domains = widget_domains(&fake);
+    assert_eq!(domains[0], "blog.example.com");
+    assert!(domains[1].ends_with(".workers.dev"), "{domains:?}");
+}

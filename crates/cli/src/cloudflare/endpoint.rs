@@ -255,6 +255,9 @@ endpoints! {
     AnalyticsSql => Post "/accounts/{account_id}/analytics_engine/sql", None, StatsRead,
         key!("cli.call.analytics_sql"),
         "https://developers.cloudflare.com/analytics/analytics-engine/sql-api/";
+    TurnstileUpdate => Put "/accounts/{account_id}/challenges/widgets/{sitekey}",
+        Some(TurnstileEdit), ApiToken, key!("cli.call.turnstile_update"),
+        "https://developers.cloudflare.com/api/resources/turnstile/subresources/widgets/methods/update/";
     ZonesList => Get "/zones", Some(ZoneRead), ApiToken, key!("cli.call.zones_list"),
         "https://developers.cloudflare.com/api/resources/zones/methods/list/";
 

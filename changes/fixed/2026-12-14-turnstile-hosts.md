@@ -1,0 +1,1 @@
+- `blog setup --domain` now adds the domain to the Turnstile widget the site already has, keeping every hostname on it (#899).

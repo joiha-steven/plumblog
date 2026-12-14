@@ -1997,6 +1997,26 @@ fn route_turnstile(
                 None => err(404, 10404, "widget not found"),
             }
         }
+        ("PUT", ["accounts", _, "challenges", "widgets", key]) => {
+            let body: Value = serde_json::from_str(&req.body).unwrap_or_default();
+            let domains: Vec<String> =
+                serde_json::from_value(body["domains"].clone()).unwrap_or_default();
+            let (Some(name), Some(mode)) = (body["name"].as_str(), body["mode"].as_str()) else {
+                return err(400, 10001, "name and mode are required");
+            };
+            if domains.is_empty() || domains.len() > 10 {
+                return err(400, 10001, "domains: 1 to 10");
+            }
+            match st.widgets.iter_mut().find(|w| w.sitekey == *key) {
+                Some(w) => {
+                    w.name = name.to_string();
+                    w.mode = mode.to_string();
+                    w.domains = domains;
+                    ok(&json!({"sitekey": w.sitekey, "domains": w.domains}))
+                }
+                None => err(404, 10404, "widget not found"),
+            }
+        }
         _ => err(404, 7003, "Could not route to this path"),
     }
 }

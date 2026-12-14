@@ -588,7 +588,8 @@ workers_dev_skipped = "Dirección workers.dev: omitida (esta cuenta no tiene un 
 secret = "Secreto del Worker {name}: {status}"
 turnstile = "Widget de Turnstile {name}: {status}"
 turnstile_off = "Aviso: Turnstile está desactivado. Sin él, una avalancha de inicios de sesión incorrectos puede bloquear el acceso de todos en ventanas de 15 minutos, y los comentarios siguen desactivados. Vuelve a ejecutar `blog setup` sin --no-turnstile para activarlo."
-turnstile_host_missing = "Aviso: el widget de Turnstile {name} no incluye {host}. Añade ese nombre de host al widget en el panel de Cloudflare (Turnstile) o las verificaciones de inicio de sesión fallarán."
+turnstile_host_added = "Widget de Turnstile {name}: se añadió {host}"
+turnstile_host_missing = "Aviso: el widget de Turnstile {name} no incluye {host}. Añade ese nombre de host al widget en el panel de Cloudflare (Turnstile) o las verificaciones de inicio de sesión fallarán. Cloudflare respondió: {error}"
 domain = "Dominio propio {host}: {status}"
 alias_removed = "Alias {host}: {status}"
 status_detached = "desvinculado"
@@ -1189,6 +1190,7 @@ analytics_sql = "comprobar el token de lectura de analíticas"
 turnstile_create = "crear el widget de Turnstile"
 turnstile_list = "listar los widgets de Turnstile"
 turnstile_get = "leer el widget de Turnstile"
+turnstile_update = "cambiar el widget de Turnstile"
 
 [cli.warn]
 env_readable = "Aviso: .env contiene tu token de Cloudflare y otros usuarios de este ordenador pueden leerlo o modificarlo. Ejecuta `chmod 600 .env` para que solo tú puedas."
