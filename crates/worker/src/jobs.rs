@@ -41,7 +41,7 @@ fn job_id() -> String {
 }
 
 /// The clock, in ms (the cleanup compares row times with it, not with the scheduled time).
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     #[expect(
         clippy::cast_possible_truncation,
         reason = "Date.now() is a whole number of ms well inside i64"
@@ -247,13 +247,8 @@ pub async fn run(env: &Env, scheduled_ms: f64) {
         crate::subrequests::lap(UPLOADS_JOB, uploads);
         used += uploads;
     }
-    // The update check counts this site once a day and refreshes the release the admin reads.
-    // Last, outside the hand count (the JS module's own calls); only its failure row, one D1 call,
-    // is counted, and only when a call is left.
-    if daily {
-        let left = webhooks::SUBREQUESTS.saturating_sub(used);
-        used += crate::api::v1::update::daily_check(env, &store, &scope, scheduled_ms, left).await;
-    }
+    // The update check (daily) and the old updater token cleanup (every run): update::cron_jobs.
+    used += crate::api::v1::update::cron_jobs(env, &store, &scope, scheduled_ms, daily, used).await;
     // Test builds: the calls this run made next to the jobs' own count (the gate's reserve
     // included), which tools/worker-test/r2cron.test.mjs and subreq.test.mjs hold to
     // webhooks::SUBREQUESTS after adding the gate's logged calls (at most `gate`).
@@ -384,6 +379,7 @@ mod tests {
         SESSIONS_JOB,
         SWEEP_JOB,
         THIS_YEAR_JOB,
+        crate::api::v1::update::OLD_TOKEN_JOB,
     ];
 
     /// The `.rs` files under `dir`, walked at test time so a job timed in any file counts.

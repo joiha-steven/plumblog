@@ -1,111 +1,96 @@
-//! Narrow tokens made with the owner's token, so the blog never holds the owner's own
-//! (decision 2026-12-14-one-token). Account-owned, scoped to the site's account only.
+//! The one token the blog keeps, and the narrow tokens `blog` minted before it (decision
+//! 2026-12-14-one-token-stored). Every call names one token id: nothing here lists or searches
+//! the account's tokens.
 
-use super::{ApiToken, scrub};
-use crate::cloudflare::{ApiError, Call, Client, Endpoint};
-use serde::Deserialize;
-use serde_json::json;
+use super::{analytics_try, refusal};
+use crate::cloudflare::{ApiError, ApiErrorKind, Call, Client, Endpoint};
+use serde_json::Value;
 
-/// Cloudflare's largest page of the token list.
-const PER_PAGE: u32 = 50;
-
-/// A token just made: its id, and the value Cloudflare shows only once.
-pub struct Minted {
-    pub id: String,
-    pub value: ApiToken,
+/// The value the client runs with, for the Worker secret that keeps it. Never printed.
+pub(crate) fn value(client: &Client) -> &str {
+    client.token().expose()
 }
 
-#[derive(Deserialize)]
-struct Named {
-    id: String,
-    name: String,
-    #[serde(default)]
-    status: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Created {
-    id: String,
-    value: String,
-}
-
-/// Makes a token named `name` that holds `groups` (permission group names) on `account`.
+/// The id of the client's own token while it is active, else `None`: user tokens verify at
+/// `/user`, account tokens under their account (as the Worker's `activeId` does).
 ///
 /// # Errors
-/// The API's; `Malformed` if a group is not listed or the reply holds no usable value.
-pub fn mint(
-    client: &Client,
-    account: &str,
-    name: &str,
-    groups: &[&str],
-) -> Result<Minted, ApiError> {
-    let listed: Vec<Named> = client.call_as(&Call::new(Endpoint::TokenGroups))?;
-    let ids = groups
-        .iter()
-        .map(|g| {
-            listed
-                .iter()
-                .find(|l| l.name == *g)
-                .map(|l| json!({"id": l.id}))
-                .ok_or_else(|| odd(Endpoint::TokenGroups, &format!("no permission group {g:?}")))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let resource = format!("com.cloudflare.api.account.{account}");
-    let body = json!({"name": name, "policies": [{
-        "effect": "allow",
-        "permission_groups": ids,
-        "resources": {resource: "*"},
-    }]});
-    let made: Created = client.call_as(&Call::new(Endpoint::TokenCreate).json(body))?;
-    let value = ApiToken::new(made.value)
-        .map_err(|_| odd(Endpoint::TokenCreate, "a token value that is not ASCII"))?;
-    Ok(Minted { id: made.id, value })
+/// The API's; "cannot tell" is never "inactive".
+pub fn own_id(client: &Client) -> Result<Option<String>, ApiError> {
+    let reply = match client.call(&Call::new(Endpoint::UserTokenVerify)) {
+        Err(e) if e.kind == ApiErrorKind::InvalidToken => {
+            match client.call(&Call::new(Endpoint::AccountTokenVerify)) {
+                Err(e) if e.kind == ApiErrorKind::InvalidToken => return Ok(None),
+                r => r?,
+            }
+        }
+        r => r?,
+    };
+    let active = reply.get("status").and_then(Value::as_str) == Some("active");
+    Ok(reply
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| active && !id.is_empty())
+        .map(str::to_string))
 }
 
-/// Whether the account still has the token `id`, switched on.
+/// Whether the token is refused the account's D1 list, the admin's Replace's first read check.
+///
+/// # Errors
+/// The list's other failures: "cannot tell" is never "missing".
+pub fn lacks_d1(client: &Client) -> Result<bool, ApiError> {
+    match client.call(&Call::new(Endpoint::D1List)) {
+        Err(e) if refusal(&e) => Ok(true),
+        r => r.map(|_| false),
+    }
+}
+
+/// What `SHOW TABLES` on the Analytics Engine SQL API answers the token, the check the admin's
+/// Replace makes while stats uses the token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Analytics {
+    Allowed,
+    Refused,
+    /// Any other failure (an outage, a timeout): "cannot tell" is never "allowed".
+    Unknown,
+}
+
+/// Tries Analytics; see [`Analytics`].
+#[must_use]
+pub fn analytics(client: &Client) -> Analytics {
+    match analytics_try(client) {
+        Ok(()) => Analytics::Allowed,
+        Err(e) if refusal(&e) => Analytics::Refused,
+        Err(_) => Analytics::Unknown,
+    }
+}
+
+/// The name of the account token `id`, read by that one id; `None` when it is gone (404).
 ///
 /// # Errors
 /// The API's.
-pub fn alive(client: &Client, id: &str) -> Result<bool, ApiError> {
-    let listed = client.call_all(&Call::new(Endpoint::TokenList), PER_PAGE, None)?;
-    Ok(listed
-        .into_iter()
-        .filter_map(|item| serde_json::from_value::<Named>(item).ok())
-        .any(|t| t.id == id && t.status.is_none_or(|s| s == "active")))
+pub fn name_of(client: &Client, id: &str) -> Result<Option<String>, ApiError> {
+    let call = Call::new(Endpoint::TokenGet).param("token_id", id.to_string());
+    match client.call(&call) {
+        Ok(v) => Ok(Some(
+            v.get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        )),
+        Err(e) if e.status == Some(404) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
-/// Deletes the one token `id`.
+/// Deletes the one token `id`; one already gone (404) counts as deleted.
 ///
 /// # Errors
 /// The API's.
 pub fn revoke(client: &Client, id: &str) -> Result<(), ApiError> {
-    client
-        .call(&Call::new(Endpoint::TokenDelete).param("token_id", id.to_string()))
-        .map(drop)
-}
-
-/// Deletes the account's tokens named `name`, except `keep`.
-///
-/// # Errors
-/// The API's.
-pub fn retire(client: &Client, name: &str, keep: Option<&str>) -> Result<(), ApiError> {
-    let listed = client.call_all(&Call::new(Endpoint::TokenList), PER_PAGE, None)?;
-    for item in listed {
-        let Ok(token) = serde_json::from_value::<Named>(item) else {
-            continue;
-        };
-        if token.name == name && Some(token.id.as_str()) != keep {
-            revoke(client, &token.id)?;
-        }
-    }
-    Ok(())
-}
-
-/// A reply that does not have what was asked for.
-fn odd(endpoint: Endpoint, detail: &str) -> ApiError {
-    ApiError {
-        kind: crate::cloudflare::ApiErrorKind::Malformed,
-        endpoint: Some(endpoint),
-        ..ApiError::usage(None, scrub(detail, &[]))
+    let call = Call::new(Endpoint::TokenDelete).param("token_id", id.to_string());
+    match client.call(&call) {
+        Err(e) if e.status != Some(404) => Err(e),
+        _ => Ok(()),
     }
 }

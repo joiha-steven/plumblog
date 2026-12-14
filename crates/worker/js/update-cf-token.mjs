@@ -76,7 +76,7 @@ export async function tokenName(call, base, account, id) {
 /** The token `id`'s own object (with its `policies`), read where it verified (`owner`, from `activeAt`) with the token behind `call`. */
 export const tokenObject = (call, base, owner, id) => call("GET", `${base}/${owner}/tokens/${encodeURIComponent(id)}`);
 
-/** The name `blog` gives the updater token it mints for Worker `script` (crates/cli/src/narrow_secrets.rs `token_name`). */
+/** The name `blog` gives the updater token it mints for Worker `script` (before #908). */
 export const mintedUpdaterName = (script) => `plumblog ${script} updater`;
 
 /** The same for the stats read token (`blog stats connect`). */

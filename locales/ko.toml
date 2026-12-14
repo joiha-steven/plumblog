@@ -1146,16 +1146,20 @@ invalid_value = "허용되지 않는 값이에요: {arg}."
 not_usable = "함께 쓸 수 없는 인자예요: {arg}."
 hint = "쓸 수 있는 것은 `blog --help`로 확인해 주세요."
 
-[cli.narrow]
-skipped = "경고: 블로그의 제한 토큰을 갱신하지 못했어요: {reason}"
-stats_stored = "통계를 연결했어요: 읽기 전용 토큰 \"{name}\"을 만들어 Worker에 저장했어요."
-updater_stored = "관리자 화면에서 업데이트: 토큰 \"{name}\"을 만들어 Worker에 저장했어요."
-updater_removed = "관리자 화면에서 업데이트가 꺼져 있어요: 업데이트 토큰을 Worker에서 삭제했어요."
+[cli.one_token]
+stored = "이 명령을 실행한 토큰을 Worker에 {name}(으)로 저장했어요. 관리 화면에서의 업데이트, 플러그인 배포, 통계가 이 토큰을 써요."
+skipped = "경고: 토큰을 Worker에 저장하지 못했어요: {reason}"
+needs = "경고: 토큰에 {permission} 권한이 없어 Worker에 저장하지 않았어요. 토큰에 그 권한을 추가하고 이 명령을 다시 실행하세요. 다른 것은 바꾸지 않았어요."
+stats_revoked = "`blog`가 만든 예전 통계 토큰 \"{name}\"을(를) 폐기했어요. 이제 통계는 하나의 토큰으로 읽어요."
+stats_left = "그대로 두었어요: 토큰 \"{name}\"은(는) `blog`가 이 블로그용으로 만든 통계 토큰이 아니에요. 더는 쓰는 곳이 없다면 Cloudflare 계정의 토큰 페이지에서 삭제하세요."
+stats_kept = "경고: 예전 통계 토큰을 폐기하지 못했어요 ({reason}). 지금은 Worker에 남겨 두고, 다음 `blog deploy`에서 다시 시도해요."
+updater_left = "예전 `blog`가 만든 예전 업데이트 토큰 {secret}은(는) 몇 분 안에 자동으로 삭제돼요."
+unmarked = "경고: 토큰을 아직 Worker에 저장하지 않았어요. 이 사이트는 `blog deploy`가 Worker에 표시를 남기기 전에 만들어졌어요. 이번 배포에서 표시가 추가되고, 다음 `blog deploy`에서 토큰이 저장돼요."
+stats_unchecked = "경고: 이 토큰으로 통계를 읽을 수 있는지 Cloudflare가 답하지 않아서 예전 통계 토큰은 일단 남겨 둬요. 다음 `blog deploy`에서 다시 확인하고 삭제해요."
 
 [cli.call]
 token_groups = "토큰에 줄 수 있는 권한 목록 가져오기"
-token_list = "계정의 토큰 목록 가져오기"
-token_create = "블로그용 제한 토큰 만들기"
+token_get = "블로그가 전에 만든 토큰 하나의 이름 읽기"
 token_delete = "블로그에 더는 필요 없는 토큰 삭제하기"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "토큰 확인"
@@ -2084,7 +2088,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts`는 0 이상의 정수(
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API 토큰"
 intro = "`blog`가 쓰는 API 토큰을 만드는 방법이에요(코드의 API 호출 표에서 생성했어요)."
-narrow = "토큰은 이것 하나만 만드세요. 블로그가 직접 가지는 제한 토큰(통계, 관리자 화면에서 업데이트)은 `blog`가 이 토큰으로 만들고, 내 토큰은 관리자 화면에 직접 붙여넣지 않는 한 이 컴퓨터를 벗어나지 않아요. 그걸 가능하게 하는 것이 \"Account API Tokens\" 행이에요. 이 행이 있는 토큰은 다른 토큰을 만들 수 있으니 Cloudflare 계정의 열쇠처럼 다뤄 주세요."
+narrow = "토큰은 이것 하나만 만드세요. `blog setup`과 `blog deploy`가 이 토큰을 블로그의 Worker(시크릿 CLOUDFLARE_TOKEN)에 저장하고, 관리 화면에서의 업데이트, 플러그인 배포, 통계가 그것을 써요. 관리 화면의 설정 > 업데이트에서 가려진 채로 보고 바꿀 수 있어요. \"Account API Tokens\" 행은 예전 `blog`가 만든 제한 토큰을 블로그가 폐기할 때만 써요. 이 행이 있는 토큰은 다른 토큰을 만들 수 있으니 Cloudflare 계정의 열쇠처럼 다루세요."
 global_key = "Global API Key는 절대 쓰지 마세요. 소유한 모든 계정의 모든 것을 바꿀 수 있고, `blog`도 쓸 수 없어요. 대신 범위를 좁힌 API 토큰을 만드세요."
 step_open = "1. 이 페이지를 여세요: {page}. Create Token, Custom token을 차례로 고르세요."
 step_permissions = "2. Permissions에서 아래 줄마다 행을 하나씩 추가하고, 세 드롭다운을 표에 나온 대로 고르세요."

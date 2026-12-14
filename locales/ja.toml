@@ -1146,16 +1146,20 @@ invalid_value = "この値は使えません：{arg}。"
 not_usable = "これらの引数は使えません：{arg}。"
 hint = "使えるものは`blog --help`で確認できます。"
 
-[cli.narrow]
-skipped = "警告：ブログの限定トークンを更新できませんでした：{reason}"
-stats_stored = "統計を接続しました：読み取り専用トークン「{name}」を作成し、Workerに保存しました。"
-updater_stored = "管理画面からの更新：トークン「{name}」を作成し、Workerに保存しました。"
-updater_removed = "管理画面からの更新はオフです：更新用トークンをWorkerから削除しました。"
+[cli.one_token]
+stored = "このコマンドを実行したトークンを Worker に {name} として保存しました。管理画面からの更新、プラグインのデプロイ、統計がこのトークンを使います。"
+skipped = "警告: トークンを Worker に保存できませんでした: {reason}"
+needs = "警告: トークンに権限 {permission} がないため、Worker に保存しませんでした。トークンにその権限を追加して、このコマンドをもう一度実行してください。ほかには何も変更していません。"
+stats_revoked = "`blog` が作成した古い統計用トークン「{name}」を失効させました。統計はこれから1つのトークンで読み取ります。"
+stats_left = "そのままにしました: トークン「{name}」は、`blog` がこのブログ用に作成した統計用トークンではありません。ほかに使っていなければ、Cloudflare アカウントのトークンページで削除してください。"
+stats_kept = "警告: 古い統計用トークンを失効させられませんでした ({reason})。いまは Worker に残しています。次の `blog deploy` でもう一度試します。"
+updater_left = "古い `blog` が作成した古い更新用トークン {secret} は、数分以内に自動で削除されます。"
+unmarked = "警告: トークンはまだ Worker に保存されていません。このサイトは `blog deploy` が Worker に目印を付ける前のものです。今回のデプロイで目印が付き、次の `blog deploy` でトークンが保存されます。"
+stats_unchecked = "警告: このトークンで統計を読めるかどうか Cloudflare から答えがなかったため、古い統計用トークンはいったん残します。次の `blog deploy` でもう一度確認して削除します。"
 
 [cli.call]
 token_groups = "トークンに付与できる権限の一覧を取得"
-token_list = "アカウントのトークン一覧を取得"
-token_create = "ブログ用の限定トークンを作成"
+token_get = "ブログが以前作成したトークン1つの名前を取得"
 token_delete = "ブログが不要になったトークンを削除"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "トークンを確認する"
@@ -2084,7 +2088,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` は 0 以上の整数�
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare APIトークン"
 intro = "`blog`が使うAPIトークンの作り方です（コード内のAPI呼び出し一覧から自動生成されています）。"
-narrow = "作るトークンはこの1つだけです。ブログ自体が持つ限定トークン（統計、管理画面からの更新）は `blog` がこのトークンで作り、あなたのトークンは、管理画面に自分で貼り付けない限り、このマシンから出ません。それを可能にするのが「Account API Tokens」の行です。この行を持つトークンは別のトークンを作れるため、Cloudflareアカウントの鍵として扱ってください。"
+narrow = "作るトークンはこの1つだけです。`blog setup` と `blog deploy` がこれをブログの Worker (シークレット CLOUDFLARE_TOKEN) に保存し、管理画面からの更新、プラグインのデプロイ、統計がそれを使います。管理画面の「設定 > アップデート」で伏せ字のまま確認でき、置き換えもできます。「Account API Tokens」の行は、古い `blog` が作成した限定トークンをブログが失効させるためだけに使います。この行を持つトークンはほかのトークンを作成できるので、Cloudflare アカウントの鍵として扱ってください。"
 global_key = "Global API Keyは使わないでください。所有するすべてのアカウントのあらゆる設定を変更できてしまううえ、`blog`では使えません。代わりに、権限を絞ったAPIトークンを作成してください。"
 step_open = "1. {page}を開き、Create Token、Custom tokenの順に選びます。"
 step_permissions = "2. Permissionsで、下の各行を1行ずつ追加し、3つのドロップダウンを表のとおりに選びます。"

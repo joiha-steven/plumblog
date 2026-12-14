@@ -1147,16 +1147,20 @@ invalid_value = "This value is not allowed: {arg}."
 not_usable = "These arguments cannot be used: {arg}."
 hint = "Run `blog --help` to see what is allowed."
 
-[cli.narrow]
-skipped = "Warning: the blog's own narrow tokens were not brought up to date: {reason}"
-stats_stored = "Statistics connected: made the read-only token \"{name}\" and stored it in the Worker."
-updater_stored = "Updates from the admin: made the token \"{name}\" and stored it in the Worker."
-updater_removed = "Updates from the admin are off: removed the updater token from the Worker."
+[cli.one_token]
+stored = "Stored the token this command ran with in the Worker as {name}: updates from the admin, plugin deploys and statistics use it."
+skipped = "Warning: the token was not stored in the Worker: {reason}"
+needs = "Warning: the token was not stored in the Worker: it lacks the permission {permission}. Add that permission to the token and run this command again. Nothing else was changed."
+stats_revoked = "Revoked the old statistics token \"{name}\" that `blog` made; statistics now read with the one token."
+stats_left = "Left alone: the token \"{name}\" is not the statistics token `blog` made for this blog. Delete it on your Cloudflare account's tokens page if nothing else uses it."
+stats_kept = "Warning: the old statistics token could not be revoked ({reason}). It stays in the Worker for now; the next `blog deploy` tries again."
+updater_left = "The old updater token {secret} that an older `blog` made will be removed automatically within a few minutes."
+unmarked = "Warning: the token was not stored in the Worker yet: this site is from before `blog deploy` marked its Worker. This deploy adds the mark, and the next `blog deploy` stores the token."
+stats_unchecked = "Warning: Cloudflare didn't answer whether the token can read statistics, so the old statistics token stays for now. The next `blog deploy` checks again and removes it."
 
 [cli.call]
 token_groups = "list the permissions a token can be given"
-token_list = "list the account's tokens"
-token_create = "create a narrow token for the blog"
+token_get = "read the name of one token the blog made before"
 token_delete = "delete a token the blog no longer needs"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "verify the token"
@@ -2085,7 +2089,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` must be a whole number
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API token"
 intro = "How to create the API token `blog` uses (generated from the code's table of API calls)."
-narrow = "Make this one token and nothing else: `blog` makes the narrow tokens the blog itself holds (statistics, updates from the admin) with it, and yours stays on this machine unless you paste it into the admin yourself. The row \"Account API Tokens\" is what lets it do that. A token with that row can create other tokens, so treat it as the key to your Cloudflare account."
+narrow = "Make this one token and nothing else: `blog setup` and `blog deploy` store it in the blog's Worker (the secret CLOUDFLARE_TOKEN), where updates from the admin, plugin deploys and statistics use it; Settings > Update in the admin shows it masked and lets you replace it. The row \"Account API Tokens\" only lets the blog revoke the narrower tokens older versions of `blog` made. A token with that row can create other tokens, so treat it as the key to your Cloudflare account."
 global_key = "Never use the Global API Key: it can change everything in every account you own, and `blog` cannot use it. Create a scoped API token instead."
 step_open = "1. Open {page}, choose Create Token, then Custom token."
 step_permissions = "2. Under Permissions, add one row per line below, choosing the three dropdowns as shown."

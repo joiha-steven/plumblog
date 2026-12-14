@@ -155,6 +155,97 @@ pub async fn daily_check(
     }
 }
 
+/// The updater's cron work, last in the run and outside its hand count (the JS module's own
+/// calls; only their rows, one D1 call each, are counted, and only when a call is left): the
+/// update check counts this site once a day and refreshes the release the admin reads; then the
+/// old updater token next to the one, every run until it is gone. Returns the calls counted.
+pub async fn cron_jobs(
+    env: &worker::Env,
+    store: &crate::d1::D1Store,
+    scope: &plumblog_syslog::Scope,
+    scheduled_ms: f64,
+    daily: bool,
+    used: u32,
+) -> u32 {
+    let checked = if daily {
+        let left = crate::webhooks::SUBREQUESTS.saturating_sub(used);
+        daily_check(env, store, scope, scheduled_ms, left).await
+    } else {
+        0
+    };
+    checked + old_token(env, store, scope, used + checked).await
+}
+
+/// Subject of the old minted tokens cleanup's rows in the system log.
+pub const OLD_TOKEN_JOB: &str = "update.old_token";
+
+/// The cron's cleanup of the narrow tokens `blog` minted before #908 (update-old-token.mjs):
+/// only while `CLOUDFLARE_TOKEN` is stored next to `UPDATE_TOKEN` or `STATS_READ_TOKEN`, else
+/// nothing at all (no call, no JS). One try per run; a failure waits for the next run. The JS
+/// says which outcomes are new; for each, while a call is left after the run's `used`, one
+/// `job.run` row naming the `token`: its `outcome`, or the failure's code and `reason`. Returns
+/// the calls counted here (the rows, 0 to 2).
+async fn old_token(
+    env: &worker::Env,
+    store: &crate::d1::D1Store,
+    scope: &plumblog_syslog::Scope,
+    used: u32,
+) -> u32 {
+    if !cf_token::old_token_waits(env) {
+        return 0;
+    }
+    let request_id = scope.request_id().as_str();
+    let var = |n: &str| {
+        env.var(n)
+            .ok()
+            .map(|v| v.to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let (key, test) = trust(var);
+    let handed = Object::new();
+    set(&handed, "route", &"old_token".into());
+    set(&handed, "request_id", &request_id.into());
+    set(&handed, "release_key", &key.into());
+    set_test(&handed, test);
+    let results = match lazy_js::call(env, "update", &handed, None).await {
+        Ok(out) => lazy_js::field(&lazy_js::field(&out, "body"), "results"),
+        Err(e) => {
+            worker::console_error!("[{request_id}] update.old_token: {e}");
+            return 0;
+        }
+    };
+    if !worker::js_sys::Array::is_array(&results) {
+        worker::console_error!("[{request_id}] update.old_token: no results from the module");
+        return 0;
+    }
+    let mut rows = 0;
+    for r in worker::js_sys::Array::from(&results).iter() {
+        let get = |k: &str| lazy_js::field(&r, k).as_string().unwrap_or_default();
+        if lazy_js::field(&r, "report").as_bool() != Some(true) {
+            continue;
+        }
+        if used + rows >= crate::webhooks::SUBREQUESTS {
+            worker::console_error!("[{request_id}] update.old_token: no call left for its entry");
+            break;
+        }
+        let at = u64::try_from(crate::jobs::now_ms()).unwrap_or_default();
+        let event = scope
+            .event(plumblog_syslog::EventKind::ScheduledJob, at)
+            .subject(OLD_TOKEN_JOB)
+            .field("old", &get("token"));
+        let event = if get("outcome") == "failed" {
+            let code = ErrorCode::parse(&format!("update.{}", get("error")))
+                .unwrap_or(ErrorCode::UpdateCloudflareError);
+            event.error(code).field("reason", &get("reason"))
+        } else {
+            event.field("outcome", &get("outcome"))
+        };
+        plumblog_syslog::record(store, event, |m| worker::console_error!("{m}")).await;
+        rows += 1;
+    }
+    rows
+}
+
 pub(super) fn set_test(handed: &Object, test: Option<TestOverrides>) {
     if let Some((base, window_ms)) = test {
         let t = Object::new();

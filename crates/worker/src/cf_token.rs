@@ -45,6 +45,14 @@ pub(crate) fn remembered(env: &Env) -> Option<String> {
     stored(env, TOKEN_SECRET).or_else(|| stored(env, UPDATE_SECRET))
 }
 
+/// Whether an old minted token (updater or stats) waits next to the one for the cron to retire
+/// it (`hasOldToken` in cf-secrets.mjs; `api::v1::update::old_token`).
+pub(crate) fn old_token_waits(env: &Env) -> bool {
+    stored(env, TOKEN_SECRET).is_some()
+        && (stored(env, UPDATE_SECRET).is_some()
+            || stored(env, plumblog_model::STATS_READ_TOKEN).is_some())
+}
+
 /// Every Cloudflare token this Worker holds, for scrubbing a text of them.
 pub(crate) fn held(env: &Env) -> Vec<String> {
     [

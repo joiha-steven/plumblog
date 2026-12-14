@@ -1146,16 +1146,20 @@ invalid_value = "Este valor no está permitido: {arg}."
 not_usable = "Estos argumentos no se pueden usar juntos: {arg}."
 hint = "Ejecuta `blog --help` para ver lo que se permite."
 
-[cli.narrow]
-skipped = "Aviso: no se actualizaron los tokens limitados del blog: {reason}"
-stats_stored = "Estadísticas conectadas: se creó el token de solo lectura \"{name}\" y se guardó en el Worker."
-updater_stored = "Actualizaciones desde el panel: se creó el token \"{name}\" y se guardó en el Worker."
-updater_removed = "Las actualizaciones desde el panel están desactivadas: se quitó del Worker el token de actualización."
+[cli.one_token]
+stored = "El token con el que se ejecutó este comando quedó guardado en el Worker como {name}: lo usan las actualizaciones desde la administración, los despliegues de plugins y las estadísticas."
+skipped = "Aviso: el token no se guardó en el Worker: {reason}"
+needs = "Aviso: el token no se guardó en el Worker porque le falta el permiso {permission}. Añade ese permiso al token y vuelve a ejecutar este comando. No se cambió nada más."
+stats_revoked = "Se revocó el token de estadísticas antiguo \"{name}\" que creó `blog`; las estadísticas ahora se leen con el único token."
+stats_left = "Sin tocar: el token \"{name}\" no es el token de estadísticas que `blog` creó para este blog. Bórralo en la página de tokens de tu cuenta de Cloudflare si ya nada lo usa."
+stats_kept = "Aviso: no se pudo revocar el token de estadísticas antiguo ({reason}). Por ahora sigue en el Worker; el próximo `blog deploy` lo vuelve a intentar."
+updater_left = "El token de actualización antiguo {secret} que creó una versión antigua de `blog` se eliminará automáticamente en unos minutos."
+unmarked = "Aviso: el token aún no se guardó en el Worker: este sitio es de antes de que `blog deploy` marcara su Worker. Este despliegue añade la marca y el próximo `blog deploy` guarda el token."
+stats_unchecked = "Aviso: Cloudflare no respondió si el token puede leer las estadísticas, así que el token de estadísticas antiguo se queda por ahora. El próximo `blog deploy` vuelve a comprobarlo y lo elimina."
 
 [cli.call]
 token_groups = "listar los permisos que puede recibir un token"
-token_list = "listar los tokens de la cuenta"
-token_create = "crear un token limitado para el blog"
+token_get = "leer el nombre de un token que el blog creó antes"
 token_delete = "borrar un token que el blog ya no necesita"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "verificar el token"
@@ -2084,7 +2088,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` debe ser un número en
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Token de API de Cloudflare"
 intro = "Cómo crear el token de API que usa `blog` (generado a partir de la tabla de llamadas a la API del código)."
-narrow = "Crea solo este token: con él `blog` crea los tokens limitados que guarda el propio blog (estadísticas, actualizaciones desde el panel), y el tuyo se queda en este equipo salvo que lo pegues tú en el panel. La fila \"Account API Tokens\" es la que lo permite. Un token con esa fila puede crear otros tokens, así que trátalo como la llave de tu cuenta de Cloudflare."
+narrow = "Crea solo este token: `blog setup` y `blog deploy` lo guardan en el Worker del blog (el secreto CLOUDFLARE_TOKEN), donde lo usan las actualizaciones desde la administración, los despliegues de plugins y las estadísticas; Ajustes > Actualización en la administración lo muestra enmascarado y te deja reemplazarlo. La fila \"Account API Tokens\" solo permite al blog revocar los tokens más limitados que crearon versiones antiguas de `blog`. Un token con esa fila puede crear otros tokens, así que trátalo como la llave de tu cuenta de Cloudflare."
 global_key = "No uses nunca la Global API Key: puede cambiarlo todo en todas tus cuentas y `blog` no puede usarla. Crea un token de API con alcance limitado."
 step_open = "1. Abre {page}, elige Create Token y luego Custom token."
 step_permissions = "2. En Permissions, añade una fila por cada línea de abajo, eligiendo los tres menús desplegables como se indica."

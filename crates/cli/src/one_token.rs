@@ -1,0 +1,202 @@
+//! `blog setup` and `blog deploy` keep the token they run with in the Worker secret
+//! `CLOUDFLARE_TOKEN`, as the admin's Replace does (decision 2026-12-14-one-token-stored,
+//! `crates/worker/js/update-token.mjs`): checked with reads first, nothing minted, and the
+//! statistics token `blog` minted before revoked by its recorded id under its minted name only.
+
+use crate::admin;
+use crate::cloudflare::token::TokenError;
+use crate::cloudflare::token::narrow::{self, Analytics};
+use crate::cloudflare::{ApiError, Client, Permission};
+use crate::d1::Database;
+use crate::deploy::{self, Lock, Site};
+use crate::setup::{self, Context, Failure, Run};
+use crate::text::Code;
+use plumblog_i18n::key;
+use plumblog_model::{CLOUDFLARE_TOKEN, STATS_ACCOUNT_ID, STATS_PLUGIN, STATS_READ_TOKEN};
+use serde_json::Value;
+use std::io::Write;
+
+/// The setting that names the stats token `blog` minted before #908.
+const STATS_MARKER: &str = "stats_token_id";
+
+/// The secret of the admin's updater token `blog` minted before #908.
+pub const UPDATE_SECRET: &str = "UPDATE_TOKEN";
+
+/// Stores the token. Never stops a deploy: a failure is one warning line that says why. A
+/// folder with no site is left to the command that follows.
+pub fn sync(client: &mut Client, account_id: Option<&str>, cx: &Context, out: &mut dyn Write) {
+    let Ok(_lock) = Lock::take(cx) else { return };
+    let Ok((state, site)) = deploy::start(client, account_id, cx) else {
+        return;
+    };
+    let mut run = Run {
+        client,
+        cx,
+        out,
+        state,
+        secrets: Vec::new(),
+    };
+    match keep(&mut run, &site, false) {
+        Ok(None) => {}
+        Ok(Some(p)) => run.line(key!("cli.one_token.needs"), &[("permission", p.label())]),
+        // A site from before the marker binding: this deploy's upload adds it, so the next stores the token.
+        Err(f) if f.code == Code::AdminResetUnmarked => {
+            run.line(key!("cli.one_token.unmarked"), &[]);
+        }
+        Err(f) => run.line(key!("cli.one_token.skipped"), &[("reason", f.message)]),
+    }
+}
+
+/// `blog stats connect` with no token of the owner's: the run token, stored, with Analytics.
+///
+/// # Errors
+/// [`Failure`] with a plain message; no token appears in it.
+pub fn connect_stats(
+    client: &mut Client,
+    account_id: Option<&str>,
+    cx: &Context,
+    out: &mut dyn Write,
+) -> Result<(), Failure> {
+    let _lock = Lock::take(cx)?;
+    let (state, site) = deploy::start(client, account_id, cx)?;
+    let mut run = Run {
+        client,
+        cx,
+        out,
+        state,
+        secrets: Vec::new(),
+    };
+    match keep(&mut run, &site, true)? {
+        None => Ok(()),
+        Some(p) => Err(Failure::new(
+            Code::PermissionMissing,
+            cx.text,
+            key!("cli.one_token.needs"),
+            &[("permission", p.label())],
+        )),
+    }
+}
+
+/// Checks, then stores; `Some` is the permission the token lacks (nothing stored, nothing
+/// revoked). `stats`: the caller connects statistics, so Analytics is needed whatever the site.
+fn keep(run: &mut Run, site: &Site, stats: bool) -> Result<Option<Permission>, Failure> {
+    let api = |run: &Run, e: &ApiError| run.api(e);
+    let names = setup::script_secrets(run.client, &site.worker)
+        .map_err(|e| api(run, &e))?
+        .unwrap_or_default();
+    let has = |name: &str| names.iter().any(|s| s == name);
+    if narrow::lacks_d1(run.client).map_err(|e| api(run, &e))? {
+        return Ok(Some(Permission::D1Edit));
+    }
+    // The save's `statsUsed`: connected before, or the plugin on (D1, which its marker mirrors).
+    let stats = stats || has(STATS_ACCOUNT_ID) || has(STATS_READ_TOKEN) || stats_on(run, site)?;
+    let analytics = if stats {
+        narrow::analytics(run.client)
+    } else {
+        Analytics::Allowed
+    };
+    if analytics == Analytics::Refused {
+        return Ok(Some(Permission::AccountAnalyticsRead));
+    }
+    check_ours(run, site)?;
+    let Some(own) = narrow::own_id(run.client).map_err(|e| api(run, &e))? else {
+        return Err(Failure::token(&TokenError::Invalid, run.cx.text));
+    };
+    // The account id before the token, and both before any revoke: a failed write leaves
+    // every old token as it was.
+    if stats && !has(STATS_ACCOUNT_ID) {
+        setup::put_secret(run, &site.worker, STATS_ACCOUNT_ID, &site.account)?;
+    }
+    setup::put_secret(
+        run,
+        &site.worker,
+        CLOUDFLARE_TOKEN,
+        narrow::value(run.client),
+    )?;
+    run.line(
+        key!("cli.one_token.stored"),
+        &[("name", CLOUDFLARE_TOKEN.to_string())],
+    );
+    if has(UPDATE_SECRET) {
+        // Its id is known only to that token: the Worker's cron asks it, `blog` cannot read it back.
+        run.line(
+            key!("cli.one_token.updater_left"),
+            &[("secret", UPDATE_SECRET.to_string())],
+        );
+    }
+    // Analytics unknown: the old stats token may still be what reads the statistics, so it stays
+    // until a run that can tell (the next deploy).
+    if analytics == Analytics::Unknown {
+        run.line(key!("cli.one_token.stats_unchecked"), &[]);
+    } else if let Err(f) = clean_stats(run, site, &own, has(STATS_READ_TOKEN)) {
+        run.line(key!("cli.one_token.stats_kept"), &[("reason", f.message)]);
+    }
+    Ok(None)
+}
+
+fn stats_on(run: &Run, site: &Site) -> Result<bool, Failure> {
+    let db = Database::new(run.client, site.db_id.clone());
+    Ok(db
+        .rows("SELECT enabled FROM plugins WHERE id = ?", &[STATS_PLUGIN])
+        .map_err(|e| run.api(&e))?
+        .first()
+        .is_some_and(|r| r.get("enabled").and_then(Value::as_i64) == Some(1)))
+}
+
+/// The update-token-cleanup.mjs stats part: the recorded id only, revoked only under the name
+/// `blog` gave it for this Worker and never when it is the new token's own; then the secret and
+/// the setting go. A failure keeps both, so the next run tries again.
+fn clean_stats(run: &mut Run, site: &Site, own: &str, had_secret: bool) -> Result<(), Failure> {
+    let db = Database::new(run.client, site.db_id.clone());
+    let id = made_stats_id(&db).map_err(|e| run.api(&e))?;
+    let minted = format!("plumblog {} stats", site.worker);
+    let name = match id.as_deref() {
+        Some(id) if id != own => narrow::name_of(run.client, id).map_err(|e| run.api(&e))?,
+        _ => None,
+    };
+    if let (Some(id), Some(true)) = (&id, name.as_ref().map(|n| *n == minted)) {
+        narrow::revoke(run.client, id).map_err(|e| run.api(&e))?;
+        run.line(
+            key!("cli.one_token.stats_revoked"),
+            &[("name", minted.clone())],
+        );
+    }
+    if had_secret {
+        setup::delete_secret(run, &site.worker, STATS_READ_TOKEN)?;
+    }
+    if id.is_some() {
+        forget_made_stats_token(&db).map_err(|e| run.api(&e))?;
+    }
+    if let Some(other) = name.filter(|n| *n != minted) {
+        let other = run.client.scrub(&other, &[]);
+        run.line(key!("cli.one_token.stats_left"), &[("name", other)]);
+    }
+    Ok(())
+}
+
+fn made_stats_id(db: &Database) -> Result<Option<String>, ApiError> {
+    let rows = db.rows(
+        "SELECT value_json FROM settings WHERE key = ?",
+        &[STATS_MARKER],
+    )?;
+    Ok(rows
+        .first()
+        .and_then(|r| r.get("value_json").and_then(Value::as_str))
+        .and_then(|v| serde_json::from_str::<String>(v).ok())
+        .filter(|id| !id.is_empty()))
+}
+
+/// Forgets which stats token `blog` minted: the secret now holds the owner's own.
+///
+/// # Errors
+/// The API's.
+pub(crate) fn forget_made_stats_token(db: &Database) -> Result<(), ApiError> {
+    db.rows("DELETE FROM settings WHERE key = ?", &[STATS_MARKER])
+        .map(drop)
+}
+
+/// Never put a secret on a Worker of the same name that is not this folder's site.
+fn check_ours(run: &Run, site: &Site) -> Result<(), Failure> {
+    let db = Database::new(run.client, site.db_id.clone());
+    admin::check_ours(run, &site.worker, &db)
+}

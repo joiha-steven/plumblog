@@ -150,13 +150,23 @@ pub fn missing_rows(client: &Client) -> Vec<Permission> {
 
 /// Analytics tried the way the Worker tries a token it is asked to keep (`SHOW TABLES`), so one
 /// that passes here is not refused there. Only a refusal counts; any other failure is unknown.
-fn analytics_refused(client: &Client) -> bool {
+pub(super) fn analytics_refused(client: &Client) -> bool {
+    matches!(analytics_try(client), Err(e) if refusal(&e))
+}
+
+/// The `SHOW TABLES` try itself; `Err` is the API's answer, a refusal or not.
+pub(super) fn analytics_try(client: &Client) -> Result<(), ApiError> {
     let call = Call::new(Endpoint::AnalyticsSql)
         .raw("text/plain", b"SHOW TABLES".to_vec())
         .stats_token(ApiToken(client.token().0.clone()));
+    client.status_only(&call)
+}
+
+/// An answer that says the token may not do it (not "cannot tell").
+pub(super) fn refusal(e: &ApiError) -> bool {
     matches!(
-        client.status_only(&call),
-        Err(e) if matches!(e.kind, ApiErrorKind::InvalidToken | ApiErrorKind::MissingPermission(_))
+        e.kind,
+        ApiErrorKind::InvalidToken | ApiErrorKind::MissingPermission(_)
     )
 }
 
