@@ -11,6 +11,8 @@ use plumblog_cli::text::Code;
 use serde_json::{Value, json};
 
 const LOGS_OFF: &str = "Anonymity mode: Workers Logs and Logpush are off for this Worker.";
+const JOBS_LOGS_OFF: &str =
+    "Anonymity mode: Workers Logs and Logpush are off for the plugin Worker too.";
 const DEV_OFF: &str = "Anonymity mode: the workers.dev address and its preview URLs are off; the site answers only at https://blog.example.com.";
 
 #[test]
@@ -44,7 +46,7 @@ fn tail_consumers_are_warned_about_and_left_alone() {
 }
 
 /// Turns the mode on in the site's D1, as `PUT /api/v1/settings/anonymity` stores it.
-fn mode_on(fake: &Fake) {
+pub(super) fn mode_on(fake: &Fake) {
     fake.exec(
         "db-1",
         "INSERT INTO settings (key, value_json, updated_at) VALUES ('anonymity', 'true', 1)",
@@ -247,4 +249,71 @@ fn setup_keeps_workers_dev_off_while_on_with_a_working_domain() {
         &en(),
     ));
     assert!(fake.state().scripts["plumblog"].workers_dev);
+}
+
+/// The settings `PATCH`es of the plugin Worker, `<name>-jobs`.
+fn jobs_patches(reqs: &[Recorded]) -> Vec<Value> {
+    reqs.iter()
+        .filter(|r| r.method == "PATCH" && r.path == format!("{WORKERS}-jobs/script-settings"))
+        .map(|r| serde_json::from_str(&r.body).unwrap())
+        .collect()
+}
+
+#[test]
+fn on_turns_the_plugin_workers_logs_off_too_and_off_leaves_them() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let skip = fake.requests().len();
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(
+        jobs_patches(&fake.requests()[skip..]),
+        Vec::<Value>::new(),
+        "mode off: nothing sent"
+    );
+    mode_on(&fake);
+    let skip = fake.requests().len();
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert_eq!(
+        jobs_patches(&fake.requests()[skip..]),
+        [
+            json!({"logpush": false, "observability": {"enabled": false, "logs": {"enabled": false, "invocation_logs": false}, "traces": {"enabled": false}}})
+        ]
+    );
+    let s = fake.state().scripts["plumblog-jobs"].clone();
+    assert_eq!((s.logpush, s.observability), (Some(false), Some(false)));
+    assert!(r.out.contains(JOBS_LOGS_OFF), "{}", r.out);
+}
+
+#[test]
+fn no_plugin_worker_is_skipped_and_its_refused_patch_fails_the_command() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    mode_on(&fake);
+    fake.fail_on(
+        &format!("PATCH {WORKERS}-jobs/script-settings"),
+        Failure::Status(404),
+    );
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert!(r.out.contains(LOGS_OFF), "{}", r.out);
+    assert!(!r.out.contains(JOBS_LOGS_OFF), "{}", r.out);
+    assert!(
+        !r.out.lines().any(|l| l.starts_with("Anonymity mode: ")
+            && l != LOGS_OFF
+            && !l.contains("workers.dev")),
+        "{}",
+        r.out
+    );
+    fake.fail_on(
+        &format!("PATCH {WORKERS}-jobs/script-settings"),
+        Failure::Status(400),
+    );
+    let r = deploy(&fake, &dir, &bundle);
+    assert_eq!(code(&r), Code::AnonymityIncomplete, "{}", r.out);
+    assert!(
+        r.out.contains(LOGS_OFF),
+        "the blog Worker's step still ran: {}",
+        r.out
+    );
+    assert!(!r.out.contains(JOBS_LOGS_OFF), "{}", r.out);
+    assert_eq!(load(&dir).deploys.last().unwrap().outcome, "deployed");
 }

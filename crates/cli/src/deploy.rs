@@ -25,6 +25,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub(crate) mod jobs;
+mod plugins;
 mod rollback;
 mod smoke;
 mod stages;
@@ -162,6 +163,8 @@ pub struct Runtime<'a> {
     pub smoke_base: Option<String>,
     /// [`SMOKE_BUDGET`] outside tests.
     pub smoke_budget: Duration,
+    /// The owner token and API address `blog deploy` uses for the plugin Worker, last.
+    pub site: crate::theme::install::Env,
 }
 
 /// `2026-11-28T10:15:00Z` and `20261128T101500Z` for Unix milliseconds.
@@ -256,7 +259,7 @@ pub(crate) fn start(
     same_or_mismatch(
         Some(&site.account),
         Some(&verified.account.id),
-        "CLOUDFLARE_ACCOUNT_ID",
+        token::ACCOUNT_VAR,
         cx,
     )?;
     Ok((st, site))
@@ -457,7 +460,8 @@ pub(crate) fn release(
         .any(|p| p == plumblog_model::STATS_PLUGIN);
     let optional = upload::Optional {
         stats,
-        jobs: flow.make_jobs,
+        jobs: flow.jobs != PluginWorker::BindOnly,
+        quiet_logs: flow.jobs == PluginWorker::MakeQuiet,
     };
     let (version, previous) = ship(run, site, b, rec, optional, flow.seen.plan)?;
     switch(run, site, rec, &version)?;
@@ -490,9 +494,19 @@ pub(crate) struct Flow<'a> {
     pub(crate) plugins_on: Vec<String>,
     /// The Cloudflare plan this run uses (rate limit bindings) and what it saw of the account.
     pub(crate) seen: crate::plan::Seen,
-    /// `blog deploy` makes the plugin Worker and its D1 when missing; `blog theme push` only
-    /// binds one that exists.
-    pub(crate) make_jobs: bool,
+    /// What happens to the plugin Worker before the new version.
+    pub(crate) jobs: PluginWorker,
+}
+
+/// `blog deploy` makes the plugin Worker and its D1 when missing; `blog theme push` only binds
+/// one that exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PluginWorker {
+    BindOnly,
+    Make,
+    /// Anonymity mode was on before this run ([`crate::anonymity::on`]): one made now keeps no
+    /// log from its first request.
+    MakeQuiet,
 }
 
 /// What a new version is made from, read once the folder is locked.
@@ -666,7 +680,11 @@ pub fn run(
             export: opts.export,
             plugins_on,
             seen,
-            make_jobs: true,
+            jobs: if anonymous {
+                PluginWorker::MakeQuiet
+            } else {
+                PluginWorker::Make
+            },
         };
         // Every version uploads all its static files: the pushed theme must come along,
         // found before the database or anything on Cloudflare changes.
@@ -686,7 +704,10 @@ pub fn run(
                     Ok(())
                 }
             });
-        finish(run, &db, &mut rec, result)
+        finish(run, &db, &mut rec, result)?;
+        // Only `blog deploy`, once the deploy stands and is recorded: `blog theme push` shares
+        // `release` and never makes parts. A failure here fails the command, nothing rolled back.
+        plugins::deploy(run, &site, &rt.site, &flow.plugins_on)
     })
 }
 

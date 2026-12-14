@@ -7,6 +7,7 @@
 
 use crate::text::Text;
 use plumblog_i18n::{Key, key};
+pub use plumblog_model::cloudflare::{Permission, Scope};
 use std::fmt::Write;
 
 /// HTTP method of an endpoint. Only GETs are ever retried automatically.
@@ -29,59 +30,6 @@ impl Method {
             Self::Patch => "PATCH",
             Self::Delete => "DELETE",
         }
-    }
-}
-
-/// Which row of the dashboard token form a permission sits in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Scope {
-    Account,
-    Zone,
-}
-
-impl Scope {
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Account => "Account",
-            Self::Zone => "Zone",
-        }
-    }
-}
-
-/// A token permission, named exactly as the dashboard's "Create Custom Token" form shows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Permission {
-    D1Edit,
-    WorkersScriptsEdit,
-    WorkersR2StorageEdit,
-    TurnstileEdit,
-    /// Only to read which Workers plan the account is on (`blog setup`, `blog deploy`); without
-    /// it the plan stays as it is and a warning says so.
-    BillingRead,
-    /// Only with a custom domain: find the domain's zone.
-    ZoneRead,
-}
-
-impl Permission {
-    /// `(scope, permission group, access)` as the three dropdowns of the token form.
-    #[must_use]
-    pub const fn parts(self) -> (Scope, &'static str, &'static str) {
-        match self {
-            Self::D1Edit => (Scope::Account, "D1", "Edit"),
-            Self::WorkersScriptsEdit => (Scope::Account, "Workers Scripts", "Edit"),
-            Self::WorkersR2StorageEdit => (Scope::Account, "Workers R2 Storage", "Edit"),
-            Self::TurnstileEdit => (Scope::Account, "Turnstile", "Edit"),
-            Self::BillingRead => (Scope::Account, "Billing", "Read"),
-            Self::ZoneRead => (Scope::Zone, "Zone", "Read"),
-        }
-    }
-
-    /// One line, e.g. `Account | D1 | Edit`.
-    #[must_use]
-    pub fn label(self) -> String {
-        let (scope, group, access) = self.parts();
-        format!("{} | {group} | {access}", scope.label())
     }
 }
 

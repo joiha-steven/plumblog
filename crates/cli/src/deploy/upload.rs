@@ -119,6 +119,8 @@ pub(super) struct Optional {
     /// Into `ship`: the plugin Worker may be made (`blog deploy`, not `blog theme push`); into
     /// `upload_version`: it exists, so bind it as `JOBS`.
     pub(super) jobs: bool,
+    /// Anonymity mode is on: a plugin Worker made now keeps no log from its first request.
+    pub(super) quiet_logs: bool,
 }
 
 /// A new version, not deployed: multipart with `metadata` and every module (part name and

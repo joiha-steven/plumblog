@@ -146,7 +146,7 @@ impl Client {
         if let Some(b) = base_override
             && !base_override_ok(b)
         {
-            let shown = scrub_control(&b.replace(token.expose(), "[hidden]"));
+            let shown = scrub_control(&super::token::scrub(b, &[&token]));
             return Err(ApiError {
                 kind: ApiErrorKind::BaseRefused,
                 ..ApiError::usage(None, shown)
@@ -236,7 +236,8 @@ impl Client {
         &self.agent
     }
 
-    pub(super) fn token(&self) -> &ApiToken {
+    /// Also read by `deploy::plugins`, which sends it to the blog's own origin only.
+    pub(crate) fn token(&self) -> &ApiToken {
         &self.token
     }
 
@@ -266,14 +267,10 @@ impl Client {
 
     /// Replaces the token and `extra` secrets wherever they might be echoed back.
     pub(crate) fn scrub(&self, text: &str, extra: &[&ApiToken]) -> String {
-        let mut s = text.to_string();
-        for secret in std::iter::once(&self.token).chain(extra.iter().copied()) {
-            let v = secret.expose();
-            if !v.is_empty() {
-                s = s.replace(v, "[hidden]");
-            }
-        }
-        scrub_control(&s)
+        let secrets: Vec<&ApiToken> = std::iter::once(&self.token)
+            .chain(extra.iter().copied())
+            .collect();
+        scrub_control(&super::token::scrub(text, &secrets))
     }
 }
 

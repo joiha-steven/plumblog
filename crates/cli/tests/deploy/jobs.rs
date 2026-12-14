@@ -222,3 +222,41 @@ fn a_failed_tag_warns_and_the_deploy_goes_on() {
         );
     }
 }
+
+/// The metadata of the plugin Worker's one upload in this run.
+fn jobs_upload_metadata(fake: &Fake) -> Value {
+    let st = fake.state();
+    let jobs = &st.scripts["plumblog-jobs"];
+    assert_eq!(jobs.uploads, 1);
+    st.versions
+        .iter()
+        .find(|v| v.id == jobs.versions[0])
+        .unwrap()
+        .metadata
+        .clone()
+}
+
+#[test]
+fn in_anonymity_mode_the_plugin_worker_is_uploaded_with_its_logs_already_off() {
+    let (fake, dir, bundle) = one_worker_blog(&[]);
+    super::anonymity::mode_on(&fake);
+    ok(&deploy(&fake, &dir, &bundle));
+    let m = jobs_upload_metadata(&fake);
+    assert_eq!(m["logpush"], json!(false), "{m}");
+    assert_eq!(m["observability"]["enabled"], json!(false), "{m}");
+    assert_eq!(m["observability"]["logs"]["enabled"], json!(false), "{m}");
+    // The settings edit after it is kept: it also covers a plugin Worker that already existed.
+    let patched = fake
+        .requests()
+        .iter()
+        .any(|q| q.method == "PATCH" && q.path.ends_with("/scripts/plumblog-jobs/script-settings"));
+    assert!(patched);
+
+    let (fake, dir, bundle) = one_worker_blog(&[]);
+    ok(&deploy(&fake, &dir, &bundle));
+    let m = jobs_upload_metadata(&fake);
+    assert!(
+        m.get("logpush").is_none() && m.get("observability").is_none(),
+        "{m}"
+    );
+}

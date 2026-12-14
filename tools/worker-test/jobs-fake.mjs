@@ -12,6 +12,7 @@
 // - config `stale`: names `info` lists as stale (installed, code gone) instead of carried.
 // - config `onUninstall`: SQL run on the blog's D1 while `uninstall` is answered (another tab's
 //   write landing mid-removal).
+// - config `installed`: `{name: version}` taken as installed, as an earlier install would leave.
 // - POST /__jobs/unbind?on=1: hides the binding, as a blog with one Worker.
 
 /** The wrapper module's source, importing the Worker entry at `entry`. */
@@ -71,7 +72,11 @@ const withJobs = (env) => ((db = env.DB), unbound ? { ...env } : { ...env, JOBS 
 export default class extends WorkerEntrypoint {
   async fetch(req) {
     const u = new URL(req.url);
-    if (u.pathname === "/__jobs/config") return (config = { mode: "ok", calls: [], failInstall: false, code: null, ...(await req.json()) }), new Response("ok");
+    if (u.pathname === "/__jobs/config") {
+      config = { mode: "ok", calls: [], failInstall: false, code: null, ...(await req.json()) };
+      Object.assign(installed, config.installed ?? {});
+      return new Response("ok");
+    }
     if (u.pathname === "/__jobs/seen") {
       const out = { info: seen.info, events: seen.events.splice(0), answers: seen.answers.splice(0) };
       seen.info = 0;

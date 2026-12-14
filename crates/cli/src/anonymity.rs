@@ -1,5 +1,5 @@
 //! What `blog deploy` and `blog setup` do on Cloudflare while anonymity mode is on
-//! (docs/decisions/2026-12-05-anonymity-mode.md): the Worker's logs off, and its workers.dev
+//! (docs/decisions/2026-12-05-anonymity-mode.md): the Worker's logs off, and the plugin Worker's, and its workers.dev
 //! address off once a custom domain serves the site. The Worker cannot change these about
 //! itself, so the CLI does, on every deploy; each call is idempotent, so a re-run repairs a
 //! failed one. Switching the mode off turns nothing back on.
@@ -35,6 +35,19 @@ pub(crate) fn domain_works(state: &SiteState) -> bool {
     state.domain.is_some() && state.domain_smoke_passed
 }
 
+/// The settings that keep no log: sent as the settings edit here and in the plugin Worker's
+/// first upload ([`crate::deploy::jobs`]), so no request runs while logs are still on.
+pub(crate) fn logs_off() -> Value {
+    json!({
+        "logpush": false,
+        "observability": {
+            "enabled": false,
+            "logs": {"enabled": false, "invocation_logs": false},
+            "traces": {"enabled": false}
+        }
+    })
+}
+
 /// Every step tried, each failure one line; any failure makes the command fail
 /// ([`Code::AnonymityIncomplete`]) while the deploy itself stands.
 pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
@@ -42,22 +55,31 @@ pub(crate) fn enforce(run: &mut Run, site: &Site) -> Result<(), Failure> {
     // <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/edit/>
     // The reference documents `observability.enabled` and `observability.logs.enabled` as separate
     // switches with no stated link, so logs (both of its required fields) and traces are sent off too.
-    let logs = Call::new(Endpoint::ScriptSettingsEdit)
-        .param("script_name", site.worker.clone())
-        .json(json!({
-            "logpush": false,
-            "observability": {
-                "enabled": false,
-                "logs": {"enabled": false, "invocation_logs": false},
-                "traces": {"enabled": false}
+    // The plugin Worker too: a part's `console` output would be kept for it otherwise. Setup
+    // and deploy make it; one missing is skipped.
+    let jobs = format!("{}{}", site.worker, crate::names::PLUGIN_WORKER_SUFFIX);
+    for (script, done, may_be_absent) in [
+        (
+            site.worker.clone(),
+            key!("cli.deploy.anonymity_logs_off"),
+            false,
+        ),
+        (jobs, key!("cli.deploy.anonymity_jobs_logs_off"), true),
+    ] {
+        let logs = Call::new(Endpoint::ScriptSettingsEdit)
+            .param("script_name", script)
+            .json(logs_off());
+        match run.client.call(&logs) {
+            Ok(v) => {
+                run.line(done, &[]);
+                tail_warning(run, &v);
             }
-        }));
-    match run.client.call(&logs) {
-        Ok(v) => {
-            run.line(key!("cli.deploy.anonymity_logs_off"), &[]);
-            tail_warning(run, &v);
+            // No plugin Worker (a site set up before it existed): nothing to keep logs for.
+            Err(e)
+                if may_be_absent
+                    && (e.status == Some(404) || e.has_code(crate::setup::SCRIPT_NOT_FOUND)) => {}
+            Err(e) => failed |= step_failed(run, &e),
         }
-        Err(e) => failed |= step_failed(run, &e),
     }
     let origin = site.origin.clone();
     if site.domain.is_none() {

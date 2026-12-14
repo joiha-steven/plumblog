@@ -1,9 +1,8 @@
 //! What each `blog` command does once parsed: deploy, rollback, restore, admin, stats, token, backup.
 
 use super::{
-    AdminAction, Client, Code, Command, Credentials, Path, StatsAction, Text, TokenAction, admin,
-    api_token_cmd, backup, backup_cli, deploy, migrations, now_ms, release, restore, setup, stats,
-    theme,
+    AdminAction, Code, Command, Path, StatsAction, Text, TokenAction, admin, api_token_cmd, backup,
+    backup_cli, connect, deploy, migrations, now_ms, release, restore, setup, stats, theme,
 };
 
 /// The commands that make or switch Worker versions.
@@ -17,9 +16,8 @@ pub(super) enum Versions {
 /// `blog deploy`, `blog rollback`, `blog theme push | rollback`: progress to stdout as each
 /// step finishes.
 pub(super) fn deploy_or_rollback(text: &Text, action: Versions) -> Result<String, (Code, String)> {
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -34,9 +32,10 @@ pub(super) fn deploy_or_rollback(text: &Text, action: Versions) -> Result<String
             .ok()
             .filter(|v| !v.is_empty()),
         smoke_budget: deploy::SMOKE_BUDGET,
+        site: theme::install::Env::from_process(),
     };
     let mut out = std::io::stdout().lock();
-    let account = creds.account_id.as_deref();
+    let account = cf.account_id.as_deref();
     let baked = |opts: &mut deploy::Options| -> Result<(), (Code, String)> {
         if opts.bundle.is_none() && !opts.build {
             opts.release = release::baked(text).map_err(|f| (f.code, f.message))?;
@@ -65,9 +64,8 @@ pub(super) fn deploy_or_rollback(text: &Text, action: Versions) -> Result<String
 
 /// `blog restore`: progress to stdout as each step finishes.
 pub(super) fn restore(text: &Text, mut opts: restore::Options) -> Result<String, (Code, String)> {
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -82,7 +80,7 @@ pub(super) fn restore(text: &Text, mut opts: restore::Options) -> Result<String,
     let mut out = std::io::stdout().lock();
     restore::run(
         &mut client,
-        creds.account_id.as_deref(),
+        cf.account_id.as_deref(),
         &opts,
         &cx,
         &clock,
@@ -94,9 +92,8 @@ pub(super) fn restore(text: &Text, mut opts: restore::Options) -> Result<String,
 
 /// `blog restore --reset-credentials --yes`: only the restore's credential reset.
 pub(super) fn restore_reset(text: &Text) -> Result<String, (Code, String)> {
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -105,7 +102,7 @@ pub(super) fn restore_reset(text: &Text) -> Result<String, (Code, String)> {
         text,
     };
     let mut out = std::io::stdout().lock();
-    restore::reset_credentials(&mut client, creds.account_id.as_deref(), &cx, &mut out)
+    restore::reset_credentials(&mut client, cf.account_id.as_deref(), &cx, &mut out)
         .map_err(|f| (f.code, f.message))?;
     Ok(String::new())
 }
@@ -115,9 +112,8 @@ pub(super) fn restore_media(
     text: &Text,
     opts: &restore::media::Options,
 ) -> Result<String, (Code, String)> {
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -126,14 +122,8 @@ pub(super) fn restore_media(
         text,
     };
     let mut out = std::io::stdout().lock();
-    restore::media::run(
-        &mut client,
-        creds.account_id.as_deref(),
-        opts,
-        &cx,
-        &mut out,
-    )
-    .map_err(|f| (f.code, f.message))?;
+    restore::media::run(&mut client, cf.account_id.as_deref(), opts, &cx, &mut out)
+        .map_err(|f| (f.code, f.message))?;
     Ok(String::new())
 }
 
@@ -149,9 +139,8 @@ pub(super) fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (C
         yes,
         keep_tokens,
     };
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -160,23 +149,16 @@ pub(super) fn admin_reset(text: &Text, action: AdminAction) -> Result<String, (C
         text,
     };
     let mut out = std::io::stdout().lock();
-    admin::run(
-        &mut client,
-        creds.account_id.as_deref(),
-        opts,
-        &cx,
-        &mut out,
-    )
-    .map_err(|f| (f.code, f.message))?;
+    admin::run(&mut client, cf.account_id.as_deref(), opts, &cx, &mut out)
+        .map_err(|f| (f.code, f.message))?;
     Ok(String::new())
 }
 
 /// `blog stats connect`: the check and the secret put, to stdout. The token is read from the
 /// environment or `.env`, never from the command line.
 pub(super) fn stats_command(text: &Text, action: StatsAction) -> Result<String, (Code, String)> {
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -198,26 +180,14 @@ pub(super) fn stats_command(text: &Text, action: StatsAction) -> Result<String, 
             post,
             json,
         };
-        stats::show(
-            &mut client,
-            creds.account_id.as_deref(),
-            &opts,
-            &cx,
-            &mut out,
-        )
-        .map_err(|f| (f.code, f.message))?;
+        stats::show(&mut client, cf.account_id.as_deref(), &opts, &cx, &mut out)
+            .map_err(|f| (f.code, f.message))?;
         return Ok(String::new());
     }
     let token = stats::read_token(Path::new("."), &|k| std::env::var(k).ok(), &cx)
         .map_err(|f| (f.code, f.message))?;
-    stats::connect(
-        &mut client,
-        creds.account_id.as_deref(),
-        &token,
-        &cx,
-        &mut out,
-    )
-    .map_err(|f| (f.code, f.message))?;
+    stats::connect(&mut client, cf.account_id.as_deref(), &token, &cx, &mut out)
+        .map_err(|f| (f.code, f.message))?;
     Ok(String::new())
 }
 
@@ -238,9 +208,8 @@ pub(super) fn token_command(text: &Text, action: TokenAction) -> Result<String, 
         TokenAction::List { login } => api_token_cmd::Action::List { login },
         TokenAction::Revoke { id, yes } => api_token_cmd::Action::Revoke { id, yes },
     };
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -251,7 +220,7 @@ pub(super) fn token_command(text: &Text, action: TokenAction) -> Result<String, 
     let mut out = std::io::stdout().lock();
     api_token_cmd::run(
         &mut client,
-        creds.account_id.as_deref(),
+        cf.account_id.as_deref(),
         &action,
         &cx,
         &mut out,
@@ -278,9 +247,8 @@ pub(super) fn backup_command(text: &Text, command: Command) -> Result<String, (C
 
 /// `blog backup`: progress to stdout as each step finishes.
 pub(super) fn backup(text: &Text, opts: &backup::Options) -> Result<String, (Code, String)> {
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -289,13 +257,7 @@ pub(super) fn backup(text: &Text, opts: &backup::Options) -> Result<String, (Cod
         text,
     };
     let mut out = std::io::stdout().lock();
-    backup::run(
-        &mut client,
-        creds.account_id.as_deref(),
-        opts,
-        &cx,
-        &mut out,
-    )
-    .map_err(|f| (f.code, f.message))?;
+    backup::run(&mut client, cf.account_id.as_deref(), opts, &cx, &mut out)
+        .map_err(|f| (f.code, f.message))?;
     Ok(String::new())
 }

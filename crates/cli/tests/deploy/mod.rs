@@ -6,6 +6,7 @@ mod interrupted;
 mod jobs;
 mod keys;
 mod package;
+mod plugins;
 mod release;
 mod theme;
 
@@ -167,6 +168,7 @@ fn deploy_budget(
         clock: &clock,
         smoke_base: Some(fake.base.clone()),
         smoke_budget: budget,
+        site: plumblog_cli::theme::install::Env::default(),
     };
     let mut buf = Vec::new();
     let result = deploy::run(&mut c, None, opts, &cx, &rt, &mut buf);
@@ -201,6 +203,7 @@ fn rollback(fake: &Fake, dir: &TempDir, opts: &RollbackOptions) -> Ran {
         clock: &clock,
         smoke_base: Some(fake.base.clone()),
         smoke_budget: deploy::SMOKE_BUDGET,
+        site: plumblog_cli::theme::install::Env::default(),
     };
     let mut buf = Vec::new();
     let result = deploy::rollback(&mut c, None, opts, &cx, &rt, &mut buf);
@@ -1351,6 +1354,7 @@ fn bundles_bring_their_migrations_and_older_ones_are_refused() {
         clock: &clock,
         smoke_base: Some(fake.base.clone()),
         smoke_budget: deploy::SMOKE_BUDGET,
+        site: plumblog_cli::theme::install::Env::default(),
     };
     let mut out = Vec::new();
     let e = deploy::run(&mut c, None, &opts, &cx, &rt, &mut out).unwrap_err();
@@ -2205,7 +2209,11 @@ fn a_failed_marker_put_still_deletes_a_stray_marker() {
     );
     crate::backup::put_object(&fake, "plugins/on/stats", "", None);
     fake.fail_on("/objects/plugins/on/reading-time", Failure::Status(500));
-    let r = deploy(&fake, &dir, &bundle);
+    // `reading-time` is not bundled, so it may have a server part: an owner token and a blog
+    // that deploys it keep this test on the markers (no token: tests/deploy/plugins.rs).
+    let done = r#"{"parts":[],"skipped":[],"created":false}"#;
+    fake.state().site.jobs_deploy = Some((200, done.into()));
+    let r = plugins::run(&fake, &dir, &bundle, plugins::env(&fake), false);
     ok(&r);
     assert_eq!(
         plugin_markers(&fake),

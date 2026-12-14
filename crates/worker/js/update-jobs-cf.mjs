@@ -83,6 +83,8 @@ export function jobsApi(base, s, token) {
     createD1: async (name) => d1Id((await call("POST", `${account}/d1/database`, { name }))?.uuid, `new D1 ${name}`),
     upload: (name, metadata, modules) => call("PUT", script(name), uploadForm(metadata, modules)),
     noAddress: (name) => call("POST", script(name, "/subdomain"), { enabled: false }),
+    /** Logpush, Workers Logs and traces off (script-level settings, not part of a version). */
+    logsOff: (name, body) => call("PATCH", script(name, "/script-settings"), body),
     /** PATCH of the blog Worker's settings (a multipart `settings` part): a new version, deployed. */
     patchBlog(settings) {
       const form = new FormData();

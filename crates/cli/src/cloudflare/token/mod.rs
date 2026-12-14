@@ -1,4 +1,10 @@
-//! The API token: where it comes from, how it is kept hidden, and how it is verified.
+//! The one place for a Cloudflare token: where it comes from (environment or `.env`), how it is
+//! kept hidden, how it becomes a [`Client`], and how it is verified. A test here fails when code
+//! elsewhere in the crate reads a token or a `.env` by itself.
+
+pub mod envfile;
+#[cfg(test)]
+mod guard;
 
 use super::client::{ApiError, ApiErrorKind, Call, Client};
 use super::endpoint::{Endpoint, TOKENS_PAGE};
@@ -48,6 +54,74 @@ impl fmt::Display for ApiToken {
     }
 }
 
+/// `.env` in `dir`; `None` when there is no such file.
+fn read_dotenv(dir: &Path) -> Result<Option<String>, TokenError> {
+    let path = dir.join(".env");
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(TokenError::DotEnvUnreadable(
+            path.display().to_string(),
+            e.to_string(),
+        )),
+    }
+}
+
+/// `name` from the environment, else its last non-empty line in `.env` of `dir` (which is read
+/// only then).
+///
+/// # Errors
+/// `DotEnvUnreadable` or `DotEnvLine`.
+pub fn read_var(
+    dir: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+    name: &str,
+) -> Result<Option<String>, TokenError> {
+    if let Some(v) = env(name).filter(|v| !v.trim().is_empty()) {
+        return Ok(Some(v));
+    }
+    let Some(text) = read_dotenv(dir)? else {
+        return Ok(None);
+    };
+    Ok(parse_dotenv(&text)
+        .map_err(TokenError::DotEnvLine)?
+        .into_iter()
+        .rev()
+        .find(|(k, v)| k == name && !v.trim().is_empty())
+        .map(|(_, v)| v))
+}
+
+/// `text` with every one of `secrets` replaced by `[hidden]`: the only scrubber.
+pub(crate) fn scrub(text: &str, secrets: &[&ApiToken]) -> String {
+    secrets.iter().fold(text.to_string(), |s, t| {
+        if t.0.is_empty() {
+            s
+        } else {
+            s.replace(&t.0, "[hidden]")
+        }
+    })
+}
+
+/// A client on the owner's token, and the account id they set, if any.
+pub struct Connection {
+    pub client: Client,
+    pub account_id: Option<String>,
+}
+
+/// What every command that calls Cloudflare starts with: the `.env` warnings, the token and
+/// account id, and a client.
+///
+/// # Errors
+/// The code and the translated message.
+pub fn connect(dir: &Path, text: &Text) -> Result<Connection, (Code, String)> {
+    let creds = Credentials::load_warn(dir, text).map_err(|e| (e.code(), e.message(text)))?;
+    let client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    Ok(Connection {
+        client,
+        account_id: creds.account_id,
+    })
+}
+
 /// Token and optional account id, from the environment or `.env`.
 #[derive(Debug)]
 pub struct Credentials {
@@ -87,17 +161,7 @@ impl Credentials {
     /// # Errors
     /// `Missing`, `Malformed`, `BadAccountId`, or `DotEnv` if `.env` exists but cannot be read.
     pub fn load(dir: &Path) -> Result<Self, TokenError> {
-        let path = dir.join(".env");
-        let dotenv = match std::fs::read_to_string(&path) {
-            Ok(text) => Some(text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                return Err(TokenError::DotEnvUnreadable(
-                    path.display().to_string(),
-                    e.to_string(),
-                ));
-            }
-        };
+        let dotenv = read_dotenv(dir)?;
         Self::from_sources(&|k| std::env::var(k).ok(), dotenv.as_deref())
     }
 
@@ -137,7 +201,7 @@ impl Credentials {
                 return Err(TokenError::AccountIdIsToken);
             }
             if !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-                let shown = printable(&id.replace(token.expose(), "[hidden]"));
+                let shown = printable(&scrub(id, &[&token]));
                 return Err(TokenError::BadAccountId(shown));
             }
         }

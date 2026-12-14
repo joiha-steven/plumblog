@@ -1,0 +1,6 @@
+# why: uninstall log lines to the System log and anonymity's jobs logs-off (#868, #867); measured by CI (growth block, land-pr 6b) on a merge with main 29d51e102
+wasm-gzip 2255
+# why: as above; measured by CI (growth block, land-pr 6b) on a merge with main 29d51e102
+wasm-raw 6466
+# why: as above (update-jobs.mjs: line collection, LOGS_OFF, the PATCH); measured by CI (growth block, land-pr 6b) on a merge with main 29d51e102
+update-js 200

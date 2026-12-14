@@ -1,7 +1,7 @@
 //! `blog media`: its arguments, help texts and the call into the library.
 
 use clap::Subcommand;
-use plumblog_cli::cloudflare::{Client, Credentials};
+use plumblog_cli::cloudflare::token::connect;
 use plumblog_cli::text::{Code, Text};
 use plumblog_cli::{media_clean, media_clean_run, media_orphans, migrations, setup};
 use plumblog_i18n::{Key, key};
@@ -42,9 +42,8 @@ pub fn run(text: &Text, action: MediaAction) -> Result<String, (Code, String)> {
         login,
         orphans,
     } = action;
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -52,7 +51,7 @@ pub fn run(text: &Text, action: MediaAction) -> Result<String, (Code, String)> {
         now_ms: now_ms(),
         text,
     };
-    let account = creds.account_id.as_deref();
+    let account = cf.account_id.as_deref();
     let mut out = std::io::stdout().lock();
     if orphans {
         media_orphans::run(&mut client, account, &cx, &mut out, yes)

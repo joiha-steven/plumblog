@@ -189,11 +189,32 @@ fn embed_theme() {
         .collect();
     names.sort();
     writeln!(out, "pub const BUNDLED_PLUGINS: &[&str] = &{names:?};").unwrap();
+    let server = with_server_part(&plugins, &names);
+    writeln!(
+        out,
+        "pub const BUNDLED_SERVER_PLUGINS: &[&str] = &{server:?};"
+    )
+    .unwrap();
     fs::write(
         PathBuf::from(env::var("OUT_DIR").unwrap()).join("theme_embed.rs"),
         out,
     )
     .unwrap();
+}
+
+include!("build_scan.rs");
+
+/// The bundled plugins with a server part ([`declares_server`]): without an owner token,
+/// `blog deploy` fails only when one of these (or an installed plugin) is on.
+fn with_server_part<'n>(plugins: &std::path::Path, names: &'n [String]) -> Vec<&'n String> {
+    names
+        .iter()
+        .filter(|n| {
+            let path = plugins.join(n).join("plugin.toml");
+            println!("cargo:rerun-if-changed={}", path.display());
+            declares_server(&fs::read_to_string(path).unwrap_or_default())
+        })
+        .collect()
 }
 
 fn walk(dir: &std::path::Path, out: &mut Vec<PathBuf>) {

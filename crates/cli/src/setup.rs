@@ -53,7 +53,7 @@ pub const LIMIT_KEY: &str = "LIMIT_KEY";
 const LIMIT_KEY_CARRY_MS: i64 = 20 * 60 * 1000;
 pub const TURNSTILE_SECRET: &str = "TURNSTILE_SECRET";
 /// Cloudflare's "script not found" (wrangler: `WORKER_NOT_FOUND_ERR_CODE`).
-const SCRIPT_NOT_FOUND: i64 = 10007;
+pub(crate) const SCRIPT_NOT_FOUND: i64 = 10007;
 /// Readable setup code alphabet: no 0/O, 1/I. 32 letters, so one byte & 31 is uniform.
 const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_GROUPS: usize = 4;
@@ -613,7 +613,7 @@ pub fn run(
     same_or_mismatch(
         st.account_id.as_ref(),
         Some(&account),
-        "CLOUDFLARE_ACCOUNT_ID",
+        token::ACCOUNT_VAR,
         cx,
     )?;
     same_or_mismatch(st.worker.as_ref(), opts.name.as_ref(), "--name", cx)?;
@@ -691,7 +691,9 @@ pub fn run(
 
     // 5. The plugin Worker first (the blog's `JOBS` binding names it), then the placeholder
     // Worker and its workers.dev address.
-    crate::deploy::jobs::ensure_worker(&mut run, &names, &jobs_db)?;
+    // A re-run on a site in anonymity mode: a plugin Worker made now starts with no logs.
+    let quiet = crate::anonymity::on(&database).map_err(|e| run.api(&e))?;
+    crate::deploy::jobs::ensure_worker(&mut run, &names, &jobs_db, quiet)?;
     let secrets = worker(
         &mut run,
         &database,
