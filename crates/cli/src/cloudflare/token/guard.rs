@@ -13,7 +13,9 @@ const FORBIDDEN: &[(&str, &[&str])] = &[
         &["Client::from_env"],
     ),
     ("read `.env` (use `token::read_var`)", &["parse_dotenv"]),
-    ("read `.env` (use `token::read_var`)", &["join(\".env\")"]),
+    ("open `.env` (use `token::read_var`)", &["\".env\""]),
+    ("open `.env` (use `token::read_var`)", &["/.env\""]),
+    ("open `.env` (use `token::read_var`)", &["DOTENV"]),
     (
         "name the token variable (use `token::TOKEN_VAR`)",
         &["\"CLOUDFLARE_API_TOKEN\""],
@@ -23,31 +25,90 @@ const FORBIDDEN: &[(&str, &[&str])] = &[
         &["\"CLOUDFLARE_ACCOUNT_ID\""],
     ),
     (
-        "read a token from the environment (use `token::read_var`)",
-        &["env::var", "TOKEN"],
-    ),
-    (
         "scrub a token itself (use `token::scrub`)",
         &["replace(", "expose()"],
     ),
 ];
 
+/// Every environment read outside this module: `(file, argument)`. `k` is a file's own getter
+/// for settings, or the one it hands to `stats::read_token`. A new read is added here by name.
+const ENV_READS: &[(&str, &str)] = &[
+    ("backup_cmd.rs", "plumblog_cli::restore::KEY_ENV"),
+    ("bin/blog-release.rs", "SECRET_ENV"),
+    ("bin/blog-release.rs", "k"),
+    ("cloudflare/client.rs", "BASE_ENV"),
+    ("cmd_route.rs", "restore::KEY_ENV"),
+    ("cmd_run.rs", "deploy::SMOKE_BASE_ENV"),
+    ("cmd_run.rs", "k"),
+    ("deploy_button.rs", "\"PLUMBLOG_BLESS_FIXTURES\""),
+    ("lock.rs", "\"COMPUTERNAME\""),
+    ("lock.rs", "HOLD_ENV"),
+    ("main.rs", "k"),
+    ("release/fetch.rs", "BASE_ENV"),
+    ("release/mod.rs", "k"),
+    ("setup_cli.rs", "site_api::BASE_ENV"),
+    ("theme/install.rs", "k"),
+];
+
+/// Leaves `.env` out of theme and plugin packages; it never opens it.
+const NAMES_DOTENV: &str = "theme/secrets.rs";
+
+const ENV_READ: &str = "read the environment (use `token::read_var`, or list it in `ENV_READS`)";
+
+/// Whether the text after `env::var` is a call on a listed argument.
+fn listed(file: &str, after: &str) -> bool {
+    let call = after.strip_prefix("_os").unwrap_or(after);
+    let Some(arg) = call.strip_prefix('(').and_then(|c| c.split_once(')')) else {
+        return false;
+    };
+    ENV_READS.contains(&(file, arg.0.trim()))
+}
+
+/// The names `code` binds to an exposed secret.
+fn exposed(code: &str) -> Vec<&str> {
+    code.lines()
+        .filter(|line| line.contains(".expose()"))
+        .filter_map(|line| line.trim_start().strip_prefix("let "))
+        .filter_map(|rest| {
+            let rest = rest.strip_prefix("mut ").unwrap_or(rest);
+            rest.split(|c: char| !c.is_alphanumeric() && c != '_')
+                .next()
+        })
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
 /// `(file:line, what)` for each offending line; comments and the test module at the end of a
 /// file do not count.
 fn offences(file: &str, source: &str) -> Vec<(String, &'static str)> {
     let code = source
-        .split("#[cfg(test)]\nmod tests")
+        .split("#[cfg(test)]\nmod tests {")
         .next()
         .unwrap_or(source);
+    let secrets = exposed(code);
     let mut found = Vec::new();
     for (i, line) in code.lines().enumerate() {
         if line.trim_start().starts_with("//") {
             continue;
         }
+        let at = || format!("{file}:{}", i + 1);
         for (what, words) in FORBIDDEN {
-            if words.iter().all(|w| line.contains(w)) {
-                found.push((format!("{file}:{}", i + 1), *what));
+            let allowed = file == NAMES_DOTENV && what.starts_with("open `.env`");
+            if !allowed && words.iter().all(|w| line.contains(w)) {
+                found.push((at(), *what));
             }
+        }
+        let renamed = ["env::{", "env as "].iter().any(|w| line.contains(w));
+        if renamed || line.split("env::var").skip(1).any(|a| !listed(file, a)) {
+            found.push((at(), ENV_READ));
+        }
+        let replaced = |name: &&str| {
+            [format!("replace({name},"), format!("replace(&{name},")]
+                .iter()
+                .any(|w| line.contains(w.as_str()))
+        };
+        if secrets.iter().any(replaced) {
+            found.push((at(), "scrub a token itself (use `token::scrub`)"));
         }
     }
     found
@@ -96,6 +157,14 @@ fn each_rule_catches_its_line() {
         "id(\"CLOUDFLARE_ACCOUNT_ID\")",
         "let t = std::env::var(TOKEN_VAR);",
         "s.replace(token.expose(), x)",
+        "let n = token::TOKEN_VAR; std::env::var(n)",
+        "std::env::var_os(name)",
+        "let get = std::env::var;",
+        "use std::env::{var, var_os};",
+        "let f = Path::new(\".env\");",
+        "let f = dir.join(DOTENV);",
+        "let v = t.expose();\ns.replace(v, \"[hidden]\")",
+        "#[cfg(test)]\nmod tests;\nlet c = Credentials::load(dir)?;",
     ] {
         assert!(!offences("x.rs", line).is_empty(), "{line}");
     }
