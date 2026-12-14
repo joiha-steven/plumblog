@@ -3,7 +3,7 @@
 
 use crate::{leak, now_ms};
 use clap::Subcommand;
-use plumblog_cli::cloudflare::{Client, Credentials};
+use plumblog_cli::cloudflare::token::connect;
 use plumblog_cli::setup::{self, Failure, WorkersDev};
 use plumblog_cli::text::{Code, Text};
 use plumblog_cli::{migrations, owner, region, site_api};
@@ -54,9 +54,8 @@ pub(crate) fn run_action(text: &Text, action: Action) -> Result<String, (Code, S
         slug,
         base_override: std::env::var(site_api::BASE_ENV).ok(),
     };
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -66,7 +65,7 @@ pub(crate) fn run_action(text: &Text, action: Action) -> Result<String, (Code, S
     };
     owner::run(
         &mut client,
-        creds.account_id.as_deref(),
+        cf.account_id.as_deref(),
         &opts,
         &mut || password(password_stdin, text),
         &cx,
@@ -81,9 +80,8 @@ pub(crate) fn run_action(text: &Text, action: Action) -> Result<String, (Code, S
 pub(crate) fn setup_site(text: &Text, opts: &setup::Options) -> Result<String, (Code, String)> {
     let fail = |f: setup::Failure| (f.code, f.message);
     setup::check_options(opts, text).map_err(fail)?;
-    let creds =
-        Credentials::load_warn(Path::new("."), text).map_err(|e| (e.code(), e.message(text)))?;
-    let mut client = Client::from_env(creds.token).map_err(|e| (e.code(), e.message(text)))?;
+    let cf = connect(Path::new("."), text)?;
+    let mut client = cf.client;
     let migrations = migrations::bundled();
     let cx = setup::Context {
         dir: Path::new("."),
@@ -92,14 +90,7 @@ pub(crate) fn setup_site(text: &Text, opts: &setup::Options) -> Result<String, (
         text,
     };
     let mut out = std::io::stdout().lock();
-    setup::run(
-        &mut client,
-        creds.account_id.as_deref(),
-        opts,
-        &cx,
-        &mut out,
-    )
-    .map_err(fail)?;
+    setup::run(&mut client, cf.account_id.as_deref(), opts, &cx, &mut out).map_err(fail)?;
     Ok(String::new())
 }
 
