@@ -112,8 +112,9 @@ const runAt = (i, over = {}) => ({
  * error code every token change and start answers with (409). `refuseProbes`: that many probes refused by the old
  * version; `probeLost`: no probe answers; `probeBroken`: the new version answers every probe 500.
  * `reauth`: the auth error code the token routes answer with even when a proof is sent.
+ * `throws`: the token change itself throws instead of answering.
  */
-function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false, tokenAnswer = {}, forgetAnswer = {}, reauth = null, view = null } = {}) {
+function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, failCode = "health_failed", dropAt = -1, offline = false, role = "owner", refuseProbes = 0, probeLost = false, probeBroken = false, migrated, busyNext = false, failCheck = false, tokenAnswer = {}, forgetAnswer = {}, reauth = null, view = null, throws = false } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en });
   m.closePop(false);
   document.body.replaceChildren();
@@ -148,6 +149,7 @@ function setup({ i = info(), refuse = null, dropStart = false, failAt = -1, fail
         return { ok: true, value: view };
       }
       if (key === "PUT /api/v1/update/token") {
+        if (throws) throw new Error("the client broke");
         // As the Worker: no proof, no change (the passkey routes' rule).
         if (!body.current_password && !body.reauth_credential_id) return { ok: false, error: { code: "auth.reauth_required", status: 403 } };
         if (reauth) return { ok: false, error: { code: reauth, status: reauth === "auth.invalid_credentials" ? 401 : 403 } };

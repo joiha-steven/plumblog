@@ -74,15 +74,21 @@ test("a readable list names the extra permissions; a short token shows only its 
   assert.ok(!$(short.box, ".upd-view").textContent.includes(T("view_read_only")), "nothing was checked, so nothing is said about the checks");
 });
 
-test("no stored token is said; a refusal stays in the confirm pop and shows nothing", async () => {
-  const none = await ready({ i: saved(), view: shown({ stored: false }) });
-  await show(none);
-  assert.equal($(none.box, ".upd-view").textContent, T("view_none"));
+test("nothing stored: the saved-token row gives way to the paste field, and the line says why", async () => {
+  const s = await ready({ i: saved(), view: shown({ stored: false }) });
+  await show(s);
+  assert.equal($(s.box, ".upd-saved").hidden, true);
+  assert.equal($(s.box, "#upd-token").closest("[hidden]"), null);
+  assert.equal($(s.box, ".upd-note").textContent, T("view_none"));
+});
 
+test("a refusal stays in the confirm pop and shows nothing; a needed redeploy is said about the token, not the Update button", async () => {
   const bad = await ready({ i: saved(), view: "update.needs_deploy" });
   const form = await show(bad);
-  assert.equal($(form, ".auth-alert").textContent, T("blocked_deploy"));
+  assert.equal($(form, ".auth-alert").textContent, T("view_needs_deploy"));
+  assert.notEqual(T("view_needs_deploy"), T("blocked_deploy"));
   assert.equal($(bad.box, ".upd-view").textContent, "");
+  assert.equal($(bad.box, ".upd-saved").hidden, false);
 });
 
 test("Replace and Forget drop the shown view; offline the key is off", async () => {

@@ -5,7 +5,7 @@
  * confirm it's them, as adding a passkey does (auth/reauth.ts). Nothing here touches storage, the URL or an attribute.
  */
 
-import { type Api, type ApiError, type Me, fail } from "../api/client";
+import { type Api, type ApiError, type Me, type Result, fail } from "../api/client";
 import { withProof } from "../auth/flows";
 import { reauthForm } from "../auth/reauth";
 import { UPDATER_TOKEN_ROWS, type UpdateToken } from "../api/model.gen";
@@ -86,9 +86,13 @@ interface Ask<T> {
   danger?: boolean;
   /** The panel is waiting for the answer (true) or not any more (false). */
   waiting: (on: boolean) => void;
+  /** Words for a refusal that this call says differently; undefined keeps the shared ones. */
+  explain?: (e: ApiError) => string | undefined;
   /** Runs on the server's answer. */
   ended: (r: T) => void;
-  /** Runs when the owner cancels. */
+  /** Runs when the server or the proof refused; the confirm stays open to try again. */
+  failed?: () => void;
+  /** Runs when the confirm closes without an answer: Cancel, Escape, another question. */
   dropped?: () => void;
 }
 
@@ -105,31 +109,40 @@ export function confirmCall<T>(api: Api, o: TokenOptions, q: Ask<T>): void {
     submit: q.submit,
     busy: q.busy,
     danger: q.danger === true,
-    explain: explainCall,
+    explain: (e) => q.explain?.(e) ?? explainCall(e),
     run: async (how) => {
       if (o.offline()) return fail("network", 0);
       q.waiting(true);
-      const r = await withProof<T>(api, q.method, q.path, q.fields, how);
-      q.waiting(false);
+      // A throw must still free the buttons and end as a message in the confirm.
+      const r = await withProof<T>(api, q.method, q.path, q.fields, how)
+        .catch((e: unknown) => {
+          console.error(`admin update: ${q.id} threw`, e);
+          return fail("bad_response", 0) as Result<T>;
+        })
+        .finally(() => q.waiting(false));
       if (r.ok) answer = r.value;
-      else console.error(`admin update: ${q.id} failed: ${r.error.code} (${r.error.status})`);
+      else {
+        console.error(`admin update: ${q.id} failed: ${r.error.code} (${r.error.status})`);
+        q.failed?.();
+      }
       return r;
     },
     done: () => {
       closePop(false);
       if (answer) q.ended(answer);
     },
-    cancel: () => {
-      q.dropped?.();
-      closePop();
+    cancel: () => closePop(),
+  });
+  openPop(q.at, form, q.title, {
+    onClose: () => {
+      if (!answer) q.dropped?.();
     },
   });
-  openPop(q.at, form, q.title);
 }
 
 /** The paste field and the "Remember" switch, built once per panel. */
 function pasteFields() {
-  const input = h("input", { class: "input mono", type: "password", id: "upd-token", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-describedby": "upd-token-hint upd-token-help" });
+  const input = h("input", { class: "input mono", type: "password", id: "upd-token", autocomplete: "new-password", autocapitalize: "off", spellcheck: "false", "aria-describedby": "upd-token-hint upd-token-help" });
   const err = h("span", { class: "err", id: "upd-token-err", hidden: true });
   const sw = h("input", { class: "sw", type: "checkbox", role: "switch", id: "upd-remember", "aria-describedby": "upd-remember-hint" });
   const fieldBox = h(
@@ -147,7 +160,18 @@ function pasteFields() {
     h("div", { class: "lab between acts" }, h("label", { class: "opt", for: "upd-remember" }, t("admin.update.remember_label")), h("label", { class: "sw-hit", for: "upd-remember" }, sw)),
     h("span", { class: "hint", id: "upd-remember-hint" }, t("admin.update.remember_hint")),
   );
-  return { input, err, sw, fieldBox, rememberRow };
+  const ask = (text: string): void => {
+    err.textContent = text;
+    err.hidden = false;
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", "upd-token-hint upd-token-help upd-token-err");
+    input.focus();
+  };
+  input.addEventListener("input", () => {
+    err.hidden = true;
+    input.removeAttribute("aria-invalid");
+  });
+  return { input, err, sw, fieldBox, rememberRow, ask };
 }
 
 export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
@@ -155,14 +179,14 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   // Replacing: the paste field is back while the stored token stays until a new one is saved.
   let replacing = false;
   let busy = false;
-  const { input, err, sw, fieldBox, rememberRow } = pasteFields();
+  const { input, err, sw, fieldBox, rememberRow, ask } = pasteFields();
   const msg = h("div", { class: "auth-alert", role: "alert" });
   const found = h("div", { class: "upd-note", role: "status" });
   const stopReplace = h("button", { class: "btn", type: "button" }, t("admin.common.cancel"));
   const replaceRow = h("div", { class: "btn-row" }, stopReplace);
   const replace = h("button", { class: "btn", type: "button" }, t("admin.update.replace"));
   const forget = h("button", { class: "btn", type: "button" }, t("admin.update.forget"));
-  const view = o.view?.(api, o, (on) => waiting(on));
+  const view = o.view?.(api, o, (on) => waiting(on), () => gone());
   const savedBox = h("div", { class: "upd-saved" }, h("p", {}, t("admin.update.remembered")), h("div", { class: "btn-row" }, view?.button ?? null, replace, forget), view?.el ?? null);
   const el = h("div", { class: "upd-token" }, fieldBox, rememberRow, replaceRow, savedBox, found, msg);
 
@@ -182,18 +206,16 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
   addEventListener("online", paint);
   addEventListener("offline", paint);
 
-  const ask = (text: string): void => {
-    err.textContent = text;
-    err.hidden = false;
-    input.setAttribute("aria-invalid", "true");
-    input.setAttribute("aria-describedby", "upd-token-hint upd-token-help upd-token-err");
+  /** The server turned out to hold nothing: paste again, as after Forget. */
+  const gone = (): void => {
+    saved = false;
+    replacing = false;
+    view?.clear();
+    found.replaceChildren(h("p", { class: "hint" }, t("admin.update.view_none")));
+    paint();
+    o.forgotten?.();
     input.focus();
   };
-  input.addEventListener("input", () => {
-    err.hidden = true;
-    input.removeAttribute("aria-invalid");
-  });
-
   const waiting = (on: boolean): void => {
     busy = on;
     paint();
@@ -230,7 +252,12 @@ export function tokenPanel(api: Api, o: TokenOptions): TokenPanel {
         found.replaceChildren(...oldTokens(r));
         toast(t("admin.update.remember_toast"));
       },
-      dropped: () => (sw.checked = false),
+      // The token does not stay on screen after a save that did not happen.
+      failed: () => (input.value = ""),
+      dropped: () => {
+        sw.checked = false;
+        input.value = "";
+      },
     });
   });
 

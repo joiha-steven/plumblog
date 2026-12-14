@@ -223,3 +223,61 @@ test("Allow updates from the admin: a start refused as admin_disabled reads the 
   assert.equal($(s.box, "#upd-allow").checked, false, "the switch follows the server");
   assert.equal(updateBtn(s), undefined, "no Start while off");
 });
+
+/** Pastes a token and flips "Remember", which opens the confirm. */
+async function askToRemember(s) {
+  paste(s);
+  $(s.box, "#upd-remember").checked = true;
+  $(s.box, "#upd-remember").dispatchEvent(new win.Event("change", { bubbles: true }));
+  await settle();
+}
+
+test("the token field asks the browser not to offer saving it", async () => {
+  const s = await ready();
+  assert.equal($(s.box, "#upd-token").getAttribute("autocomplete"), "new-password");
+});
+
+test("a failed save empties the paste field", async () => {
+  for (const code of ["update.token_needs_d1", "update.token_needs_analytics", "update.state_unreadable", "network"]) {
+    const s = await ready({ reauth: code });
+    await askToRemember(s);
+    await confirmIt();
+    assert.equal($(s.box, "#upd-token").value, "", code);
+  }
+});
+
+test("a cancelled confirm, by button or by Escape, empties the paste field and switches Remember off", async () => {
+  const cancel = () => btn(document.querySelector("form.reauth-pop"), "Cancel").click();
+  const escape = () => document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  // ui.ts listens on the bare `document` global, which here is the happy-dom one.
+  for (const [how, close] of [["button", cancel], ["escape", escape]]) {
+    const s = await ready();
+    await askToRemember(s);
+    close();
+    await settle();
+    assert.equal(document.querySelector("form.reauth-pop"), null, how);
+    assert.equal($(s.box, "#upd-token").value, "", how);
+    assert.equal($(s.box, "#upd-remember").checked, false, how);
+  }
+});
+
+test("a call that throws leaves no button stuck busy", async () => {
+  // `withProof` catches what its call throws and logs it; a log that throws too gets past that guard.
+  const log = console.error;
+  console.error = (text) => {
+    if (String(text).startsWith("auth:")) throw new Error("the log broke");
+  };
+  try {
+    const s = await ready({ i: info({ remember_token: true }), throws: true });
+    btn(s.box, T("forget")).click();
+    await settle();
+    const form = await confirmIt();
+    assert.equal(form.getAttribute("aria-busy"), "false");
+    assert.equal(form.querySelector("button[type=submit]").disabled, false);
+    assert.notEqual($(form, ".auth-alert").textContent, "");
+    btn(form, "Cancel").click();
+    assert.equal(btn(s.box, T("forget")).disabled, false);
+  } finally {
+    console.error = log;
+  }
+});

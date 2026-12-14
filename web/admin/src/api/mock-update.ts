@@ -50,7 +50,7 @@ const runAt = (i: number, over: Partial<Run> = {}): Run => ({
   ...over,
 });
 
-/** The token view. Flag `?perms=`: `full` (the token may read its own list), `missing` (a required one missing, one unknown), `dead` (no longer active: nothing could be checked), `short` (too short to mask), `network` (the call drops); otherwise the usual token, whose list is hidden. */
+/** The token view. Flag `?perms=`: `full` (the token may read its own list), `missing` (a required one missing, one unknown), `dead` (no longer active: nothing could be checked), `short` (too short to mask), `network` (the call drops), `gone` (the blog no longer keeps a token), `redeploy` (refused until the blog is deployed again); otherwise the usual token, whose list is hidden. */
 function tokenShown(perms: string | null, stored: boolean): UpdateTokenView {
   // As the server (update-token-view.mjs): a dead token is refused everything, so no light says "missing".
   const dead = perms === "dead";
@@ -123,7 +123,8 @@ export function updateMock(params: URLSearchParams) {
     if (path === "/api/v1/update/token/view") {
       if (!body?.["current_password"] && !body?.["reauth_credential_id"]) return fail("auth.reauth_required", 403);
       if (params.get("perms") === "network") return fail("network", 0);
-      return { ok: true, value: tokenShown(params.get("perms"), remembered) as T };
+      if (params.get("perms") === "redeploy") return fail("update.needs_deploy", 409);
+      return { ok: true, value: tokenShown(params.get("perms"), remembered && params.get("perms") !== "gone") as T };
     }
     if (path === "/api/v1/update/token") {
       // As the Worker: saving or forgetting the token needs the owner's proof (password or passkey).

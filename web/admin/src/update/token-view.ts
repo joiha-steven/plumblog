@@ -49,7 +49,6 @@ function masked(v: UpdateTokenView): string {
 
 function shown(v: UpdateTokenView): HTMLElement[] {
   const hint = (text: string): HTMLElement => h("p", { class: "hint" }, text);
-  if (!v.stored) return [hint(t("admin.update.view_none"))];
   const out: HTMLElement[] = [h("p", { class: "upd-masked" }, masked(v))];
   if (v.permissions_unread === "inactive") out.push(h("p", { class: "err", role: "alert" }, t("admin.update.view_inactive")));
   out.push(h("ul", { class: "upd-perms" }, ...v.needed.map(row)));
@@ -60,8 +59,8 @@ function shown(v: UpdateTokenView): HTMLElement[] {
   return out;
 }
 
-/** `waiting`: the panel holds its other token buttons while this one is being answered. */
-export function tokenView(api: Api, o: TokenOptions, waiting: (on: boolean) => void): TokenViewPart {
+/** `waiting`: the panel holds its other token buttons while this one is being answered. `gone`: nothing is stored. */
+export function tokenView(api: Api, o: TokenOptions, waiting: (on: boolean) => void, gone: () => void): TokenViewPart {
   const button = h("button", { class: "btn", type: "button" }, t("admin.update.view_show"));
   const el = h("div", { class: "upd-view", role: "status" });
   button.addEventListener("click", () => {
@@ -78,7 +77,9 @@ export function tokenView(api: Api, o: TokenOptions, waiting: (on: boolean) => v
       submit: t("admin.update.view_show"),
       busy: t("admin.update.view_busy"),
       fields: {},
+      explain: (e) => (e.code === "update.needs_deploy" ? t("admin.update.view_needs_deploy") : undefined),
       ended: (v) => {
+        if (!v.stored) return gone();
         el.replaceChildren(...shown(v));
         button.focus();
       },
