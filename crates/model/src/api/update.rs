@@ -18,9 +18,10 @@ pub(super) const UPDATE_STATUS_ROUTE: Route = Route {
     )
 };
 
-/// `remember: true` stores `token` as the Worker secret `UPDATE_TOKEN` (a new deployment of
-/// the running version); `false` deletes it, with `token` or the stored one. Refused while
-/// an update runs. Answer: `{"remember_token": bool}`.
+/// `remember: true` stores `token` as the Worker secret `CLOUDFLARE_TOKEN` (a new deployment
+/// of the running version), then revokes the narrow tokens `blog` minted before (#908);
+/// `false` deletes every stored token secret, with `token` or the stored one. Refused while
+/// an update runs. Answer: `{"remember_token": bool, "old_tokens_kept": [..]}`.
 pub(super) const UPDATE_TOKEN_ROUTE: Route = Route {
     session_only: true,
     ..route(

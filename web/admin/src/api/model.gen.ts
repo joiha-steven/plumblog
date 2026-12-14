@@ -79,7 +79,6 @@ export const ERROR_CODES = [
   "update.token_invalid",
   "update.token_rejected",
   "update.account_mismatch",
-  "update.token_too_strong",
   "update.cloudflare_error",
   "update.needs_deploy",
   "update.run_busy",
@@ -746,6 +745,7 @@ export interface UpdateLatest {
 }
 export interface UpdateToken {
   remember_token: boolean;
+  old_tokens_kept: string[];
 }
 export interface BackupStatus {
   enabled: boolean;
@@ -1452,6 +1452,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "update_token": {
     "remember_token": "boolean",
+    "old_tokens_kept": "string[]",
   },
   "backup_status": {
     "enabled": "boolean",

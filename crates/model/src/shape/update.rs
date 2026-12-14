@@ -1,6 +1,6 @@
 //! The update shapes, spliced into `SHAPES` by `crate::shape`.
 
-use super::{Prop, Shape, Ty, nullable, p};
+use super::{Prop, Shape, Ty, list, nullable, p};
 
 /// `GET /api/v1/update` (docs/decisions/2026-12-07-update-js.md): what runs, what GitHub
 /// offers and why it may not be installed. `blocked` and `error` are the updater's own codes
@@ -28,8 +28,12 @@ const LATEST_PROPS: &[Prop] = &[
     p("url", Ty::Str),
     p("notes_html", Ty::Str),
 ];
-/// `PUT /api/v1/update/token`.
-const TOKEN_PROPS: &[Prop] = &[p("remember_token", Ty::Bool)];
+/// `PUT /api/v1/update/token`. `old_tokens_kept`: the narrow tokens from before #908
+/// (`updater`, `stats`) a save could not revoke; their secrets stay until a save can.
+const TOKEN_PROPS: &[Prop] = &[
+    p("remember_token", Ty::Bool),
+    list("old_tokens_kept", Ty::Str),
+];
 
 pub(super) const STATUS: Shape = Shape {
     name: "update_status",

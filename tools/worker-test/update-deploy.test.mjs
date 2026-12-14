@@ -154,6 +154,7 @@ test("free plan: bookmark, migrations, version upload, canary, health proof, pro
   const byName = Object.fromEntries(v.metadata.bindings.map((b) => [b.name, b]));
   for (const b of fake.state.cf.bindings.filter((b) => b.type !== "secret_text")) assert.deepEqual(byName[b.name], b);
   assert.deepEqual(byName.WEBHOOK_KEY, { name: "WEBHOOK_KEY", type: "inherit" });
+  assert.deepEqual(byName.CLOUDFLARE_TOKEN, { name: "CLOUDFLARE_TOKEN", type: "inherit" }, "the one token survives an update");
   assert.deepEqual(byName.CF_ACCOUNT_ID, { name: "CF_ACCOUNT_ID", type: "plain_text", text: fake.state.cf.account });
   assert.deepEqual(byName.CF_SCRIPT_NAME, { name: "CF_SCRIPT_NAME", type: "plain_text", text: fake.state.cf.script });
   assert.deepEqual([v.metadata.main_module, v.metadata.keep_bindings], ["entry.mjs", ["secret_text", "secret_key"]]);
@@ -353,7 +354,7 @@ test("a 4xx Cloudflare repeats at upload_version (bundle too large) fails the ru
 // (docs/decisions/2026-12-08-first-run-setup.md): the running version has no such secret.
 test("a site without the WEBHOOK_KEY secret: the upload inherits only the running secrets and succeeds", async () => {
   const all = fake.state.cf.bindings;
-  fake.state.cf.bindings = all.filter((b) => b.name !== "WEBHOOK_KEY");
+  fake.state.cf.bindings = all.filter((b) => b.type !== "secret_text");
   try {
     await runTo(makeRelease(key, next, { migrations: { "0043_upd_g.sql": "CREATE TABLE upd_g (id INTEGER);\n" } }), "upload_version");
     const r = ok(await step());

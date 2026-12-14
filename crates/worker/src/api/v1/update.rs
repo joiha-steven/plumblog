@@ -254,14 +254,13 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
             set(latest.unchecked_ref(), "notes_html", &html.into());
         }
     }
-    let secrets: Vec<String> = [
-        input.str("token").map(|t| t.trim().to_owned()),
-        cf_token::remembered(&ctx.env),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|t| !t.is_empty())
-    .collect();
+    let secrets: Vec<String> = input
+        .str("token")
+        .map(|t| t.trim().to_owned())
+        .into_iter()
+        .chain(cf_token::held(&ctx.env))
+        .filter(|t| !t.is_empty())
+        .collect();
     if route == "status" {
         let body = lazy_js::field(&out, "body");
         if body.is_object() {

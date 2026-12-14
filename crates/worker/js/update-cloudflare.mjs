@@ -3,7 +3,7 @@
 // stored as, the request body), and every error text is scrubbed of it before it reaches an
 // answer, a log line or R2; the token's own handling is update-cf-token.mjs.
 
-import { authorization, managesTokens, scrub } from "./update-cf-token.mjs";
+import { authorization, scrub } from "./update-cf-token.mjs";
 import { bytes, send } from "./update-fetch.mjs";
 import { ACCOUNT_BINDING, SCRIPT_BINDING } from "./update-plan.mjs";
 
@@ -71,14 +71,15 @@ export function api(base, s, token) {
     if (res.status >= 200 && res.status < 300 && doc?.success !== false) return doc?.result ?? null;
     throw classify(res.status, doc, token);
   }
-  /** Whether the token reaches this account and script: lists the script's secrets (names only). */
-  const check = () => call("GET", scriptUrl("/secrets")).then(() => undefined);
+  /** The names of the script's secrets (never their values); proves the token reaches this account and script. */
+  const secretNames = () => call("GET", scriptUrl("/secrets")).then((r) => (Array.isArray(r) ? r.map((x) => x?.name).filter((n) => typeof n === "string") : []));
+  /** Whether the token reaches this account and script. */
+  const check = () => secretNames().then(() => undefined);
   return {
     call,
     scriptUrl,
     check,
-    /** Whether this token could make more API tokens (update-cf-token.mjs). */
-    managesTokens: () => managesTokens(call, base, s.account),
+    secretNames,
     /**
      * `{ newest, live }`: the newest uploaded version's id and the version deployed alone at
      * 100% (null when the deployment is split or unreadable). Cloudflare's secrets API makes a

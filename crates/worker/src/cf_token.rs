@@ -1,10 +1,13 @@
-//! The one place the wasm reads a Cloudflare token (decision `2026-12-14-one-token`): the
-//! updater's remembered one, the stats read token's pair, and taking a token out of a text. The
-//! JS twin is `js/update-cf-token.mjs`.
+//! The one place the wasm reads a Cloudflare token (decision `2026-12-14-one-token`, issue
+//! #908): the owner's one token, the narrow ones `blog` minted before it (read only when the
+//! one is absent, so a blog from before keeps working), and taking a token out of a text. The JS
+//! twin is `js/update-cf-token.mjs`.
 
 use worker::Env;
 
-/// The updater's remembered token (`TOKEN_SECRET` in update-cf-token.mjs).
+/// The one Cloudflare token (`TOKEN_SECRET` in cf-secrets.mjs).
+pub(crate) const TOKEN_SECRET: &str = plumblog_model::CLOUDFLARE_TOKEN;
+/// The updater's old minted token (`UPDATE_SECRET` in cf-secrets.mjs).
 pub(crate) const UPDATE_SECRET: &str = "UPDATE_TOKEN";
 
 /// The secret `name`, unless it is missing or blank.
@@ -15,23 +18,43 @@ fn secret(env: &Env, name: &str) -> Option<String> {
         .filter(|s| !s.trim().is_empty())
 }
 
-/// The stats pair: the account id and the read token, or the name of the first one missing.
-pub(crate) fn stats(env: &Env) -> Result<(String, String), &'static str> {
-    let get = |name: &'static str| secret(env, name).ok_or(name);
-    Ok((
-        get(plumblog_model::STATS_ACCOUNT_ID)?,
-        get(plumblog_model::STATS_READ_TOKEN)?,
-    ))
-}
-
-/// The remembered updater token, trimmed (a test build may set it as a var).
-pub(crate) fn remembered(env: &Env) -> Option<String> {
-    let stored = env.secret(UPDATE_SECRET).ok().map(|s| s.to_string());
-    let var = || env.var(UPDATE_SECRET).ok().map(|v| v.to_string());
-    stored
+/// The secret (or, in a test build, var) `name`, trimmed, unless it is missing or blank.
+fn stored(env: &Env, name: &str) -> Option<String> {
+    let var = || env.var(name).ok().map(|v| v.to_string());
+    env.secret(name)
+        .ok()
+        .map(|s| s.to_string())
         .or_else(var)
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty())
+}
+
+/// The stats pair: the account id and the token (the one, else the old read token), or the
+/// name of the first one missing.
+pub(crate) fn stats(env: &Env) -> Result<(String, String), &'static str> {
+    let account =
+        secret(env, plumblog_model::STATS_ACCOUNT_ID).ok_or(plumblog_model::STATS_ACCOUNT_ID)?;
+    let token = stored(env, TOKEN_SECRET)
+        .or_else(|| secret(env, plumblog_model::STATS_READ_TOKEN))
+        .ok_or(plumblog_model::STATS_READ_TOKEN)?;
+    Ok((account, token))
+}
+
+/// The remembered token: the one, else the old updater token.
+pub(crate) fn remembered(env: &Env) -> Option<String> {
+    stored(env, TOKEN_SECRET).or_else(|| stored(env, UPDATE_SECRET))
+}
+
+/// Every Cloudflare token this Worker holds, for scrubbing a text of them.
+pub(crate) fn held(env: &Env) -> Vec<String> {
+    [
+        TOKEN_SECRET,
+        UPDATE_SECRET,
+        plumblog_model::STATS_READ_TOKEN,
+    ]
+    .into_iter()
+    .filter_map(|n| stored(env, n))
+    .collect()
 }
 
 /// The header a Cloudflare token is sent in.
