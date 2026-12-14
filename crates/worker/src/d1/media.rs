@@ -1,7 +1,10 @@
 use std::collections::HashMap;
 
 use plumblog_model::{Error, ErrorCode, MediaId, PostId, Result, UserId};
-use plumblog_store::{Media, MediaQuery, MediaStore, NewMedia};
+use plumblog_store::{
+    Media, MediaQuery, MediaStore, NewMedia, SITE_IMAGE_SETTINGS, SettingsStore, media_in_use,
+    settings_naming,
+};
 
 use super::{
     D1Store, Failure, GUARD_RETRIES, Row, bound, changed_concurrently, flag, guard, int, not_found,
@@ -145,7 +148,9 @@ impl MediaStore for D1Store {
     async fn public_media(&self, id: MediaId) -> Result<Option<Media>> {
         let s = self.stmt(
             "public_media",
-            &format!("SELECT {MEDIA_COLS} FROM media WHERE id = ?1 AND ({ON_PUBLISHED})"),
+            &format!(
+                "SELECT {MEDIA_COLS} FROM media WHERE id = ?1 AND ({ON_PUBLISHED} OR {ON_SITE})"
+            ),
             &[bound(id.0)],
         )?;
         self.row(s)
@@ -248,8 +253,9 @@ impl MediaStore for D1Store {
     }
 
     async fn delete_media(&self, id: MediaId) -> Result<String> {
-        // The schema's RESTRICT FKs would refuse too, but only as a bare FK error; the guard
-        // lets us name the posts. Unused media is on no reader page: no bump.
+        // The schema's RESTRICT FKs would refuse a post's use too, but only as a bare FK error;
+        // the guard lets us name the posts, and covers settings, which have no key to it. Media
+        // neither uses is on no page core draws: no bump.
         for _ in 0..GUARD_RETRIES {
             let unused = guard(
                 self,
@@ -274,8 +280,10 @@ impl MediaStore for D1Store {
                 }
                 Err(Failure::Guard) => {
                     let users = self.media_usage(id).await?;
-                    if !users.is_empty() {
-                        return Err(media_in_use(id, &users));
+                    let values = self.get_settings(&SITE_IMAGE_SETTINGS).await?;
+                    let settings = settings_naming(&values, id);
+                    if !users.is_empty() || !settings.is_empty() {
+                        return Err(media_in_use(id, &users, &settings));
                     }
                     // Freed between the batch and the read: try again.
                 }
@@ -291,22 +299,26 @@ pub(super) const ON_PUBLISHED: &str = "EXISTS (SELECT 1 FROM post_media pm JOIN 
      WHERE pm.media_id = ?1 AND p.status = 'published') \
      OR EXISTS (SELECT 1 FROM posts WHERE cover_media_id = ?1 AND status = 'published')";
 
-/// SQL true while a post uses `media.id` in its body or as cover.
-const IN_USE: &str = "EXISTS (SELECT 1 FROM post_media WHERE media_id = media.id) \
-     OR EXISTS (SELECT 1 FROM posts WHERE cover_media_id = media.id)";
-
-/// The `Conflict` of deleting media that posts still use.
-fn media_in_use(id: MediaId, users: &[PostId]) -> Error {
-    let list: Vec<String> = users.iter().map(|p| p.0.to_string()).collect();
-    Error::new(
-        ErrorCode::Conflict,
-        format!(
-            "media {} is used by posts {}; remove it from them first",
-            id.0,
-            list.join(", ")
-        ),
-    )
+/// SQL true while a site image setting (`SITE_IMAGE_SETTINGS`) names `media.id`: the icon,
+/// the social card and the logos show on reader pages, so anonymous readers must be able to
+/// fetch them, and deleting one would leave a broken picture there.
+macro_rules! on_site {
+    () => {
+        "EXISTS (SELECT 1 FROM settings WHERE \
+         key IN ('site_icon', 'site_image', 'site_logo', 'site_logo_dark') AND \
+         instr(CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$') END || '/', \
+               '/media/' || CAST(media.id AS INTEGER) || '/') = 1)"
+    };
 }
+const ON_SITE: &str = on_site!();
+
+/// SQL true while a post uses `media.id` in its body or as cover, or a site image setting
+/// names it.
+const IN_USE: &str = concat!(
+    "EXISTS (SELECT 1 FROM post_media WHERE media_id = media.id) \
+     OR EXISTS (SELECT 1 FROM posts WHERE cover_media_id = media.id) OR ",
+    on_site!()
+);
 
 /// The uploader already has these bytes: `Conflict` on `sha256`, so the upload can tell it
 /// from the (random, practically never repeated) `r2_key` clash and answer the winner.

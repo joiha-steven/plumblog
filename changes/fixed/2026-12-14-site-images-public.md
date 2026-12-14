@@ -1,0 +1,1 @@
+- A site icon or social image picked from Media now loads for visitors. It returned "not found" unless a published post used the same picture.
