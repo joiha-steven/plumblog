@@ -244,7 +244,7 @@ pub fn build(dir: &Path) -> Result<Built, (String, Why)> {
     let (name, version) = name_version(&f.files, "theme.toml.json", dir)?;
     let mut doc = PushedTheme {
         kind: None,
-        api: THEME_API,
+        api: plumblog_render::api_for(&f.files),
         name,
         version,
         hash: String::new(),

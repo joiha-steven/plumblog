@@ -326,13 +326,34 @@ describe("client compatibility with v0.1.1", () => {
 
 });
 
-describe("this tree's bundled Spring, pushed to the newest pinned release's Worker", () => {
-  // The document stores the font rules two styles share once (`fonts.faces_pool`); a Worker from
-  // before that must still load it (it only loses the shared rules of book and magazine). The
+describe("this tree's bundled Spring against the newest pinned release's Worker", () => {
+  // The document stores the font rules two styles share once (`fonts.faces_pool`) and says so
+  // with a newer `api`. A Worker from before it must never serve such a document with the
+  // shared rules missing: it refuses it, and `blog` tells the owner to update the blog. The
   // newest release in releases.json is used: v0.1.1 predates other fields Spring uses.
-  let rel, doc, w, wState, work;
+  let rel, doc, w, wState, work, cli;
+  const site = () => {
+    const dir = join(work, "site");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "site.local.toml"), 'origin = "https://compat.example"\n');
+    return dir;
+  };
+  const run = (args) => {
+    const r = spawnSync(cli.blog, ["--lang", "en", ...args], {
+      cwd: site(),
+      env: { ...process.env, NO_COLOR: "1", PLUMBLOG_TOKEN: TOKEN, PLUMBLOG_SITE_BASE: w.url },
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    return { ...r, text: `${r.stdout}\n${r.stderr}` };
+  };
+  const TOO_OLD = readFileSync(join(ROOT, "locales/en.toml"), "utf8").match(/^site_too_old = "(.*)"$/m)[1];
+  const NEEDS_UPDATE = new RegExp(TOO_OLD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const packages = () => w.query("SELECT COUNT(*) AS n FROM packages")[0].n;
+
   before(async () => {
     rel = await released(RELEASES[RELEASES.length - 1]);
+    cli = buildHeadCli();
     work = mkdtempSync(join(tmpdir(), "plumblog-compat-spring-"));
     doc = execFileSync("cargo", ["run", "-q", "-p", "plumblog-cli", "--example", "theme_document", "--", join(ROOT, "themes/spring"), "spring", "--existing"], {
       cwd: ROOT,
@@ -354,16 +375,39 @@ describe("this tree's bundled Spring, pushed to the newest pinned release's Work
     if (work) rmSync(work, { recursive: true, force: true });
   });
 
-  test("the document is under the old cap and carries the pool", () => {
+  test("the document is under the cap and says it carries the pool", () => {
+    const d = JSON.parse(doc);
     assert.ok(doc.length < 256 * 1024, `${doc.length} bytes`);
-    assert.ok(JSON.parse(JSON.parse(doc).files["theme.toml.json"]).fonts.faces_pool.length > 0);
+    assert.ok(JSON.parse(d.files["theme.toml.json"]).fonts.faces_pool.length > 0);
+    assert.equal(d.api, 3);
   });
 
-  test("the released Worker serves it: the pushed theme, not the fallback", async () => {
+  test("the released Worker refuses it as a pushed theme and keeps the fallback", async () => {
     const res = await fetch(`${w.url}/`);
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get("x-plumblog-theme"), JSON.parse(doc).hash.slice(0, 16), w.log().slice(-2000));
-    const log = await w.waitLog("theme.pushed_loaded name=spring");
-    assert.ok(!log.includes("theme.pushed_invalid"), log);
+    assert.notEqual(res.headers.get("x-plumblog-theme"), JSON.parse(doc).hash.slice(0, 16));
+    assert.match(await w.waitLog(/theme\.pushed_invalid[^\n]*api 3/), /api 3/);
+  });
+
+  test("blog theme install: the blog is told to update, nothing is written", () => {
+    const before = packages();
+    const r = run(["theme", "install", join(ROOT, "themes/spring")]);
+    assert.notEqual(r.status, 0, r.text);
+    assert.match(r.text, NEEDS_UPDATE, r.text);
+    assert.equal(packages(), before);
+  });
+
+  test("blog theme pack, then install of the zip: the same", () => {
+    const out = join(work, "zips");
+    mkdirSync(out, { recursive: true });
+    const packed = run(["theme", "pack", join(ROOT, "themes/spring"), "--out", out]);
+    assert.equal(packed.status, 0, packed.text);
+    const zip = readdirSync(out).find((f) => f.endsWith(".zip"));
+    assert.ok(zip, packed.text);
+    const before = packages();
+    const r = run(["theme", "install", join(out, zip)]);
+    assert.notEqual(r.status, 0, r.text);
+    assert.match(r.text, NEEDS_UPDATE, r.text);
+    assert.equal(packages(), before);
   });
 });

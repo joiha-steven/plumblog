@@ -45,18 +45,13 @@ impl<T: ThemeFiles> ThemeFiles for Swapped<'_, T> {
     }
 }
 
-/// The manifest as it was written before the pool: every style's rules whole, no `faces_pool`.
-fn legacy(manifest: &str) -> String {
-    let mut doc: serde_json::Value = serde_json::from_str(manifest).unwrap();
-    let theme = doc["fonts"]["faces_css"].as_str().unwrap().to_owned();
-    let pool: Vec<String> = serde_json::from_value(doc["fonts"]["faces_pool"].clone()).unwrap();
-    doc["fonts"].as_object_mut().unwrap().remove("faces_pool");
-    for (_, style) in doc["fonts"]["by_style"].as_object_mut().unwrap() {
-        if let Some(css) = style["faces_css"].as_str() {
-            style["faces_css"] = plumblog_render::face_pool::expand(css, &theme, &pool).into();
-        }
-    }
-    doc.to_string()
+/// The manifest as it was written before the pool: the engine's own output, every style's rules
+/// whole. Nothing here goes through `face_pool`, so a wrong `expand` cannot hide in both sides.
+fn legacy() -> String {
+    let files = theme_files();
+    let src = &files.iter().find(|(p, _)| p == "theme.toml").unwrap().1;
+    let json = plumblog_i18n::toml_to_json(src).unwrap();
+    plumblog_render::convert::with_typography_whole(src, &json).unwrap()
 }
 
 fn load(files: &impl ThemeFiles, chosen: &[(&str, serde_json::Value)]) -> Theme {
@@ -101,7 +96,8 @@ fn site() -> Site {
 fn the_pooled_document_reads_back_byte_identical_and_is_smaller() {
     let new = runtime(theme_files());
     let manifest = new.read("theme.toml.json").unwrap().to_owned();
-    let old_manifest = legacy(&manifest);
+    let old_manifest = legacy();
+    assert!(manifest.contains("faces_pool") && !old_manifest.contains("faces_pool"));
     assert!(
         manifest.len() + 7_000 < old_manifest.len(),
         "{} vs {}",
@@ -148,7 +144,20 @@ fn the_pooled_document_reads_back_byte_identical_and_is_smaller() {
 #[test]
 fn a_document_from_before_the_pool_still_loads() {
     let new = runtime(theme_files());
-    let old = Swapped(&new, legacy(new.read("theme.toml.json").unwrap()));
+    let old = Swapped(&new, legacy());
     let book = load(&old, &[("style", serde_json::json!("book"))]);
     assert!(book.css().contains("Source Serif 4"));
+}
+
+#[test]
+fn a_marker_naming_no_rule_refuses_the_theme_instead_of_dropping_it() {
+    let new = runtime(theme_files());
+    let mut doc: serde_json::Value =
+        serde_json::from_str(new.read("theme.toml.json").unwrap()).unwrap();
+    doc["fonts"]["faces_pool"] = serde_json::json!([]);
+    let bad = Swapped(&new, doc.to_string());
+    let err = Theme::load(&bad, None, Vec::new(), "/theme/assets")
+        .err()
+        .unwrap();
+    assert!(err.to_string().contains("names no rule"), "{err}");
 }
