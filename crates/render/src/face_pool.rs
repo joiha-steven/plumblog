@@ -17,12 +17,21 @@ const MIN_SAVING: usize = 4096;
 /// The rules of a font sheet, each starting at `@font-face{`. Anything before the first rule
 /// stays attached to it, so joining the pieces gives the sheet back.
 fn rules(css: &str) -> Vec<&str> {
-    let mut at: Vec<usize> = css.match_indices(FACE).map(|(i, _)| i).collect();
-    if at.first().is_none_or(|&i| i != 0) {
-        at.insert(0, 0);
+    // Byte scans, not `match_indices`/`find`: those pull the substring searcher into the Worker.
+    let mut at = vec![0];
+    for (i, &b) in css.as_bytes().iter().enumerate() {
+        if b == b'@' && i > 0 && css[i..].starts_with(FACE) {
+            at.push(i);
+        }
     }
     at.push(css.len());
     at.windows(2).map(|w| &css[w[0]..w[1]]).collect()
+}
+
+/// Where the next `/*` at or after `from` starts.
+fn open_comment(css: &str, from: usize) -> Option<usize> {
+    let b = css.as_bytes();
+    (from..b.len().saturating_sub(1)).find(|&i| b[i] == b'/' && b[i + 1] == b'*')
 }
 
 /// The sheets with shared rules replaced by markers, and the pool those markers point past the
@@ -89,19 +98,31 @@ fn pack_saving(theme: &str, styles: &mut [&mut String], min: usize) -> Option<Ve
 
 /// The marker at the start of `s` (`/*f3*/`, `/*p0*/`): its kind, number and length.
 fn marker(s: &str) -> Option<(char, usize, usize)> {
-    let body = s.strip_prefix("/*")?;
-    let kind = body.chars().next().filter(|c| matches!(c, 'f' | 'p'))?;
-    let digits = body[1..].bytes().take_while(u8::is_ascii_digit).count();
-    if digits == 0 || !body[1 + digits..].starts_with("*/") {
+    let b = s.as_bytes();
+    if b.len() < 6 || b[0] != b'/' || b[1] != b'*' || !matches!(b[2], b'f' | b'p') {
         return None;
     }
-    let n = body[1..=digits].parse().ok()?;
-    Some((kind, n, 2 + 1 + digits + 2))
+    let mut n = 0usize;
+    let mut end = 3;
+    while end < b.len() && b[end].is_ascii_digit() {
+        n = n.checked_mul(10)?.checked_add(usize::from(b[end] - b'0'))?;
+        end += 1;
+    }
+    if end == 3 || b.get(end) != Some(&b'*') || b.get(end + 1) != Some(&b'/') {
+        return None;
+    }
+    Some((char::from(b[2]), n, end + 2))
 }
 
 fn has_marker(css: &str) -> bool {
-    css.match_indices("/*")
-        .any(|(i, _)| marker(&css[i..]).is_some())
+    let mut at = 0;
+    while let Some(i) = open_comment(css, at) {
+        if marker(&css[i..]).is_some() {
+            return true;
+        }
+        at = i + 2;
+    }
+    false
 }
 
 /// `css` with its `/*f<n>*/` and `/*p<n>*/` markers replaced by the rules they name; any other
@@ -110,17 +131,22 @@ fn has_marker(css: &str) -> bool {
 /// # Errors
 /// A marker names a rule that is not there.
 pub fn expand(css: &str, theme: &str, pool: &[String]) -> Result<String, String> {
-    if !css.contains("/*") {
+    let Some(mut next) = open_comment(css, 0) else {
         return Ok(css.to_owned());
-    }
+    };
     let own = rules(theme);
     let mut out = String::with_capacity(css.len() * 2);
     let mut at = 0;
-    while let Some(i) = css[at..].find("/*").map(|i| i + at) {
+    loop {
+        let i = next;
         out.push_str(&css[at..i]);
         let Some((kind, n, len)) = marker(&css[i..]) else {
             out.push_str("/*");
             at = i + 2;
+            match open_comment(css, at) {
+                Some(j) => next = j,
+                None => break,
+            }
             continue;
         };
         let rule = if kind == 'f' {
@@ -128,10 +154,15 @@ pub fn expand(css: &str, theme: &str, pool: &[String]) -> Result<String, String>
         } else {
             pool.get(n).map(String::as_str)
         };
-        out.push_str(
-            rule.ok_or_else(|| format!("font rule marker {} names no rule", &css[i..i + len]))?,
-        );
+        let Some(rule) = rule else {
+            return Err(["font rule marker ", &css[i..i + len], " names no rule"].concat());
+        };
+        out.push_str(rule);
         at = i + len;
+        match open_comment(css, at) {
+            Some(j) => next = j,
+            None => break,
+        }
     }
     out.push_str(&css[at..]);
     Ok(out)

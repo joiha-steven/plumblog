@@ -55,21 +55,17 @@ impl Fonts {
     ) -> Result<BTreeMap<String, Fonts>, crate::theme::ThemeError> {
         let urls = |v: &[String]| v.iter().map(|p| asset(p)).collect::<Vec<_>>();
         let fonts_url = asset("assets/fonts");
+        // Expanded first, in a plain loop, so the map below stays an infallible collect (a
+        // `Result` collect here is a second copy of this whole body in the wasm).
+        let mut expanded = Vec::with_capacity(self.by_style.len());
+        for (key, f) in &self.by_style {
+            expanded.push(self.own_faces(key, f)?);
+        }
         let mut map: BTreeMap<String, Fonts> = self
             .by_style
             .iter()
-            .map(|(key, f)| {
-                let theme = self.faces_css.as_deref().unwrap_or_default();
-                let own_faces = match (&f.faces_css, &self.faces_pool) {
-                    (Some(c), Some(pool)) => {
-                        Some(crate::face_pool::expand(c, theme, pool).map_err(|e| {
-                            crate::theme::ThemeError::parsed(format!(
-                                "theme.toml: fonts.by_style {key:?}: {e}"
-                            ))
-                        })?)
-                    }
-                    (c, _) => c.clone(),
-                };
+            .zip(expanded)
+            .map(|((key, f), own_faces)| {
                 let fonts = Fonts {
                     faces_css: own_faces
                         .as_ref()
@@ -91,11 +87,27 @@ impl Fonts {
                         .collect(),
                     ..Fonts::default()
                 };
-                Ok((key.clone(), fonts))
+                (key.clone(), fonts)
             })
-            .collect::<Result<_, crate::theme::ThemeError>>()?;
+            .collect();
         self.add_toggled_editor_sheets(&mut map, &fonts_url);
         Ok(map)
+    }
+
+    /// A style's font rules with the markers of `faces_pool` put back.
+    fn own_faces(&self, key: &str, f: &Fonts) -> Result<Option<String>, crate::theme::ThemeError> {
+        let (Some(c), Some(pool)) = (&f.faces_css, &self.faces_pool) else {
+            return Ok(f.faces_css.clone());
+        };
+        let theme = self.faces_css.as_deref().unwrap_or_default();
+        crate::face_pool::expand(c, theme, pool)
+            .map(Some)
+            .map_err(|e| {
+                // `concat`, not `format!` with `{key:?}`: the Worker keeps its formatting small.
+                crate::theme::ThemeError::parsed(
+                    ["theme.toml: fonts.by_style \"", key, "\": ", &e].concat(),
+                )
+            })
     }
 
     /// The editor's sheet for a style with a font-set toggle on: the style's own variables (the
