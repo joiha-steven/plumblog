@@ -185,6 +185,7 @@ impl State {
             input.revision,
             (input.now, &input.media_ids),
         )?;
+        self.group_takes_kind(&post, old.as_ref());
         self.posts.insert(id, post);
         if let Some(k) = input.client_id.filter(|_| old.is_none()) {
             self.client_ids.insert(id, k);
@@ -193,6 +194,22 @@ impl State {
         self.post_media
             .extend(input.media_ids.into_iter().map(|m| (id, m)));
         Ok(Saved { id, wrote: true })
+    }
+
+    /// The kind belongs to the whole translation group (#911), as D1's one batch does it.
+    fn group_takes_kind(&mut self, post: &Post, old: Option<&Post>) {
+        let Some(old) = old.filter(|o| o.kind != post.kind) else {
+            return;
+        };
+        for other in self
+            .posts
+            .values_mut()
+            .filter(|p| p.translation_group == old.translation_group && p.id != post.id)
+        {
+            other.kind = post.kind;
+            other.updated_at = post.updated_at;
+            other.version += 1;
+        }
     }
 
     /// Whether post `id`'s media links would change to `ids` (D1's `post_media` triggers).

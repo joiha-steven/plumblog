@@ -1,0 +1,1 @@
+- Changing a post into a page (or back) through the API, CLI or MCP now changes every translation of it in the same write, not just the one you edited. The answer says how many translations changed (`translations_changed`) (#911).

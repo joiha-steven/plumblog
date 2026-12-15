@@ -168,8 +168,13 @@ impl D1Store {
                 Err(Failure::Guard) => {
                     // A version race re-reads and ends in `Conflict`; a slug taken meanwhile
                     // would fire again every time, so it is told apart here.
-                    if let Some(probe) =
-                        slug_probe_if_moved(&input, id, &old).filter(|_| one_address)
+                    // The write rolled back, so the group still holds the old kind.
+                    if let Some(probe) = slug_probe_if_moved(&input, id, &old)
+                        .map(|p| SlugProbe {
+                            kind: &old.kind,
+                            ..p
+                        })
+                        .filter(|_| one_address)
                         && let Some(e) = self.slug_refusal(probe).await?
                     {
                         return Err(e);
@@ -315,6 +320,28 @@ impl D1Store {
         }
     }
 
+    /// A post's kind belongs to its whole translation group (#911): a save that changes it
+    /// changes every other version in the same batch, trashed ones too, and bumps their
+    /// versions so an editor still holding one cannot write the old kind back.
+    fn group_kind_stmt(&self, p: &SavePost, id: PostId, old: &Old) -> Result<Option<Stmt>> {
+        if p.kind.as_str() == old.kind {
+            return Ok(None);
+        }
+        self.stmt(
+            "save_post_group_kind",
+            "UPDATE posts SET kind = ?, updated_at = ?, version = version + 1 \
+             WHERE translation_group = ? AND id <> ? AND kind <> ?",
+            &[
+                text(p.kind.as_str()),
+                int(p.now)?,
+                bound(old.group),
+                bound(id.0),
+                text(p.kind.as_str()),
+            ],
+        )
+        .map(Some)
+    }
+
     pub(super) async fn update_post(
         &self,
         p: &SavePost,
@@ -336,6 +363,8 @@ impl D1Store {
                 text(&old.slug),
             ],
         )?];
+        // Before the slug guard, which lets a post share its slug with its own group's, of its own kind.
+        stmts.extend(self.group_kind_stmt(p, id, old)?);
         if let Some(probe) = slug_probe_if_moved(p, id, old).filter(|_| one_address) {
             stmts.push(self.slug_free_guard(probe)?);
         }

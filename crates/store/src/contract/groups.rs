@@ -7,7 +7,7 @@
 
 use plumblog_model::{PostId, SeriesId, TagId, UserId};
 
-use super::kit::{Check, Got, eq, ok, post, save, user};
+use super::kit::{Check, Got, eq, ok, post, save, update, user};
 use crate::{PostKind, PostStatus, ReaderFilter, SavePost, Store};
 
 /// `(total, ids)` of a listing page.
@@ -302,5 +302,32 @@ async fn searches<S: Store>(db: &S, g: &Groups) -> Check {
             .map(|r| r.post.lang.as_str())
             .collect::<Vec<_>>(),
         vec!["en", "vi", "en", "vi"]
+    )
+}
+
+/// A post's kind belongs to its whole translation group (#911): a save that changes it on one
+/// version changes every other, whatever its status, and bumps their versions.
+pub async fn a_kind_change_takes_the_whole_group<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
+    let alice = user(db, "alice").await?;
+    let en = save(db, post(alice, "en", "trip", PostStatus::Published)).await?;
+    let mut vi = post(alice, "vi", "chuyen", PostStatus::Draft);
+    vi.translation_group = Some(en);
+    let vi = save(db, vi).await?;
+    let before = ok("get_post vi", db.get_post(vi).await)?.version;
+    for kind in [PostKind::Page, PostKind::Post] {
+        let mut p = post(alice, "en", "trip", PostStatus::Published);
+        p.kind = kind;
+        let p = update(db, en, p).await?;
+        save(db, p).await?;
+        let en_kind = ok("get_post en", db.get_post(en).await)?.kind;
+        let vi_kind = ok("get_post vi", db.get_post(vi).await)?.kind;
+        eq!("kinds after the change", (en_kind, vi_kind), (kind, kind))?;
+    }
+    let after = ok("get_post vi", db.get_post(vi).await)?.version;
+    eq!(
+        "the other version's version rose with each change",
+        after,
+        before + 2
     )
 }
