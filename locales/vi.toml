@@ -684,6 +684,9 @@ seen_theme_default = "/ được dựng bằng giao diện mặc định, không
 seen_theme_still = "/ vẫn được dựng bằng giao diện đã tải lên {got}, không phải giao diện mặc định"
 seen_theme_other = "/ được dựng bằng giao diện {got}, không phải {want}"
 fast_path_unseen = "Cảnh báo (deploy.fast_path_unseen): blog trả lời, nhưng trong thời gian cho phép chưa có trang nào được phục vụ từ đường cache nhanh. Có thể cache còn nguội, hoặc yêu cầu rơi vào trung tâm dữ liệu khác. Bản triển khai vẫn giữ; nếu mọi trang vẫn chậm, hãy kiểm tra PLUMBLOG_THEME_TAG có khớp giao diện không."
+analytics_beacon = "Cảnh báo (deploy.analytics_beacon): Cloudflare chèn mã Web Analytics của họ vào các trang của bạn. plumblog chặn mã này, nên nó không đếm được gì và mỗi trang ghi một lỗi trong console. Để tắt, hãy thêm một Configuration Rule trên Cloudflare cho tên miền này với \"Disable Real User Monitoring (RUM)\", hoặc tắt Web Analytics cho cả tên miền gốc. Thống kê riêng của plumblog: blog guide analytics."
+analytics_beacon_anonymity = "Cảnh báo (deploy.analytics_beacon_anonymity): chế độ ẩn danh đang bật, mà mã đó dùng để gửi lượt đọc của độc giả cho Cloudflare. Hiện nó đang bị chặn, nhưng bạn vẫn nên tắt đi."
+analytics_beacon_mode_unread = "Lưu ý (deploy.analytics_beacon_mode_unread): không kiểm tra được chế độ ẩn danh có đang bật hay không ({error}). Nếu đang bật thì mã đó dùng để gửi lượt đọc của độc giả cho Cloudflare."
 tag_doc_missing = "theme.json không nằm trong các tệp phiên bản này tải lên"
 tag_doc_changed = "theme.json đã đổi sau khi được liệt kê để tải lên"
 log_failed = "Lưu ý: không ghi được lần đưa lên này vào nhật ký hệ thống của blog: {error}"
@@ -1803,6 +1806,41 @@ asks_permissions = "quyền mới {list}"
 about = "Liệt kê các plugin đã cài trên blog"
 empty = "Blog chưa cài plugin nào."
 col_id = "Plugin"
+
+[cli.plugin.switch]
+name_help = "Tên plugin, như trong Cài đặt > Plugin (xem `blog guide plugin`)"
+on_about = "Bật một plugin"
+off_about = "Tắt một plugin (dữ liệu nó đã lưu vẫn giữ)"
+on = "Đã bật {name}."
+off = "Đã tắt {name}. Dữ liệu nó đã lưu vẫn còn."
+err_unknown = "Không có plugin nào tên {name}. Các plugin: {names}"
+err_no_cf_token = "{name} có phần chạy nền, nên việc này cần khoá Cloudflare của thư mục này (`blog guide token`). Chưa có gì thay đổi. {why}"
+off_left = "Đã tắt {name}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare ({code}). Blog không gửi gì cho nó nữa; lần `blog deploy` sau sẽ gỡ."
+refused = "{why} ({code})"
+err_deploy = "{name}: không triển khai được phần chạy nền nên chưa đổi công tắc. Chạy `blog deploy` rồi thử lại."
+
+[cli.plugin.remove]
+about = "Gỡ một plugin đã cài và đang tắt, cùng dữ liệu nó đã lưu"
+name_help = "Plugin, ghi tên hoặc tác-giả/tên (xem `blog plugin installed`)"
+warn = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và cài đặt của nó khỏi blog. Sau này có thể cài lại tệp zip."
+warn_data = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và mọi dữ liệu nó đã lưu. Không hoàn tác được."
+done = "Đã gỡ {id}."
+err_on = "{name} đang bật nên không gỡ được. Tắt trước: blog plugin off {name}"
+err_bundled = "{name} đi kèm blog nên không gỡ được. Tắt bằng: blog plugin off {name}"
+err_missing = "Không có plugin đã cài nào tên {name}. Xem `blog plugin installed`."
+err_many = "Có nhiều plugin đã cài cùng tên {name}: {ids}. Hãy ghi tác-giả/tên."
+part_left = "Đã gỡ {id}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare: {why} Chạy `blog deploy` để gỡ."
+
+[cli.theme.remove]
+about = "Gỡ một phiên bản giao diện đã cài và không dùng"
+target_help = "Giao diện đã cài, dạng id@phiên-bản (xem `blog theme installed`)"
+warn = "Gỡ {id} {version} sẽ xoá nó khỏi blog. Sau này có thể tải tệp zip lên lại."
+done = "Đã gỡ {id} {version}."
+err_in_use = "{id} {version} đang được dùng hoặc được giữ để quay lại, nên không gỡ được."
+err_missing = "{id} {version} chưa được cài trên trang. Xem `blog theme installed`."
+
+[cli.package.remove]
+ask = "Gỡ? [y/N] "
 
 [cli.package.kind]
 theme = "giao diện"

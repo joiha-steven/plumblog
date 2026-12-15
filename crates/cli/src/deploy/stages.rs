@@ -62,14 +62,16 @@ pub(super) fn check_domain(
     version: &str,
     theme: ThemeWant,
     rt: &Runtime,
-) -> Result<(), Failure> {
+) -> Result<bool, Failure> {
+    let mut beacon = false;
     let passed = match &t.domain {
         None => t.domain_is_main,
         Some((url, shown)) => {
             let agent = plain_agent(rt.smoke_base.is_some(), SMOKE_CALL_TIMEOUT, 3);
             let left = || SMOKE_CALL_TIMEOUT;
             match smoke_once(&agent, url, version, theme, &left, &|_| {}, 0) {
-                Ok(_) => {
+                Ok(home) => {
+                    beacon = home.beacon;
                     run.line(key!("cli.deploy.domain_ok"), &[("origin", shown.clone())]);
                     true
                 }
@@ -87,7 +89,7 @@ pub(super) fn check_domain(
     if passed {
         run.update(|s| s.domain_smoke_passed = true)?;
     }
-    Ok(())
+    Ok(beacon)
 }
 
 /// One system log row per event in the site's own D1, as the Worker writes them

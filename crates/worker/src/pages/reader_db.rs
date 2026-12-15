@@ -6,6 +6,7 @@ use convert::{
     array_items, entries, from_full, from_link, from_related, from_summary, image_url, pages,
     post_images, sitemap_posts,
 };
+use std::collections::BTreeMap;
 
 use super::db::Db;
 use super::routes::is_lang;
@@ -21,10 +22,12 @@ use crate::keys;
 use plumblog_model::api::Multilang;
 use plumblog_model::logo::{LOGO_SETTINGS, LOGO_SIZE_SETTINGS, recorded_size};
 use plumblog_model::zone::Zone;
-use plumblog_model::{PostId, Result, TagId};
+use plumblog_model::{MediaId, PostId, Result, TagId};
+use plumblog_render::PostImage;
 use plumblog_store::{
-    FolderRedirectStore, ORIGIN_KEY, PluginResultStore, PostKind, ReaderFilter, ReaderPost,
-    ReaderStore, Redirect, RedirectHit, RedirectStore, SettingsStore, TaxonomyStore,
+    FolderRedirectStore, MEDIA_BY_IDS_MAX, MediaStore, ORIGIN_KEY, PluginResultStore, PostKind,
+    ReaderFilter, ReaderPost, ReaderStore, Redirect, RedirectHit, RedirectStore, SettingsStore,
+    TaxonomyStore,
 };
 
 #[cfg(test)]
@@ -260,9 +263,20 @@ impl<
         + TaxonomyStore
         + RedirectStore
         + FolderRedirectStore
-        + PluginResultStore,
+        + PluginResultStore
+        + MediaStore,
 > ReaderSource for Db<'_, S>
 {
+    // 1 query per MEDIA_BY_IDS_MAX pictures, none for a draft without any.
+    async fn draft_media(&self, ids: &[i64]) -> Result<BTreeMap<i64, PostImage>> {
+        let ids: Vec<MediaId> = ids.iter().copied().map(MediaId).collect();
+        let mut rows = Vec::new();
+        for some in ids.chunks(MEDIA_BY_IDS_MAX) {
+            rows.extend(self.0.media_by_ids(some).await?);
+        }
+        Ok(post_images(rows))
+    }
+
     // 1 query, only on a site with a switched-on server part.
     async fn plugin_results(
         &self,

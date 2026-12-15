@@ -241,7 +241,7 @@ pub(crate) fn rollback_to(
         key!("cli.rollback.deployed"),
         &[("version", target.clone()), ("previous", current.clone())],
     );
-    let smoked = smoke(run, &targets, &target, ThemeWant::Any, rt);
+    let smoked = smoke(run, &targets, &target, ThemeWant::Any, rt).map(drop);
     // A target that fails its check goes away again: the version from before serves.
     let restored = smoked
         .as_ref()

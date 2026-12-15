@@ -697,6 +697,9 @@ seen_theme_default = "/ 是以預設佈景主題算繪的，不是已推送的�
 seen_theme_still = "/ 是以已推送的佈景主題 {got} 算繪的，不是預設佈景主題"
 seen_theme_other = "/ 是以佈景主題 {got} 算繪的，不是 {want}"
 fast_path_unseen = "警告（deploy.fast_path_unseen）：網站有回應，但在時限內沒有任何頁面從快速快取路徑傳回。快取可能是冷的，或請求被送到了另一個資料中心。部署仍然成立；如果每個頁面都持續很慢，請確認 PLUMBLOG_THEME_TAG 與佈景主題相符。"
+analytics_beacon = "警告 (deploy.analytics_beacon)：Cloudflare 在你的頁面中加入了它的 Web Analytics 指令碼。plumblog 會封鎖它，所以它什麼也統計不到，而且每個頁面都會記錄一則主控台錯誤。要關閉它，請在 Cloudflare 為此主機名稱新增一條啟用「Disable Real User Monitoring (RUM)」的 Configuration Rule，或為整個網域停用 Web Analytics。plumblog 內建的統計：blog guide analytics"
+analytics_beacon_anonymity = "警告 (deploy.analytics_beacon_anonymity)：匿名模式已開啟，而該指令碼用於將讀者的造訪傳送給 Cloudflare。目前它已被封鎖，仍請將其關閉。"
+analytics_beacon_mode_unread = "注意 (deploy.analytics_beacon_mode_unread)：無法檢查匿名模式是否開啟（{error}）。如果已開啟，該指令碼用於將讀者的造訪傳送給 Cloudflare。"
 tag_doc_missing = "theme.json 不在這個版本要上傳的檔案中"
 tag_doc_changed = "theme.json 在列入上傳清單後發生了變化"
 log_failed = "注意：無法將這次部署寫入網站的系統紀錄：{error}"
@@ -1822,6 +1825,41 @@ asks_permissions = "新的權限 {list}"
 about = "列出網站上已安裝的外掛"
 empty = "網站上還沒有安裝外掛。"
 col_id = "外掛"
+
+[cli.plugin.switch]
+name_help = "外掛名稱（與「設定 > 外掛」中顯示的一致，見 `blog guide plugin`）"
+on_about = "開啟外掛"
+off_about = "關閉外掛（它儲存的資料會保留）"
+on = "已開啟 {name}。"
+off = "已關閉 {name}。它儲存的資料仍保留。"
+err_unknown = "沒有名為 {name} 的外掛。現有外掛：{names}"
+err_no_cf_token = "{name} 帶有背景部分，需要此資料夾的 Cloudflare 權杖（`blog guide token`）。未做任何變更。{why}"
+off_left = "{name} 已關閉，但它的背景程式碼仍在 Cloudflare 上（{code}）。網誌不會再傳送任何內容給它；下次 `blog deploy` 會將其移除。"
+refused = "{why}（{code}）"
+err_deploy = "{name}：背景部分部署失敗，因此未切換。請執行 `blog deploy` 後再試。"
+
+[cli.plugin.remove]
+about = "移除已關閉的已安裝外掛及其儲存的資料"
+name_help = "外掛（名稱或 作者/名稱，見 `blog plugin installed`）"
+warn = "移除 {id} 會從本網誌刪除該外掛、它的所有版本和設定。日後可以重新安裝 zip。"
+warn_data = "移除 {id} 會刪除該外掛、它的所有版本和它儲存的全部資料。此操作無法復原。"
+done = "已移除 {id}。"
+err_on = "{name} 為開啟狀態，無法移除。請先關閉：blog plugin off {name}"
+err_bundled = "{name} 是網誌內建的外掛，無法移除。可用以下指令關閉：blog plugin off {name}"
+err_missing = "沒有名為 {name} 的已安裝外掛。見 `blog plugin installed`。"
+err_many = "有多個名為 {name} 的已安裝外掛：{ids}。請指定 作者/名稱。"
+part_left = "{id} 已移除，但它的背景程式碼仍在 Cloudflare 上：{why} 執行 `blog deploy` 即可移除。"
+
+[cli.theme.remove]
+about = "移除未使用中的已安裝主題版本"
+target_help = "已安裝的主題，格式為 id@版本（見 `blog theme installed`）"
+warn = "移除 {id} {version} 會從本網誌刪除它。日後可以重新上傳 zip。"
+done = "已移除 {id} {version}。"
+err_in_use = "{id} {version} 正在使用或保留供回復，無法移除。"
+err_missing = "網站上未安裝 {id} {version}。見 `blog theme installed`。"
+
+[cli.package.remove]
+ask = "確定移除？[y/N] "
 
 [cli.package.kind]
 theme = "主題"

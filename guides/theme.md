@@ -38,7 +38,7 @@ theme someone else made? Its next update replaces your changes: give your copy i
 4. `blog theme install paper` (or its zip) installs and activates it, no deploy (`--no-activate`:
    install only; token: `PLUMBLOG_TOKEN`); a signed zip pins its key (another key or none:
    `package.key_changed`). `use <id>@<version>` switches or rolls back (`--default`: bundled),
-   `installed` lists, `update <id>` installs the update the site found (asks; `--yes`). No MCP tool installs code.
+   `installed` lists, `update <id>` installs the update the site found, `remove <id>@<version>` deletes one not in use (both ask; `--yes`). No MCP tool installs code.
 5. To share it, sign it with a key made once outside the theme (`blog theme verify` checks a zip):
    ```sh
    blog theme keygen ~/keys

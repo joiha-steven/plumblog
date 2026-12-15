@@ -697,6 +697,9 @@ seen_theme_default = "/は、プッシュしたテーマ{want}ではなく、デ
 seen_theme_still = "/は、デフォルトのテーマではなく、プッシュしたテーマ{got}で表示されました"
 seen_theme_other = "/は、{want}ではなく、テーマ{got}で表示されました"
 fast_path_unseen = "警告（deploy.fast_path_unseen）：サイトは応答しましたが、制限時間内に高速キャッシュ経由のページが返りませんでした。キャッシュが空か、リクエストが別のデータセンターに届いた可能性があります。デプロイは有効です。どのページも遅いままの場合は、PLUMBLOG_THEME_TAGがテーマと一致しているか確認してください。"
+analytics_beacon = "警告 (deploy.analytics_beacon): Cloudflare がページに Web Analytics のスクリプトを追加しています。plumblog はこれをブロックするため何も計測されず、各ページでコンソールエラーが出ます。停止するには、このホスト名に対して「Disable Real User Monitoring (RUM)」を指定した Cloudflare の Configuration Rule を追加するか、ドメイン全体の Web Analytics を無効にしてください。plumblog 独自の統計: blog guide analytics"
+analytics_beacon_anonymity = "警告 (deploy.analytics_beacon_anonymity): 匿名モードがオンですが、このスクリプトは読者のアクセスを Cloudflare に送るためのものです。現在はブロックされていますが、停止してください。"
+analytics_beacon_mode_unread = "注意 (deploy.analytics_beacon_mode_unread): 匿名モードがオンかどうか確認できませんでした（{error}）。オンの場合、このスクリプトは読者のアクセスを Cloudflare に送るためのものです。"
 tag_doc_missing = "theme.jsonは、このバージョンがアップロードするファイルに含まれていません"
 tag_doc_changed = "theme.jsonは、アップロード対象に挙げられた後で変更されました"
 log_failed = "注：デプロイをサイトのシステムログに書き込めませんでした：{error}"
@@ -1822,6 +1825,41 @@ asks_permissions = "新しい権限 {list}"
 about = "サイトにインストールされたプラグインを一覧表示します"
 empty = "サイトにはプラグインがインストールされていません。"
 col_id = "プラグイン"
+
+[cli.plugin.switch]
+name_help = "プラグイン名（設定 > プラグインに表示される名前。`blog guide plugin` を参照）"
+on_about = "プラグインをオンにする"
+off_about = "プラグインをオフにする（保存したデータは残ります）"
+on = "{name} をオンにしました。"
+off = "{name} をオフにしました。保存したデータは残っています。"
+err_unknown = "{name} というプラグインはありません。プラグイン: {names}"
+err_no_cf_token = "{name} にはバックグラウンド部分があるため、このフォルダーの Cloudflare トークンが必要です（`blog guide token`）。何も変更していません。{why}"
+off_left = "{name} はオフになりましたが、バックグラウンドのコードは Cloudflare に残っています（{code}）。ブログは何も送りません。次の `blog deploy` で削除されます。"
+refused = "{why}（{code}）"
+err_deploy = "{name}: バックグラウンド部分をデプロイできなかったため、切り替えていません。`blog deploy` を実行してから、もう一度お試しください。"
+
+[cli.plugin.remove]
+about = "オフになっているインストール済みプラグインを、保存したデータごと削除する"
+name_help = "プラグイン（名前または 作者/名前。`blog plugin installed` を参照）"
+warn = "{id} を削除すると、プラグイン、すべてのバージョン、設定がこのブログから消えます。zip は後でもう一度インストールできます。"
+warn_data = "{id} を削除すると、プラグイン、すべてのバージョン、保存したデータがすべて消えます。元に戻せません。"
+done = "{id} を削除しました。"
+err_on = "{name} はオンのため削除できません。先にオフにしてください: blog plugin off {name}"
+err_bundled = "{name} はブログに付属しているため削除できません。オフにするには: blog plugin off {name}"
+err_missing = "{name} という名前のインストール済みプラグインはありません。`blog plugin installed` を参照してください。"
+err_many = "{name} という名前のインストール済みプラグインが複数あります: {ids}。作者/名前を指定してください。"
+part_left = "{id} は削除しましたが、バックグラウンドのコードは Cloudflare に残っています: {why} `blog deploy` を実行すると削除されます。"
+
+[cli.theme.remove]
+about = "使用していないインストール済みテーマのバージョンを削除する"
+target_help = "インストール済みテーマ（id@バージョン。`blog theme installed` を参照）"
+warn = "{id} {version} を削除すると、このブログから消えます。zip は後でもう一度アップロードできます。"
+done = "{id} {version} を削除しました。"
+err_in_use = "{id} {version} は使用中か、元に戻すために保持されているため、削除できません。"
+err_missing = "{id} {version} はサイトにインストールされていません。`blog theme installed` を参照してください。"
+
+[cli.package.remove]
+ask = "削除しますか? [y/N] "
 
 [cli.package.kind]
 theme = "テーマ"
