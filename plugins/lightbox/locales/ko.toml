@@ -1,0 +1,11 @@
+[meta]
+name = "라이트박스"
+description = "갤러리의 사진이나 원본으로 연결된 사진을 누르면 전체 화면으로 열려요. 화살표 버튼, 키, 스와이프로 글 안의 사진을 넘겨 볼 수 있어요."
+
+[lightbox]
+label = "사진 보기"
+close = "닫기"
+prev = "이전 사진"
+next = "다음 사진"
+# {n} and {total} are filled in by the script: the picture shown and how many the post has.
+count = "{n} / {total}"

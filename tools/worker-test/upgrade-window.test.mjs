@@ -13,7 +13,7 @@ import { readdirSync, rmSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 
 import { diff, packagesAppeared, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
-import { BACKFILLED, EMBEDS_ON, RELEASES, UPGRADE_ADDS, assertOnlyEmbedsAdded, buildHeadCli, fakeCloudflare, released, setUpSite, startRelease } from "./golden-release.mjs";
+import { BACKFILLED, RELEASES, UPGRADE_ADDS, assertOnlyPluginsAdded, buildHeadCli, fakeCloudflare, released, setUpSite, startRelease, turnedOn } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub, uploadMedia } from "./golden-site.mjs";
 import { d1Query, makeStateDir, wrangler } from "./harness.mjs";
 
@@ -25,7 +25,7 @@ const SCHEMA_TROUBLE = /no such (column|table)|SQLITE_(ERROR|CONSTRAINT)|D1_ERRO
 const head = buildHeadCli();
 const rows = (dir, sql) => d1Query(dir, sql).length;
 // What `migrate` alone may change in the release's tables (filled from a run; each says why).
-// `plugins` and `site` join them for a release without 0051 (EMBEDS_ON).
+// `plugins` and `site` join them for a release without a default-on migration (DEFAULT_ON).
 const WINDOW_TABLES = {
   d1_migrations: "this tree's migrations are recorded",
 };
@@ -89,11 +89,11 @@ for (const release of RELEASES) {
       console.log(`# tables changed by migrate: ${changed.join("; ") || "none"}`);
       // Right after a release the tree has no migrations the release lacks: nothing changes.
       const newer = readdirSync(new URL("../../migrations", import.meta.url)).filter((f) => f.endsWith(".sql")).length > readdirSync(rel.bundle.migrations).filter((f) => f.endsWith(".sql")).length;
-      const embedsNew = !readdirSync(rel.bundle.migrations).includes(EMBEDS_ON);
-      const expected = [...Object.keys(WINDOW_TABLES), ...(embedsNew ? ["plugins", "site"] : [])];
+      const pluginsOn = turnedOn(rel.bundle.migrations);
+      const expected = [...Object.keys(WINDOW_TABLES), ...(pluginsOn.length ? ["plugins", "site"] : [])];
       assert.deepEqual(changed.map((l) => l.split(":")[0]).sort(), newer ? expected.sort() : []);
-      if (!embedsNew) return;
-      assertOnlyEmbedsAdded(pluginsBefore, d1Query(stateDir.dir, "SELECT * FROM plugins"));
+      if (!pluginsOn.length) return;
+      assertOnlyPluginsAdded(pluginsBefore, d1Query(stateDir.dir, "SELECT * FROM plugins"), pluginsOn);
       const siteAfter = d1Query(stateDir.dir, "SELECT * FROM site")[0];
       for (const [k, v] of Object.entries(siteBefore)) if (!["content_version", "version_mark"].includes(k)) assert.deepEqual(siteAfter[k], v, `site.${k}`);
     });

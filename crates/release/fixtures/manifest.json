@@ -4421,6 +4421,17 @@
     },
     {
       "expect": {
+        "count": 1,
+        "sha256": "a04270c8a8acc8f74aa5ca513ae9e8414a03cc0d01a34507ab5d07f50e98038a"
+      },
+      "input": {
+        "migration": "0055_lightbox_on.sql"
+      },
+      "kind": "sql",
+      "name": "sql migration 0055_lightbox_on.sql"
+    },
+    {
+      "expect": {
         "ok": {
           "files": [
             "/a.css",

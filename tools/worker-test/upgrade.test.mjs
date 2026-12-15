@@ -17,7 +17,7 @@ import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { after, before, describe, test } from "node:test";
 
 import { diff, packagesAppeared, r2BlobPath, r2Media, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
-import { BACKFILLED, EMBEDS_ON, RELEASES, TOKEN, UPGRADE_ADDS, assertOnlyEmbedsAdded, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
+import { BACKFILLED, RELEASES, TOKEN, UPGRADE_ADDS, assertOnlyPluginsAdded, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease, turnedOn } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./golden-site.mjs";
 import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
 
@@ -52,7 +52,7 @@ async function mutated(state, vars, mutate) {
 // diff's), with why; each is asserted to exactly that. New tables must start empty.
 const UPGRADE_TABLES = {
   d1_migrations: "this tree's migrations are recorded; every row from before is kept",
-  plugins: "0051 turns embeds on: that one row added, every other row as it was",
+  plugins: "0051 and 0055 turn embeds and lightbox on: their rows added, every other row as it was",
   settings: "row by row in the golden diff (UPGRADE_ADDS names what may appear)",
   site: "content_version and version_mark move on the deploy; every other old column equal",
   system_log: "the deploy's own rows are added; every row from before is kept",
@@ -140,11 +140,11 @@ for (const release of RELEASES) {
       const changed = lines.map((l) => l.split(":")[0]).filter((n) => !added.includes(n));
       // d1_migrations only differs when this tree has migrations the release does not (none right after a release).
       const newer = readdirSync(new URL("../../migrations", import.meta.url)).filter((f) => f.endsWith(".sql")).length > readdirSync(rel.bundle.migrations).filter((f) => f.endsWith(".sql")).length;
-      const embedsNew = !readdirSync(rel.bundle.migrations).includes(EMBEDS_ON);
-      const expected = Object.keys(UPGRADE_TABLES).filter((n) => (n !== "d1_migrations" || newer) && (n !== "plugins" || embedsNew)).sort();
+      const pluginsOn = turnedOn(rel.bundle.migrations);
+      const expected = Object.keys(UPGRADE_TABLES).filter((n) => (n !== "d1_migrations" || newer) && (n !== "plugins" || pluginsOn.length > 0)).sort();
       assert.deepEqual(changed, expected, "exactly the tables an upgrade changes differ");
       const rows = (t) => d1Query(stateDir.dir, `SELECT * FROM ${t}`).map((r) => JSON.stringify(r));
-      if (embedsNew) assertOnlyEmbedsAdded(pluginsBefore, d1Query(stateDir.dir, "SELECT * FROM plugins"));
+      if (pluginsOn.length) assertOnlyPluginsAdded(pluginsBefore, d1Query(stateDir.dir, "SELECT * FROM plugins"), pluginsOn);
       for (const t of ["d1_migrations", "system_log"]) {
         const now = new Set(rows(t));
         assert.deepEqual(rowsBefore[t].filter((r) => !now.has(r)), [], `every ${t} row from before is kept`);
