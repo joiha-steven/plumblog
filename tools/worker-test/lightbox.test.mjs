@@ -108,6 +108,7 @@ test("in Chrome at 320 px a click on a tile opens the viewer, a missing file say
         scroll: getComputedStyle(document.documentElement).overflow,
       };
     });
+    // 320 wide on CI too, where Chrome draws a classic scrollbar: its gutter is kept, and the viewer covers it.
     assert.deepEqual(state, { box: [320, 640], position: "fixed", count: "2 / 3", focus: "lb-close", small: 0, buttons: 3, scroll: "hidden" });
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.textContent(".lb-count"), "3 / 3");

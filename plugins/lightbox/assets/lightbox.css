@@ -2,7 +2,8 @@
    picture reads the same in light and dark. It sits above the page, so opening it moves nothing.
    Only the dark layer fades in; closing is instant. Not inlined: the script
    links this file on a page with a picture to open (lightbox.js, sheet). */
-dialog.lb { --lb-edge: 1rem; position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: var(--lb-edge); border: 0; background: #0b0b0b; color: #fff; overscroll-behavior: contain; }
+/* 100vw, not inset: 0 alone: the page keeps its scrollbar's gutter (below), and the viewer covers it too. */
+dialog.lb { --lb-edge: 1rem; position: fixed; inset: 0 auto 0 0; box-sizing: border-box; width: 100vw; height: auto; max-width: none; max-height: none; margin: 0; padding: var(--lb-edge); border: 0; background: #0b0b0b; color: #fff; overscroll-behavior: contain; }
 dialog.lb[open] { display: grid; grid: auto minmax(0, 1fr) / minmax(0, 1fr) auto; gap: .5rem; animation: lb var(--dur-2, 180ms) var(--ease, ease-out); }
 @keyframes lb { from { opacity: 0; } }
 .lb-count { align-self: center; margin: 0; font-variant-numeric: tabular-nums; }
