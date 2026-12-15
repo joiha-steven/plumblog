@@ -363,6 +363,12 @@ fn logo_height_ships_its_sheet_only_when_set_and_refuses_bad_values() {
         "{css}"
     );
     assert!(css.contains("height:min(72px,3.5rem)"), "phone cap");
+    // `height:auto` drops the styles' own height, so the link keeps its tap target itself:
+    // writer and magazine have no min-height of their own (a 16 px logo made a 16 px link).
+    assert!(
+        css.contains(".site-head .has-logo{height:auto;min-height:var(--tap)}"),
+        "the logo link loses its tap target"
+    );
     assert!(!css.contains("{value}"), "placeholder left in the css");
     let style = css.find(".wrap").expect("style.css is in");
     assert!(style < css.find(".site-logo{height:72px").unwrap());
