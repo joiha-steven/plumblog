@@ -23,7 +23,7 @@ pub mod media_clean_run;
 pub mod media_orphans;
 pub mod migrations;
 pub mod names;
-pub mod narrow_secrets;
+pub mod one_token;
 pub mod owner;
 pub mod package;
 pub(crate) mod packages_backup;

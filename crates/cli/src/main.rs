@@ -4,7 +4,7 @@ use plumblog_cli::cloudflare::{Permission, TokenError, TokenKind, token};
 use plumblog_cli::release::{self, Version, fetch::Source};
 use plumblog_cli::text::{Code, Text, pick_lang};
 use plumblog_cli::{
-    admin, backup, deploy, migrations, narrow_secrets, region, restore, setup, state, stats, theme,
+    admin, backup, deploy, migrations, one_token, region, restore, setup, state, stats, theme,
 };
 use plumblog_cli::{
     guides::{GENERATED, GUIDES},

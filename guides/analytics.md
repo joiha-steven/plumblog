@@ -17,15 +17,15 @@ blog stats connect
    `STATS` (the site id is the Worker's `PLUMBLOG_SITE_ID`, so every site, a test copy too,
    counts on its own). It does so only while the plugin is on: a site with it off deploys
    without Analytics Engine. Cloudflare creates the dataset on the first view counted.
-3. That deploy also makes the token the admin reads the numbers with (it may only read this
-   account's analytics) and stores it as the Worker secrets `STATS_READ_TOKEN` and
-   `STATS_ACCOUNT_ID`. You make no second token. It needs the `Account API Tokens | Edit` row on
-   your own token (`blog guide token`). `blog stats connect` does this step alone, and again to
-   replace the token.
+3. That deploy also stores the token it ran with as the Worker secret `CLOUDFLARE_TOKEN`, and
+   the account id as `STATS_ACCOUNT_ID`; the admin reads the numbers with it. You make no second
+   token. It needs the `Account Analytics | Read` row (`blog guide token`); without it nothing is
+   stored and the deploy says so. `blog stats connect` does this step alone.
 4. To use a token of your own instead (Account Analytics Read and nothing else: `blog` cannot
    tell whether it is narrow), put it in `STATS_READ_TOKEN`, as an environment variable or a line
    in the folder's `.env` (never on the command line), then run `blog stats connect`. It is
-   checked with Cloudflare before it is stored.
+   checked with Cloudflare before it is stored. Once `CLOUDFLARE_TOKEN` is set the Worker reads
+   with that one instead, and the next `blog deploy` removes `STATS_READ_TOKEN`.
 
 ## Reading the numbers
 

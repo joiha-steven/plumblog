@@ -26,6 +26,12 @@ export const remembered = (env) => kept(env, TOKEN_SECRET) || kept(env, UPDATE_S
 /** The old updater token, else "": only the cleanup uses it, to ask Cloudflare its own id. */
 export const oldUpdater = (env) => kept(env, UPDATE_SECRET);
 
+/** The old stats read token from before #908, else "": the cron's cleanup retires it. */
+export const oldStats = (env) => kept(env, STATS_SECRET);
+
+/** The one token alone (no fallback to the updater's), else "". */
+export const oneToken = (env) => kept(env, TOKEN_SECRET);
+
 /** The header a Cloudflare token (or an upload's JWT) is sent in. */
 export const authorization = (token) => ({ authorization: `Bearer ${token}` });
 
@@ -76,7 +82,7 @@ export async function tokenName(call, base, account, id) {
 /** The token `id`'s own object (with its `policies`), read where it verified (`owner`, from `activeAt`) with the token behind `call`. */
 export const tokenObject = (call, base, owner, id) => call("GET", `${base}/${owner}/tokens/${encodeURIComponent(id)}`);
 
-/** The name `blog` gives the updater token it mints for Worker `script` (crates/cli/src/narrow_secrets.rs `token_name`). */
+/** The name `blog` gives the updater token it mints for Worker `script` (before #908). */
 export const mintedUpdaterName = (script) => `plumblog ${script} updater`;
 
 /** The same for the stats read token (`blog stats connect`). */
@@ -90,3 +96,6 @@ export const redact = (text, ...tokens) => tokens.reduce((out, t) => (t ? out.sp
 
 /** `redact`, then cut to DETAIL_MAX (never cut first: that could leave half a token). */
 export const scrub = (text, ...tokens) => [...redact(text, ...tokens)].slice(0, DETAIL_MAX).join("");
+
+/** A short SHA-256 mark of `token`, never the token itself: which token a back-off was set for (update-old-token.mjs). */
+export const tokenMark = async (token) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)))].slice(0, 6).map((b) => b.toString(16).padStart(2, "0")).join("");

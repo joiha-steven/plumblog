@@ -98,16 +98,14 @@ endpoints! {
     AccountTokenVerify => Get "/accounts/{account_id}/tokens/verify", None, ApiToken,
         key!("cli.call.account_token_verify"),
         "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/verify/";
-    // The narrow tokens the blog holds; `blog` makes them with the owner's token.
+    // The narrow tokens `blog` minted before the one token (#908): read and revoked by id only.
+    // The permission groups are only `blog setup --check-token`'s probe of this row.
     TokenGroups => Get "/accounts/{account_id}/tokens/permission_groups", Some(ApiTokensEdit),
         ApiToken, key!("cli.call.token_groups"),
         "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/subresources/permission_groups/methods/list/";
-    TokenList => Get "/accounts/{account_id}/tokens", Some(ApiTokensEdit), ApiToken,
-        key!("cli.call.token_list"),
-        "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/list/";
-    TokenCreate => Post "/accounts/{account_id}/tokens", Some(ApiTokensEdit), ApiToken,
-        key!("cli.call.token_create"),
-        "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/create/";
+    TokenGet => Get "/accounts/{account_id}/tokens/{token_id}", Some(ApiTokensEdit), ApiToken,
+        key!("cli.call.token_get"),
+        "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/get/";
     TokenDelete => Delete "/accounts/{account_id}/tokens/{token_id}", Some(ApiTokensEdit),
         ApiToken, key!("cli.call.token_delete"),
         "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/delete/";
@@ -250,6 +248,9 @@ endpoints! {
         StatsRead,
         key!("cli.call.analytics_sql"),
         "https://developers.cloudflare.com/analytics/analytics-engine/sql-api/";
+    TurnstileUpdate => Put "/accounts/{account_id}/challenges/widgets/{sitekey}",
+        Some(TurnstileEdit), ApiToken, key!("cli.call.turnstile_update"),
+        "https://developers.cloudflare.com/api/resources/turnstile/subresources/widgets/methods/update/";
     ZonesList => Get "/zones", Some(ZoneRead), ApiToken, key!("cli.call.zones_list"),
         "https://developers.cloudflare.com/api/resources/zones/methods/list/";
 

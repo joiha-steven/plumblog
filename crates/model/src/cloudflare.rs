@@ -28,7 +28,8 @@ pub enum Permission {
     /// The one token the blog keeps (#908) reads statistics; without it a save is refused while
     /// stats is on.
     AccountAnalyticsRead,
-    /// Make and remove the narrow tokens the blog holds (statistics, the admin's updater).
+    /// Revoke the narrow tokens `blog` minted before the one token (#908), by id; a blog set up
+    /// since never had them.
     ApiTokensEdit,
     /// Only with a custom domain: find the domain's zone.
     ZoneRead,
