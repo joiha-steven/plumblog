@@ -1,1 +1,0 @@
-- The logo, site icon and social image can no longer be deleted from Media by mistake: they are not listed as unused, and deleting one says to change it in Settings first.

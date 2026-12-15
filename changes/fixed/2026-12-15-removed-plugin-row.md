@@ -1,1 +1,0 @@
-- After you removed an uploaded plugin, its row stayed on the Plugins screen and said its settings were kept. The row now goes with the plugin.

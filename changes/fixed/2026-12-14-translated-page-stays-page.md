@@ -1,1 +1,0 @@
-- Translating a static page (About, Contact) now makes a page, not a post: it stays out of the post lists and feeds. Translations made wrong before are fixed by the update itself (#897).

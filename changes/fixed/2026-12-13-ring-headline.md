@@ -1,1 +1,0 @@
-- A ring (`@@words@@`) that wraps inside a heading no longer draws through the words on the line above. Headings with a ring get looser line spacing, and one-line headings do not move (#864).
