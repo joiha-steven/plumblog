@@ -1,0 +1,1 @@
+- A post with a circled word (`@@words@@`) in the Writer style shows a little sooner: a small style file it waited for is now part of the page (#873).
