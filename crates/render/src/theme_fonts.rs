@@ -19,6 +19,10 @@ pub(crate) struct Fonts {
     /// Every variable the admin's editor reads, at any level; the reader's CSS is unchanged.
     #[serde(default)]
     pub(crate) editor_css: Option<String>,
+    /// Font rules shared by two styles but not in `faces_css`, which a style's `faces_css` names
+    /// by marker (`crate::face_pool`); absent in documents written before it existed.
+    #[serde(default)]
+    faces_pool: Vec<String>,
     /// The admin ships this set's font files already: the editor CSS leaves the rules out.
     #[serde(default)]
     editor_baked: bool,
@@ -49,9 +53,13 @@ impl Fonts {
             .by_style
             .iter()
             .map(|(key, f)| {
+                let theme = self.faces_css.as_deref().unwrap_or_default();
+                let own_faces = f
+                    .faces_css
+                    .as_deref()
+                    .map(|c| crate::face_pool::expand(c, theme, &self.faces_pool));
                 let fonts = Fonts {
-                    faces_css: f
-                        .faces_css
+                    faces_css: own_faces
                         .as_ref()
                         .map(|c| c.replace("{{fonts}}", &fonts_url)),
                     vars_css: f.vars_css.clone(),
@@ -59,7 +67,7 @@ impl Fonts {
                     // the editor's sheet for the style is built from it, as for the theme.
                     editor_css: Some(crate::editor_css::for_theme(
                         f.vars_css.as_deref(),
-                        f.faces_css.as_deref(),
+                        own_faces.as_deref(),
                         f.editor_baked,
                         &fonts_url,
                     )),

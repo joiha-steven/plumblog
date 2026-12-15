@@ -14,6 +14,7 @@ mod css;
 mod data;
 mod date;
 mod editor_css;
+pub mod face_pool;
 pub mod feeds;
 mod images;
 mod json;
