@@ -63,6 +63,8 @@ kinds! {
     AssetNotInAssets => "plugin.asset_not_in_assets";
     // The `[server]` table (`plumblog_model::plugin_server::ServerProblem`); too many hosts and
     // bad hosts use the `host*` kinds above.
+    ServerUnreadable => "server.unreadable";
+    ServerNotTable => "server.not_table";
     ServerEntry => "server.entry";
     ServerApiRange => "server.api_range";
     ServerApiUnsupported => "server.api_unsupported";

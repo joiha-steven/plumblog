@@ -20,7 +20,7 @@ impl Server {
         let Some(table) = table else {
             return Self::default();
         };
-        match serde_json::from_value::<ServerManifest>(table) {
+        match serde_json::from_value::<ServerManifest>(table.clone()) {
             Ok(m) => {
                 // A sound `entry` path that names no file would break the upload of every part.
                 let missing = (!m.problems().contains(&ServerProblem::Entry)
@@ -31,9 +31,10 @@ impl Server {
                     manifest: Some(m),
                 }
             }
+            // The parser's own words are English and name no line: say which key it was.
             Err(e) => Self {
                 manifest: None,
-                fault: Some(Problem::detail(format!("plugin.toml [server]: {e}"))),
+                fault: Some(unreadable(&table, &e.to_string())),
             },
         }
     }
@@ -68,6 +69,36 @@ impl Server {
         }
         out
     }
+}
+
+/// Why the reader refused `table`: the first key whose value does not fit, else the required
+/// key that is left out.
+///
+/// `raw` is the reader's own sentence: the owner's text does not hold it, but the problem's
+/// machine form (the Worker's log) does.
+fn unreadable(table: &serde_json::Value, raw: &str) -> Problem {
+    let Some(table) = table.as_object() else {
+        return Problem::new(ProblemKind::ServerNotTable, &[("raw", raw)]);
+    };
+    // Each key on its own, in a table that is otherwise sound.
+    let refused = |key: &str, value: &serde_json::Value| {
+        let mut one = serde_json::json!({"entry": "server/x.mjs", "api": {"min": 1, "max": 1}});
+        one[key] = value.clone();
+        serde_json::from_value::<ServerManifest>(one).is_err()
+    };
+    let key = table
+        .iter()
+        .find(|(k, v)| refused(k, v))
+        .map(|(k, _)| k.as_str())
+        .or_else(|| {
+            ["entry", "api"]
+                .into_iter()
+                .find(|k| !table.contains_key(*k))
+        });
+    Problem::new(
+        ProblemKind::ServerUnreadable,
+        &[("key", key.unwrap_or_default()), ("raw", raw)],
+    )
 }
 
 /// `p`, found in `m`, as a problem the owner is told in their language.
@@ -234,5 +265,14 @@ mod tests {
             ("server/index.mjs", ""),
         ];
         assert!(Plugin::load("demo", &files.as_slice(), "/p").is_err());
+    }
+
+    #[test]
+    fn an_unreadable_table_keeps_the_readers_words_in_the_log_form() {
+        let p =
+            load(r#","server":{"entry":"server/index.mjs","api":{"min":1,"max":1},"plan":"team"}"#);
+        let fault = p.server_fault().expect("unreadable");
+        assert_eq!(fault.arg("key"), Some("plan"));
+        assert!(fault.to_string().contains("unknown variant"), "{fault}");
     }
 }
