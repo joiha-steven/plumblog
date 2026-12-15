@@ -1,0 +1,4 @@
+# why: removal runs the plugin's uninstall hook (carry deploy, wait for the new upload) and the scheduled run redeploys with the stored token (#926, #892); measured 1918739 by CI on a merge with main 1b18566b2
+wasm-gzip 2475
+# why: same code as above; measured 4937820 by CI on a merge with main 1b18566b2
+wasm-raw 3302
