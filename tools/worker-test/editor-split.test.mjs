@@ -370,6 +370,15 @@ test("UI review shots", { skip: !SHOTS }, async () => {
             await writeTo(page, part, true);
             await page.screenshot({ path: `${SHOTS}/${width}-${scheme}-${lang}-${i + 1}.png` });
           }
+          // The preview at a phone's and a tablet's width (375 and 768 px reviews): pictures keep their shape.
+          if (width === 1440) {
+            for (const [key, px] of [[2, 390], [3, 768]]) {
+              await page.locator(`.pv-bar .seg:first-child button:nth-child(${key})`).click();
+              await frameWidth(page, px);
+              await settled(page);
+              await page.screenshot({ path: `${SHOTS}/${width}-${scheme}-${lang}-preview-${px}.png` });
+            }
+          }
           if (width === 1440 && lang === "en") {
             await page.locator(".pv-bar .seg:first-child button:nth-child(4)").click();
             await frameWidth(page, 1440);
