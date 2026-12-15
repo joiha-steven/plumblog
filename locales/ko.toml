@@ -1850,10 +1850,10 @@ warn = "{id}을(를) 제거하면 플러그인, 모든 버전, 설정이 이 블
 warn_data = "{id}을(를) 제거하면 플러그인, 모든 버전, 저장한 모든 데이터가 삭제됩니다. 되돌릴 수 없습니다."
 done = "{id}을(를) 제거했습니다."
 err_on = "{name}이(가) 켜져 있어 제거할 수 없습니다. 먼저 끄세요: blog plugin off {name}"
+err_busy = "{name}은(는) 지금 다른 요청에서 제거하는 중입니다. 1분 뒤에 다시 시도하세요."
 err_bundled = "{name}은(는) 블로그에 포함되어 있어 제거할 수 없습니다. 끄려면: blog plugin off {name}"
 err_missing = "{name}(이)라는 설치된 플러그인이 없습니다. `blog plugin installed`를 확인하세요."
 err_many = "{name}(이)라는 설치된 플러그인이 여러 개입니다: {ids}. 작성자/이름을 지정하세요."
-part_left = "{id}은(는) 제거했지만 백그라운드 코드가 Cloudflare에 남아 있습니다: {why} `blog deploy`를 실행하면 제거됩니다."
 
 [cli.theme.remove]
 about = "사용하지 않는 설치된 테마 버전 제거"

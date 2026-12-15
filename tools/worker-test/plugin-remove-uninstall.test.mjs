@@ -198,6 +198,9 @@ test("two removals at once (two tabs, a double click): uninstall goes once", asy
   const first = remove("twice");
   for (let i = 0; i < 150 && !w.query("SELECT holder FROM test_pause")[0]?.holder; i++) await new Promise((r) => setTimeout(r, 100));
   assert.ok(w.query("SELECT holder FROM test_pause")[0]?.holder, "the first removal holds");
+  // A refusal's log claim three minutes into the removal runs `claim_log_minute`'s sweep (rows
+  // older than the minute before): the removal's own claim must still hold.
+  w.exec(`DELETE FROM log_claims WHERE minute < ${Math.floor(Date.now() / 60_000) + 3 - 1}`);
   const second = await remove("twice");
   w.exec("UPDATE test_pause SET released = 1");
   const done = await first;
@@ -207,7 +210,7 @@ test("two removals at once (two tabs, a double click): uninstall goes once", asy
   gone("twice", done);
   assert.equal(second.status, 409, second.text);
   assert.equal(second.json.error, "update.run_busy", second.text);
-  assert.equal(w.query("SELECT count(*) n FROM log_claims WHERE key = 'plugin.remove:test/twice'")[0].n, 0, "the claim is let go");
+  assert.equal(w.query("SELECT count(*) n FROM log_claims WHERE key LIKE 'plugin.remove:test/twice#%'")[0].n, 0, "the claim is let go");
 });
 
 // version-moves: PackagePluginRemoveWithToken

@@ -20,7 +20,6 @@ use std::path::Path;
 
 const PLUGINS: &str = "/api/v1/plugins";
 const PACKAGES: &str = "/api/v1/packages";
-const JOBS_DEPLOY: &str = "/api/v1/plugins/jobs/deploy";
 
 type Result<T> = std::result::Result<T, Failure>;
 
@@ -182,6 +181,26 @@ fn refusal(c: &Ctx, name: &str, e: &SiteError) -> Failure {
     )
 }
 
+/// [`refusal`] for the removal itself, where `update.run_busy` means another removal of the
+/// plugin is running, not a deploy to fix.
+fn remove_refusal(c: &Ctx, name: &str, e: &SiteError) -> Failure {
+    match e {
+        SiteError::Refused { code, .. }
+            if ErrorCode::parse(code) == Some(ErrorCode::UpdateRunBusy) =>
+        {
+            let why = c.text.t(
+                key!("cli.plugin.remove.err_busy"),
+                &[("name", name.to_string())],
+            );
+            c.fail(
+                key!("cli.plugin.switch.refused"),
+                &[("why", why), ("code", printable(code))],
+            )
+        }
+        _ => refusal(c, name, e),
+    }
+}
+
 /// A package's `author/name`, with nothing that would change the address it is put in.
 fn safe_id(id: &str) -> bool {
     id.split_once('/')
@@ -233,8 +252,9 @@ fn installed(c: &Ctx, api: &SiteApi, all: &[Plugin], asked: &str) -> Result<(Str
 /// `blog plugin remove <name>`: every version of a switched-off plugin, after the question.
 ///
 /// # Errors
-/// A [`Failure`] in plain words; [`Code::PluginsIncomplete`] when it is removed but its
-/// background part could not be taken off Cloudflare.
+/// A [`Failure`] in plain words. With a background part the site itself takes the code off
+/// Cloudflare again after the plugin's `uninstall`; a failure there is in its System log, and
+/// the code left gets no event until the next deploy drops it.
 pub fn remove_plugin_to(
     c: &Ctx,
     a: &RemoveArgs,
@@ -280,28 +300,9 @@ pub fn remove_plugin_to(
         Some(cf) => api.post(&path, Some(&json!({"token": cf}))),
         None => api.delete(&path),
     };
-    removed.map_err(|e| refusal(c, &args[0].1, &e))?;
+    removed.map_err(|e| remove_refusal(c, &args[0].1, &e))?;
     say(out, c.text, key!("cli.plugin.remove.done"), &args);
-    if let Some(cf) = cf {
-        take_down(c, api, &cf, &args)?;
-    }
     Ok(())
-}
-
-/// The redeploy the screen runs after removing a plugin with a background part.
-fn take_down(c: &Ctx, api: SiteApi, cf: &str, args: &[(&str, String)]) -> Result<()> {
-    let body = json!({"token": cf});
-    let Err(e) = api.hide(cf).post(JOBS_DEPLOY, Some(&body)) else {
-        return Ok(());
-    };
-    let mut args = args.to_vec();
-    args.push(("why", failure(c.text, &e).message));
-    Err(Failure::new(
-        Code::PluginsIncomplete,
-        c.text,
-        key!("cli.plugin.remove.part_left"),
-        &args,
-    ))
 }
 
 /// `blog theme remove <id>@<version>`: one installed version that is not in use.

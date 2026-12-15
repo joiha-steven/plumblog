@@ -1831,10 +1831,10 @@ warn = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và cài đặt của nó
 warn_data = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và mọi dữ liệu nó đã lưu. Không hoàn tác được."
 done = "Đã gỡ {id}."
 err_on = "{name} đang bật nên không gỡ được. Tắt trước: blog plugin off {name}"
+err_busy = "{name} đang được gỡ bởi một yêu cầu khác. Hãy thử lại sau một phút."
 err_bundled = "{name} đi kèm blog nên không gỡ được. Tắt bằng: blog plugin off {name}"
 err_missing = "Không có plugin đã cài nào tên {name}. Xem `blog plugin installed`."
 err_many = "Có nhiều plugin đã cài cùng tên {name}: {ids}. Hãy ghi tác-giả/tên."
-part_left = "Đã gỡ {id}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare: {why} Chạy `blog deploy` để gỡ."
 
 [cli.theme.remove]
 about = "Gỡ một phiên bản giao diện đã cài và không dùng"

@@ -1850,10 +1850,10 @@ warn = "Eliminar {id} borra del blog el plugin, todas sus versiones y sus ajuste
 warn_data = "Eliminar {id} borra el plugin, todas sus versiones y todo lo que guardó. No se puede deshacer."
 done = "Se eliminó {id}."
 err_on = "{name} está activado, así que no se puede eliminar. Desactívalo antes: blog plugin off {name}"
+err_busy = "Otra solicitud está eliminando {name} en este momento. Inténtalo de nuevo en un minuto."
 err_bundled = "{name} viene con el blog, así que no se puede eliminar. Desactívalo con: blog plugin off {name}"
 err_missing = "No hay ningún plugin instalado llamado {name}. Ver `blog plugin installed`."
 err_many = "Hay más de un plugin instalado llamado {name}: {ids}. Indica autor/nombre."
-part_left = "Se eliminó {id}, pero su código en segundo plano sigue en Cloudflare: {why} Ejecuta `blog deploy` para quitarlo."
 
 [cli.theme.remove]
 about = "Eliminar una versión de tema instalada que no esté en uso"

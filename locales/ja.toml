@@ -1850,10 +1850,10 @@ warn = "{id} を削除すると、プラグイン、すべてのバージョン�
 warn_data = "{id} を削除すると、プラグイン、すべてのバージョン、保存したデータがすべて消えます。元に戻せません。"
 done = "{id} を削除しました。"
 err_on = "{name} はオンのため削除できません。先にオフにしてください: blog plugin off {name}"
+err_busy = "{name} は別のリクエストで削除中です。1 分ほどしてからもう一度お試しください。"
 err_bundled = "{name} はブログに付属しているため削除できません。オフにするには: blog plugin off {name}"
 err_missing = "{name} という名前のインストール済みプラグインはありません。`blog plugin installed` を参照してください。"
 err_many = "{name} という名前のインストール済みプラグインが複数あります: {ids}。作者/名前を指定してください。"
-part_left = "{id} は削除しましたが、バックグラウンドのコードは Cloudflare に残っています: {why} `blog deploy` を実行すると削除されます。"
 
 [cli.theme.remove]
 about = "使用していないインストール済みテーマのバージョンを削除する"

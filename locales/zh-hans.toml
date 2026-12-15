@@ -1850,10 +1850,10 @@ warn = "删除 {id} 将从本博客移除该插件、它的所有版本和设置
 warn_data = "删除 {id} 将移除该插件、它的所有版本和它保存的全部数据。此操作无法撤销。"
 done = "已删除 {id}。"
 err_on = "{name} 处于开启状态，无法删除。请先关闭：blog plugin off {name}"
+err_busy = "另一个请求正在移除 {name}。请一分钟后再试。"
 err_bundled = "{name} 是博客自带的插件，无法删除。可以用以下命令关闭：blog plugin off {name}"
 err_missing = "没有名为 {name} 的已安装插件。见 `blog plugin installed`。"
 err_many = "有多个名为 {name} 的已安装插件：{ids}。请指定 作者/名称。"
-part_left = "{id} 已删除，但它的后台代码仍在 Cloudflare 上：{why} 运行 `blog deploy` 即可移除。"
 
 [cli.theme.remove]
 about = "删除未在使用的已安装主题版本"

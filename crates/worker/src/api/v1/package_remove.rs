@@ -27,13 +27,34 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
         input.str("name").unwrap_or_default(),
     );
     let id = format!("{author}/{name}");
-    let (versions, on) = crate::plugin_events::plugin_versions(&ctx.store, &id).await?;
-    if versions.is_empty() {
+    // Two removals at once would both send `uninstall`: the second is turned away. Claimed
+    // before the versions are read, so a removal that ended just before is not run again on
+    // what it already deleted.
+    let holder = ctx.request_id.as_str();
+    let Some(claim) = crate::plugin_events::claim_removal(&ctx.store, &id, holder, ctx.now).await?
+    else {
         return Err(Error::new(
-            ErrorCode::NotFound,
-            format!("plugin {id} is not installed"),
+            ErrorCode::UpdateRunBusy,
+            format!("plugin {id} is being removed by another request; try again in a minute"),
         ));
+    };
+    let out = claimed(ctx, p, (author, name), input.str("token")).await;
+    if let Err(e) = crate::plugin_events::release_removal(&ctx.store, &claim).await {
+        // The claim then ends by itself (`claim_removal`).
+        worker::console_warn!("plugin.remove_release_failed id={id} error={}", e.detail);
     }
+    out
+}
+
+/// The removal once claimed: the versions as they are now, then [`versions_away`].
+async fn claimed(
+    ctx: &Ctx,
+    p: &Principal,
+    (author, name): (&str, &str),
+    token: Option<&str>,
+) -> Result<Reply> {
+    let id = format!("{author}/{name}");
+    let (versions, on) = crate::plugin_events::plugin_versions(&ctx.store, &id).await?;
     if on {
         return Err(Error::new(
             ErrorCode::PackageInUse,
@@ -46,20 +67,7 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
             format!("plugin {id} is not installed"),
         ));
     };
-    // Two removals at once would both send `uninstall`: the second is turned away.
-    if !crate::plugin_events::claim_removal(&ctx.store, &id, ctx.now).await? {
-        return Err(Error::new(
-            ErrorCode::UpdateRunBusy,
-            format!("plugin {id} is being removed by another request; try again in a minute"),
-        ));
-    }
-    let token = input.str("token");
-    let out = versions_away(ctx, p, (author, name), (last, older), token).await;
-    if let Err(e) = crate::plugin_events::release_removal(&ctx.store, &id).await {
-        // The claim then ends by itself after two minutes.
-        worker::console_warn!("plugin.remove_release_failed id={id} error={}", e.detail);
-    }
-    out
+    versions_away(ctx, p, (author, name), (last, older), token).await
 }
 
 /// Deletes `older`, then `last` after its `uninstall`, with the carried code around it.

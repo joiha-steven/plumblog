@@ -87,34 +87,59 @@ pub async fn forget(store: &D1Store, plugin: &str) -> Result<()> {
     store.batch("plugin_forget", stmts).await.map(drop)
 }
 
-/// Claims the one-call removal of plugin `id` in `log_claims` (key `plugin.remove:<id>`, the
-/// minute of `now_ms`): `false` while another removal of it holds a claim from the last two
-/// minutes, so two at once (two tabs, a double click) send `uninstall` once. One statement, so
-/// two isolates cannot both claim; a claim left by a request that died ends by itself, and
-/// `claim_log_minute`'s sweep drops old rows. 1 query.
-pub async fn claim_removal(store: &D1Store, id: &str, now_ms: i64) -> Result<bool> {
+/// How long a removal's claim lasts, in minutes: past two deploys (each under the updater's
+/// lease), the 10 s wait for the new upload and the 15 s `uninstall`, so a slow removal keeps it.
+const REMOVAL_CLAIM_MINUTES: i64 = 5;
+
+/// A removal's own row in `log_claims`: its key names the holder, its minute is when it ends.
+pub struct RemovalClaim {
+    key: String,
+    until: i64,
+}
+
+/// Claims the one-call removal of plugin `id` for request `holder` in `log_claims` (key
+/// `plugin.remove:<id>#<holder>`, minute the claim's last minute): `None` while another holder's
+/// claim on `id` has not ended, so two at once (two tabs, a double click) send `uninstall` once.
+/// One statement, so two isolates cannot both claim. The minute is the end, not the start, so
+/// `claim_log_minute`'s sweep (rows older than the minute before) never takes a live claim; one
+/// left by a request that died ends by itself. 1 query.
+pub async fn claim_removal(
+    store: &D1Store,
+    id: &str,
+    holder: &str,
+    now_ms: i64,
+) -> Result<Option<RemovalClaim>> {
+    let now = now_ms.div_euclid(60_000);
+    let claim = RemovalClaim {
+        key: format!("plugin.remove:{id}#{holder}"),
+        until: now + REMOVAL_CLAIM_MINUTES,
+    };
+    // Every holder's key sorts between `<id>#` and `<id>$` ('$' follows '#'), so the check reads
+    // the primary key's range, not the table.
     let s = store.stmt(
         "plugin_remove_claim",
         "INSERT INTO log_claims (key, minute) SELECT ?1, ?2 WHERE NOT EXISTS \
-         (SELECT 1 FROM log_claims WHERE key = ?1 AND minute >= ?2 - 2)",
-        &[text(&removal_key(id)), bound(now_ms / 60_000)],
+         (SELECT 1 FROM log_claims WHERE key >= ?3 AND key < ?4 AND minute >= ?5)",
+        &[
+            text(&claim.key),
+            bound(claim.until),
+            text(&format!("plugin.remove:{id}#")),
+            text(&format!("plugin.remove:{id}$")),
+            bound(now),
+        ],
     )?;
     let r = store.exec(s).await?;
-    Ok(D1Store::changes("plugin_remove_claim", &r)? > 0)
+    Ok((D1Store::changes("plugin_remove_claim", &r)? > 0).then_some(claim))
 }
 
-/// Ends [`claim_removal`]'s claim, so a retry need not wait. 1 query.
-pub async fn release_removal(store: &D1Store, id: &str) -> Result<()> {
+/// Ends this holder's own [`claim_removal`] row, so a retry need not wait. 1 query.
+pub async fn release_removal(store: &D1Store, claim: &RemovalClaim) -> Result<()> {
     let s = store.stmt(
         "plugin_remove_release",
-        "DELETE FROM log_claims WHERE key = ?",
-        &[text(&removal_key(id))],
+        "DELETE FROM log_claims WHERE key = ? AND minute = ?",
+        &[text(&claim.key), bound(claim.until)],
     )?;
     store.exec(s).await.map(drop)
-}
-
-fn removal_key(id: &str) -> String {
-    format!("plugin.remove:{id}")
 }
 
 /// The scheduled posts waiting for their `post.published`, oldest first, at most `limit`, none

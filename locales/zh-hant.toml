@@ -1850,10 +1850,10 @@ warn = "移除 {id} 會從本網誌刪除該外掛、它的所有版本和設定
 warn_data = "移除 {id} 會刪除該外掛、它的所有版本和它儲存的全部資料。此操作無法復原。"
 done = "已移除 {id}。"
 err_on = "{name} 為開啟狀態，無法移除。請先關閉：blog plugin off {name}"
+err_busy = "另一個請求正在移除 {name}。請一分鐘後再試。"
 err_bundled = "{name} 是網誌內建的外掛，無法移除。可用以下指令關閉：blog plugin off {name}"
 err_missing = "沒有名為 {name} 的已安裝外掛。見 `blog plugin installed`。"
 err_many = "有多個名為 {name} 的已安裝外掛：{ids}。請指定 作者/名稱。"
-part_left = "{id} 已移除，但它的背景程式碼仍在 Cloudflare 上：{why} 執行 `blog deploy` 即可移除。"
 
 [cli.theme.remove]
 about = "移除未使用中的已安裝主題版本"
