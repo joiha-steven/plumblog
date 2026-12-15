@@ -64,7 +64,8 @@ async function recordingCloudflare(base) {
     const chunks = [];
     for await (const c of req) chunks.push(c);
     if (seen.refuse) {
-      res.writeHead(403, { "content-type": "application/json" });
+      // 401: Cloudflare no longer accepts the token (revoked or expired), `update.token_rejected`.
+      res.writeHead(401, { "content-type": "application/json" });
       return res.end(JSON.stringify({ success: false, result: null, errors: [{ code: 10000, message: "Authentication error" }] }));
     }
     if (req.method === "PUT" && /\/workers\/scripts\/blog-jobs$/.test(req.url)) seen.uploads.push({ auth: req.headers.authorization, body: Buffer.concat(chunks).toString() });
@@ -132,7 +133,7 @@ test("a patch of a plugin whose background part is on installs by itself, redepl
   assert.match(front.uploads[0].body, /mailer 1\.0\.1|\/\/ 1\.0\.1/, "carrying the new version's code");
   assert.deepEqual(held(), []);
   const last = autoLogs().at(-1);
-  assert.match(String(last.detail), /action\tauto_update\t/);
+  assert.match(String(last.detail), /action\tauto_update\n/);
   assert.match(String(last.detail), /1\.0\.0 -> 1\.0\.1, installed/);
   assert.equal(w.query("SELECT COUNT(*) AS n FROM system_log WHERE detail LIKE '%auto_update_held%'")[0].n, 0);
 });
