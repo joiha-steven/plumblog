@@ -10,14 +10,16 @@ import { h } from "../dom";
 import { t } from "../i18n";
 import { limitText, toast } from "../ui";
 import { insertOwnLine, removeCard, showCard } from "./cm";
+import { mdUrl } from "./md-text";
 
 export interface AlbumCtx {
   view: () => EditorView;
   api: Api;
 }
 
-/** The album's Markdown: one picture a line, so the lines stay one paragraph. */
-export const albumMarkdown = (urls: readonly string[]): string => urls.map((u) => `![](${u})`).join("\n");
+/** The album's Markdown: one picture a line, so the lines stay one paragraph. The server's names
+ * are already safe (`key_name` in the Worker), but a space or `)` would end the image early. */
+export const albumMarkdown = (urls: readonly string[]): string => urls.map((u) => `![](${mdUrl(u)})`).join("\n");
 
 /** Uploads `files` in order and inserts the ones that arrived as one album at `pos`. */
 export async function uploadAlbum(c: AlbumCtx, files: readonly File[], pos: number): Promise<void> {

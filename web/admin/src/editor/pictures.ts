@@ -83,9 +83,10 @@ export function createPictures(c: PicturesCtx): Pictures {
     const r = await c.api.upload(file, (sent) => (bar.style.transform = `scaleX(${sent})`), ctl.signal);
     if (r.ok) {
       const at = removeCard(view, id) ?? view.state.doc.length;
-      insertOwnLine(view, at, `![](${r.value.url})`);
+      // Encoded as the album's lines are (album.ts), and found again by that form.
+      const url = mdUrl(r.value.url);
+      insertOwnLine(view, at, `![](${url})`);
       // After CodeMirror has scrolled to it and drawn the picture.
-      const url = r.value.url;
       requestAnimationFrame(() => requestAnimationFrame(() => altPrompt(url)));
       return;
     }

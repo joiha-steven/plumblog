@@ -2975,6 +2975,7 @@ link_to = "Link to"
 link_apply = "Add link"
 link_text = "link"
 picture_no_alt = "No description yet: say what the picture shows"
+album_no_alt = { one = "{count} of {total} pictures has no description yet", other = "{count} of {total} pictures have no description yet" }
 table_column = "Column {n}"
 focus = "Focus mode"
 focus_on = "Focus mode: press Esc to leave"

@@ -2973,6 +2973,7 @@ link_to = "連結至"
 link_apply = "加入連結"
 link_text = "連結"
 picture_no_alt = "尚無說明文字：請描述這張圖片的內容"
+album_no_alt = { other = "{total} 張圖片中有 {count} 張尚無說明文字" }
 table_column = "第 {n} 欄"
 focus = "專注模式"
 focus_on = "專注模式：按 Esc 離開"

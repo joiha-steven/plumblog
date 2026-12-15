@@ -2973,6 +2973,7 @@ link_to = "Enlazar a"
 link_apply = "Añadir enlace"
 link_text = "enlace"
 picture_no_alt = "Aún sin descripción: di qué muestra la imagen"
+album_no_alt = { one = "{count} de {total} imágenes aún no tiene descripción", many = "{count} de {total} imágenes aún no tienen descripción", other = "{count} de {total} imágenes aún no tienen descripción" }
 table_column = "Columna {n}"
 focus = "Modo concentración"
 focus_on = "Modo concentración: pulsa Esc para salir"

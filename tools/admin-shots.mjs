@@ -37,7 +37,7 @@ const EDITOR = ".cm-content";
 const settle = (page, sel) =>
   page.waitForFunction((q) => [...document.querySelectorAll(q)].every((el) => el.getAnimations().every((a) => a.playState === "finished")), sel);
 // Pictures in the post must have loaded before the shot.
-const pictures = (page) => page.waitForFunction(() => [...document.querySelectorAll(".cm-img img")].every((i) => i.complete));
+const pictures = (page) => page.waitForFunction(() => [...document.querySelectorAll(".cm-img img, .cm-album img")].every((i) => i.complete));
 // Each preview refresh loads into a new frame (pb-preview-N) that replaces the shown one.
 const previewIn = async (page, click) => {
   const nav = page.waitForEvent("framenavigated", (f) => f.name().startsWith("pb-preview") && f.url() !== "about:blank");
@@ -1709,7 +1709,20 @@ const STATES = [
     EDITOR,
     async (page) => {
       await paste(page, "album");
-      await page.waitForFunction(() => document.querySelectorAll(".cm-img img").length === 4, null, { timeout: 15000 });
+      await page.waitForFunction(() => document.querySelectorAll(".cm-album img").length === 4, null, { timeout: 15000 });
+      await pictures(page);
+    },
+  ],
+  // The same after a line of text: the caret stays on the text, so the album shows as one block.
+  [
+    "picture-album-text",
+    "/admin/posts/new",
+    EDITOR,
+    async (page) => {
+      await page.click(EDITOR);
+      await page.keyboard.type("M\u1ed9t bu\u1ed5i s\u00e1ng tr\u00ean \u0111\u1ed3i th\u00f4ng.");
+      await paste(page, "album");
+      await page.waitForFunction(() => document.querySelectorAll(".cm-album img").length === 4, null, { timeout: 15000 });
       await pictures(page);
     },
   ],

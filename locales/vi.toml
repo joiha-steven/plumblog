@@ -2937,6 +2937,7 @@ link_to = "Liên kết tới"
 link_apply = "Thêm liên kết"
 link_text = "liên kết"
 picture_no_alt = "Chưa có mô tả: hãy nói ảnh này có gì"
+album_no_alt = { other = "{count}/{total} ảnh chưa có mô tả" }
 table_column = "Cột {n}"
 focus = "Chế độ tập trung"
 focus_on = "Chế độ tập trung: bấm Esc để thoát"

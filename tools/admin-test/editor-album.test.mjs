@@ -78,7 +78,7 @@ m.initI18n({ lang: "en", langs: ["en"], site: "", nonce: "" }, { messages: en, f
 }
 
 /** Mounts the editor with `text` in it and the caret at `caret`; uploads fail for names in `fail`. */
-async function editor(text, caret, fail = [], { offline = false, upload = true } = {}) {
+async function editor(text, caret, fail = [], { offline = false, upload = true, gate, url = (n) => `/media/${n}` } = {}) {
   const sent = [];
   const api = {
     async call() {
@@ -87,11 +87,14 @@ async function editor(text, caret, fail = [], { offline = false, upload = true }
     async media() {
       return { ok: true, value: { media: [], next_cursor: null } };
     },
-    async upload(file, progress) {
+    async upload(file, progress, signal) {
       sent.push(file.name);
+      // A test may hold an upload (to type or cancel meanwhile); what it returns answers instead.
+      const held = gate && (await gate(file, signal));
+      if (held) return held;
       progress(1);
       if (fail.includes(file.name)) return { ok: false, error: { code: "server", status: 500 } };
-      return { ok: true, value: { url: `/media/${file.name}` } };
+      return { ok: true, value: { url: url(file.name) } };
     },
   };
   const box = document.createElement("div");
@@ -150,6 +153,86 @@ test("an album added mid-paragraph goes after that line, never glued onto the te
   const { view, content } = await editor(text, 5);
   await paste(content, ["a.png", "b.png"]);
   assert.equal(view.state.doc.toString(), "First line of a paragraph.\n\n![](/media/a.png)\n![](/media/b.png)\n\nSecond line.\n\nNext paragraph.");
+});
+
+test("dropped on the blank line between two paragraphs, an album and a picture get a blank line on both sides", async () => {
+  for (const [names, block] of [
+    [["a.png", "b.png"], "![](/media/a.png)\n![](/media/b.png)"],
+    [["a.png"], "![](/media/a.png)"],
+  ]) {
+    const { view, content } = await editor("A\n\nB", 2);
+    await paste(content, names);
+    assert.equal(view.state.doc.toString(), `A\n\n${block}\n\nB`, names.join(","));
+  }
+});
+
+test("Cancel during an album puts in the pictures already uploaded, once, and removes the card", async () => {
+  let cancel;
+  const gate = (file, signal) =>
+    file.name === "b.png" &&
+    new Promise((r) => {
+      signal.addEventListener("abort", () => r({ ok: false, error: { code: "cancelled", status: 0 } }), { once: true });
+      cancel = () => document.querySelector(".cm-upload .btn").click();
+    });
+  const { view, content, sent, box } = await editor("Hello.", 6, [], { gate });
+  await paste(content, ["a.png", "b.png", "c.png"]);
+  assert.ok(box.querySelector(".cm-upload"), "the card shows while b.png uploads");
+  cancel();
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(sent, ["a.png", "b.png"], "nothing is sent after Cancel");
+  assert.equal(view.state.doc.toString(), "Hello.\n\n![](/media/a.png)\n");
+  assert.equal(box.querySelector(".cm-upload"), null, "the card is gone");
+  assert.equal(toastText(), "", "a cancel says nothing");
+});
+
+test("text typed while an album uploads moves the album with its card, not to the old offset", async () => {
+  let release;
+  const gate = (file) => file.name === "a.png" && new Promise((r) => (release = () => r(undefined)));
+  const { view, content } = await editor("Hello.\n\nEnd.", 6, [], { gate });
+  await paste(content, ["a.png", "b.png"]);
+  view.dispatch({ changes: { from: 0, insert: "New first line.\n\n" } });
+  release();
+  for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.equal(view.state.doc.toString(), "New first line.\n\nHello.\n\n![](/media/a.png)\n![](/media/b.png)\n\nEnd.");
+});
+
+test("an address with a space or parenthesis stays one picture per line, in an album and alone", async () => {
+  // The Worker never returns such a name today (`key_name`), but the editor must not trust that.
+  const url = (n) => `/media/1/my photo (${n}).png`;
+  const enc = (n) => `/media/1/my%20photo%20%28${n}%29.png`;
+  const album = await editor("", 0, [], { url });
+  await paste(album.content, ["a.png", "b.png"]);
+  assert.equal(album.view.state.doc.toString(), `![](${enc("a.png")})\n![](${enc("b.png")})\n`);
+  const one = await editor("", 0, [], { url });
+  await paste(one.content, ["a.png"]);
+  assert.equal(one.view.state.doc.toString(), `![](${enc("a.png")})\n`);
+  // The editor reads the line as one image: its picture is drawn with the encoded address.
+  assert.ok(one.box.querySelector(`.cm-img img[src="${enc("a.png")}"]`), "drawn as one picture");
+});
+
+test("in the writing view an album is one block of thumbnails with one note, and its source shows with the caret on it", async () => {
+  const text = "Intro.\n\n![](/media/a.png)\n![Two](/media/b.png)\n![](/media/c.png)\n\nEnd.";
+  const { view, box } = await editor(text, 1);
+  await new Promise((r) => setTimeout(r, 20));
+  const albums = box.querySelectorAll(".cm-album");
+  assert.equal(albums.length, 1, "one album block");
+  assert.equal(albums[0].querySelectorAll(".cm-album-grid img").length, 3);
+  assert.equal(box.querySelectorAll(".cm-img").length, 0, "no full-size pictures");
+  const note = en["admin.editor.album_no_alt.other"].replace("{count}", "2").replace("{total}", "3");
+  assert.equal(albums[0].querySelector(".cm-cap.miss").textContent, note);
+  // The caret on one of its lines: the three lines as source, the album under them.
+  view.dispatch({ selection: { anchor: text.indexOf("![Two]") } });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(box.querySelectorAll(".cm-line.cm-imgsrc").length, 3);
+  assert.equal(box.querySelectorAll(".cm-album").length, 1);
+});
+
+test("a picture line inside a text paragraph, or alone, stays a single picture", async () => {
+  const text = "Words.\n![](/media/a.png)\n![](/media/b.png)\n\n![](/media/c.png)";
+  const { box } = await editor(text, 0);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(box.querySelectorAll(".cm-album").length, 0, "not a paragraph of pictures alone, so no grid on the page either");
+  assert.equal(box.querySelectorAll(".cm-img").length, 3);
 });
 
 test("offline, an album is not started: the text is unchanged and the message says why", async () => {

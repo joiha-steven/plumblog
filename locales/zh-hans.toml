@@ -2973,6 +2973,7 @@ link_to = "链接到"
 link_apply = "添加链接"
 link_text = "链接"
 picture_no_alt = "还没有描述：请说明图片的内容"
+album_no_alt = { other = "{total} 张图片中有 {count} 张还没有描述" }
 table_column = "第 {n} 列"
 focus = "专注模式"
 focus_on = "专注模式：按 Esc 退出"

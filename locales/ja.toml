@@ -2973,6 +2973,7 @@ link_to = "リンク先"
 link_apply = "リンクを追加"
 link_text = "リンク"
 picture_no_alt = "説明がありません。画像の内容を書いてください"
+album_no_alt = { other = "{total}枚中{count}枚の画像に説明がありません" }
 table_column = "列{n}"
 focus = "集中モード"
 focus_on = "集中モード：Escで終了"
