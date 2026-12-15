@@ -1,0 +1,2 @@
+# why: the core `gallery` sheet (picture grid, #940) is inlined in Spring's CSS; measured 63773 locally against cap 63266 on main bc7c17b54 (CI's number on a merge with current main wins)
+theme-css 510

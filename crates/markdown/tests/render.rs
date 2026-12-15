@@ -153,3 +153,56 @@ fn list_items_and_cells_carry_dir_auto() {
     assert!(html.contains("<td dir=\"auto\">"), "{html}");
     assert!(!html.contains("<li>"), "{html}");
 }
+
+#[test]
+fn pictures_on_consecutive_lines_become_one_gallery() {
+    let r = render(
+        "![a](/media/1/a.jpg)\n![b *x*](/media/2/b.jpg \"Bee\")\n![c](/media/3/c.jpg)\n",
+        Options::default(),
+    );
+    assert_eq!(
+        r.html,
+        "<ul class=\"gallery\">\n\
+<li><a href=\"/media/1/a.jpg\"><img src=\"/media/1/a.jpg\" alt=\"a\" loading=\"lazy\" decoding=\"async\"></a></li>\n\
+<li><a href=\"/media/2/b.jpg\" title=\"Bee\"><img src=\"/media/2/b.jpg\" alt=\"b x\" loading=\"lazy\" decoding=\"async\"></a></li>\n\
+<li><a href=\"/media/3/c.jpg\"><img src=\"/media/3/c.jpg\" alt=\"c\" loading=\"lazy\" decoding=\"async\"></a></li>\n\
+</ul>\n"
+    );
+}
+
+#[test]
+fn blank_lines_keep_pictures_stacked_and_text_breaks_the_group() {
+    let stacked = render(
+        "![a](/media/1/a.jpg)\n\n![b](/media/2/b.jpg)\n",
+        Options::default(),
+    );
+    assert_eq!(stacked.html.matches("<figure>").count(), 2);
+    assert!(!stacked.html.contains("gallery"));
+    let mixed = render(
+        "![a](/media/1/a.jpg) with words\n![b](/media/2/b.jpg)\n",
+        Options::default(),
+    );
+    assert!(!mixed.html.contains("gallery") && mixed.html.starts_with("<p>"));
+}
+
+#[test]
+fn an_unsafe_picture_keeps_the_group_a_plain_paragraph() {
+    let r = render(
+        "![a](/media/1/a.jpg)\n![b](javascript:alert(1))\n",
+        Options::default(),
+    );
+    assert!(
+        !r.html.contains("gallery") && !r.html.contains("javascript"),
+        "{}",
+        r.html
+    );
+}
+
+#[test]
+fn two_pictures_without_titles_are_a_gallery() {
+    let r = render(
+        "![a](/media/5/a.jpg)\n![b](/media/6/b.jpg)\n",
+        Options::default(),
+    );
+    assert!(r.html.starts_with("<ul class=\"gallery\">"), "{}", r.html);
+}
