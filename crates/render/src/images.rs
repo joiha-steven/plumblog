@@ -86,11 +86,13 @@ pub fn sized<'a>(
     let mut in_gallery = false;
     while let Some(at) = rest.find("<img") {
         let (before, tag_on) = rest.split_at(at);
-        // The renderer opens a gallery with `<ul class="gallery">` and closes it with `</ul>`.
-        if let Some(open) = before.rfind("<ul class=\"gallery\">") {
-            in_gallery = !before[open..].contains("</ul>");
-        } else if before.contains("</ul>") {
+        // The renderer opens a gallery with `<ul class="gallery">` and closes it with `</ul>`;
+        // forward searches only, a gallery holds at least two pictures.
+        if before.contains("</ul>") {
             in_gallery = false;
+        }
+        if before.contains("<ul class=\"gallery\">") {
+            in_gallery = true;
         }
         let Some(end) = tag_on.find('>') else { break };
         // Only the first image can be eager, and only near the top of the body.

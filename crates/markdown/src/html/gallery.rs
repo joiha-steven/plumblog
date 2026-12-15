@@ -8,15 +8,15 @@ use pulldown_cmark::{Event, Tag, TagEnd};
 use super::image::split_size_hint;
 use super::{Writer, link};
 
-pub(super) struct Pic {
-    src: String,
-    title: String,
+pub(super) struct Pic<'a> {
+    src: &'a str,
+    title: &'a str,
     alt: String,
 }
 
 /// The pictures of the paragraph starting at `events[i]` when it holds only pictures (and the
 /// breaks between them): the pictures and the index of the paragraph's end.
-fn paragraph_pictures(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
+fn paragraph_pictures<'a>(events: &'a [Event], i: usize) -> Option<(Vec<Pic<'a>>, usize)> {
     let mut pics = Vec::new();
     let mut open: Option<Pic> = None;
     let (mut depth, mut after_image, mut broke) = (0, false, false);
@@ -30,8 +30,7 @@ fn paragraph_pictures(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
                     link::safe_url(dest_url, true)?;
                     // Pictures only: a video draws its own player and link, which a tile's link must not wrap.
                     let src = split_size_hint(dest_url).0;
-                    let ext = src.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-                    if matches!(ext.as_str(), "mp4" | "webm") {
+                    if ends_with_ci(src, b".mp4") || ends_with_ci(src, b".webm") {
                         return None;
                     }
                     // Pictures sit side by side: only a break may separate two of them.
@@ -39,8 +38,8 @@ fn paragraph_pictures(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
                         return None;
                     }
                     open = Some(Pic {
-                        src: src.to_owned(),
-                        title: title.to_string(),
+                        src,
+                        title,
                         alt: String::new(),
                     });
                 }
@@ -68,7 +67,7 @@ fn paragraph_pictures(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
 
 /// The group a paragraph at `events[i]` is: two or more pictures alone in it, and the index of
 /// the paragraph's end. One picture is a figure; a blank line keeps pictures apart.
-pub(super) fn group(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
+pub(super) fn group<'a>(events: &'a [Event], i: usize) -> Option<(Vec<Pic<'a>>, usize)> {
     let (pics, last) = paragraph_pictures(events, i)?;
     (pics.len() > 1).then_some((pics, last))
 }
@@ -98,16 +97,32 @@ impl Writer {
     }
 }
 
-/// The file name of an address, `%20` and the like decoded, for a link with no other name.
+fn ends_with_ci(s: &str, suffix: &[u8]) -> bool {
+    let b = s.as_bytes();
+    b.len() >= suffix.len() && b[b.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+}
+
+/// The file name of an address, `%20` and the like decoded, for a link with no other name. Plain
+/// byte work: the generic string helpers cost far more wasm than this loop.
 fn file_name(src: &str) -> String {
-    let last = src.rsplit('/').next().unwrap_or(src);
-    let last = last.split(['?', '#']).next().unwrap_or(last).as_bytes();
-    let digit = |i: usize| last.get(i).and_then(|c| (*c as char).to_digit(16));
-    let (mut out, mut i) = (Vec::new(), 0);
-    while i < last.len() {
-        match (last[i], digit(i + 1), digit(i + 2)) {
+    let b = src.as_bytes();
+    let from = b.iter().rposition(|c| *c == b'/').map_or(0, |p| p + 1);
+    let b = &b[from..];
+    let b = &b[..b
+        .iter()
+        .position(|c| matches!(c, b'?' | b'#'))
+        .unwrap_or(b.len())];
+    let hex = |c: Option<&u8>| match c? {
+        c @ b'0'..=b'9' => Some(c - b'0'),
+        c @ b'a'..=b'f' => Some(c - b'a' + 10),
+        c @ b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    };
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        match (b[i], hex(b.get(i + 1)), hex(b.get(i + 2))) {
             (b'%', Some(h), Some(l)) => {
-                out.push(u8::try_from(h * 16 + l).unwrap_or(b'?'));
+                out.push(h * 16 + l);
                 i += 3;
             }
             (c, ..) => {
@@ -116,5 +131,6 @@ fn file_name(src: &str) -> String {
             }
         }
     }
-    String::from_utf8_lossy(&out).into_owned()
+    // Not valid text once decoded: the address as written.
+    String::from_utf8(out).unwrap_or_else(|_| String::from_utf8_lossy(b).into_owned())
 }
