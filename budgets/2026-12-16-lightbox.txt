@@ -1,0 +1,3 @@
+# why: the bundled lightbox plugin (script, sheet, 7 locales) is embedded in the Worker; measured 1921740 gzip / 4936633 raw by CI on a merge with main (pull/946/merge b799fa6e)
+wasm-gzip 1222
+wasm-raw 4052

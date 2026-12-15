@@ -210,7 +210,7 @@ fn no_owner_token_with_a_plugin_on_that_may_have_a_server_part_fails_and_says_ho
 
 #[test]
 fn no_owner_token_with_only_bundled_plugins_without_server_parts_is_quiet() {
-    // `embeds` is on by default (migration 0051) and has no server part.
+    // `embeds` and `lightbox` are on by default (migrations 0051, 0055) and have no server part.
     let (fake, dir, bundle) = set_up(&migrations::bundled());
     let site = Env {
         token: None,

@@ -18,9 +18,9 @@ const DAY = 86_400_000;
 const AUTO_AFTER_DAILY = 8 * 60_000; // 03:12 -> 03:20, the automatic updates' slot
 const T = Date.now();
 const PAPER = "test/paper";
-const BOX = "test/lightbox";
+const BOX = "test/photobox";
 const PAPER_INDEX = "https://themes.example.com/paper/index.json";
-const BOX_INDEX = "https://plugins.example.com/lightbox/index.json";
+const BOX_INDEX = "https://plugins.example.com/photobox/index.json";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const OWNER = randomBytes(32).toString("base64url");
 const seedSql = [
@@ -47,13 +47,13 @@ function hashOf(files) {
   return sha(Buffer.concat(parts));
 }
 const boxZip = (version, hosts, server) => {
-  const m = { name: "lightbox", id: BOX, version, api: { min: 1, max: 1 }, slots: ["body_end"], update_url: BOX_INDEX, capabilities: { hosts } };
+  const m = { name: "photobox", id: BOX, version, api: { min: 1, max: 1 }, slots: ["body_end"], update_url: BOX_INDEX, capabilities: { hosts } };
   const files = { "plugin.toml.json": JSON.stringify(m), "partials/body_end.html": `<p class="pkg-mark">${version}</p>` };
   if (server) {
     m.server = { entry: "server/jobs.mjs", api: { min: 1, max: 1 }, events: ["daily"], ...server };
     Object.assign(files, { "plugin.toml.json": JSON.stringify(m), "server/jobs.mjs": `export default {}; // ${version}\n` });
   }
-  return packageZip(Buffer.from(JSON.stringify({ kind: "plugin", id: BOX, api: 2, name: "lightbox", version, hash: hashOf(files), files })), [], K);
+  return packageZip(Buffer.from(JSON.stringify({ kind: "plugin", id: BOX, api: 2, name: "photobox", version, hash: hashOf(files), files })), [], K);
 };
 const offer = (base, version, bytes, api) => ({ version, url: `${base}/${version}.zip`, sha256: sha(bytes), size: bytes.length, api, changelog: "" });
 

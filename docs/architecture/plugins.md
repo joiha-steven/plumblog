@@ -42,8 +42,9 @@ The one placement table (decision `2026-12-13-plugin-worker`, which also holds t
   theme over it.
 - Plugins come only from `plugins/`, embedded at build (`stats` is Analytics;
   `weekly-backup` the site's own weekly copy of its database; `custom-css` and `custom-html` hold
-  the owner's own code; `embeds` shows players for core's embed markup, on by default (0051);
-  `reading-progress`, `back-to-top` and `external-links` ship as samples of the contract; a root
+  the owner's own code; `embeds` (players for core's embed markup) and `lightbox` (post
+  pictures full screen) are on by default (0051, 0055);
+  `reading-progress`, `back-to-top` and `external-links` are contract samples; a root
   `README.md` is allowed and never embedded); their enabled state is the `plugins` table, disabled
   by default. Uploading plugins comes later.
 - The weekly backup's status: `GET /api/v1/backup` (`plugin.manage`, session or token; MCP `backup_status`) runs the lazy JS module `backup` (`backup-api.mjs`, binding `DB`),

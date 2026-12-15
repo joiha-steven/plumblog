@@ -1,0 +1,4 @@
+{#- What assets/lightbox.js needs: the viewer's button labels and counter in the page language. Post pages only: the script finds nothing to do elsewhere. -#}
+{%- if page.kind == "post" -%}
+<div hidden data-lightbox data-t-label="{{ t("lightbox.label") }}" data-t-close="{{ t("lightbox.close") }}" data-t-prev="{{ t("lightbox.prev") }}" data-t-next="{{ t("lightbox.next") }}" data-t-count="{{ t("lightbox.count") }}" data-t-broken="{{ t("lightbox.broken") }}" data-t-open="{{ t("lightbox.open") }}"></div>
+{%- endif -%}

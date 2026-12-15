@@ -1,0 +1,14 @@
+[meta]
+name = "Visor de imágenes"
+description = "Un clic en una imagen de una galería, o en una imagen que enlaza a su original, la abre a pantalla completa; las flechas, las teclas y el deslizamiento pasan de una imagen a otra de la entrada."
+
+[lightbox]
+label = "Visor de imágenes"
+close = "Cerrar"
+prev = "Imagen anterior"
+next = "Imagen siguiente"
+# {n} and {total} are filled in by the script: the picture shown and how many the post has.
+count = "{n} / {total}"
+# Shown in place of a picture whose file did not load, before a link to that file.
+broken = "Esta imagen no se pudo cargar."
+open = "Abrir el archivo de la imagen"

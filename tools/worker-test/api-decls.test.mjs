@@ -106,11 +106,12 @@ const pluginMeta = (name, lang, key) =>
   new RegExp(`^${key} = "(.*)"$`, "m").exec(readFileSync(new URL(`../../plugins/${name}/locales/${lang}.toml`, import.meta.url), "utf8"))[1];
 const pluginDescription = (name, lang) => pluginMeta(name, lang, "description");
 
-test("the plugin list names every bundled plugin, off until enabled but embeds, for any signed-in caller", async () => {
+test("the plugin list names every bundled plugin, off until enabled but the default-on ones, for any signed-in caller", async () => {
   assert.ok(bundled.length >= 3, "the sample plugins are bundled");
   const en = shaped("plugin_list", await get("/api/v1/plugins")).plugins;
-  // embeds is on from the start (migration 0051), so it alone has a time of change.
-  assert.deepEqual(en.map((p) => [p.name, p.enabled, p.available, p.updated_at !== null, p.author]), bundled.map((n) => [n, n === "embeds", true, n === "embeds", "plumblog"]));
+  // embeds and lightbox are on from the start (migrations 0051, 0055), so they alone have a time of change.
+  const on = (n) => n === "embeds" || n === "lightbox";
+  assert.deepEqual(en.map((p) => [p.name, p.enabled, p.available, p.updated_at !== null, p.author]), bundled.map((n) => [n, on(n), true, on(n), "plumblog"]));
   assert.deepEqual(en.map((p) => p.description), bundled.map((n) => pluginDescription(n, "en")));
   // Description in the asked language, for writers too.
   const vi = shaped("plugin_list", await get("/api/v1/plugins?lang=vi", WRITER)).plugins;

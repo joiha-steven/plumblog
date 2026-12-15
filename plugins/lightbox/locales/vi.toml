@@ -1,0 +1,14 @@
+[meta]
+name = "Xem ảnh lớn"
+description = "Bấm vào một ảnh trong lưới ảnh, hoặc ảnh có liên kết tới bản gốc, để xem toàn màn hình; dùng nút mũi tên, phím hay vuốt để chuyển giữa các ảnh của bài."
+
+[lightbox]
+label = "Trình xem ảnh"
+close = "Đóng"
+prev = "Ảnh trước"
+next = "Ảnh sau"
+# {n} and {total} are filled in by the script: the picture shown and how many the post has.
+count = "{n} / {total}"
+# Shown in place of a picture whose file did not load, before a link to that file.
+broken = "Không tải được ảnh này."
+open = "Mở tệp ảnh"

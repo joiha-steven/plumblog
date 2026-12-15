@@ -42,6 +42,7 @@ becomes `<mo lspace="0" rspace="0">,</mo>`; a number with its own `mathvariant` 
 reading time follow one rule (decision `2026-12-08-cjk-word-count`): each Han, Kana or halfwidth Kana character is a word of its own, CJK punctuation is none, other text counts by spaces; reading time is 230 words or 500 CJK characters a minute, and an excerpt counts a CJK character as half a word and prefers to end at a full stop, `!` or `?` of CJK width (U+3002, U+FF01, U+FF1F).
 
 Picture grid (decision `2026-12-15-picture-grid`): 2+ images alone in one paragraph, one per line, become `<ul class="gallery">` of linked tiles (`html/gallery.rs`). Spring styles it with the core `gallery` sheet (`core-css/gallery.css`, opt-in through `core_css`), and gallery images get their own `sizes`.
+A click on a tile opens the bundled `lightbox` plugin's viewer (decision `2026-12-16-lightbox`); without it the link opens the original.
 In the admin, several pictures uploaded at once (picker, paste or drop) go in as one such block, in the order picked, under one progress card (`web/admin/src/editor/album.ts`); the ones that failed are named in a message and the rest still go in.
 The writing view draws such a block as one album of thumbnails with one note for missing descriptions (`album-view.ts`).
 The library popover picks one item at a time, and its hint says how to make an album and how to split one.

@@ -201,13 +201,15 @@ for (const sample of samples) {
         for (const [k, row] of [...content.login_failures.rows]) if (row.key_hash !== "global") content.login_failures.rows.delete(k);
         before.login_failures = content.login_failures.rows.size;
       }
-      // 0051 switches the bundled embeds plugin on, so cached pages must be rendered again: the
-      // content version moves by exactly one, and running the file again moves nothing.
+      // 0051 and 0055 switch the bundled embeds and lightbox plugins on, so cached pages must be
+      // rendered again: the content version moves by exactly one each, and running the files
+      // again moves nothing.
+      const defaultOn = ["0051_embeds_on.sql", "0055_lightbox_on.sql"];
       if (content.site?.cols.includes("content_version")) {
-        for (const row of content.site.rows.values()) row.content_version += 1;
+        for (const row of content.site.rows.values()) row.content_version += defaultOn.length;
       }
       steps.upTo(Infinity);
-      executeFile(db.dir, join(MIGRATIONS, "0051_embeds_on.sql"), steps.config);
+      for (const f of defaultOn) executeFile(db.dir, join(MIGRATIONS, f), steps.config);
       const now = actualSchema(db.dir, virtual).tables;
       const gone = sorted(tables).filter((t) => !now.has(t));
       assert.deepEqual(gone, [], "tables dropped by a later migration");
