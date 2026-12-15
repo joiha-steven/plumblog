@@ -4,6 +4,7 @@ use super::{
     Body, Draft, ExtSource, PageInfo, Pages, ReaderSource, StoredPost, configured, cover, err,
     public_origin, site, theme, to_render, year,
 };
+use crate::api::v1::post_body::media_ids;
 use std::cell::{Cell, RefCell};
 
 /// The editor's type sheet for the theme as this site configured it: a picked style that has its
@@ -107,7 +108,11 @@ pub async fn preview(
         // A static page names no author, as `reader_db::from_full`.
         author: draft.author.filter(|_| !draft.is_page),
     };
-    let post = to_render(&stored, &settings);
+    let mut post = to_render(&stored, &settings);
+    // Sizes as on the published page: a picture that arrives late then moves nothing, so the
+    // editor's scroll sync holds.
+    let ids = media_ids(&stored.body.html);
+    post.media = src.draft_media(&ids).await.map_err(err)?;
     // A draft has no comments yet; the preview shows the page as it publishes.
     p.render(&Body::Post {
         post: &post,
