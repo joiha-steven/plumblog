@@ -5,6 +5,7 @@
 
 use pulldown_cmark::{Event, Tag, TagEnd};
 
+use super::image::split_size_hint;
 use super::{Writer, link};
 
 pub(super) struct Pic {
@@ -18,7 +19,7 @@ pub(super) struct Pic {
 fn paragraph_pictures(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
     let mut pics = Vec::new();
     let mut open: Option<Pic> = None;
-    let mut depth = 0;
+    let (mut depth, mut after_image, mut broke) = (0, false, false);
     for (j, e) in events.iter().enumerate().skip(i + 1) {
         match e {
             Event::Start(Tag::Image {
@@ -27,8 +28,18 @@ fn paragraph_pictures(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
                 depth += 1;
                 if depth == 1 {
                     link::safe_url(dest_url, true)?;
+                    // Pictures only: a video draws its own player and link, which a tile's link must not wrap.
+                    let src = split_size_hint(dest_url).0;
+                    let ext = src.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                    if matches!(ext.as_str(), "mp4" | "webm") {
+                        return None;
+                    }
+                    // Pictures sit side by side: only a break may separate two of them.
+                    if after_image && !broke {
+                        return None;
+                    }
                     open = Some(Pic {
-                        src: dest_url.to_string(),
+                        src: src.to_owned(),
                         title: title.to_string(),
                         alt: String::new(),
                     });
@@ -38,6 +49,7 @@ fn paragraph_pictures(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
                 depth -= 1;
                 if depth == 0 {
                     pics.extend(open.take());
+                    (after_image, broke) = (true, false);
                 }
             }
             Event::Text(t) | Event::Code(t) if depth > 0 => {
@@ -45,8 +57,7 @@ fn paragraph_pictures(events: &[Event], i: usize) -> Option<(Vec<Pic>, usize)> {
                     p.alt.push_str(t);
                 }
             }
-            Event::SoftBreak | Event::HardBreak if depth == 0 => {}
-            Event::Text(t) if depth == 0 && t.trim().is_empty() => {}
+            Event::SoftBreak | Event::HardBreak if depth == 0 => broke = true,
             Event::End(TagEnd::Paragraph) if depth == 0 => return Some((pics, j)),
             _ if depth > 0 => {}
             _ => return None,
@@ -68,6 +79,11 @@ impl Writer {
         for Pic { src, title, alt } in pics {
             self.push("<li><a href=\"");
             self.esc(src);
+            // A picture with no description still needs a name for its link: its file name.
+            if alt.trim().is_empty() {
+                self.push("\" aria-label=\"");
+                self.esc(&file_name(src));
+            }
             if !title.is_empty() {
                 self.push("\" title=\"");
                 self.esc(title);
@@ -80,4 +96,25 @@ impl Writer {
         }
         self.push("</ul>\n");
     }
+}
+
+/// The file name of an address, `%20` and the like decoded, for a link with no other name.
+fn file_name(src: &str) -> String {
+    let last = src.rsplit('/').next().unwrap_or(src);
+    let last = last.split(['?', '#']).next().unwrap_or(last).as_bytes();
+    let digit = |i: usize| last.get(i).and_then(|c| (*c as char).to_digit(16));
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < last.len() {
+        match (last[i], digit(i + 1), digit(i + 2)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push(u8::try_from(h * 16 + l).unwrap_or(b'?'));
+                i += 3;
+            }
+            (c, ..) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

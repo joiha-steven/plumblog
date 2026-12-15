@@ -89,7 +89,7 @@ describe("a picture grid on a post page", () => {
       assert.ok(html.includes(`<img src="/media/${ids[i]}/pic${i}.jpg" alt="Picture ${i}" width="1600" height="1200"`), `tile ${i}`);
     }
     // A tile is about a third of the column, so the browser never fetches the full-column size.
-    assert.match(html, /<source type="image\/avif" srcset="[^"]+" sizes="\(min-width: 42rem\) 13rem, 50vw">/);
+    assert.match(html, /<source type="image\/avif" srcset="[^"]+" sizes="\(min-width: 42rem\) 13rem, \(min-width: 32rem\) 33vw, 50vw">/);
     assert.ok(!html.includes("38rem"), "no column-wide sizes in a grid");
     // The original opens without script.
     assert.equal((await fetch(`${w.url}/media/${ids[3]}/pic3.jpg`)).status, 200);

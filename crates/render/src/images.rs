@@ -31,9 +31,10 @@ pub struct ImageVariant {
 /// What `sizes` says when a theme sets no `image_sizes`: the image may fill the screen.
 pub(crate) const DEFAULT_SIZES: &str = "100vw";
 
-/// `sizes` of a picture in a gallery grid (2 columns on a phone, 3 from 42rem): a tile is a
-/// third of a column at most, so the browser must not fetch the full-column variant 17 times.
-const GALLERY_SIZES: &str = "(min-width: 42rem) 13rem, 50vw";
+/// `sizes` of a picture in a gallery grid (`core-css/gallery.css`: 2 columns, 3 from 32rem; the
+/// Spring column is 38rem from 42rem). A tile is a third of the room at most, so the browser must
+/// not fetch the full-column variant 17 times. Keep the 32rem hinge the same as the sheet's.
+const GALLERY_SIZES: &str = "(min-width: 42rem) 13rem, (min-width: 32rem) 33vw, 50vw";
 
 /// What the Markdown renderer ends every image tag with.
 const TAIL: &str = " loading=\"lazy\" decoding=\"async\">";
@@ -371,7 +372,7 @@ mod tests {
             true,
         );
         assert_eq!(
-            out.matches("sizes=\"(min-width: 42rem) 13rem, 50vw\"")
+            out.matches("sizes=\"(min-width: 42rem) 13rem, (min-width: 32rem) 33vw, 50vw\"")
                 .count(),
             1,
             "{out}"

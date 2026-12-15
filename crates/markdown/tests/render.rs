@@ -206,3 +206,44 @@ fn two_pictures_without_titles_are_a_gallery() {
     );
     assert!(r.html.starts_with("<ul class=\"gallery\">"), "{}", r.html);
 }
+
+#[test]
+fn a_video_a_space_between_pictures_or_unsafe_address_keeps_the_paragraph_plain() {
+    for md in [
+        "![a](/media/5/a.jpg)\n![clip](/media/9/clip.mp4)\n",
+        "![a](/media/5/a.jpg)\n![clip](/media/9/CLIP.WEBM#wide)\n",
+        "![a](/media/5/a.jpg) ![b](/media/6/b.jpg)\n",
+        "![a](/media/5/a.jpg)![b](/media/6/b.jpg)\n",
+    ] {
+        let html = render(md, Options::default()).html;
+        assert!(
+            !html.contains("gallery") && !html.contains("<a "),
+            "{md}: {html}"
+        );
+    }
+}
+
+#[test]
+fn a_tile_without_a_description_is_named_by_its_file_and_size_hints_are_dropped() {
+    let r = render(
+        "![](/media/5/Sunset%20Beach.jpg#wide)\n![ ](/media/6/b.jpg \"Bee\")\n![d](/media/7/c.jpg)\n",
+        Options::default(),
+    );
+    assert!(
+        r.html.contains(
+            "<a href=\"/media/5/Sunset%20Beach.jpg\" aria-label=\"Sunset Beach.jpg\"><img src=\"/media/5/Sunset%20Beach.jpg\" alt=\"\""
+        ),
+        "{}",
+        r.html
+    );
+    assert!(
+        r.html.contains("aria-label=\"b.jpg\" title=\"Bee\""),
+        "{}",
+        r.html
+    );
+    assert!(
+        !r.html.contains("aria-label=\"c.jpg\"") && !r.html.contains("#wide"),
+        "{}",
+        r.html
+    );
+}
