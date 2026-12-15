@@ -83,11 +83,45 @@ pub fn name_of(client: &Client, id: &str) -> Result<Option<String>, ApiError> {
     }
 }
 
-/// Whether the client may read account tokens by id, as the Worker's cron does to retire the
-/// old updater token: its own id read back. Only a refusal says no; an outage is not a refusal.
+/// Cloudflare's permission group "Account API Tokens Write"; its id is the same on every account.
+const TOKENS_WRITE: &str = "5bc3f8b21c554832afc660159ab75fa4";
+
+/// Whether the policies of the client's own token `own` let it revoke tokens of `account`, as the
+/// Worker's cron does to retire the old updater token. Only a policy that says so is a yes: a
+/// token `blog` cannot read is a no (#923). A user token is not on the account's list, so it is
+/// asked for at `/user`.
 #[must_use]
-pub fn reads_tokens(client: &Client, own: &str) -> bool {
-    !name_of(client, own).is_err_and(|e| refusal(&e))
+pub fn revokes_tokens(client: &Client, own: &str, account: &str) -> bool {
+    let get = |endpoint| client.call(&Call::new(endpoint).param("token_id", own.to_string()));
+    let token = match get(Endpoint::TokenGet) {
+        Err(e) if e.status == Some(404) => get(Endpoint::UserTokenGet),
+        r => r,
+    };
+    token.is_ok_and(|t| allows(&t, TOKENS_WRITE, account))
+}
+
+/// Whether `token` (as Cloudflare returns it) allows the permission group `group` on `account`
+/// and no policy of it denies the same.
+fn allows(token: &Value, group: &str, account: &str) -> bool {
+    let covers = |resources: &Value| {
+        [account, "*"].iter().any(|a| {
+            let key = format!("com.cloudflare.api.account.{a}");
+            resources.get(key).and_then(Value::as_str) == Some("*")
+        })
+    };
+    let says = |effect: &str| {
+        let policies = token.get("policies").and_then(Value::as_array);
+        policies.into_iter().flatten().any(|p| {
+            let groups = p.get("permission_groups").and_then(Value::as_array);
+            p.get("effect").and_then(Value::as_str) == Some(effect)
+                && p.get("resources").is_some_and(covers)
+                && groups
+                    .into_iter()
+                    .flatten()
+                    .any(|g| g.get("id").and_then(Value::as_str) == Some(group))
+        })
+    };
+    says("allow") && !says("deny")
 }
 
 /// Deletes the one token `id`; one already gone (404) counts as deleted.
@@ -99,5 +133,31 @@ pub fn revoke(client: &Client, id: &str) -> Result<(), ApiError> {
     match client.call(&call) {
         Err(e) if e.status != Some(404) => Err(e),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TOKENS_WRITE, allows};
+    use serde_json::{Value, json};
+
+    fn policy(effect: &str, resources: &str) -> Value {
+        json!({"effect": effect, "resources": {resources: "*"},
+            "permission_groups": [{"id": TOKENS_WRITE}]})
+    }
+
+    #[test]
+    fn only_an_allow_that_covers_the_account_and_no_deny_counts() {
+        let may =
+            |policies: Vec<Value>| allows(&json!({ "policies": policies }), TOKENS_WRITE, "acc1");
+        let mine = "com.cloudflare.api.account.acc1";
+        assert!(may(vec![policy("allow", mine)]));
+        assert!(may(vec![policy("allow", "com.cloudflare.api.account.*")]));
+        assert!(!may(vec![policy(
+            "allow",
+            "com.cloudflare.api.account.acc2"
+        )]));
+        assert!(!may(vec![policy("allow", mine), policy("deny", mine)]));
+        assert!(!may(vec![]));
     }
 }

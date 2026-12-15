@@ -148,10 +148,10 @@ fn keep(run: &mut Run, site: &Site, stats: bool) -> Result<Option<Permission>, F
     }
     if has(UPDATE_SECRET) {
         // Its id is known only to that token: the Worker's cron asks it, `blog` cannot read it back.
-        // The cron reads and revokes it with this token, so a refusal means it never will. Asked
+        // The cron reads and revokes it with this token, so only a token that may is promised. Asked
         // here whatever the stats part did: a site without stats never reaches a token read there.
         let secret = ("secret", UPDATE_SECRET.to_string());
-        if tokens_refused || !narrow::reads_tokens(run.client, &own) {
+        if tokens_refused || !narrow::revokes_tokens(run.client, &own, &site.account) {
             let name = ("name", format!("plumblog {} updater", site.worker));
             let permission = ("permission", Permission::ApiTokensEdit.label());
             run.line(

@@ -253,7 +253,10 @@ fn a_failed_revoke_keeps_the_old_secret_and_id_for_next_time() {
 
 #[test]
 fn the_old_updater_secret_is_left_for_the_worker_and_said() {
-    let (fake, dir) = set_up(ALL);
+    // A user token is not on the account's list: it reads its own policies at /user.
+    let mut may = ALL.to_vec();
+    may.push("User | API Tokens | Read");
+    let (fake, dir) = set_up(&may);
     put_secret(&fake, "UPDATE_TOKEN", OLD_VALUE);
     old_token(&fake, "tid-9", "plumblog plumblog updater");
     let out = sync(&fake, &dir);
@@ -264,6 +267,8 @@ fn the_old_updater_secret_is_left_for_the_worker_and_said() {
     // Only its own id is read back, to learn the cron may read tokens; nothing is revoked.
     assert_eq!(token_calls(&fake, "GET"), 1);
     assert_eq!(token_calls(&fake, "DELETE"), 0);
+    let asked = |p: &str| fake.requests().iter().any(|r| r.path == p);
+    assert!(asked("/user/tokens/t1"), "{out}");
     assert!(out.contains("UPDATE_TOKEN"), "{out}");
     assert!(out.contains("removed automatically"), "{out}");
 }
@@ -343,6 +348,37 @@ fn an_updater_token_this_token_cannot_read_is_left_to_the_owner_not_promised_awa
     assert!(out.contains("can't be removed automatically"), "{out}");
     assert!(out.contains("Account API Tokens"), "{out}");
     assert!(out.contains("\"plumblog plumblog updater\""), "{out}");
+}
+
+/// `sync` of a site with the old updater secret, run with `token`; whether it promised the
+/// secret away.
+fn promised(token: Token) -> bool {
+    let (fake, dir) = set_up(ALL);
+    fake.state().tokens.insert(GOOD.into(), token);
+    put_secret(&fake, "UPDATE_TOKEN", OLD_VALUE);
+    let out = sync(&fake, &dir);
+    let by_hand = out.contains("can't be removed automatically");
+    assert_ne!(
+        out.contains("removed automatically within"),
+        by_hand,
+        "{out}"
+    );
+    !by_hand
+}
+
+#[test]
+fn the_updater_token_is_promised_away_only_to_a_token_that_may_revoke_it() {
+    // #923: reading the account's tokens is not enough, the cron has to delete one.
+    let account = |perms: &[&'static str]| Token {
+        owner: crate::fake_cf::Owner::Account("acc1".into()),
+        ..Token::user(perms)
+    };
+    let mut read_only = all_but("API Tokens");
+    read_only.push("Account | Account API Tokens | Read");
+    assert!(promised(account(ALL)));
+    assert!(!promised(account(&read_only)));
+    // A user token that cannot read its own policies: not known, so not promised.
+    assert!(!promised(Token::user(ALL)));
 }
 
 #[test]
