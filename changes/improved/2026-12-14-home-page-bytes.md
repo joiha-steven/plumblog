@@ -1,1 +1,0 @@
-- The home page and other list pages load less before they can show: with ten sample posts the home page HTML is 4.5 KB smaller after compression, most of it styles only a post page needs. Nothing looks different. (#880)

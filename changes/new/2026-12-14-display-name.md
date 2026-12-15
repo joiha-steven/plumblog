@@ -1,1 +1,0 @@
-- You can change your display name, the name your posts show, on the Account page (Change name). It must be 1 to 100 characters. Bylines and author pages show the new name right away, and the system log notes that you changed it.

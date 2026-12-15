@@ -1,1 +1,0 @@
-- Settings > Update has "Show token": after you confirm it's you, it shows the saved Cloudflare token masked (first and last four characters) and what it may do, in words. `blog guide token` now lists Account Analytics Read too, so a new token also works for statistics (#908).

@@ -20,6 +20,74 @@ Write for the owner, in plain American English: short sentences, one change per 
 issue or PR number at the end, numbers instead of adjectives, no dashes as punctuation and no
 semicolons. `scripts/check-changelog` checks the groups, the files and the punctuation.
 
+## 0.1.3 Alpha
+
+This release brings plugins that run in the background, embeds for YouTube and six other sites, two-step sign-in, your own header logo and a pen that circles words. Your blog now keeps one Cloudflare token, the one you set it up with, and you can see, replace or forget it in Settings > Update. Read "Before you update" first.
+
+### New
+
+- Uploaded plugins have no Stop button: switch one off, then Remove takes the whole plugin, and says when that deletes what it saved.
+- Uploaded plugins can have a part that runs in the background: before and after install, the Plugins screen says what it does, what it may read and which sites it connects to.
+- Paste a YouTube, Vimeo, X, Instagram, TikTok, Facebook or Spotify link alone on a line and readers see that provider's player. The new Embeds plugin is on by default, also on sites that upgrade (turning it off is remembered). Players load as the reader scrolls near them, with room kept so the page doesn't jump. In Settings > Plugins > Embeds you can switch off any provider or load players only on click. A provider that's off, or the plugin turned off, leaves a plain link, and the page's security policy then blocks that provider's frames. A plugin or theme that creates frames while the page runs must now declare their hosts under `frames`, or they are blocked.
+- Two more highlighter colors: orange (`=={orange}text==`) and blue (`=={blue}text==`).
+- A plugin update or older version that connects to new outside sites or asks to read more waits for your OK, and an automatic update never takes that step by itself (`--accept-hosts`, `--accept-permissions` in the CLI).
+- Plugins with a server part now show what they gather on your pages: site-wide results on every page and per-post results on that post's page. Pages never wait on the plugin Worker, and when it is down they show the last results. Switching a plugin off hides its results at once, and removing the plugin deletes them. `POST /api/v1/plugins/<name>/uninstall` clears what is left only for a plugin already gone from the blog.
+- `blog setup` and `blog deploy` now also make a second, background Worker and a small database for plugins, named after your blog with `-jobs` on the end. It has no address of its own and only your blog can call it.
+- Circle words with a pen. Write `@@text@@` to ring a phrase, or `@@{red}text@@` for a red pen. The default look is a clean hand-drawn oval, and each ring, highlight and underline is a little different, the same way every time. The Book style draws them in pencil and Magazine in marker with a red pen.
+- `blog deploy` now also updates the background Worker with the server parts of the plugins you have switched on. It needs an owner token in `PLUMBLOG_TOKEN` (make one with `blog token create`). If that step can't run or stops partway, your blog stays up and the deploy still counts, but `blog deploy` ends with an error (`deploy.plugins_incomplete`) that says what happened: run `blog deploy` again to finish it. With no plugin that has a server part switched on, a deploy without the token works as before.
+- You can change your display name, the name your posts show, on the Account page (Change name). It must be 1 to 100 characters. Bylines and author pages show the new name right away, and the system log notes that you changed it.
+- Add your own header logo in Settings, with an optional second one for dark mode. It shows in place of the blog's name. The site icon stays separate.
+- Two-step sign-in: on the Account page you can ask for a code from an authenticator app (Google Authenticator, 1Password, and the like) after your password. Scan the QR code, enter one code, and save the 10 recovery codes it shows once. Turning it on signs you out on your other devices. Passkey sign-in and API tokens are not affected. If you lose your phone and your recovery codes, the owner runs `blog admin two-step-off --login <login> --yes`. After `blog restore`, recovery codes are gone and the run names everyone who still has two-step on. Restoring another site's backup turns two-step off for everyone (this site cannot read that site's codes) and names them. Two-step codes lock on their own: after 5 wrong codes in a row, codes are refused for 15 minutes, then 30, 60 and longer, up to a day, from any address. A correct code clears it. Each wrong code shows in the system log, and the Account page says how many wrong codes were entered since the last correct code.
+
+### Improved
+
+- One Cloudflare token. `blog setup` and `blog deploy` keep the token you run them with in the blog, and make no extra tokens. Settings > Update shows it masked (first and last four characters) with what it may do, and has Show, Replace and Forget, each after you confirm it's you with your password or passkey. These work whether or not an update is waiting. If the token lacks D1, or Account Analytics Read while statistics are on, the deploy still finishes and says which permission to add. On an older blog, the updater and statistics tokens `blog` made before are removed by the blog itself within a few minutes, and the System log says so (#908).
+- Anonymity mode now stops the daily check for a new plumblog version. Settings > Update has a Check now button for when you want to ask.
+- A plugin that is gone from the build no longer shows a switch: the Plugins screen says its settings, and whether it was on, are kept.
+- The home page and other list pages load less before they can show: with ten sample posts the home page HTML is 4.5 KB smaller after compression, most of it styles only a post page needs. Nothing looks different. (#880)
+- The editor's split view shows your post at its real size (a new Fit size, now the default), and scrolling either side brings the other to the same paragraph. Drag the line between them to make one side wider. Phone, Tablet and Desktop are still there to check a device.
+- A theme's Remove is now the same bordered button as a plugin's, clear of the screen edge on a phone.
+
+### Fixed
+
+- Settings > Update could say it cannot check for a new version, because GitHub limits its API by address and a Worker's address is shared. It now asks GitHub's release page for the newest version when the API says no, and still checks the signature and every file. In that case the admin shows a link to the release page and no date or notes (#841).
+- Plugin scripts are now cached by the browser for a year, like the theme's: it no longer asks again on every page.
+- `blog plugin check` and `blog plugin pack` now refuse every mistake in a plugin's `[server]` table, and accept its `server/` files (#856).
+- Prices written like `300$` or a bold `**$5**` no longer turn the text between them into a formula. A post saved before keeps its old look until you save it again (#847).
+- A ring (`@@words@@`) that wraps inside a heading no longer draws through the words on the line above. Headings with a ring get looser line spacing, and one-line headings do not move (#864).
+- On a phone, a ring (`@@words@@`) that wraps onto a second line no longer makes the page scroll sideways in the Book and Magazine styles. Rings there sit a little closer to their words on narrow screens (#857).
+- Anonymity mode: `blog deploy` now also turns off Cloudflare's logs and traces for the plugin Worker (`<name>-jobs`), not only for the blog Worker (#867).
+- A burst of visitors right after a deploy no longer gets some pages answered with an error.
+- Static pages such as About no longer show a publish date, on the page or in search results. After a move from another blog, every page showed the day it was imported (#895).
+- A paid Cloudflare account is now recognised by `blog deploy` and the admin's update themselves, with no billing permission, and choosing the plan in the admin changes the rate limits at once, without another deploy (#901).
+- Switching off a plugin with a background part now always works, even when Cloudflare is down or no token is at hand: it stops running at once, and Retry clears its leftover code. A plugin removed from the build but still on keeps its Off switch. Automatic updates no longer install and undo such a plugin every day: the update waits on its row with "press Update".
+- Plugins: lines a removed plugin logs while its data is cleaned up during a plugin Worker deploy now show in the System log, and in anonymity mode the admin's deploy turns off Cloudflare's logs for the plugin Worker too (#868, #867).
+- The logo, site icon and social image can no longer be deleted from Media by mistake: they are not listed as unused, and deleting one says to change it in Settings first.
+- A site icon or social image picked from Media now loads for visitors. It returned "not found" unless a published post used the same picture.
+- Translating a static page (About, Contact) now makes a page, not a post: it stays out of the post lists and feeds. Translations made wrong before are fixed by the update itself (#897).
+- `blog setup --domain` now adds the domain to the Turnstile widget the site already has, keeping every hostname on it (#899).
+- An update from the admin no longer fails when it retries an upload step that Cloudflare had already accepted the files for: it starts a fresh upload session and goes on.
+- A plugin that runs in the background did nothing on Cloudflare: the blog's call to it failed, with no error on the screen. It now runs (#723).
+- After you removed an uploaded plugin, its row stayed on the Plugins screen and said its settings were kept. The row now goes with the plugin.
+
+### Before you update
+
+- After you update, run `blog posts rerender` once, after `blog deploy`. Posts you saved before keep their old look until their next edit, and this version draws prices with `$`, rings and highlights differently (#847, #864).
+- `blog deploy` now also makes a background Worker named after your blog with `-jobs` on the end, and a small database for plugins. To send it the plugins you switch on, it needs an owner token in `PLUMBLOG_TOKEN` (make one with `blog token create`).
+- Your Cloudflare token is now stored in the blog. Make it just for this blog's Cloudflare account, and add `Account API Tokens | Edit` so the blog can remove the old tokens `blog` made before. Without it, `blog deploy` names the old tokens to delete by hand.
+
+### For theme and plugin authors
+
+- Themes can read `post.is_page` to draw a static page differently from a post, and `blog theme check` and `blog theme dev` now render a sample page at `/about` (#895).
+- Themes may mark CSS only a post page needs with `/* post-only */` and `/* end post-only */`, and inline `theme.list_css` (the sheet without it) on list pages, as the default theme does with `{% set list_page = 1 %}`. Each mark needs its partner in the same file, around whole rules, or the theme does not load. A theme that does nothing gets the same CSS as before. (#880)
+
+- A plugin's own `uninstall` handler does not run yet when the plugin is removed. The blog still deletes the plugin's tables and results, but anything the plugin made outside the blog stays (#926).
+
+### For contributors
+
+- The deploy branch can be built by hand for a released tag: Actions > release > Run workflow with `deploy_tag` set to `vX.Y.Z` (the latest release). It runs main's scripts on the signed release, and accepts v0.1.2's bundle, which holds a `worker/.gitignore` that never reaches the branch (#842).
+- A drill teardown now deletes the API tokens made for that throwaway site, and reports any it leaves (#890).
+
 ## 0.1.2 Alpha
 
 This release lets you update from the admin and put themes and plugins on your site from a zip, with no deploy. Comments now work in place, and readers can ask for an email when someone answers theirs. It also adds a weekly backup you can lock with your own key, three Spring styles, files up to 500 MB, and Spanish, Japanese, Korean and Chinese interface text. Read "Before you update" first.

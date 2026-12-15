@@ -1,1 +1,0 @@
-- Two more highlighter colors: orange (`=={orange}text==`) and blue (`=={blue}text==`).

@@ -1,1 +1,0 @@
-- Plugins: lines a removed plugin logs while its data is cleaned up during a plugin Worker deploy now show in the System log, and in anonymity mode the admin's deploy turns off Cloudflare's logs for the plugin Worker too (#868, #867).

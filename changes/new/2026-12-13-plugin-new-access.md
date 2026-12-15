@@ -1,1 +1,0 @@
-- A plugin update or older version that connects to new outside sites or asks to read more waits for your OK, and an automatic update never takes that step by itself (`--accept-hosts`, `--accept-permissions` in the CLI).

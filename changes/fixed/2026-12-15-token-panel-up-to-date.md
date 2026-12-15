@@ -1,1 +1,0 @@
-- Settings > Update: the Cloudflare token can be seen, replaced or forgotten also when the blog is up to date, and pasted when none is kept, whatever the update state.
