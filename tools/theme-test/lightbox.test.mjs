@@ -10,7 +10,7 @@ import { Window } from "happy-dom";
 const SRC = readFileSync(new URL("../../plugins/lightbox/assets/lightbox.js", import.meta.url), "utf8");
 
 // The plugin's body_end partial, as rendered in English.
-const MARKER = `<div hidden data-lightbox data-t-label="Picture viewer" data-t-close="Close" data-t-prev="Previous picture" data-t-next="Next picture" data-t-count="{n} / {total}"></div>`;
+const MARKER = `<div hidden data-lightbox data-t-label="Picture viewer" data-t-close="Close" data-t-prev="Previous picture" data-t-next="Next picture" data-t-count="{n} / {total}" data-t-broken="This picture didn't load." data-t-open="Open the picture file"></div>`;
 const tile = (i) =>
   `<li><a href="/media/${i}/p${i}.jpg"><picture><source type="image/avif" srcset="/media/${i}/480-a.avif 480w, /media/${i}/960-a.avif 960w" sizes="50vw"><img src="/media/${i}/p${i}.jpg" alt="Picture ${i}" width="1600" height="1200" loading="lazy"></picture></a></li>`;
 // What the Markdown renderer and crates/render/src/images.rs write for three pictures on
@@ -164,15 +164,48 @@ test("a page without linked pictures, or without the plugin's marker, is left al
   assert.equal(off.doc.querySelector("dialog"), null);
 });
 
-test("the viewer's sheet is linked only on a page with a picture to open, and a click waits for it", async () => {
+test("the viewer's sheet is linked only on a page with a picture to open; until it loads a click follows the link", () => {
   const { doc, click, shown, tiles } = load(GALLERY, { script: SCRIPT });
   const links = doc.head.querySelectorAll('link[rel="stylesheet"]');
   assert.deepEqual([...links].map((l) => l.getAttribute("href")), ["https://blog.test/plugin/lightbox/0123456789abcdef/lightbox.css"]);
-  assert.ok(click(tiles[0]).defaultPrevented);
+  // A slow sheet: the tap is not swallowed, the browser opens the original.
+  assert.equal(click(tiles[0]).defaultPrevented, false, "the link opens the file");
   assert.equal(doc.querySelector("dialog.lb"), null, "not shown unstyled");
   links[0].dispatchEvent(new doc.defaultView.Event("load"));
-  await new Promise((r) => setTimeout(r, 0));
-  assert.equal(shown().open, true);
+  assert.ok(click(tiles[1]).defaultPrevented);
+  assert.deepEqual(shown(), { open: true, count: "2 / 3", alt: "Picture 2" });
   const plain = load("<p>No pictures</p>", { script: SCRIPT });
   assert.equal(plain.doc.head.querySelector("link"), null);
+});
+
+test("a sheet that fails to load leaves every click to the link", () => {
+  const { doc, click, tiles } = load(GALLERY, { script: SCRIPT });
+  doc.head.querySelector("link").dispatchEvent(new doc.defaultView.Event("error"));
+  for (const t of tiles) assert.equal(click(t).defaultPrevented, false);
+  assert.equal(doc.querySelector("dialog.lb"), null);
+});
+
+test("a picture whose file does not load says so, links the file, and the arrows still move", () => {
+  const { window, doc, click, key, shown, tiles } = load(GALLERY);
+  click(tiles[1]);
+  const d = doc.querySelector("dialog.lb");
+  const err = d.querySelector(".lb-err");
+  assert.equal(err.hidden, true, "no message while the picture is fine");
+  const first = d.querySelector(".lb-fig img");
+  first.dispatchEvent(new window.Event("error"));
+  assert.equal(err.hidden, false);
+  assert.equal(err.getAttribute("role"), "alert");
+  assert.equal(err.textContent, "This picture didn't load. Open the picture file");
+  assert.equal(err.querySelector("a").getAttribute("href"), "https://blog.test/media/2/p2.jpg");
+  assert.equal(d.querySelector(".lb-fig picture").hidden, true);
+  assert.equal(shown().count, "2 / 3");
+  key("ArrowRight");
+  assert.equal(shown().count, "3 / 3");
+  assert.equal(err.hidden, true, "the next picture shows again");
+  assert.equal(d.querySelector(".lb-fig picture").hidden, false);
+  // A late error from the picture moved past changes nothing.
+  first.dispatchEvent(new window.Event("error"));
+  assert.equal(err.hidden, true);
+  d.querySelector(".lb-prev").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  assert.equal(shown().count, "2 / 3");
 });

@@ -9,3 +9,6 @@ prev = "Previous picture"
 next = "Next picture"
 # {n} and {total} are filled in by the script: the picture shown and how many the post has.
 count = "{n} / {total}"
+# Shown in place of a picture whose file did not load, before a link to that file.
+broken = "This picture didn't load."
+open = "Open the picture file"

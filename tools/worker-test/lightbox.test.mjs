@@ -81,13 +81,15 @@ test("a gallery post carries the marker and the deferred script; the policy allo
   assert.doesNotMatch(home, /dialog\.lb/, "the viewer's sheet is never inlined");
 });
 
-test("in Chrome at 320 px a click on a tile opens the viewer, and Esc returns focus", async () => {
+test("in Chrome at 320 px a click on a tile opens the viewer, a missing file says so, and Esc returns focus", async () => {
   const context = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true });
   await context.addInitScript(() => {
     window.__csp = [];
     document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
   });
   const page = await context.newPage();
+  // The third picture's file is gone (deleted from R2, say).
+  await page.route("**/p2.jpg", (r) => r.fulfill({ status: 404, body: "" }));
   try {
     await page.goto(`${w.url}/${slug}`, { waitUntil: "load" });
     await page.locator(".gallery a").nth(1).click();
@@ -109,11 +111,48 @@ test("in Chrome at 320 px a click on a tile opens the viewer, and Esc returns fo
     assert.deepEqual(state, { box: [320, 640], position: "fixed", count: "2 / 3", focus: "lb-close", small: 0, buttons: 3, scroll: "hidden" });
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.textContent(".lb-count"), "3 / 3");
+    await page.waitForSelector("dialog.lb .lb-err:not([hidden])");
+    const err = await page.evaluate(() => {
+      const a = document.querySelector(".lb-err a");
+      return { text: document.querySelector(".lb-err").textContent, href: a.getAttribute("href"), tall: a.getBoundingClientRect().height >= 44 };
+    });
+    assert.deepEqual(err, { text: "This picture didn't load. Open the picture file", href: `${w.url}${await page.locator(".gallery a").nth(2).getAttribute("href")}`, tall: true });
     await page.keyboard.press("Escape");
     await page.waitForSelector("dialog.lb:not([open])", { state: "attached" });
-    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("href")), await page.locator(".gallery a").nth(2).getAttribute("href"));
+    // The dialog first gives focus back to the tile that opened it; the close event, a task
+    // later, moves it to the picture last shown.
+    const last = await page.locator(".gallery a").nth(2).getAttribute("href");
+    await page.waitForFunction((h) => document.activeElement.getAttribute("href") === h, last, { timeout: 5000 });
     assert.deepEqual(await page.evaluate(() => window.__csp), [], "no policy violation");
   } finally {
+    await context.close();
+  }
+});
+
+test("in Chrome a tap before the viewer's sheet arrives opens the file; once it has, the viewer", async () => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 700 } });
+  const page = await context.newPage();
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route("**/lightbox.css", async (r) => {
+    await held;
+    await r.continue();
+  });
+  try {
+    // A slow network: the page is up, the sheet is still on its way.
+    await page.goto(`${w.url}/${slug}`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.querySelector('link[href$="lightbox.css"]'));
+    const file = await page.locator(".gallery a").first().getAttribute("href");
+    await Promise.all([page.waitForURL((u) => u.pathname === file), page.locator(".gallery a").first().click()]);
+    assert.equal(new URL(page.url()).pathname, file, "the tap opened the file, it was not swallowed");
+    release();
+    await page.goBack({ waitUntil: "load" });
+    await page.waitForFunction(() => [...document.styleSheets].some((s) => s.href?.endsWith("lightbox.css")));
+    await page.locator(".gallery a").first().click();
+    await page.waitForSelector("dialog.lb[open]");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("dialog.lb")).position), "fixed", "styled when shown");
+  } finally {
+    release();
     await context.close();
   }
 });

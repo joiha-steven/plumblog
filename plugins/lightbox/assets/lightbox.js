@@ -53,18 +53,14 @@
 
   // The viewer's look is its own file, asked for only on a page with a picture to open:
   // inlined like other plugin CSS, it would weigh on every page of the site. Added by script,
-  // it never holds up the page's first paint.
-  const sheet = () => {
-    if (!self) return null;
+  // it never holds up the page's first paint. `s.styled` turns true once it has arrived.
+  const sheet = (s) => {
+    if (!self) return (s.styled = true);
     const l = el("link");
     l.rel = "stylesheet";
     l.href = self.replace(/[^/]*$/, "lightbox.css");
-    const ready = new Promise((done) => {
-      l.addEventListener("load", done);
-      l.addEventListener("error", done);
-    });
+    l.addEventListener("load", () => (s.styled = true));
     document.head.append(l);
-    return ready;
   };
 
   // A click on the dark area closes, and so does one on the letterbox the fitted picture leaves
@@ -102,10 +98,16 @@
     // The picture's alt says the same to a screen reader.
     cap.setAttribute("aria-hidden", "true");
     const pic = el("picture");
-    fig.append(pic, cap);
+    // Said instead of the picture when its file does not load, with the file's own link.
+    const err = el("p", "lb-err");
+    err.setAttribute("role", "alert");
+    const file = el("a");
+    file.textContent = t.tOpen;
+    err.append(t.tBroken, " ", file);
+    fig.append(pic, err, cap);
     const count = el("p", "lb-count");
     count.setAttribute("aria-live", "polite");
-    const v = { d, fig, pic, cap, count, close: button("close", t.tClose), prev: button("prev", t.tPrev), next: button("next", t.tNext) };
+    const v = { d, fig, pic, err, file, cap, count, close: button("close", t.tClose), prev: button("prev", t.tPrev), next: button("next", t.tNext) };
     d.append(count, v.close, fig, v.prev, v.next);
     return v;
   };
@@ -115,9 +117,19 @@
     s.at = (i + links.length) % links.length;
     const alt = links[s.at].querySelector("img").alt.trim();
     v.pic.replaceWith((v.pic = picture(links[s.at])));
+    v.err.hidden = true;
+    const img = v.pic.querySelector("img");
+    // A picture already moved past may fail late; only the one shown counts.
+    img.addEventListener("error", () => img.closest("picture") === v.pic && broken(v, links[s.at]));
     v.cap.textContent = alt;
     v.cap.hidden = !alt;
     v.count.textContent = s.labels.tCount.replace("{n}", s.at + 1).replace("{total}", links.length);
+  };
+
+  const broken = (v, a) => {
+    v.pic.hidden = true;
+    v.file.href = a.href;
+    v.err.hidden = false;
   };
 
   // Esc is the dialog's own too; closing here as well keeps it one path in every engine.
@@ -169,17 +181,17 @@
     if (!m || !post) return;
     const links = [...post.querySelectorAll("a[href]")].filter((a) => a.querySelector("img") && PICTURE.test(a.pathname));
     if (!links.length) return;
-    const s = { links, labels: m.dataset, at: 0, v: null };
-    const styled = sheet();
+    const s = { links, labels: m.dataset, at: 0, v: null, styled: false };
+    sheet(s);
     post.addEventListener("click", (e) => {
       // A new tab or window, or a download, stays the browser's.
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const i = links.indexOf(e.target.closest?.("a[href]"));
-      if (i < 0) return;
+      // Before the look has arrived (a slow network), or when it failed, the click opens the
+      // file as it would without this script: never a dead tap, never an unstyled viewer.
+      if (i < 0 || !s.styled) return;
       e.preventDefault();
-      // A click before the look has arrived waits for it, so the viewer never shows unstyled.
-      if (styled) styled.then(() => open(s, i));
-      else open(s, i);
+      open(s, i);
     });
   };
   start();

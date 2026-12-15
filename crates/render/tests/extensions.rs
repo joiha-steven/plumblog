@@ -1186,7 +1186,7 @@ fn lightbox_gives_its_script_the_labels_on_posts_only() {
     let (on, problems) = with_bundled("lightbox", &[]);
     assert!(problems.is_empty(), "{problems:?}");
     let en = post_html(&on, "en");
-    assert!(en.contains("<div hidden data-lightbox data-t-label=\"Picture viewer\" data-t-close=\"Close\" data-t-prev=\"Previous picture\" data-t-next=\"Next picture\" data-t-count=\"{n} / {total}\"></div>"), "{en}");
+    assert!(en.contains("<div hidden data-lightbox data-t-label=\"Picture viewer\" data-t-close=\"Close\" data-t-prev=\"Previous picture\" data-t-next=\"Next picture\" data-t-count=\"{n} / {total}\" data-t-broken=\"This picture didn&#39;t load.\" data-t-open=\"Open the picture file\"></div>"), "{en}");
     assert!(en.contains("<script src=\"/plugin/lightbox/lightbox.js\" defer></script>"));
     assert!(
         !on.css().contains("dialog.lb"),

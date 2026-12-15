@@ -9,3 +9,6 @@ prev = "이전 사진"
 next = "다음 사진"
 # {n} and {total} are filled in by the script: the picture shown and how many the post has.
 count = "{n} / {total}"
+# Shown in place of a picture whose file did not load, before a link to that file.
+broken = "이 사진을 불러오지 못했습니다."
+open = "사진 파일 열기"
