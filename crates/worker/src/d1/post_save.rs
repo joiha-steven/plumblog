@@ -219,12 +219,13 @@ impl D1Store {
     ) -> Result<Saved> {
         let mut stmts = Vec::new();
         if let Some(g) = p.translation_group {
-            // A group is the id of its first post; it exists while any post has it.
+            // A group is the id of its first post; it exists while any post has it. It holds one
+            // kind (#911): a kind change that landed since the caller read it refuses the insert.
             stmts.push(guard(
                 self,
                 "save_post_group",
-                "EXISTS (SELECT 1 FROM posts WHERE translation_group = ?)",
-                &[bound(g.0)],
+                "EXISTS (SELECT 1 FROM posts WHERE translation_group = ? AND kind = ?)",
+                &[bound(g.0), text(p.kind.as_str())],
             )?);
         }
         // Off: no other group's live post at this slug, checked in the write itself.
@@ -298,7 +299,10 @@ impl D1Store {
             );
             return changed_concurrently("save_post");
         }
-        invalid(format!("translation group {group} does not exist"))
+        match self.list_translations(PostId(group)).await {
+            Ok(rows) if !rows.is_empty() => changed_concurrently("save_post"),
+            _ => invalid(format!("translation group {group} does not exist")),
+        }
     }
 
     /// A refused insert that carries a client id: if that id is stored (an earlier request,
