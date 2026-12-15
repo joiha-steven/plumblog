@@ -4,8 +4,6 @@ This page takes you from nothing to a working blog on your own Cloudflare accoun
 
 There is a shorter way if you only want a working blog: the Deploy to Cloudflare button in the [README](../README.md#install) needs no terminal. Nobody has run it end to end yet, and it leaves comments off, because it doesn't set up Turnstile. This page is the full way, with your own domain, Turnstile and updates.
 
-**Which release are you on?** The latest download is v0.1.1. This page describes `main`, so a few options are marked *(0.1.2)*: `--region`, `--alias`, `blog setup owner` and `blog posts rerender`. v0.1.1 doesn't know them and stops with an unknown option if you type one. Where it matters, the step says what to do instead.
-
 - [1. What you need and what it costs](#1-what-you-need-and-what-it-costs)
 - [2. Make a Cloudflare account](#2-make-a-cloudflare-account)
 - [3. Make the API token](#3-make-the-api-token)
@@ -112,7 +110,7 @@ There are two ways. Pick one.
    This makes the database, the image bucket, the Worker, the secrets and the spam check. It also makes a second, background Worker called `<name>-jobs` with a small database of its own, where plugins do their server work. It has no address of its own, and only your blog can call it. `blog deploy` makes it too on a blog set up before it existed. It prints your site address and a one-time **setup code**. Copy the code now. It is shown only once, works once and expires after 24 hours. It is safe to run `blog setup` again: it finds what already exists by name, and if no owner exists yet it prints a fresh code.
    Until the next step, your address answers with an error (503). That is normal.
 
-   *(0.1.2)* The first time, it asks where your database and images should live. On v0.1.1 there is no such question: skip this paragraph and Cloudflare picks a place close to you. Press Enter to let Cloudflare choose (close to you), or pick the part of the world your readers are in. **This cannot be changed later.** To skip the question, name it: `./blog setup --region asia`. The names are `auto`, `asia`, `oceania`, `europe-west`, `europe-east`, `america-east` and `america-west`. Setup then prints where Cloudflare really put both, since a region is a wish rather than a promise. Moving a blog later means setting up a new one in a new folder under a new `--name` and restoring a backup into it.
+   The first time, it asks where your database and images should live. Press Enter to let Cloudflare choose (close to you), or pick the part of the world your readers are in. **This cannot be changed later.** To skip the question, name it: `./blog setup --region asia`. The names are `auto`, `asia`, `oceania`, `europe-west`, `europe-east`, `america-east` and `america-west`. Setup then prints where Cloudflare really put both, since a region is a wish rather than a promise. Moving a blog later means setting up a new one in a new folder under a new `--name` and restoring a backup into it.
 8. Put the blog itself online:
    ```sh
    ./blog deploy
@@ -157,7 +155,7 @@ Give only the host name, with no `https://`, no path and no port. Your token nee
 
 **A domain bought at Cloudflare.** Cloudflare Registrar puts the domain in your account, so there is nothing to move. Go straight to `--domain`.
 
-**Adding a domain later.** Run the same two commands, `blog setup --domain blog.example.com` and then `blog deploy`, in your blog folder. *(0.1.2)* Add `--alias www.blog.example.com` to answer on a `www` address too. If your blog already has posts, note that the site address changes. `blog setup` refuses to replace the address stored in the database unless you add `--change-origin`, and passkeys made for the old address stop working. Sign in with your password, then add them again.
+**Adding a domain later.** Run the same two commands, `blog setup --domain blog.example.com` and then `blog deploy`, in your blog folder. Add `--alias www.blog.example.com` to answer on a `www` address too. If your blog already has posts, note that the site address changes. `blog setup` refuses to replace the address stored in the database unless you add `--change-origin`, and passkeys made for the old address stop working. Sign in with your password, then add them again.
 
 A new custom domain may need a few minutes to get its certificate. A warning from `blog deploy` about that is not a failure.
 
@@ -166,8 +164,8 @@ A new custom domain may need a few minutes to get its certificate. A warning fro
 - **Sign in.** Go to `<your address>/admin`. Add a passkey if you can: it is faster and safer than a password.
 - **Invite writers.** Others can join from the People section of the admin, by invite.
 - **Back up.** Run `./blog backup` now and then. It saves the database and every image to the `backups/` folder. Every `blog deploy` also takes a safety bookmark first. More in `blog guide backup`.
-- **Update.** Run `./blog update`, then `./blog deploy`. `blog update` downloads a signed release and checks it before it replaces `blog`. Add `--check` to only ask whether there is a newer one. If you turn on "Allow updates from the admin" in Settings, give the blog a Cloudflare account of its own: the token you give it reaches every Worker in its account.
-- **Anonymity.** There is one switch in Settings (owner only). When it is on, plumblog keeps no sign-in history, strips and renames uploaded pictures, and refuses PDF, Office, video and archive uploads. The daily update check (0.1.2) stops too: the blog looks for a new version only when you press Check now in Settings > Update. Read the README before turning it on, and use a custom domain, because the `workers.dev` address stays reachable until you have one.
+- **Update.** Run `./blog update`, then `./blog deploy`. `blog update` downloads a signed release and checks it before it replaces `blog`. Add `--check` to only ask whether there is a newer one. If you turn on "Allow updates from the admin" in Settings, give the blog a Cloudflare account of its own: the token it stores can change everything in that account.
+- **Anonymity.** There is one switch in Settings (owner only). When it is on, plumblog keeps no sign-in history, strips and renames uploaded pictures, and refuses PDF, Office, video and archive uploads. The daily update check stops too: the blog looks for a new version only when you press Check now in Settings > Update. Read the README before turning it on, and use a custom domain, because the `workers.dev` address stays reachable until you have one.
 - **Connect an AI.** Your blog speaks MCP at `<your address>/mcp`, so an AI can write posts for you with a token from the admin. Steps are in [guides/connect.md](../guides/connect.md).
 
 ## 7. When something goes wrong
