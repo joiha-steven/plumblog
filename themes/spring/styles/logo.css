@@ -1,0 +1,4 @@
+/* The header logo's height in px; shipped only when the owner sets one. max-width keeps a wide logo inside the row on a phone (object-fit shrinks it, never stretches); under 36rem the height stops at 3.5rem so the row stays a row. */
+.site-head .has-logo{height:auto}
+.site-logo{height:{value}px;max-width:100%}
+@media (max-width:36rem){.site-logo{height:min({value}px,3.5rem)}}
