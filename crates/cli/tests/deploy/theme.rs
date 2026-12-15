@@ -571,6 +571,23 @@ fn deploy_refuses_a_lost_theme_and_theme_default_drops_it() {
 /// A theme push ships a new version too: it keeps `STATS` while the stats plugin is on, and
 /// stops before any upload when it cannot read whether it is.
 #[test]
+fn a_beacon_warning_says_when_anonymity_mode_cannot_be_read() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let theme = paper(&dir);
+    fake.state().site.beacon = true;
+    // A push reads the mode only for this warning.
+    fake.fail_body("\"anonymity\"", Failure::Status(400));
+    let r = run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme)));
+    ok(&r);
+    assert!(r.out.contains("(deploy.analytics_beacon)"), "{}", r.out);
+    assert!(
+        r.out.contains("(deploy.analytics_beacon_mode_unread)"),
+        "{}",
+        r.out
+    );
+}
+
+#[test]
 fn push_keeps_the_stats_binding_and_stops_when_plugins_are_unreadable() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
     stats_on(&fake);

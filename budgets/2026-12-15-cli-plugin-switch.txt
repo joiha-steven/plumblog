@@ -1,0 +1,2 @@
+# why: the plugin guides now teach `blog plugin on|off|remove` (#893); measured 49467 by CI on a merge with main 1b18566b2
+guides-js 167

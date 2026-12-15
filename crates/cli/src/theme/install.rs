@@ -79,6 +79,7 @@ pub enum PackageAction {
     Install(InstallArgs),
     Use(UseArgs),
     Installed,
+    Remove(super::switch::ThemeRemoveArgs),
     Update(super::update::UpdateArgs),
     Pack(pack::PackArgs),
     Keygen(pack::KeygenArgs),
@@ -95,6 +96,9 @@ impl PackageAction {
             Self::Install(a) => install(text, a),
             Self::Use(a) => use_theme(text, a),
             Self::Installed => installed(text),
+            Self::Remove(a) => super::switch::run(text, |c, input, out| {
+                super::switch::remove_theme_to(c, a, input, out)
+            }),
             Self::Update(a) => super::update::run(
                 text,
                 PackageKind::Theme,
@@ -132,6 +136,14 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.theme.installed.about")))
+    })
+    .mut_subcommand("remove", |c| {
+        c.about(t(key!("cli.theme.remove.about")))
+            .mut_arg("target", |a| {
+                a.help(t(key!("cli.theme.remove.target_help")))
+                    .value_name(leak(t(key!("cli.theme.use.target_value"))))
+            })
+            .mut_arg("yes", |a| a.help(t(key!("cli.package.update.yes_help"))))
     })
     .mut_subcommand("update", |c| {
         super::update::help(c, text, key!("cli.theme.update.about"))

@@ -698,6 +698,9 @@ seen_theme_default = "/ was rendered with the default theme, not the pushed them
 seen_theme_still = "/ was rendered with the pushed theme {got}, not the default theme"
 seen_theme_other = "/ was rendered with theme {got}, not {want}"
 fast_path_unseen = "Warning (deploy.fast_path_unseen): the site answered, but no page came back from the fast cache path in the time allowed. The cache may be cold, or the request landed on another data centre. The deploy stands; if every page stays slow, check that PLUMBLOG_THEME_TAG matches the theme."
+analytics_beacon = "Warning (deploy.analytics_beacon): Cloudflare adds its Web Analytics script to your pages. plumblog blocks it, so it counts nothing and each page logs a console error. To turn it off, add a Cloudflare Configuration Rule for this hostname with \"Disable Real User Monitoring (RUM)\", or disable Web Analytics for the whole domain. For plumblog's own statistics: blog guide analytics."
+analytics_beacon_anonymity = "Warning (deploy.analytics_beacon_anonymity): anonymity mode is on, and that script is there to send your readers' visits to Cloudflare. It is blocked today; turn it off anyway."
+analytics_beacon_mode_unread = "Note (deploy.analytics_beacon_mode_unread): could not check whether anonymity mode is on ({error}). If it is, that script is there to send your readers' visits to Cloudflare."
 tag_doc_missing = "theme.json is not among the files this version uploads"
 tag_doc_changed = "theme.json changed after it was listed for upload"
 log_failed = "Note: the deploy could not be written to the site's system log: {error}"
@@ -1825,6 +1828,41 @@ asks_permissions = "new permissions {list}"
 about = "List the plugins installed on the site"
 empty = "No plugin is installed on the site."
 col_id = "Plugin"
+
+[cli.plugin.switch]
+name_help = "The plugin's name, as Settings > Plugins shows it (see `blog guide plugin`)"
+on_about = "Switch a plugin on"
+off_about = "Switch a plugin off (it keeps what it saved)"
+on = "{name} is on."
+off = "{name} is off. What it saved is kept."
+err_unknown = "There is no plugin named {name}. Plugins: {names}"
+err_no_cf_token = "{name} has a background part, so this needs this folder's Cloudflare token (`blog guide token`). Nothing was changed. {why}"
+off_left = "{name} is off, but its background code is still on Cloudflare ({code}). The blog sends it nothing; the next `blog deploy` removes it."
+refused = "{why} ({code})"
+err_deploy = "{name}: its background part could not be deployed, so the switch was not made. Run `blog deploy`, then try again."
+
+[cli.plugin.remove]
+about = "Remove an installed plugin that is switched off, with what it saved"
+name_help = "The plugin, as its name or author/name (see `blog plugin installed`)"
+warn = "Removing {id} deletes the plugin, all its versions and its settings from this blog. You can install the zip again later."
+warn_data = "Removing {id} deletes the plugin, all its versions and everything it saved. This cannot be undone."
+done = "Removed {id}."
+err_on = "{name} is switched on, so it can't be removed. Switch it off first: blog plugin off {name}"
+err_bundled = "{name} comes with the blog, so it can't be removed. Switch it off with: blog plugin off {name}"
+err_missing = "No installed plugin is named {name}. See `blog plugin installed`."
+err_many = "More than one installed plugin is named {name}: {ids}. Give author/name."
+part_left = "{id} is removed, but its background code is still on Cloudflare: {why} Run `blog deploy` to take it off."
+
+[cli.theme.remove]
+about = "Remove an installed theme version that is not in use"
+target_help = "The installed theme, as id@version (see `blog theme installed`)"
+warn = "Removing {id} {version} deletes it from this blog. You can upload the zip again later."
+done = "Removed {id} {version}."
+err_in_use = "{id} {version} is in use now or kept for rolling back, so it can't be removed."
+err_missing = "{id} {version} is not installed on the site. See `blog theme installed`."
+
+[cli.package.remove]
+ask = "Remove it? [y/N] "
 
 [cli.package.kind]
 theme = "theme"
