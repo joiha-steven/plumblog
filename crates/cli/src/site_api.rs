@@ -262,6 +262,14 @@ impl SiteApi {
         self.send("PUT", path, body.map_or(Payload::None, Payload::Json))
     }
 
+    /// `DELETE <path>`. Never retried by this client.
+    ///
+    /// # Errors
+    /// As [`Self::get`].
+    pub fn delete(&self, path: &str) -> Result<Value, SiteError> {
+        self.send("DELETE", path, Payload::None)
+    }
+
     /// `PUT <path>` with raw bytes as they are (a package file).
     ///
     /// # Errors
@@ -289,10 +297,13 @@ impl SiteApi {
     fn send(&self, method: &str, path: &str, body: Payload) -> Result<Value, SiteError> {
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.token.as_str());
-        let sent = if method == "GET" {
-            self.agent
-                .get(&url)
-                .header("Authorization", &auth)
+        let sent = if method == "GET" || method == "DELETE" {
+            let req = if method == "GET" {
+                self.agent.get(&url)
+            } else {
+                self.agent.delete(&url)
+            };
+            req.header("Authorization", &auth)
                 .header("Accept", "application/json")
                 .call()
         } else {

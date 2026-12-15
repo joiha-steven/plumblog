@@ -1826,6 +1826,41 @@ about = "列出站点上已安装的插件"
 empty = "站点上还没有安装插件。"
 col_id = "插件"
 
+[cli.plugin.switch]
+name_help = "插件名称（与“设置 > 插件”中显示的一致，见 `blog guide plugin`）"
+on_about = "开启插件"
+off_about = "关闭插件（它保存的数据会保留）"
+on = "已开启 {name}。"
+off = "已关闭 {name}。它保存的数据仍保留。"
+err_unknown = "没有名为 {name} 的插件。现有插件：{names}"
+err_no_cf_token = "{name} 带有后台部分，需要此文件夹的 Cloudflare 令牌（`blog guide token`）。未做任何更改。{why}"
+off_left = "{name} 已关闭，但它的后台代码仍在 Cloudflare 上（{code}）。博客不会再向它发送任何内容；下次 `blog deploy` 会将其移除。"
+refused = "{why}（{code}）"
+err_deploy = "{name}：后台部分部署失败，因此未切换。请运行 `blog deploy` 后重试。"
+
+[cli.plugin.remove]
+about = "删除已关闭的已安装插件及其保存的数据"
+name_help = "插件（名称或 作者/名称，见 `blog plugin installed`）"
+warn = "删除 {id} 将从本博客移除该插件、它的所有版本和设置。以后可以重新安装 zip。"
+warn_data = "删除 {id} 将移除该插件、它的所有版本和它保存的全部数据。此操作无法撤销。"
+done = "已删除 {id}。"
+err_on = "{name} 处于开启状态，无法删除。请先关闭：blog plugin off {name}"
+err_bundled = "{name} 是博客自带的插件，无法删除。可以用以下命令关闭：blog plugin off {name}"
+err_missing = "没有名为 {name} 的已安装插件。见 `blog plugin installed`。"
+err_many = "有多个名为 {name} 的已安装插件：{ids}。请指定 作者/名称。"
+part_left = "{id} 已删除，但它的后台代码仍在 Cloudflare 上：{why} 运行 `blog deploy` 即可移除。"
+
+[cli.theme.remove]
+about = "删除未在使用的已安装主题版本"
+target_help = "已安装的主题，格式为 id@版本（见 `blog theme installed`）"
+warn = "删除 {id} {version} 将从本博客移除它。以后可以重新上传 zip。"
+done = "已删除 {id} {version}。"
+err_in_use = "{id} {version} 正在使用或保留用于回退，无法删除。"
+err_missing = "网站上未安装 {id} {version}。见 `blog theme installed`。"
+
+[cli.package.remove]
+ask = "确定删除？[y/N] "
+
 [cli.package.kind]
 theme = "主题"
 plugin = "插件"

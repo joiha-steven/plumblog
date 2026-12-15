@@ -128,7 +128,7 @@ pub fn update_to(
             &[("changelog", news)],
         );
     }
-    if !a.yes && !confirmed(text, input, out)? {
+    if !a.yes && !confirmed(text, key!("cli.package.update.ask"), input, out)? {
         say(out, text, key!("cli.package.update.declined"), &[]);
         return Ok(());
     }
@@ -270,8 +270,13 @@ fn find_offer(text: &Text, listed: &Value, kind: PackageKind, id: &str) -> Resul
     })
 }
 
-/// Asks "go ahead?" and reads the answer; no one to ask is an error that names `--yes`.
-fn confirmed(text: &Text, input: Option<&mut dyn BufRead>, out: &mut dyn Write) -> Result<bool> {
+/// Asks `question` and reads the answer; no one to ask is an error that names `--yes`.
+pub(super) fn confirmed(
+    text: &Text,
+    question: Key,
+    input: Option<&mut dyn BufRead>,
+    out: &mut dyn Write,
+) -> Result<bool> {
     let Some(input) = input else {
         return Err(Failure::new(
             Code::SiteApi,
@@ -280,7 +285,7 @@ fn confirmed(text: &Text, input: Option<&mut dyn BufRead>, out: &mut dyn Write) 
             &[],
         ));
     };
-    let _ = write!(out, "{}", text.t(key!("cli.package.update.ask"), &[]));
+    let _ = write!(out, "{}", text.t(question, &[]));
     let _ = out.flush();
     let mut line = String::new();
     let _ = input.read_line(&mut line);

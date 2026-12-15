@@ -1826,6 +1826,41 @@ about = "Lista los plugins instalados en el sitio"
 empty = "No hay ningún plugin instalado en el sitio."
 col_id = "Plugin"
 
+[cli.plugin.switch]
+name_help = "El nombre del plugin, como aparece en Ajustes > Plugins (ver `blog guide plugin`)"
+on_about = "Activar un plugin"
+off_about = "Desactivar un plugin (conserva lo que guardó)"
+on = "{name} está activado."
+off = "{name} está desactivado. Lo que guardó se conserva."
+err_unknown = "No hay ningún plugin llamado {name}. Plugins: {names}"
+err_no_cf_token = "{name} tiene una parte en segundo plano, así que hace falta el token de Cloudflare de esta carpeta (`blog guide token`). No se cambió nada. {why}"
+off_left = "{name} está desactivado, pero su código en segundo plano sigue en Cloudflare ({code}). El blog no le envía nada; el próximo `blog deploy` lo quitará."
+refused = "{why} ({code})"
+err_deploy = "{name}: no se pudo desplegar su parte en segundo plano, así que no se cambió. Ejecuta `blog deploy` e inténtalo de nuevo."
+
+[cli.plugin.remove]
+about = "Eliminar un plugin instalado y desactivado, con lo que guardó"
+name_help = "El plugin, por su nombre o autor/nombre (ver `blog plugin installed`)"
+warn = "Eliminar {id} borra del blog el plugin, todas sus versiones y sus ajustes. Podrás instalar el zip de nuevo."
+warn_data = "Eliminar {id} borra el plugin, todas sus versiones y todo lo que guardó. No se puede deshacer."
+done = "Se eliminó {id}."
+err_on = "{name} está activado, así que no se puede eliminar. Desactívalo antes: blog plugin off {name}"
+err_bundled = "{name} viene con el blog, así que no se puede eliminar. Desactívalo con: blog plugin off {name}"
+err_missing = "No hay ningún plugin instalado llamado {name}. Ver `blog plugin installed`."
+err_many = "Hay más de un plugin instalado llamado {name}: {ids}. Indica autor/nombre."
+part_left = "Se eliminó {id}, pero su código en segundo plano sigue en Cloudflare: {why} Ejecuta `blog deploy` para quitarlo."
+
+[cli.theme.remove]
+about = "Eliminar una versión de tema instalada que no esté en uso"
+target_help = "El tema instalado, como id@versión (ver `blog theme installed`)"
+warn = "Eliminar {id} {version} la borra de este blog. Podrás subir el zip de nuevo."
+done = "Se eliminó {id} {version}."
+err_in_use = "{id} {version} está en uso o se guarda para volver atrás, así que no se puede eliminar."
+err_missing = "{id} {version} no está instalado en el sitio. Ver `blog theme installed`."
+
+[cli.package.remove]
+ask = "¿Eliminar? [y/N] "
+
 [cli.package.kind]
 theme = "tema"
 plugin = "plugin"
