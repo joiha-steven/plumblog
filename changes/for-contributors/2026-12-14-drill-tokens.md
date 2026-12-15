@@ -1,1 +1,0 @@
-- A drill teardown now deletes the API tokens made for that throwaway site, and reports any it leaves (#890).

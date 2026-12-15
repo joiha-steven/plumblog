@@ -1,1 +1,0 @@
-- A burst of visitors right after a deploy no longer gets some pages answered with an error.

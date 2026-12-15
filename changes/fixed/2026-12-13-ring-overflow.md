@@ -1,1 +1,0 @@
-- On a phone, a ring (`@@words@@`) that wraps onto a second line no longer makes the page scroll sideways in the Book and Magazine styles. Rings there sit a little closer to their words on narrow screens (#857).

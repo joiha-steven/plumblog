@@ -1,1 +1,0 @@
-- Static pages such as About no longer show a publish date, on the page or in search results. After a move from another blog, every page showed the day it was imported (#895).

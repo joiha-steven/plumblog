@@ -1,1 +1,0 @@
-- Plugin scripts are now cached by the browser for a year, like the theme's: it no longer asks again on every page.
