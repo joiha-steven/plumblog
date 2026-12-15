@@ -16,11 +16,10 @@ There is a shorter way if you only want a working blog: the Deploy to Cloudflare
 
 ## 1. What you need and what it costs
 
-You need three things:
+You need two things:
 
 - A Cloudflare account. The free plan is enough.
 - A computer with a terminal (Terminal on a Mac, PowerShell on Windows, any shell on Linux).
-- About half an hour, most of it spent on the token in step 3.
 
 A blog on the free plan costs nothing. Cloudflare's free plan allows 100,000 Worker requests a day, and every page view and every image counts as one. If your blog outgrows that, Workers Paid starts at $5 a month. It lifts the daily limits, and plumblog can then raise its own caps to match: pick Paid in Settings in the admin. plumblog reads your plan from Cloudflare, so it will not let you pick Paid while the account is still on Free. You can start on Free and move up later without reinstalling.
 
@@ -55,7 +54,7 @@ Never use the Global API Key. It can change everything in every account you own,
 | Workers R2 Storage | Edit | Creates the bucket that holds your images and reads and writes the files in it. |
 | Turnstile | Edit | Creates the spam check for sign-in and comments. |
 | Account Analytics | Read | Reads your statistics, so the same kind of token keeps working if your blog stores one. |
-| Account API Tokens | Edit | Lets `blog` make the narrow tokens your blog keeps (statistics, one-click updates), so you make a token only once. |
+| Account API Tokens | Edit | Lets the blog remove the old narrower tokens an earlier version made, and lets the admin list what your token may do. |
 
 **Optional, but worth adding**
 
@@ -73,7 +72,7 @@ Keep it safe:
 
 - Never paste the token into a chat, an email, an issue or a file you commit to git. Anyone who has it can change your Cloudflare account within the limits above.
 - You will store it in a file called `.env` in your blog folder. That file stays on your computer.
-- This token can make other tokens, so treat it as the key to the account. Your blog never holds it: `blog setup` and `blog deploy` give it narrower ones.
+- This token can make other tokens, so treat it as the key to the account. `blog setup` and `blog deploy` store it in your blog, where Settings > Update shows it masked, so give the blog a Cloudflare account of its own.
 - If it leaks, go back to the API tokens page and roll it. Rolling gives you a new value and kills the old one.
 
 **If you see** `The API token is missing the permission "..."`, the message names the row you forgot. Edit the token on the API tokens page, add the row, and run the command again.

@@ -16,7 +16,7 @@ plumblog runs your whole blog on Cloudflare, in your own account. There's no oth
 - **Stay anonymous.** One switch: no sign-in history, a 7-day log, day-only UTC dates, and pictures stripped of metadata and renamed. PDF, Office, video and archive uploads are refused while it's on, since they can carry your name or place. The daily checks for new releases and theme updates stop too: your blog looks for a new version only when you press Check now.
 - **Keep your data.** It sits in your own account. `blog backup` copies it to your computer, posts export as Markdown, and the code is AGPL-3.0.
 
-**[Install](#install)** takes about half an hour the first time, most of it making one Cloudflare token. [The step-by-step guide](docs/install.md) walks through it.
+**[Install](#install)** needs one Cloudflare token and a terminal. [The step-by-step guide](docs/install.md) walks through it.
 
 **Website:** https://plumblog.stevensdesk.com. **Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in Japanese, Vietnamese, Portuguese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups. This page describes 0.1.3, the newest release.
 
