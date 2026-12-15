@@ -324,40 +324,46 @@ describe("client compatibility with v0.1.1", () => {
     });
   });
 
-  describe("this tree's bundled Spring, pushed to the v0.1.1 Worker", () => {
-    // The document stores the font rules two styles share once (`fonts.faces_pool`); a Worker from
-    // before that must still load it (it only loses the shared rules of book and magazine).
-    let doc, w, wState;
-    before(async () => {
-      doc = execFileSync("cargo", ["run", "-q", "-p", "plumblog-cli", "--example", "theme_document", "--", join(ROOT, "themes/spring"), "springcopy", "--existing"], {
-        cwd: ROOT,
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-      }).trim();
-      const assets = mkdtempSync(join(work, "assets-"));
-      cpSync(rel.bundle.assets, assets, { recursive: true });
-      mkdirSync(join(assets, "_theme/springcopy"), { recursive: true });
-      writeFileSync(join(assets, "_theme/springcopy/theme.json"), doc);
-      wState = makeStateDir();
-      migrateRelease(rel, wState.dir);
-      w = await startRelease(rel, wState.dir, { PLUMBLOG_THEME: "springcopy" }, SEED, assets);
-    });
-    after(async () => {
-      await w?.stop();
-      wState?.remove();
-    });
+});
 
-    test("the document is smaller than the Worker's cap and carries the pool", () => {
-      assert.ok(doc.length < 256 * 1024, `${doc.length} bytes`);
-      assert.ok(JSON.parse(JSON.parse(doc).files["theme.toml.json"]).fonts.faces_pool.length > 0);
-    });
+describe("this tree's bundled Spring, pushed to the newest pinned release's Worker", () => {
+  // The document stores the font rules two styles share once (`fonts.faces_pool`); a Worker from
+  // before that must still load it (it only loses the shared rules of book and magazine). The
+  // newest release in releases.json is used: v0.1.1 predates other fields Spring uses.
+  let rel, doc, w, wState, work;
+  before(async () => {
+    rel = await released(RELEASES[RELEASES.length - 1]);
+    work = mkdtempSync(join(tmpdir(), "plumblog-compat-spring-"));
+    doc = execFileSync("cargo", ["run", "-q", "-p", "plumblog-cli", "--example", "theme_document", "--", join(ROOT, "themes/spring"), "spring", "--existing"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    }).trim();
+    const assets = mkdtempSync(join(work, "assets-"));
+    cpSync(rel.bundle.assets, assets, { recursive: true });
+    mkdirSync(join(assets, "_theme/spring"), { recursive: true });
+    writeFileSync(join(assets, "_theme/spring/theme.json"), doc);
+    wState = makeStateDir();
+    migrateRelease(rel, wState.dir);
+    w = await startRelease(rel, wState.dir, { PLUMBLOG_THEME: "spring" }, SEED, assets);
+  });
+  after(async () => {
+    await w?.stop();
+    wState?.remove();
+    rel?.remove();
+    if (work) rmSync(work, { recursive: true, force: true });
+  });
 
-    test("the v0.1.1 Worker serves it: the pushed theme, not the fallback", async () => {
-      const res = await fetch(`${w.url}/`);
-      assert.equal(res.status, 200);
-      assert.equal(res.headers.get("x-plumblog-theme"), JSON.parse(doc).hash.slice(0, 16));
-      const log = await w.waitLog("theme.pushed_loaded name=springcopy");
-      assert.ok(!log.includes("theme.pushed_invalid"), log);
-    });
+  test("the document is under the old cap and carries the pool", () => {
+    assert.ok(doc.length < 256 * 1024, `${doc.length} bytes`);
+    assert.ok(JSON.parse(JSON.parse(doc).files["theme.toml.json"]).fonts.faces_pool.length > 0);
+  });
+
+  test("the released Worker serves it: the pushed theme, not the fallback", async () => {
+    const res = await fetch(`${w.url}/`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("x-plumblog-theme"), JSON.parse(doc).hash.slice(0, 16), w.log().slice(-2000));
+    const log = await w.waitLog("theme.pushed_loaded name=spring");
+    assert.ok(!log.includes("theme.pushed_invalid"), log);
   });
 });
