@@ -1,2 +1,4 @@
-# why: the core `gallery` sheet (picture grid, #940) is inlined in Spring's CSS; measured 63773 locally against cap 63266 on main bc7c17b54 (CI's number on a merge with current main wins)
-theme-css 510
+# why: the core `gallery` sheet (picture grid, #940) is inlined in Spring's CSS and so in the reader home page; CI measured theme-css +526, home-html-br 11951 and home-css-br 9231 on a merge with main bc7c17b54
+theme-css 529
+home-html-br 54
+home-css-br 84
