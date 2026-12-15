@@ -76,7 +76,7 @@ One envelope per plugin per event, sent as JSON:
 | `kind` | When | `data` |
 |---|---|---|
 | `install` | The part is switched on or updated, or the plugin Worker's D1 has no record of it; sent before any other event | `{version}` |
-| `uninstall` | The plugin's package is removed, before the redeploy that drops its code; switching a part off sends nothing | none |
+| `uninstall` | The plugin's package is removed; switching a part off sends nothing. Removal needs the part off, and switching it off already dropped its code, so only the runtime drops its tables: the part's own hook does not run yet ([#926](https://github.com/joiha-steven/plumblog/issues/926)) | none |
 | `hourly` | Once per UTC hour, from the blog's cron | none |
 | `daily` | Once per UTC day, from the blog's cron | none |
 | `post.published` | A post becomes published (by hand or on schedule) | `{post}` |

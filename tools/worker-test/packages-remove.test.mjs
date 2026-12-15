@@ -322,10 +322,15 @@ test("removing a plugin's last version forgets its switch: no 'removed from this
   assert.equal((await use("test/brief", "2.0.0")).status, 200);
   assert.equal((await call("PUT", "/plugins/brief", { body: { enabled: true } })).status, 204);
   assert.equal((await call("PUT", "/plugins/brief", { body: { enabled: false } })).status, 204);
+  // A saved option, written where the options route writes it.
+  w.exec("INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('plugin', 'brief', 'greeting', '\"hi\"', 1)");
+  const options = () => w.query("SELECT count(*) n FROM extension_options WHERE owner_kind = 'plugin' AND owner_id = 'brief'")[0].n;
   assert.equal((await remove("plugin", "test/brief", "1.0.0")).status, 200);
+  assert.equal(options(), 1, "another version is still there");
   assert.equal(w.query("SELECT count(*) n FROM plugins WHERE id = 'brief'")[0].n, 1, "another version is still there");
   const all = await call("DELETE", "/packages/plugins/test/brief");
   assert.equal(all.status, 200, all.text);
   assert.equal(w.query("SELECT count(*) n FROM plugins WHERE id = 'brief'")[0].n, 0);
+  assert.equal(options(), 0, "removal deletes what it saved: the same zip uploaded again starts clean");
   assert.ok(!(await names()).includes("brief"));
 });

@@ -553,6 +553,8 @@ const REMOVE_PLUGIN = `DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND vers
 // The switch of a plugin with no version left (`?2` its id): removal deletes what it saved, so no
 // "removed from this build" row may stay behind. A switch still on is kept, to be switched off.
 const FORGET_SWITCH = "DELETE FROM plugins WHERE id = substr(?2, instr(?2, '/') + 1) AND enabled = 0 AND NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND substr(o.id, instr(o.id, '/') + 1) = plugins.id)";
+// Its options go on the same condition, or the same zip uploaded again would bring them back.
+const FORGET_OPTIONS = "DELETE FROM extension_options WHERE owner_kind = 'plugin' AND owner_id = substr(?2, instr(?2, '/') + 1) AND NOT EXISTS (SELECT 1 FROM plugins WHERE id = owner_id AND enabled = 1) AND NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND substr(o.id, instr(o.id, '/') + 1) = owner_id)";
 /** `{ held }`: `row` is refused while it stays so. 1 query for a plugin. */
 async function removable(DB, kind, row, whole) {
   if (kind !== "plugin") return { held: held(row) };
@@ -722,7 +724,7 @@ async function remove({ params: p }, { DB, MEDIA }) {
   // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
   const bytes = await MEDIA.get(ref.docKey).then((o) => o && o.arrayBuffer()).catch(() => null);
   const del = kind === "plugin"
-    ? (await d1("remove_package", () => DB.batch([DB.prepare(REMOVE_PLUGIN).bind(kind, id, version, row.status, whole ? 1 : 0), DB.prepare(PLUGIN_SET), DB.prepare(FORGET_SWITCH).bind(kind, id)])))[0]
+    ? (await d1("remove_package", () => DB.batch([DB.prepare(REMOVE_PLUGIN).bind(kind, id, version, row.status, whole ? 1 : 0), DB.prepare(PLUGIN_SET), DB.prepare(FORGET_SWITCH).bind(kind, id), DB.prepare(FORGET_OPTIONS).bind(kind, id)])))[0]
     : await d1("remove_package", () => DB.prepare(REMOVE).bind(kind, id, version).run());
   if (del.meta.changes !== 1) {
     const now = await packageRow(DB, kind, id, version);
