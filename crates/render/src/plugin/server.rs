@@ -32,9 +32,9 @@ impl Server {
                 }
             }
             // The parser's own words are English and name no line: say which key it was.
-            Err(_) => Self {
+            Err(e) => Self {
                 manifest: None,
-                fault: Some(unreadable(&table)),
+                fault: Some(unreadable(&table, &e.to_string())),
             },
         }
     }
@@ -73,9 +73,12 @@ impl Server {
 
 /// Why the reader refused `table`: the first key whose value does not fit, else the required
 /// key that is left out.
-fn unreadable(table: &serde_json::Value) -> Problem {
+///
+/// `raw` is the reader's own sentence: the owner's text does not hold it, but the problem's
+/// machine form (the Worker's log) does.
+fn unreadable(table: &serde_json::Value, raw: &str) -> Problem {
     let Some(table) = table.as_object() else {
-        return Problem::new(ProblemKind::ServerNotTable, &[]);
+        return Problem::new(ProblemKind::ServerNotTable, &[("raw", raw)]);
     };
     // Each key on its own, in a table that is otherwise sound.
     let refused = |key: &str, value: &serde_json::Value| {
@@ -94,7 +97,7 @@ fn unreadable(table: &serde_json::Value) -> Problem {
         });
     Problem::new(
         ProblemKind::ServerUnreadable,
-        &[("key", key.unwrap_or_default())],
+        &[("key", key.unwrap_or_default()), ("raw", raw)],
     )
 }
 
@@ -262,5 +265,14 @@ mod tests {
             ("server/index.mjs", ""),
         ];
         assert!(Plugin::load("demo", &files.as_slice(), "/p").is_err());
+    }
+
+    #[test]
+    fn an_unreadable_table_keeps_the_readers_words_in_the_log_form() {
+        let p =
+            load(r#","server":{"entry":"server/index.mjs","api":{"min":1,"max":1},"plan":"team"}"#);
+        let fault = p.server_fault().expect("unreadable");
+        assert_eq!(fault.arg("key"), Some("plan"));
+        assert!(fault.to_string().contains("unknown variant"), "{fault}");
     }
 }
