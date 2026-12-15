@@ -54,7 +54,7 @@ pub async fn uninstall(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply>
             if store::leftover(&ctx.store, name).await?.0 {
                 return Err(installed());
             }
-            send_and_forget(ctx, &scope, jobs, &part, true).await?;
+            send_and_forget(ctx, &scope, jobs, &part, Leaving::Gone).await?;
         }
         None if state => {
             store::forget_gone(&ctx.store, name).await?;
@@ -87,10 +87,9 @@ fn unanswered() -> Error {
 }
 
 /// Before `DELETE /api/v1/packages/plugins/{author}/{name}/{version}`: when that takes away the
-/// plugin's last version and the plugin has a server part, sends `uninstall` while the plugin
-/// Worker still carries its code, and forgets its data. A blog with no `JOBS` binding only
-/// forgets. Refused (and nothing deleted) when the plugin Worker does not answer. `true` when the
-/// part's data was forgotten.
+/// plugin's last version and the plugin has a server part, sends `uninstall` and forgets its
+/// data. A blog with no `JOBS` binding only forgets. Refused (and nothing deleted) when the
+/// plugin Worker does not answer. `true` when the part's data was forgotten.
 ///
 /// # Errors
 /// `plugin.uninstall_unanswered` when the plugin Worker did not answer, or a store error.
@@ -104,10 +103,12 @@ pub async fn before_remove(ctx: &Ctx, p: &Principal, input: &Input) -> Result<bo
 }
 
 /// [`before_remove`] for plugin package `id@version`; `whole` for the one-call removal, which may
-/// delete the active last version of a switched-off plugin.
+/// delete the active last version of a switched-off plugin, and which forgets the data even
+/// when the plugin Worker does not answer (decision 2026-12-15-plugin-remove-runs-uninstall: the
+/// next deploy drops the part's tables).
 ///
 /// # Errors
-/// As [`before_remove`].
+/// As [`before_remove`]; never `plugin.uninstall_unanswered` with `whole`.
 pub async fn before_version(
     ctx: &Ctx,
     p: &Principal,
@@ -115,33 +116,69 @@ pub async fn before_version(
     version: &str,
     whole: bool,
 ) -> Result<bool> {
-    let Some(hash) = store::last_version(&ctx.store, id, version, whole).await? else {
-        return Ok(false);
-    };
-    let Some(r) = PackageRef::new(PackageKind::Plugin, id, version, &hash) else {
-        return Ok(false);
-    };
-    // `None` too for a plugin without a server part: nothing to send.
-    let Some(part) = parts::of_package(&ctx.env, &r.value()).await else {
+    let Some((_, part)) = leaving(ctx, id, version, whole).await? else {
         return Ok(false);
     };
     let scope = Scope::new(ctx.request_id.clone(), Some(p.user()?.id));
     match rpc::binding(&ctx.env) {
-        Some(jobs) => send_and_forget(ctx, &scope, jobs, &part, false).await?,
+        Some(jobs) => send_and_forget(ctx, &scope, jobs, &part, Leaving::Removed { whole }).await?,
         None => store::forget(&ctx.store, &part.name).await?,
     }
     Ok(true)
 }
 
-/// Sends `uninstall` to `part`; on any answer forgets its results and install state (`gone`: a
-/// plugin gone from the blog, whose data is kept if a package by its name came back meanwhile).
+/// The package `id@version` and its server part when deleting it takes the plugin away (as
+/// [`before_version`] sees it, `whole` the one-call removal) and the blog has a `JOBS` binding:
+/// what `remove_plugin` uploads once more, though off, so the part's `uninstall` hook runs.
+///
+/// # Errors
+/// A store error.
+pub async fn carried(ctx: &Ctx, id: &str, version: &str) -> Result<Option<PackageRef>> {
+    if rpc::binding(&ctx.env).is_none() {
+        return Ok(None);
+    }
+    Ok(leaving(ctx, id, version, true).await?.map(|(r, _)| r))
+}
+
+/// [`carried`] without the binding check: `None` unless the last version goes and has a part.
+async fn leaving(
+    ctx: &Ctx,
+    id: &str,
+    version: &str,
+    whole: bool,
+) -> Result<Option<(PackageRef, super::plan::Part)>> {
+    let Some(hash) = store::last_version(&ctx.store, id, version, whole).await? else {
+        return Ok(None);
+    };
+    let Some(r) = PackageRef::new(PackageKind::Plugin, id, version, &hash) else {
+        return Ok(None);
+    };
+    // `None` too for a plugin without a server part: nothing to send.
+    Ok(parts::of_package(&ctx.env, &r.value())
+        .await
+        .map(|part| (r, part)))
+}
+
+/// Whose data [`send_and_forget`] forgets.
+#[derive(Clone, Copy)]
+enum Leaving {
+    /// A plugin gone from the blog: its data is kept if a package by its name came back
+    /// meanwhile, and nothing is forgotten without an answer.
+    Gone,
+    /// A package being deleted; `whole`, the one-call removal, forgets without an answer too.
+    Removed { whole: bool },
+}
+
+/// Sends `uninstall` to `part`; on an answer (with [`Leaving::Removed`] `whole`, on none too)
+/// forgets its results and install state.
 async fn send_and_forget(
     ctx: &Ctx,
     scope: &Scope,
     jobs: worker::wasm_bindgen::JsValue,
     part: &super::plan::Part,
-    gone: bool,
+    leaving: Leaving,
 ) -> Result<()> {
+    let gone = matches!(leaving, Leaving::Gone);
     let forget = async || {
         if gone {
             store::forget_gone(&ctx.store, &part.name).await
@@ -174,7 +211,14 @@ async fn send_and_forget(
     };
     let (answer, _) = sender.answer(part, EventBody::Uninstall, ctx.now).await;
     if answer == Answer::None {
-        return Err(unanswered());
+        if !matches!(leaving, Leaving::Removed { whole: true }) {
+            return Err(unanswered());
+        }
+        // `Sender::answer` logged `plugin.unavailable`; the next deploy's reconcile sends
+        // `uninstall` again to the part's install state, which drops its tables.
+        forget().await?;
+        log::changed(&ctx.store, scope, &part.name, "forgotten", &part.version).await;
+        return Ok(());
     }
     forget().await?;
     if answer == Answer::Worked {

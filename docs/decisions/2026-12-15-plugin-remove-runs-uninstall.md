@@ -1,0 +1,12 @@
+# Removing a plugin runs its own uninstall hook
+
+Status: Accepted
+
+Decided on 2026-12-15 (issue #926).
+
+- Problem: removal needs a plugin switched off, and switching off redeploys `<name>-jobs` without its code. At removal the runtime answered `uninstall` with `not_bundled` and only dropped the tables: the plugin's own clean-up never ran.
+- Choice: the one-call removal carries the part for one deploy. After the older versions go, `deploy_jobs` uploads the switched-on parts plus this off one (`carry`), `uninstall` reaches the plugin's hook, the data is forgotten, the last version is deleted, then `deploy_jobs` uploads again without it. Off parts are never uploaded otherwise; switching off still keeps the data (decision `2026-12-13-plugin-off-keeps-data`).
+- Failure rules: neither deploy stops the removal. A failed or refused deploy (no token, admin updates off, Cloudflare down, `update.run_busy`) is one `plugin.changed` System log line, `action` `plugin.remove`, `step` `carry` or `drop`. Without the carried code the runtime still drops the tables. Code left after a failed `drop` gets no event and the next deploy drops it, as after a failed switch-off redeploy (decision `2026-12-14-plugin-off-always-works`).
+- No answer to `uninstall` on this path: the blog forgets its data anyway and logs it; the next deploy's reconcile sends `uninstall` to the install state still in the plugin Worker. A removal that waited on a down plugin Worker would leave an owner unable to remove a plugin at all. The gone-plugin clean-up route keeps its 503.
+- Rejected: keeping off parts bundled. An off plugin's code would stay loaded, and updating an off plugin would need a redeploy.
+- Rejected: a separate Worker only for `uninstall`. A second Worker, D1 binding and deploy path for one event.

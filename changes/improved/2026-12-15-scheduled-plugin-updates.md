@@ -1,0 +1,1 @@
+- A plugin with a background part that you set to install its own small fixes now does so by itself, with the Cloudflare token your blog keeps. Before, it waited for you to press Update. It still waits when no token is stored, or when Cloudflare refuses the token, and the system log then says why. (#892)

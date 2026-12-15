@@ -77,7 +77,15 @@ const methods = {
   dispatch: (event, api) => answer(event, api),
   uninstall: (event, api) => answer(event, api),
 };
-const JOBS = Object.fromEntries(Object.entries(methods).map(([name, fn]) => [name, stub(fn)]));
+// The binding itself is a stub too: any other name is a remote method the plugin Worker does not
+// have, and calling it rejects, as Cloudflare does, so a call to a misspelled method never passes.
+const known = Object.fromEntries(Object.entries(methods).map(([name, fn]) => [name, stub(fn)]));
+const JOBS = new Proxy(known, {
+  get: (t, p) =>
+    typeof p !== "string" || p in t || p === "then"
+      ? t[p]
+      : stub(() => Promise.reject(new TypeError(\`The RPC receiver does not implement the method "\${p}".\`))),
+});
 const withJobs = (env) => ((db = env.DB), unbound ? { ...env } : { ...env, JOBS });
 export default class extends WorkerEntrypoint {
   async fetch(req) {
