@@ -147,7 +147,10 @@ fn every_failure_falls_back_to_the_default() {
     let other_api = |api: u32| {
         format!(r#"{{"api":{api},"name":"paper","version":"1","hash":"{HASH}","files":{{}}}}"#)
     };
-    let (newer, older) = (other_api(THEME_API + 1), other_api(THEME_API - 1));
+    let (newer, older) = (
+        other_api(plumblog_render::THEME_API_POOL + 1),
+        other_api(THEME_API - 1),
+    );
     for (json, why) in [
         ("{not json", "theme.json"),
         (newer.as_str(), "api"),

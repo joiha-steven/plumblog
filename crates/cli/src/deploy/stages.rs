@@ -199,8 +199,10 @@ pub(super) fn settle(
     smoked: Result<(), Seen>,
     version: &str,
     previous: &str,
+    flow: &super::Flow,
 ) -> Result<(), Failure> {
     let cx = run.cx;
+    let pooled_theme = flow.bundle_given && super::theme::is_pooled(run, rec.theme.as_ref());
     let seen = match smoked {
         Ok(()) => {
             rec.outcome = "deployed".into();
@@ -209,6 +211,7 @@ pub(super) fn settle(
         }
         Err(seen) => seen,
     };
+    let seen_theme = matches!(seen, super::smoke::Seen::Theme(_));
     rec.smoke = Some(seen.record());
     let words = seen.words(cx.text, version);
     if let Err(e) = deploy_version(run.client, &site.worker, previous) {
@@ -226,10 +229,13 @@ pub(super) fn settle(
         ));
     }
     rec.outcome = "rolled_back".into();
+    // An older `--bundle` and a carried theme of a shape it does not read, and the site rendered
+    // another theme: say that, not only what the check saw.
+    let k = rolled_back_key(pooled_theme, seen_theme);
     Err(Failure::new(
         Code::SmokeFailed,
         cx.text,
-        key!("cli.error.smoke_rolled_back"),
+        k,
         &[
             ("version", version.to_string()),
             ("seen", words),
@@ -237,6 +243,16 @@ pub(super) fn settle(
             ("path", state::path(cx.dir).display().to_string()),
         ],
     ))
+}
+
+/// The rollback message: the one about a newer bundle only when an older `--bundle` was given
+/// (`pooled_theme` includes that), a pooled theme was carried and the site rendered another theme.
+fn rolled_back_key(pooled_theme: bool, seen_theme: bool) -> plumblog_i18n::Key {
+    if pooled_theme && seen_theme {
+        key!("cli.error.smoke_rolled_back_theme_newer")
+    } else {
+        key!("cli.error.smoke_rolled_back")
+    }
 }
 
 /// The cron, after a deploy that stands. PUT is idempotent, so a failure only asks for
@@ -335,4 +351,20 @@ pub(super) fn log_run(run: &mut Run, db: &Database, rec: &DeployRecord) {
     }
     events.push(event);
     log_events(run, db, &events);
+}
+
+#[cfg(test)]
+mod rollback_key_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_pooled_theme_under_a_given_bundle_that_rendered_another_theme_gets_the_newer_bundle_words()
+     {
+        let newer = key!("cli.error.smoke_rolled_back_theme_newer");
+        let plain = key!("cli.error.smoke_rolled_back");
+        assert_eq!(rolled_back_key(true, true), newer);
+        // No `--bundle` (so `pooled_theme` is false), or the check saw something else.
+        assert_eq!(rolled_back_key(false, true), plain);
+        assert_eq!(rolled_back_key(true, false), plain);
+    }
 }

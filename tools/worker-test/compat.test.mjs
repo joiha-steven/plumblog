@@ -323,4 +323,127 @@ describe("client compatibility with v0.1.1", () => {
       }
     });
   });
+
+});
+
+describe("this tree's bundled Spring against the newest pinned release's Worker", () => {
+  // The document stores the font rules two styles share once (`fonts.faces_pool`) and says so
+  // with a newer `api`. A Worker from before it must never serve such a document with the
+  // shared rules missing: it refuses it, and `blog` tells the owner to update the blog. The
+  // newest release in releases.json is used: v0.1.1 predates other fields Spring uses.
+  let rel, doc, w, wState, work, cli;
+  const site = () => {
+    const dir = join(work, "site");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "site.local.toml"), 'origin = "https://compat.example"\n');
+    return dir;
+  };
+  const run = (args) => {
+    const r = spawnSync(cli.blog, ["--lang", "en", ...args], {
+      cwd: site(),
+      env: { ...process.env, NO_COLOR: "1", PLUMBLOG_TOKEN: TOKEN, PLUMBLOG_SITE_BASE: w.url },
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    return { ...r, text: `${r.stdout}\n${r.stderr}` };
+  };
+  const TOO_OLD = readFileSync(join(ROOT, "locales/en.toml"), "utf8").match(/^site_too_old = "(.*)"$/m)[1];
+  const NEEDS_UPDATE = new RegExp(TOO_OLD.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const packages = () => w.query("SELECT COUNT(*) AS n FROM packages")[0].n;
+
+  before(async () => {
+    rel = await released(RELEASES[RELEASES.length - 1]);
+    cli = buildHeadCli();
+    work = mkdtempSync(join(tmpdir(), "plumblog-compat-spring-"));
+    doc = execFileSync("cargo", ["run", "-q", "-p", "plumblog-cli", "--example", "theme_document", "--", join(ROOT, "themes/spring"), "spring", "--existing"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    }).trim();
+    const assets = mkdtempSync(join(work, "assets-"));
+    cpSync(rel.bundle.assets, assets, { recursive: true });
+    mkdirSync(join(assets, "_theme/spring"), { recursive: true });
+    writeFileSync(join(assets, "_theme/spring/theme.json"), doc);
+    wState = makeStateDir();
+    migrateRelease(rel, wState.dir);
+    w = await startRelease(rel, wState.dir, { PLUMBLOG_THEME: "spring" }, SEED, assets);
+  });
+  after(async () => {
+    await w?.stop();
+    wState?.remove();
+    rel?.remove();
+    if (work) rmSync(work, { recursive: true, force: true });
+  });
+
+  test("the document is under the cap and says it carries the pool", () => {
+    const d = JSON.parse(doc);
+    assert.ok(doc.length < 256 * 1024, `${doc.length} bytes`);
+    assert.ok(JSON.parse(d.files["theme.toml.json"]).fonts.faces_pool.length > 0);
+    assert.equal(d.api, 3);
+  });
+
+  test("the released Worker refuses it as a pushed theme and keeps the fallback", async () => {
+    const res = await fetch(`${w.url}/`);
+    assert.equal(res.status, 200);
+    assert.notEqual(res.headers.get("x-plumblog-theme"), JSON.parse(doc).hash.slice(0, 16));
+    assert.match(await w.waitLog(/theme\.pushed_invalid[^\n]*api 3/), /api 3/);
+  });
+
+  test("blog theme install: the blog is told to update, nothing is written", () => {
+    const before = packages();
+    const r = run(["theme", "install", join(ROOT, "themes/spring")]);
+    assert.notEqual(r.status, 0, r.text);
+    assert.match(r.text, NEEDS_UPDATE, r.text);
+    assert.equal(packages(), before);
+  });
+
+  test("blog theme pack, then install of the zip: the same", () => {
+    const out = join(work, "zips");
+    mkdirSync(out, { recursive: true });
+    const packed = run(["theme", "pack", join(ROOT, "themes/spring"), "--out", out]);
+    assert.equal(packed.status, 0, packed.text);
+    const zip = readdirSync(out).find((f) => f.endsWith(".zip"));
+    assert.ok(zip, packed.text);
+    const before = packages();
+    const r = run(["theme", "install", join(out, zip)]);
+    assert.notEqual(r.status, 0, r.text);
+    assert.match(r.text, NEEDS_UPDATE, r.text);
+    assert.equal(packages(), before);
+  });
+
+  test("this tree's Worker takes the same pooled Spring from a folder and a zip, and serves book and magazine fonts", async () => {
+    const head = await startWorker({ seedSql: SEED });
+    try {
+      const runHead = (args) => {
+        const r = spawnSync(cli.blog, ["--lang", "en", ...args], {
+          cwd: site(),
+          env: { ...process.env, NO_COLOR: "1", PLUMBLOG_TOKEN: TOKEN, PLUMBLOG_SITE_BASE: head.url },
+          encoding: "utf8",
+          timeout: 120_000,
+        });
+        return { ...r, text: `${r.stdout}\n${r.stderr}` };
+      };
+      const count = () => head.query("SELECT COUNT(*) AS n FROM packages")[0].n;
+      const before = count();
+      const folder = runHead(["theme", "install", join(ROOT, "themes/spring"), "--no-activate"]);
+      assert.equal(folder.status, 0, folder.text);
+      assert.equal(count(), before + 1, "the folder install stored a package");
+      const out = join(work, "zips-head");
+      mkdirSync(out, { recursive: true });
+      assert.equal(runHead(["theme", "pack", join(ROOT, "themes/spring"), "--out", out]).status, 0);
+      const zip = readdirSync(out).find((f) => f.endsWith(".zip"));
+      const zipped = runHead(["theme", "install", join(out, zip), "--no-activate"]);
+      assert.equal(zipped.status, 0, zipped.text);
+      const use = runHead(["theme", "use", `plumblog/spring@${readFileSync(join(ROOT, "themes/spring/theme.toml"), "utf8").match(/^version = "(.*)"$/m)[1]}`]);
+      assert.equal(use.status, 0, use.text);
+      for (const [style, family] of [["book", "Source Serif 4"], ["magazine", "Fraunces"]]) {
+        head.exec(`INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('theme', 'spring', 'style', '"${style}"', 1) ON CONFLICT (owner_kind, owner_id, key) DO UPDATE SET value_json = excluded.value_json`);
+        const html = await (await fetch(`${head.url}/`)).text();
+        assert.ok(html.includes(`@font-face{font-family:"${family}"`), `${style}: its font rules are served`);
+        assert.ok(!html.includes("/*f") && !html.includes("/*p"), `${style}: no marker is left in the page`);
+      }
+    } finally {
+      await head.stop();
+    }
+  });
 });

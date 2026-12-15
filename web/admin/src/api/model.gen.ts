@@ -833,7 +833,12 @@ export interface PackageUpdate {
   held: boolean | null;
   held_token: boolean | null;
 }
+export interface PackageThemeApi {
+  min: number;
+  max: number;
+}
 export interface PackageList {
+  theme_api: PackageThemeApi;
   packages: Package[];
 }
 export interface PackageUpdated extends PackageList {
@@ -1581,10 +1586,16 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "held": "boolean|null",
     "held_token": "boolean|null",
   },
+  "package_theme_api": {
+    "min": "integer",
+    "max": "integer",
+  },
   "package_list": {
+    "theme_api": "shape:package_theme_api",
     "packages": "shape:package[]",
   },
   "package_updated": {
+    "theme_api": "shape:package_theme_api",
     "packages": "shape:package[]",
     "reverted": "shape:package_reverted|null",
   },
@@ -1594,6 +1605,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "reason": "string",
   },
   "package_used": {
+    "theme_api": "shape:package_theme_api",
     "packages": "shape:package[]",
     "reverted": "shape:package_use_reverted|null",
   },

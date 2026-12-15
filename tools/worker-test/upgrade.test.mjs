@@ -90,7 +90,8 @@ for (const release of RELEASES) {
       originAfterDeploy = storedOrigin(stateDir.dir);
       const deployed = await fake.dump();
       // The deploy stores the one token it ran with (#908), and only that: every secret setup put stays as it was.
-      assert.equal(secrets.CLOUDFLARE_TOKEN, undefined, "the release's setup stored no one token");
+      // v0.1.2's setup stored none; v0.1.3's already stores it (the same token), so a release either has no one token or the one the deploy ran with.
+      assert.ok([undefined, TOKEN].includes(secrets.CLOUDFLARE_TOKEN), "the release's setup stored no one token, or the one the deploy runs with");
       assert.deepEqual(deployed.secrets.plumblog, { ...secrets, CLOUDFLARE_TOKEN: TOKEN }, "the deploy keeps the secrets setup put and adds the one token");
       mirrorR2(deployed.objects, stateDir.dir);
       worker = await startWorker({ state: stateDir.dir, vars: siteVars(secrets, stub), seedSql: setOrigin });

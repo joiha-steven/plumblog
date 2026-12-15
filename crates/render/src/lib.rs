@@ -14,6 +14,7 @@ mod css;
 mod data;
 mod date;
 mod editor_css;
+pub mod face_pool;
 pub mod feeds;
 mod images;
 mod json;
@@ -47,7 +48,7 @@ pub use keys::{BROWSE_ARCHIVE, BROWSE_SERIES, BROWSE_TAGS, NAV_FEED};
 pub use plugin::{MAX_HOSTS, Plugin, check_host, check_hosts, package_problems, undeclared_hosts};
 pub use plumblog_model::zone::Zone;
 pub use problem::{Problem, ProblemKind};
-pub use pushed::{PushedTheme, THEME_API};
+pub use pushed::{PushedTheme, THEME_API, THEME_API_POOL, api_for};
 pub use pushed_plugin::{DocumentHead, PushedPlugin};
 pub use theme::{
     PluginMeta, PluginServer, Report, SCRIPT_HOSTS_MARK, Theme, ThemeError, ThemeFiles,

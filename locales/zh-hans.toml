@@ -1393,6 +1393,7 @@ restore_media_incomplete = "媒体恢复不完整：{conflict} 个文件与 R2 �
 restore_media_missing_incomplete = "媒体恢复不完整：数据库列出的 {missing} 个文件不在备份中（{list}），{conflict} 个与 R2 中不同的文件冲突，{failed} 个失败（其中 {retry} 个因 Cloudflare 错误）。上面的行逐一列出了它们。再次运行 blog restore --media --yes 只会重试 Cloudflare 错误。其余的需要所有者处理：备份中缺少的文件可能在更早的备份里（--from <dir>）；冲突，或读回内容有误的上传，说明 R2（存储桶 {bucket}）中有一个与备份不同的对象：请在 Cloudflare 控制台删除后再运行，或保留它；损坏的备份副本或有问题的媒体记录会一直处于失败状态，直到修复。"
 restore_reset_failed = "重置凭据失败（{detail}）；没有其他改动。请再次运行 `{command}`。"
 smoke_rolled_back = "新版本 {version} 未通过部署后检查：{seen}。它已自动回滚：现在由版本 {previous} 重新提供站点服务。数据库迁移保持已应用状态；它们与上一个版本兼容。这次部署已记录在 {path}。"
+smoke_rolled_back_theme_newer = "新版本 {version} 未通过冒烟检查：{seen}。这个站点的主题需要比你部署的更新的安装包，所以已自动回滚：版本 {previous} 重新为站点提供服务。请用当前这个版本的 `blog` 部署（不要用旧版本的 `--bundle`），或加上 `--theme-default` 不带主题部署。数据库迁移保持已应用。部署记录在 {path}。"
 smoke_rollback_failed = "新版本 {version} 未通过部署后检查：{seen}。回到版本 {previous} 也失败了：{error} 新版本可能仍在提供站点服务。请运行 `blog rollback --to {previous}`。"
 smoke_no_previous = "新版本 {version} 未通过部署后检查：{seen}。没有更早的版本可回到，所以它仍在提供站点服务。"
 rollback_smoke_failed = "版本 {version} 未通过部署后检查：{seen}。回到回滚之前提供服务的版本 {previous} 也失败了：{error} 请运行 `blog rollback --to {previous}`。"

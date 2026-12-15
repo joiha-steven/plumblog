@@ -1393,6 +1393,7 @@ restore_media_incomplete = "媒體還原未完成：{conflict} 個檔案與 R2 �
 restore_media_missing_incomplete = "媒體還原未完成：資料庫列出的 {missing} 個檔案不在備份中（{list}），{conflict} 個檔案與 R2 中不同的檔案衝突，{failed} 個失敗（其中 {retry} 個是 Cloudflare 錯誤）。上方的各行列出了每一個。再執行 blog restore --media --yes 只會重試 Cloudflare 錯誤，其餘需要擁有者處理：備份中遺失的檔案可能在較舊的備份中（--from <dir>）；衝突，或讀回內容不符的上傳，表示 R2（儲存貯體 {bucket}）中有與備份不同的物件：請在 Cloudflare 儀表板中刪除它後再執行，或保留它；損毀的備份副本或有問題的媒體資料列，在修正之前都會維持失敗。"
 restore_reset_failed = "重設憑證失敗（{detail}）；沒有變更其他任何東西。請再執行一次 `{command}`。"
 smoke_rolled_back = "新版本 {version} 未通過部署後檢查：{seen}。它已自動回復：版本 {previous} 再次提供網站服務。資料庫遷移仍維持已套用；它們與前一個版本相容。這次部署已記錄在 {path}。"
+smoke_rolled_back_theme_newer = "新版本 {version} 未通過冒煙檢查：{seen}。這個網誌的主題需要比你部署的更新的安裝包，所以已自動回復：版本 {previous} 重新為網誌提供服務。請用目前這個版本的 `blog` 部署（不要用舊版本的 `--bundle`），或加上 `--theme-default` 不帶主題部署。資料庫遷移保持已套用。部署記錄在 {path}。"
 smoke_rollback_failed = "新版本 {version} 未通過部署後檢查：{seen}。回復到版本 {previous} 也失敗了：{error} 新版本可能仍在提供網站服務。請執行 `blog rollback --to {previous}`。"
 smoke_no_previous = "新版本 {version} 未通過部署後檢查：{seen}。沒有更早的版本可以回復，所以它仍在提供網站服務。"
 rollback_smoke_failed = "版本 {version} 未通過部署後檢查：{seen}。回復到回復前提供服務的版本 {previous} 也失敗了：{error} 請執行 `blog rollback --to {previous}`。"

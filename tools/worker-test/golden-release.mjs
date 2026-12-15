@@ -262,6 +262,6 @@ export function migrateRelease(rel, state) {
 }
 
 /** Starts the released Worker on `state` with the release's assets; its origin moves to its local URL. */
-export function startRelease(rel, state, vars, seedSql) {
-  return startWorker({ state, config: bundleConfig(rel.bundle), main: rel.bundle.worker, assets: rel.bundle.assets, vars, seedSql });
+export function startRelease(rel, state, vars, seedSql, assets = rel.bundle.assets) {
+  return startWorker({ state, config: bundleConfig(rel.bundle), main: rel.bundle.worker, assets, vars, seedSql });
 }

@@ -1393,6 +1393,7 @@ restore_media_incomplete = "미디어 복원이 끝나지 않았어요: R2에 �
 restore_media_missing_incomplete = "미디어 복원이 끝나지 않았어요: 데이터베이스에 있는 파일 {missing}개가 백업에 없고({list}), R2에 있는 다른 파일과 충돌한 것이 {conflict}개, 실패한 것이 {failed}개예요(그중 {retry}개는 Cloudflare 오류). 위 줄에 각각 나와 있어요. blog restore --media --yes를 다시 실행하면 Cloudflare 오류만 재시도해요. 나머지는 소유자가 직접 처리해야 해요. 백업에 없는 파일은 더 오래된 백업에 있을 수 있어요(--from <dir>). 충돌이나 다시 읽었을 때 달랐던 업로드는 R2(버킷 {bucket})의 객체가 백업과 다르다는 뜻이에요. Cloudflare 대시보드에서 삭제하고 다시 실행하거나 그대로 두세요. 손상된 백업 사본이나 잘못된 미디어 행은 고치기 전까지 계속 실패해요."
 restore_reset_failed = "자격 증명 초기화에 실패했어요({detail}). 그 밖에는 바뀐 게 없어요. 이 명령을 다시 실행해 주세요: `{command}`"
 smoke_rolled_back = "새 {version} 버전이 배포 후 점검에 실패했어요: {seen}. 자동으로 롤백해서 {previous} 버전이 다시 사이트에 쓰여요. 데이터베이스 마이그레이션은 적용된 채로 남지만, 이전 버전에서도 잘 동작해요. 배포는 {path}에 기록했어요."
+smoke_rolled_back_theme_newer = "새 버전 {version}이(가) 스모크 검사에 실패했습니다: {seen}. 이 사이트의 테마는 배포한 번들보다 새로운 번들이 필요해서 자동으로 되돌렸습니다. 버전 {previous}이(가) 다시 사이트를 제공합니다. 이 버전의 `blog`로(이전 릴리스의 `--bundle` 없이) 배포하거나, `--theme-default`를 붙여 테마를 빼고 배포하세요. 데이터베이스 마이그레이션은 그대로 적용된 상태입니다. 배포 기록은 {path}에 있습니다."
 smoke_rollback_failed = "새 {version} 버전이 배포 후 점검에 실패했어요: {seen}. {previous} 버전으로 되돌리는 것도 실패했어요: {error} 새 버전이 아직 사이트에 쓰이고 있을 수 있어요. 이 명령을 실행해 주세요: `blog rollback --to {previous}`"
 smoke_no_previous = "새 {version} 버전이 배포 후 점검에 실패했어요: {seen}. 되돌아갈 이전 버전이 없어서 새 버전이 그대로 사이트에 쓰여요."
 rollback_smoke_failed = "{version} 버전이 배포 후 점검에 실패했어요: {seen}. 롤백 전에 쓰던 {previous} 버전으로 되돌리는 것도 실패했어요: {error} 이 명령을 실행해 주세요: `blog rollback --to {previous}`"

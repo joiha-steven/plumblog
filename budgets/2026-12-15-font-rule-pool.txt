@@ -1,0 +1,5 @@
+# why: the font rule pool (#943): the Worker reads a pooled theme document (marker expansion, api 2 and 3 in the install checks and update offers) and lists the theme api range for the CLI; its bundled Spring document is smaller, but that text compresses well while the new code does not; CI measured these growth lines on a merge with main 3eb467054, growth + 3 on head ac712bb3
+wasm-gzip 2509
+packages 39
+packages-check 27
+pkg-assets 13

@@ -475,7 +475,7 @@ pub(crate) fn release(
     let want = ThemeWant::of(theme.as_ref(), &active);
     let smoked = smoke(run, &flow.targets, &version, want, flow.rt);
     let beacon = matches!(smoked, Ok(true));
-    settle(run, site, rec, smoked.map(drop), &version, &previous)?;
+    settle(run, site, rec, smoked.map(drop), &version, &previous, flow)?;
     crate::smoke_theme::warn_fallback(run, &active);
     let on_domain = check_domain(run, &flow.targets, &version, want, flow.rt)?;
     cron(run, site, rec)?;
@@ -501,6 +501,8 @@ pub(crate) struct Flow<'a> {
     pub(crate) plugins_on: Vec<String>,
     /// What happens to the plugin Worker before the new version.
     pub(crate) jobs: PluginWorker,
+    /// `--bundle` was given: the Worker may be older than this `blog`.
+    pub(crate) bundle_given: bool,
 }
 
 /// `blog deploy` makes the plugin Worker and its D1 when missing; `blog theme push` only binds
@@ -678,6 +680,7 @@ pub fn run(
             before,
             pending,
             export: opts.export,
+            bundle_given: opts.bundle.is_some(),
             plugins_on,
             jobs: if anonymous {
                 PluginWorker::MakeQuiet

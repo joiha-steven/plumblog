@@ -303,6 +303,20 @@ fn preload_lists(
 /// # Errors
 /// A `[typography]` the engine refuses, with its locale key and values.
 pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
+    typography_document(src, json, true)
+}
+
+/// [`with_typography`] with every style's font rules kept whole, as documents were written before
+/// [`crate::face_pool`]: what the packed document must read back as (tests).
+///
+/// # Errors
+/// As [`with_typography`].
+#[doc(hidden)]
+pub fn with_typography_whole(src: &str, json: &str) -> Result<String, String> {
+    typography_document(src, json, false)
+}
+
+fn typography_document(src: &str, json: &str, pool: bool) -> Result<String, String> {
     use plumblog_typography::{Prepared, Scope};
     let table: toml::Table = toml::from_str(src).map_err(|e| e.to_string())?;
     let Some(typography) = table.get("typography") else {
@@ -343,6 +357,9 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
             }),
         );
     }
+    let faces_pool = pool
+        .then(|| pool_shared_faces(&faces_css, &mut by_style))
+        .flatten();
     let mut doc: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     // Level 0 writes nothing. A set with no font files (`system`) still writes its variables,
     // so the loader can tell "built by a current blog" from "pushed by an older one".
@@ -367,5 +384,28 @@ pub fn with_typography(src: &str, json: &str) -> Result<String, String> {
         "editor_baked": decl.font_set.as_deref() == Some(plumblog_typography::ADMIN_SET),
         "by_style": by_style,
     });
+    if let Some(pool) = faces_pool {
+        doc["fonts"]["faces_pool"] = serde_json::json!(pool);
+    }
     serde_json::to_string(&doc).map_err(|e| e.to_string())
+}
+
+/// Replaces the font rules a style shares with the theme's, or with another style, by markers
+/// ([`crate::face_pool`]); the pool they point into goes beside `by_style`.
+fn pool_shared_faces(
+    theme: &str,
+    by_style: &mut serde_json::Map<String, serde_json::Value>,
+) -> Option<Vec<String>> {
+    let mut sheets: Vec<(String, String)> = by_style
+        .iter()
+        .filter_map(|(k, v)| Some((k.clone(), v.get("faces_css")?.as_str()?.to_owned())))
+        .collect();
+    let pool = crate::face_pool::pack(
+        theme,
+        &mut sheets.iter_mut().map(|(_, s)| s).collect::<Vec<_>>(),
+    )?;
+    for (k, packed) in sheets {
+        by_style[&k]["faces_css"] = serde_json::Value::String(packed);
+    }
+    Some(pool)
 }
