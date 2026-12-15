@@ -7,7 +7,8 @@ import { t } from "../i18n";
 import { formatBytes, nameOf } from "../media/logic";
 import { closePop, limitText, openPop, openPopEl, toast } from "../ui";
 import { picker } from "./blocks";
-import { inCode, removeCard, showCard } from "./cm";
+import { inCode, insertOwnLine, removeCard, showCard } from "./cm";
+import { uploadAlbum } from "./album";
 import { link } from "./commands";
 import { labelOf, libraryContent } from "./library";
 import { mdAlt, mdUrl } from "./md-text";
@@ -67,20 +68,6 @@ export function createPictures(c: PicturesCtx): Pictures {
     openPop(pic ?? c.host, formEl, t("admin.editor.upload.alt_label"));
   };
 
-  /** Puts `md` on lines of its own at the end of the line holding `at`. */
-  const insertOwnLine = (at: number, md: string) => {
-    const view = c.view();
-    const line = view.state.doc.lineAt(at);
-    const before = line.text.trim() ? "\n\n" : "";
-    const next = line.number < view.state.doc.lines ? view.state.doc.line(line.number + 1).text.trim() : "";
-    const after = next ? "\n\n" : line.number < view.state.doc.lines ? "" : "\n";
-    view.dispatch({
-      changes: { from: line.to, insert: before + md + after },
-      effects: EditorView.scrollIntoView(line.to + before.length, { y: "center" }),
-      userEvent: "input.paste",
-    });
-  };
-
   /** One picture: a card with progress where it goes, then its Markdown, then its description. */
   const uploadOne = async (file: File, pos: number): Promise<void> => {
     const view = c.view();
@@ -96,7 +83,7 @@ export function createPictures(c: PicturesCtx): Pictures {
     const r = await c.api.upload(file, (sent) => (bar.style.transform = `scaleX(${sent})`), ctl.signal);
     if (r.ok) {
       const at = removeCard(view, id) ?? view.state.doc.length;
-      insertOwnLine(at, `![](${r.value.url})`);
+      insertOwnLine(view, at, `![](${r.value.url})`);
       // After CodeMirror has scrolled to it and drawn the picture.
       const url = r.value.url;
       requestAnimationFrame(() => requestAnimationFrame(() => altPrompt(url)));
@@ -126,17 +113,21 @@ export function createPictures(c: PicturesCtx): Pictures {
     };
   };
 
-  /** Pictures from a paste, a drop or the picker, one after another; anything else is refused. */
+  /** Pictures from a paste, a drop or the picker: one alone, several as an album; anything else is refused. */
   const addPictures = async (files: File[], pos: number): Promise<void> => {
     if (c.offline()) {
       toast(t("admin.editor.upload.offline"), 6000);
       return;
     }
-    for (const f of files) {
+    const ok = files.filter((f) => {
       if (!f.type.startsWith("image/")) toast(t("admin.editor.upload.not_picture", { name: f.name }), 6000);
       else if (f.size > MAX_PICTURE) toast(t("admin.editor.upload.too_big", { name: f.name }), 6000);
-      else await uploadOne(f, pos);
-    }
+      else return true;
+      return false;
+    });
+    // Two or more at once are an album: one block of lines, a picture grid on the page.
+    if (ok.length > 1) await uploadAlbum({ view: c.view, api: c.api }, ok, pos);
+    else if (ok[0]) await uploadOne(ok[0], pos);
   };
 
   const fileInput = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, tabindex: "-1" });
@@ -152,12 +143,12 @@ export function createPictures(c: PicturesCtx): Pictures {
     // A file is a link whose text says what it is and how big: `[Guide (PDF, 2.1 MB)](/media/...)`.
     if (m.kind === "file") {
       const name = mdAlt(m.alt || nameOf(m.src).replace(/\.[^.]*$/, ""));
-      insertOwnLine(Math.min(at, view.state.doc.length), `[${name} (${labelOf(m.src)}, ${formatBytes(m.bytes, c.lang)})](${m.src})`);
+      insertOwnLine(view, Math.min(at, view.state.doc.length), `[${name} (${labelOf(m.src)}, ${formatBytes(m.bytes, c.lang)})](${m.src})`);
       return;
     }
     // A picture and a video are written the same way: the reader draws a video for a video item.
     const alt = mdAlt(m.alt);
-    insertOwnLine(Math.min(at, view.state.doc.length), `![${alt}](${m.src})`);
+    insertOwnLine(view, Math.min(at, view.state.doc.length), `![${alt}](${m.src})`);
     if (!alt) requestAnimationFrame(() => requestAnimationFrame(() => altPrompt(m.src)));
   };
   picker.open = (at) => {
@@ -174,6 +165,7 @@ export function createPictures(c: PicturesCtx): Pictures {
       onUpload: () => (closePop(false), fileInput.click()),
       onPick: (m) => (closePop(false), view.focus(), insertLibrary(m, at)),
       kinds: "all",
+      hint: t("admin.editor.pic.album_hint"),
     });
     openPop(c.host, content, t("admin.editor.pic.title"), co ? { at: new DOMRect(co.left, co.top, 0, co.bottom - co.top) } : {});
     // After the popover's own Escape handler (same phase, registered first): it closes, this returns focus.

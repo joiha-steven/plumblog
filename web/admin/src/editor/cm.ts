@@ -218,6 +218,20 @@ export function removeCard(view: EditorView, id: number): number | undefined {
   return at;
 }
 
+/** Puts `md` on lines of its own at the end of the line holding `at`, never glued to text. */
+export function insertOwnLine(view: EditorView, at: number, md: string): void {
+  const line = view.state.doc.lineAt(at);
+  const before = line.text.trim() ? "\n\n" : "";
+  const next = line.number < view.state.doc.lines ? view.state.doc.line(line.number + 1).text.trim() : "";
+  // The line break that ends `line` follows the insert: one more makes the blank line before text.
+  const after = next ? "\n" : line.number < view.state.doc.lines ? "" : "\n";
+  view.dispatch({
+    changes: { from: line.to, insert: before + md + after },
+    effects: EditorView.scrollIntoView(line.to + before.length, { y: "center" }),
+    userEvent: "input.paste",
+  });
+}
+
 /** Whether `pos` is inside code, where pasted text must stay as it is. */
 export function inCode(state: EditorState, pos: number): boolean {
   type Node = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;

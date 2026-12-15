@@ -3016,6 +3016,10 @@ alt_label = "Describe esta imagen"
 alt_hint = "Di qué muestra, para quienes no pueden verla y para los buscadores."
 alt_save = "Guardar descripción"
 alt_skip = "Más tarde"
+sending_album = "Subiendo la imagen {n} de {total} del álbum…"
+album_failed = { one = "No se subió {count} de {total} imágenes: {names}.", many = "No se subieron {count} de {total} imágenes: {names}.", other = "No se subieron {count} de {total} imágenes: {names}." }
+album_kept = "Las demás están en tu texto como un álbum."
+album_unchanged = "Tu texto no ha cambiado."
 
 [admin.editor.pic]
 title = "Añadir desde la biblioteca"
@@ -3024,6 +3028,7 @@ library = "De la biblioteca"
 empty = "Aún no hay imágenes en la biblioteca."
 empty_all = "La biblioteca está vacía."
 item_label = "{name} ({type})"
+album_hint = "Elige varias imágenes a la vez para crear un álbum. Una línea en blanco entre dos imágenes lo divide."
 
 [admin.editor.conflict]
 server_title = "Esta entrada cambió desde tu borrador en este dispositivo."

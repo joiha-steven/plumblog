@@ -2980,6 +2980,10 @@ alt_label = "Mô tả ảnh này"
 alt_hint = "Nói ảnh có gì, cho người không xem được ảnh và cho máy tìm kiếm."
 alt_save = "Lưu mô tả"
 alt_skip = "Để sau"
+sending_album = "Đang tải ảnh {n}/{total} của album…"
+album_failed = { other = "{count}/{total} ảnh chưa tải lên được: {names}." }
+album_kept = "Các ảnh còn lại đã vào bài thành một album."
+album_unchanged = "Bài viết không đổi."
 
 [admin.editor.pic]
 title = "Thêm từ Media"
@@ -2988,6 +2992,7 @@ library = "Từ Media"
 empty = "Media chưa có ảnh nào."
 empty_all = "Media đang trống."
 item_label = "{name} ({type})"
+album_hint = "Chọn nhiều ảnh cùng lúc để làm album. Muốn tách thì để một dòng trống giữa hai ảnh."
 
 [admin.editor.conflict]
 server_title = "Bài này đã đổi từ khi bạn bắt đầu bản nháp trên máy này."

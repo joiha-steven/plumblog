@@ -3016,6 +3016,10 @@ alt_label = "描述這張圖片"
 alt_hint = "寫下圖片的內容，方便看不到圖片的人與搜尋引擎理解。"
 alt_save = "儲存說明"
 alt_skip = "稍後"
+sending_album = "正在上傳相簿圖片 {n}/{total}…"
+album_failed = { other = "{total} 張圖片中有 {count} 張未上傳：{names}。" }
+album_kept = "其餘圖片已作為相簿放入內文。"
+album_unchanged = "內文未改變。"
 
 [admin.editor.pic]
 title = "從媒體庫加入"
@@ -3024,6 +3028,7 @@ library = "從媒體庫選擇"
 empty = "媒體庫中還沒有圖片。"
 empty_all = "媒體庫是空的。"
 item_label = "{name}（{type}）"
+album_hint = "一次選擇多張圖片即可做成相簿。兩張圖片之間留一行空白就會分開。"
 
 [admin.editor.conflict]
 server_title = "這篇文章在你這部裝置的草稿之後已被更動。"
