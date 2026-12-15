@@ -1,4 +1,7 @@
-# why: the core `gallery` sheet (picture grid, #940) is inlined in Spring's CSS and so in the reader home page; CI measured theme-css +526, home-html-br 11951 and home-css-br 9231 on a merge with main bc7c17b54
+# why: the picture grid (#940): the core gallery sheet is inlined in Spring's CSS and the reader home page, and the grouping code is in the wasm and the guide text; CI measured these growth lines on a merge with main bc7c17b54
 theme-css 529
-home-html-br 54
-home-css-br 84
+home-html-br 119
+home-css-br 123
+wasm-gzip 1895
+wasm-raw 5081
+guides-js 30
