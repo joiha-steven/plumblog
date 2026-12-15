@@ -45,6 +45,26 @@ fn tail_consumers_are_warned_about_and_left_alone() {
     assert_eq!(fake.state().scripts["plumblog"].tail_consumers, consumers);
 }
 
+#[test]
+fn an_injected_beacon_on_the_custom_domain_is_warned_about_with_the_anonymity_line() {
+    let (fake, dir, bundle) = set_up_domain(true);
+    mode_on(&fake);
+    fake.state().site.beacon = true;
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert_eq!(
+        r.out.matches("deploy.analytics_beacon)").count(),
+        1,
+        "{}",
+        r.out
+    );
+    assert!(
+        r.out.contains("(deploy.analytics_beacon_anonymity)"),
+        "{}",
+        r.out
+    );
+}
+
 /// Turns the mode on in the site's D1, as `PUT /api/v1/settings/anonymity` stores it.
 pub(super) fn mode_on(fake: &Fake) {
     fake.exec(
