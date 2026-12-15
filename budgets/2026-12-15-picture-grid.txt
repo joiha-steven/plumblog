@@ -1,7 +1,7 @@
-# why: the picture grid (#940): the core gallery sheet is inlined in Spring's CSS and the reader home page, and the grouping code is in the wasm and the guide text; CI measured these growth lines on a merge with main bc7c17b54
+# why: the picture grid (#940): its sheet is inlined in every reader page on purpose (about 120 B brotli, cheaper than a second style path that loads it only with a .gallery), and the grouping code and guide line grow the wasm and guides-js; CI measured growth +526 theme-css, +116 home-html-br, +120 home-css-br, +1419 wasm-gzip, +3646 wasm-raw, +27 guides-js on 2bfe3ec5 merged with main bc7c17b54
 theme-css 529
 home-html-br 119
 home-css-br 123
-wasm-gzip 1895
-wasm-raw 5081
+wasm-gzip 1422
+wasm-raw 3649
 guides-js 30
