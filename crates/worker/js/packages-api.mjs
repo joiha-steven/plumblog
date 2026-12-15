@@ -550,6 +550,9 @@ const ONLY_VERSION = "NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND
 // `status = ?4`: the status the decision was read with, so the one-call removal never deletes a
 // version activated in between. `?5`: 1 for that removal's last version, else the active one stays.
 const REMOVE_PLUGIN = `DELETE FROM packages WHERE kind = ?1 AND id = ?2 AND version = ?3 AND status = ?4 AND (status <> 'active' OR (?5 = 1 AND ${SWITCHED_OFF} AND ${ONLY_VERSION}))`;
+// The switch of a plugin with no version left (`?2` its id): removal deletes what it saved, so no
+// "removed from this build" row may stay behind. A switch still on is kept, to be switched off.
+const FORGET_SWITCH = "DELETE FROM plugins WHERE id = substr(?2, instr(?2, '/') + 1) AND enabled = 0 AND NOT EXISTS (SELECT 1 FROM packages o WHERE o.kind = ?1 AND substr(o.id, instr(o.id, '/') + 1) = plugins.id)";
 /** `{ held }`: `row` is refused while it stays so. 1 query for a plugin. */
 async function removable(DB, kind, row, whole) {
   if (kind !== "plugin") return { held: held(row) };
@@ -719,7 +722,7 @@ async function remove({ params: p }, { DB, MEDIA }) {
   // Read before the row goes: the files to sweep, and the bytes to put back (dropDocument).
   const bytes = await MEDIA.get(ref.docKey).then((o) => o && o.arrayBuffer()).catch(() => null);
   const del = kind === "plugin"
-    ? (await d1("remove_package", () => DB.batch([DB.prepare(REMOVE_PLUGIN).bind(kind, id, version, row.status, whole ? 1 : 0), DB.prepare(PLUGIN_SET)])))[0]
+    ? (await d1("remove_package", () => DB.batch([DB.prepare(REMOVE_PLUGIN).bind(kind, id, version, row.status, whole ? 1 : 0), DB.prepare(PLUGIN_SET), DB.prepare(FORGET_SWITCH).bind(kind, id)])))[0]
     : await d1("remove_package", () => DB.prepare(REMOVE).bind(kind, id, version).run());
   if (del.meta.changes !== 1) {
     const now = await packageRow(DB, kind, id, version);

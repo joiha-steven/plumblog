@@ -52,7 +52,16 @@ async function answer(event, api) {
   }
   return { outcome: "ok", fetches: 0, calls: got.length };
 }
-const JOBS = {
+// A real service binding's method is a stub: it can be called, but every property read on it,
+// \`apply\` and \`call\` included, names a remote method that does not exist. A plain function would
+// hide a Worker that calls through \`f.apply(...)\`, which only fails on Cloudflare.
+const stub = (fn) =>
+  new Proxy(fn, {
+    get: (_, p) => () => {
+      throw new TypeError(\`The RPC receiver does not implement the method "\${String(p)}".\`);
+    },
+  });
+const methods = {
   info: async () => {
     seen.info++;
     if (config.mode === "throw") throw new Error("plugin Worker down");
@@ -68,6 +77,7 @@ const JOBS = {
   dispatch: (event, api) => answer(event, api),
   uninstall: (event, api) => answer(event, api),
 };
+const JOBS = Object.fromEntries(Object.entries(methods).map(([name, fn]) => [name, stub(fn)]));
 const withJobs = (env) => ((db = env.DB), unbound ? { ...env } : { ...env, JOBS });
 export default class extends WorkerEntrypoint {
   async fetch(req) {

@@ -162,6 +162,9 @@ Removing or changing a field bumps `SERVER_API`; `SERVER_API_MIN` stays on the o
 
 ## Backup, restore, rollback, removal
 
+- Removing a plugin's last version also forgets its on/off switch, so no row for it stays on the Plugins screen.
+- The blog calls the plugin Worker with `Reflect::apply`, never `f.apply`/`f.call`: on an RPC stub those name remote methods. The test fake (`tools/worker-test/jobs-fake.mjs`) refuses them as Cloudflare does.
+
 - `blog backup`, the weekly backup and `blog restore` cover the `<name>-jobs` D1 beside the blog's. The weekly copy asks the plugin Worker for its tables over RPC (`dump`), since the blog Worker has no binding to that D1.
 - The blog D1's list of switched-on parts is the truth; the plugin Worker follows it. After `blog restore`, `blog rollback` and a restore from the weekly copy, the plugin Worker is reconciled to that list in the same command:
   `<name>-jobs` is redeployed with exactly those parts, each part installed there whose package is gone gets `uninstall` (one only switched off keeps its tables), and each part switched on but not installed gets `install` (the next run, as for a new part). Without this, a part switched on but not bundled answers `not_bundled` forever, and a removed one keeps its tables.

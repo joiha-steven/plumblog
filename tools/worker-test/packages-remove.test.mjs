@@ -315,3 +315,17 @@ test("a stopped plugin version is an older version: it goes any time; the active
   assert.deepEqual((await remove("plugin", "test/halt", "2.0.0")).json.error, "package.in_use");
 });
 
+
+test("removing a plugin's last version forgets its switch: no 'removed from this build' row stays", async () => {
+  const names = async () => (await call("GET", "/plugins")).json.plugins.map((x) => x.name);
+  for (const v of ["1.0.0", "2.0.0"]) await installPlugin(plugin("test/brief", v, { "b.png": `brief ${v}` }));
+  assert.equal((await use("test/brief", "2.0.0")).status, 200);
+  assert.equal((await call("PUT", "/plugins/brief", { body: { enabled: true } })).status, 204);
+  assert.equal((await call("PUT", "/plugins/brief", { body: { enabled: false } })).status, 204);
+  assert.equal((await remove("plugin", "test/brief", "1.0.0")).status, 200);
+  assert.equal(w.query("SELECT count(*) n FROM plugins WHERE id = 'brief'")[0].n, 1, "another version is still there");
+  const all = await call("DELETE", "/packages/plugins/test/brief");
+  assert.equal(all.status, 200, all.text);
+  assert.equal(w.query("SELECT count(*) n FROM plugins WHERE id = 'brief'")[0].n, 0);
+  assert.ok(!(await names()).includes("brief"));
+});
