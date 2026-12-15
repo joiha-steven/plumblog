@@ -1,0 +1,1 @@
+- Spring has a "Logo height" option under Appearance: set the header logo's height in pixels (0 keeps the style's own). Phones cap it at 56 px so the header stays on one screen.

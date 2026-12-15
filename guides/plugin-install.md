@@ -12,6 +12,8 @@ blog plugin use you/badge@1.2.0
 blog plugin use --off you/badge
 blog plugin installed
 blog plugin update you/badge
+blog plugin on badge
+blog plugin remove you/badge
 ```
 
 `pack` makes the zip (unsigned without `--key`); `install` checks it, sends it and makes that
@@ -26,8 +28,9 @@ update needs `--accept-unsigned`; a version not in use is installed but not swit
 unsigned: tell the owner both. A signed plugin pins its key: a later zip of that id signed by
 another key, or unsigned, is refused (`package.key_changed`).
 
-Active is not enabled. Once a version is active, turn the plugin on with
-`PUT /api/v1/plugins/{name}` `{"enabled": true}` (404 before it is active); its options carry
+Active is not enabled. Once a version is active, turn the plugin on with `on` (by name; 404
+before it is active). `remove` deletes a switched-off plugin, every version and what it saved: it
+asks first (`--yes` skips the question, only on the owner's yes). Options carry
 over between versions (they are kept by name). Several plugins can be active at once, never two
 of the same name, at most 16.
 

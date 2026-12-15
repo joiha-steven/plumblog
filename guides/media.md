@@ -27,3 +27,14 @@ Make them (`avifenc`, `cwebp`, `npx sharp`) at 480, 960, 1600, 2400 up to the im
 width if under 480 or 10% past a step with one above; AVIF (quality ~50) and WebP (80), same aspect, raw:
 `POST /api/v1/media/{id}/variants?mime=image/avif&width=960&height=640&sha256=...` (yours; owner: any).
 Saves may answer `notices: [{"code":"media.missing_sizes","ids":[..]}]`; `GET /api/v1/media?missing_sizes=true` lists the rest (follow `next_cursor` to null).
+
+## Albums
+
+Two or more images alone in one paragraph, one per line with no blank line between, show as a
+picture grid; a blank line between two images splits them. The admin writes this block when the
+writer picks several pictures at once. Write each line with its own alt text:
+
+```md
+![The heron at dawn](/media/heron.jpg)
+![The heron taking off](/media/heron-2.jpg)
+```

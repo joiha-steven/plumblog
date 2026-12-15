@@ -1,0 +1,14 @@
+[meta]
+name = "ライトボックス"
+description = "ギャラリーの画像や、元画像へリンクした画像をクリックすると全画面で表示します。矢印ボタン、キー、スワイプで投稿内の画像を切り替えられます。"
+
+[lightbox]
+label = "画像ビューア"
+close = "閉じる"
+prev = "前の画像"
+next = "次の画像"
+# {n} and {total} are filled in by the script: the picture shown and how many the post has.
+count = "{n} / {total}"
+# Shown in place of a picture whose file did not load, before a link to that file.
+broken = "この画像を読み込めませんでした。"
+open = "画像ファイルを開く"

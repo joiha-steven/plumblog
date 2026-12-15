@@ -1,0 +1,1 @@
+- Pick several pictures at once in the editor, and they go in as one album: a line each, shown as a grid on the page and as a block of thumbnails while you write. The picture menu says so, and a blank line between two pictures splits the album. If some pictures fail to upload, the rest still go in and a message names the ones that failed.

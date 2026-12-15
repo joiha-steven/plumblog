@@ -697,6 +697,9 @@ seen_theme_default = "/ se generó con el tema predeterminado, no con el tema su
 seen_theme_still = "/ se generó con el tema subido {got}, no con el tema predeterminado"
 seen_theme_other = "/ se generó con el tema {got}, no con {want}"
 fast_path_unseen = "Aviso (deploy.fast_path_unseen): el sitio respondió, pero ninguna página llegó por la vía rápida de la caché en el tiempo permitido. Puede que la caché esté fría o que la solicitud haya llegado a otro centro de datos. El despliegue se mantiene; si todas las páginas siguen lentas, comprueba que PLUMBLOG_THEME_TAG coincide con el tema."
+analytics_beacon = "Aviso (deploy.analytics_beacon): Cloudflare añade su script de Web Analytics a tus páginas. plumblog lo bloquea, así que no cuenta nada y cada página deja un error en la consola. Para desactivarlo, crea en Cloudflare una Configuration Rule para este nombre de host con \"Disable Real User Monitoring (RUM)\", o desactiva Web Analytics para todo el dominio. Para las estadísticas propias de plumblog: blog guide analytics."
+analytics_beacon_anonymity = "Aviso (deploy.analytics_beacon_anonymity): el modo anónimo está activado, y ese script sirve para enviar las visitas de tus lectores a Cloudflare. Hoy está bloqueado; desactívalo de todos modos."
+analytics_beacon_mode_unread = "Nota (deploy.analytics_beacon_mode_unread): no se pudo comprobar si el modo anónimo está activado ({error}). Si lo está, ese script sirve para enviar las visitas de tus lectores a Cloudflare."
 tag_doc_missing = "theme.json no está entre los archivos que sube esta versión"
 tag_doc_changed = "theme.json cambió después de incluirse en la lista de subida"
 log_failed = "Nota: no se pudo anotar el despliegue en el registro del sistema del sitio: {error}"
@@ -1155,6 +1158,8 @@ stats_left = "Sin tocar: el token \"{name}\" no es el token de estadísticas que
 stats_kept = "Aviso: no se pudo revocar el token de estadísticas antiguo ({reason}). Por ahora sigue en el Worker; el próximo `blog deploy` lo vuelve a intentar."
 updater_left = "El token de actualización antiguo {secret} que creó una versión antigua de `blog` se eliminará automáticamente en unos minutos."
 updater_by_hand = "El token de actualización antiguo {secret} que creó una versión antigua de `blog` se queda: este token no puede leer ni revocar tokens, así que no se puede eliminar automáticamente. Añade el permiso {permission} a este token y vuelve a ejecutar `blog deploy`: el Worker lo eliminará en unos minutos, o revoca \"{name}\" tú mismo en la página de tokens de tu cuenta de Cloudflare."
+updater_unchecked = "El token de actualización antiguo {secret} que creó una versión anterior de `blog` se queda por ahora: `blog` no pudo comprobar si este token puede revocar tokens ({why}). Si tiene el permiso {permission}, el Worker lo elimina en unos minutos; si sigue ahí más tarde, revoca \"{name}\" tú mismo en la página de tokens de tu cuenta de Cloudflare."
+unread = "no puede leer sus propios permisos"
 unmarked = "Aviso: el token aún no se guardó en el Worker: este sitio es de antes de que `blog deploy` marcara su Worker. Este despliegue añade la marca y el próximo `blog deploy` guarda el token."
 stats_unconfirmed = "Cloudflare no pudo confirmar que el token pueda leer las estadísticas, así que no se cambió nada y se mantiene la configuración anterior. Vuelve a ejecutar el comando en unos minutos."
 
@@ -1388,6 +1393,7 @@ restore_media_incomplete = "La restauración de medios no está completa: {confl
 restore_media_missing_incomplete = "La restauración de medios no está completa: {missing} archivos que la base de datos lista no están en la copia ({list}), {conflict} entran en conflicto con un archivo distinto en R2 y {failed} fallaron ({retry} de ellos por un error de Cloudflare). Las líneas de arriba nombran cada uno. Si ejecutas blog restore --media --yes de nuevo, solo se reintentan los errores de Cloudflare. Lo demás necesita al propietario: un archivo que falta en la copia puede estar en una más antigua (--from <dir>); un conflicto, o una subida que se leyó de vuelta mal, es un objeto de R2 (bucket {bucket}) que difiere de la copia: elimínalo en el panel de Cloudflare y ejecuta de nuevo, o consérvalo; una copia dañada o una fila de medios incorrecta sigue fallando hasta que se corrija."
 restore_reset_failed = "Falló el restablecimiento de las credenciales ({detail}); no cambió nada más. Ejecuta `{command}` de nuevo."
 smoke_rolled_back = "La versión nueva {version} no pasó la comprobación rápida: {seen}. Se revirtió automáticamente: la versión {previous} atiende de nuevo el sitio. Las migraciones de la base de datos siguen aplicadas; funcionan con la versión anterior. El despliegue consta en {path}."
+smoke_rolled_back_theme_newer = "La versión nueva {version} no pasó la comprobación rápida: {seen}. El tema de este sitio necesita un paquete más nuevo que el que desplegaste, así que se revirtió solo: la versión {previous} vuelve a servir el sitio. Despliega con esta versión de `blog` (sin `--bundle` de una versión anterior) o añade `--theme-default` para dejar el tema fuera. Las migraciones de la base de datos siguen aplicadas. El despliegue queda registrado en {path}."
 smoke_rollback_failed = "La versión nueva {version} no pasó la comprobación rápida: {seen}. Volver a la versión {previous} también falló: {error} Puede que la versión nueva siga atendiendo el sitio. Ejecuta `blog rollback --to {previous}`."
 smoke_no_previous = "La versión nueva {version} no pasó la comprobación rápida: {seen}. No había una versión anterior a la que volver, así que sigue atendiendo el sitio."
 rollback_smoke_failed = "La versión {version} no pasó la comprobación rápida: {seen}. Volver a la versión {previous}, que atendía antes de la reversión, también falló: {error} Ejecuta `blog rollback --to {previous}`."
@@ -1511,6 +1517,8 @@ filter_unsafe = "{path}: el filtro {filter} no está permitido; la salida de un 
 path_outside = 'plugin.toml: "{path}" debe ser una ruta dentro de la carpeta.'
 asset_not_in_assets = 'plugin.toml: "{path}" debe estar en assets/.'
 detail = "{detail}"
+server_unreadable = "plugin.toml [server]: falta \"{key}\" o su valor es de un tipo incorrecto."
+server_not_table = "plugin.toml [server]: \"server\" debe ser una tabla."
 server_entry = "plugin.toml [server]: entry \"{entry}\" debe ser una ruta .mjs en minúsculas dentro de server/."
 server_api_range = "plugin.toml [server]: api min {min} y max {max} deben ser desde 1, sin que min supere a max."
 server_api_unsupported = "plugin.toml [server]: usa la API de servidor {min} a {max}; este blog admite de {low} a {high}."
@@ -1822,6 +1830,41 @@ asks_permissions = "permisos nuevos {list}"
 about = "Lista los plugins instalados en el sitio"
 empty = "No hay ningún plugin instalado en el sitio."
 col_id = "Plugin"
+
+[cli.plugin.switch]
+name_help = "El nombre del plugin, como aparece en Ajustes > Plugins (ver `blog guide plugin`)"
+on_about = "Activar un plugin"
+off_about = "Desactivar un plugin (conserva lo que guardó)"
+on = "{name} está activado."
+off = "{name} está desactivado. Lo que guardó se conserva."
+err_unknown = "No hay ningún plugin llamado {name}. Plugins: {names}"
+err_no_cf_token = "{name} tiene una parte en segundo plano, así que hace falta el token de Cloudflare de esta carpeta (`blog guide token`). No se cambió nada. {why}"
+off_left = "{name} está desactivado, pero su código en segundo plano sigue en Cloudflare ({code}). El blog no le envía nada; el próximo `blog deploy` lo quitará."
+refused = "{why} ({code})"
+err_deploy = "{name}: no se pudo desplegar su parte en segundo plano, así que no se cambió. Ejecuta `blog deploy` e inténtalo de nuevo."
+
+[cli.plugin.remove]
+about = "Eliminar un plugin instalado y desactivado, con lo que guardó"
+name_help = "El plugin, por su nombre o autor/nombre (ver `blog plugin installed`)"
+warn = "Eliminar {id} borra del blog el plugin, todas sus versiones y sus ajustes. Podrás instalar el zip de nuevo."
+warn_data = "Eliminar {id} borra el plugin, todas sus versiones y todo lo que guardó. No se puede deshacer."
+done = "Se eliminó {id}."
+err_on = "{name} está activado, así que no se puede eliminar. Desactívalo antes: blog plugin off {name}"
+err_bundled = "{name} viene con el blog, así que no se puede eliminar. Desactívalo con: blog plugin off {name}"
+err_missing = "No hay ningún plugin instalado llamado {name}. Ver `blog plugin installed`."
+err_many = "Hay más de un plugin instalado llamado {name}: {ids}. Indica autor/nombre."
+part_left = "Se eliminó {id}, pero su código en segundo plano sigue en Cloudflare: {why} Ejecuta `blog deploy` para quitarlo."
+
+[cli.theme.remove]
+about = "Eliminar una versión de tema instalada que no esté en uso"
+target_help = "El tema instalado, como id@versión (ver `blog theme installed`)"
+warn = "Eliminar {id} {version} la borra de este blog. Podrás subir el zip de nuevo."
+done = "Se eliminó {id} {version}."
+err_in_use = "{id} {version} está en uso o se guarda para volver atrás, así que no se puede eliminar."
+err_missing = "{id} {version} no está instalado en el sitio. Ver `blog theme installed`."
+
+[cli.package.remove]
+ask = "¿Eliminar? [y/N] "
 
 [cli.package.kind]
 theme = "tema"
@@ -2930,6 +2973,7 @@ link_to = "Enlazar a"
 link_apply = "Añadir enlace"
 link_text = "enlace"
 picture_no_alt = "Aún sin descripción: di qué muestra la imagen"
+album_no_alt = { one = "{count} de {total} imágenes aún no tiene descripción", many = "{count} de {total} imágenes aún no tienen descripción", other = "{count} de {total} imágenes aún no tienen descripción" }
 table_column = "Columna {n}"
 focus = "Modo concentración"
 focus_on = "Modo concentración: pulsa Esc para salir"
@@ -2973,6 +3017,10 @@ alt_label = "Describe esta imagen"
 alt_hint = "Di qué muestra, para quienes no pueden verla y para los buscadores."
 alt_save = "Guardar descripción"
 alt_skip = "Más tarde"
+sending_album = "Subiendo la imagen {n} de {total} del álbum…"
+album_failed = { one = "No se subió {count} de {total} imágenes: {names}.", many = "No se subieron {count} de {total} imágenes: {names}.", other = "No se subieron {count} de {total} imágenes: {names}." }
+album_kept = "Las demás están en tu texto como un álbum."
+album_unchanged = "Tu texto no ha cambiado."
 
 [admin.editor.pic]
 title = "Añadir desde la biblioteca"
@@ -2981,6 +3029,7 @@ library = "De la biblioteca"
 empty = "Aún no hay imágenes en la biblioteca."
 empty_all = "La biblioteca está vacía."
 item_label = "{name} ({type})"
+album_hint = "Elige varias imágenes a la vez para crear un álbum. Una línea en blanco entre dos imágenes lo divide."
 
 [admin.editor.conflict]
 server_title = "Esta entrada cambió desde tu borrador en este dispositivo."

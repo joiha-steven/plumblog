@@ -697,6 +697,9 @@ seen_theme_default = "/ 是以預設佈景主題算繪的，不是已推送的�
 seen_theme_still = "/ 是以已推送的佈景主題 {got} 算繪的，不是預設佈景主題"
 seen_theme_other = "/ 是以佈景主題 {got} 算繪的，不是 {want}"
 fast_path_unseen = "警告（deploy.fast_path_unseen）：網站有回應，但在時限內沒有任何頁面從快速快取路徑傳回。快取可能是冷的，或請求被送到了另一個資料中心。部署仍然成立；如果每個頁面都持續很慢，請確認 PLUMBLOG_THEME_TAG 與佈景主題相符。"
+analytics_beacon = "警告 (deploy.analytics_beacon)：Cloudflare 在你的頁面中加入了它的 Web Analytics 指令碼。plumblog 會封鎖它，所以它什麼也統計不到，而且每個頁面都會記錄一則主控台錯誤。要關閉它，請在 Cloudflare 為此主機名稱新增一條啟用「Disable Real User Monitoring (RUM)」的 Configuration Rule，或為整個網域停用 Web Analytics。plumblog 內建的統計：blog guide analytics"
+analytics_beacon_anonymity = "警告 (deploy.analytics_beacon_anonymity)：匿名模式已開啟，而該指令碼用於將讀者的造訪傳送給 Cloudflare。目前它已被封鎖，仍請將其關閉。"
+analytics_beacon_mode_unread = "注意 (deploy.analytics_beacon_mode_unread)：無法檢查匿名模式是否開啟（{error}）。如果已開啟，該指令碼用於將讀者的造訪傳送給 Cloudflare。"
 tag_doc_missing = "theme.json 不在這個版本要上傳的檔案中"
 tag_doc_changed = "theme.json 在列入上傳清單後發生了變化"
 log_failed = "注意：無法將這次部署寫入網站的系統紀錄：{error}"
@@ -1155,6 +1158,8 @@ stats_left = "未處理：權杖「{name}」不是 `blog` 為這個部落格建�
 stats_kept = "警告：無法撤銷先前的統計權杖（{reason}）。它暫時留在 Worker 中；下次 `blog deploy` 會再試一次。"
 updater_left = "舊版 `blog` 建立的舊更新權杖 {secret} 會在幾分鐘內自動移除。"
 updater_by_hand = "舊版 `blog` 建立的舊更新權杖 {secret} 仍然保留：這個權杖不能讀取或撤銷權杖，因此無法自動移除。請為這個權杖加上權限 {permission} 並再次執行 `blog deploy`，Worker 會在幾分鐘內移除它；或在 Cloudflare 帳戶的權杖頁面自行撤銷 \"{name}\"。"
+updater_unchecked = "舊版 `blog` 建立的舊更新權杖 {secret} 暫時保留：`blog` 無法確認此權杖是否可以撤銷權杖（{why}）。若它有 {permission} 權限，Worker 會在幾分鐘內刪除它；之後若仍在，請到 Cloudflare 帳戶的權杖頁面自行撤銷 \"{name}\"。"
+unread = "它讀不到自己的權限"
 unmarked = "警告：權杖尚未存入 Worker：這個網站早於 `blog deploy` 為 Worker 加上標記的版本。這次部署會加上標記，下次 `blog deploy` 會存入權杖。"
 stats_unconfirmed = "Cloudflare 無法確認這個權杖能讀取統計，因此沒有做任何變更，保留原本的設定。請過幾分鐘再執行一次指令。"
 
@@ -1388,6 +1393,7 @@ restore_media_incomplete = "媒體還原未完成：{conflict} 個檔案與 R2 �
 restore_media_missing_incomplete = "媒體還原未完成：資料庫列出的 {missing} 個檔案不在備份中（{list}），{conflict} 個檔案與 R2 中不同的檔案衝突，{failed} 個失敗（其中 {retry} 個是 Cloudflare 錯誤）。上方的各行列出了每一個。再執行 blog restore --media --yes 只會重試 Cloudflare 錯誤，其餘需要擁有者處理：備份中遺失的檔案可能在較舊的備份中（--from <dir>）；衝突，或讀回內容不符的上傳，表示 R2（儲存貯體 {bucket}）中有與備份不同的物件：請在 Cloudflare 儀表板中刪除它後再執行，或保留它；損毀的備份副本或有問題的媒體資料列，在修正之前都會維持失敗。"
 restore_reset_failed = "重設憑證失敗（{detail}）；沒有變更其他任何東西。請再執行一次 `{command}`。"
 smoke_rolled_back = "新版本 {version} 未通過部署後檢查：{seen}。它已自動回復：版本 {previous} 再次提供網站服務。資料庫遷移仍維持已套用；它們與前一個版本相容。這次部署已記錄在 {path}。"
+smoke_rolled_back_theme_newer = "新版本 {version} 未通過冒煙檢查：{seen}。這個網誌的主題需要比你部署的更新的安裝包，所以已自動回復：版本 {previous} 重新為網誌提供服務。請用目前這個版本的 `blog` 部署（不要用舊版本的 `--bundle`），或加上 `--theme-default` 不帶主題部署。資料庫遷移保持已套用。部署記錄在 {path}。"
 smoke_rollback_failed = "新版本 {version} 未通過部署後檢查：{seen}。回復到版本 {previous} 也失敗了：{error} 新版本可能仍在提供網站服務。請執行 `blog rollback --to {previous}`。"
 smoke_no_previous = "新版本 {version} 未通過部署後檢查：{seen}。沒有更早的版本可以回復，所以它仍在提供網站服務。"
 rollback_smoke_failed = "版本 {version} 未通過部署後檢查：{seen}。回復到回復前提供服務的版本 {previous} 也失敗了：{error} 請執行 `blog rollback --to {previous}`。"
@@ -1511,6 +1517,8 @@ filter_unsafe = "{path}：不允許使用 {filter} 過濾器；partial 的輸出
 path_outside = "plugin.toml：「{path}」必須是資料夾內的路徑。"
 asset_not_in_assets = "plugin.toml：「{path}」必須位於 assets/ 內。"
 detail = "{detail}"
+server_unreadable = "plugin.toml [server]：\"{key}\" 缺少，或值的類型不對。"
+server_not_table = "plugin.toml [server]：\"server\" 必須是一個表格。"
 server_entry = "plugin.toml [server]：entry \"{entry}\" 必須是 server/ 下的小寫 .mjs 路徑。"
 server_api_range = "plugin.toml [server]：api 的 min {min} 和 max {max} 必須從 1 起，且 min 不大於 max。"
 server_api_unsupported = "plugin.toml [server]：它使用伺服器 API {min} 到 {max}，本部落格支援 {low} 到 {high}。"
@@ -1822,6 +1830,41 @@ asks_permissions = "新的權限 {list}"
 about = "列出網站上已安裝的外掛"
 empty = "網站上還沒有安裝外掛。"
 col_id = "外掛"
+
+[cli.plugin.switch]
+name_help = "外掛名稱（與「設定 > 外掛」中顯示的一致，見 `blog guide plugin`）"
+on_about = "開啟外掛"
+off_about = "關閉外掛（它儲存的資料會保留）"
+on = "已開啟 {name}。"
+off = "已關閉 {name}。它儲存的資料仍保留。"
+err_unknown = "沒有名為 {name} 的外掛。現有外掛：{names}"
+err_no_cf_token = "{name} 帶有背景部分，需要此資料夾的 Cloudflare 權杖（`blog guide token`）。未做任何變更。{why}"
+off_left = "{name} 已關閉，但它的背景程式碼仍在 Cloudflare 上（{code}）。網誌不會再傳送任何內容給它；下次 `blog deploy` 會將其移除。"
+refused = "{why}（{code}）"
+err_deploy = "{name}：背景部分部署失敗，因此未切換。請執行 `blog deploy` 後再試。"
+
+[cli.plugin.remove]
+about = "移除已關閉的已安裝外掛及其儲存的資料"
+name_help = "外掛（名稱或 作者/名稱，見 `blog plugin installed`）"
+warn = "移除 {id} 會從本網誌刪除該外掛、它的所有版本和設定。日後可以重新安裝 zip。"
+warn_data = "移除 {id} 會刪除該外掛、它的所有版本和它儲存的全部資料。此操作無法復原。"
+done = "已移除 {id}。"
+err_on = "{name} 為開啟狀態，無法移除。請先關閉：blog plugin off {name}"
+err_bundled = "{name} 是網誌內建的外掛，無法移除。可用以下指令關閉：blog plugin off {name}"
+err_missing = "沒有名為 {name} 的已安裝外掛。見 `blog plugin installed`。"
+err_many = "有多個名為 {name} 的已安裝外掛：{ids}。請指定 作者/名稱。"
+part_left = "{id} 已移除，但它的背景程式碼仍在 Cloudflare 上：{why} 執行 `blog deploy` 即可移除。"
+
+[cli.theme.remove]
+about = "移除未使用中的已安裝主題版本"
+target_help = "已安裝的主題，格式為 id@版本（見 `blog theme installed`）"
+warn = "移除 {id} {version} 會從本網誌刪除它。日後可以重新上傳 zip。"
+done = "已移除 {id} {version}。"
+err_in_use = "{id} {version} 正在使用或保留供回復，無法移除。"
+err_missing = "網站上未安裝 {id} {version}。見 `blog theme installed`。"
+
+[cli.package.remove]
+ask = "確定移除？[y/N] "
 
 [cli.package.kind]
 theme = "主題"
@@ -2930,6 +2973,7 @@ link_to = "連結至"
 link_apply = "加入連結"
 link_text = "連結"
 picture_no_alt = "尚無說明文字：請描述這張圖片的內容"
+album_no_alt = { other = "{total} 張圖片中有 {count} 張尚無說明文字" }
 table_column = "第 {n} 欄"
 focus = "專注模式"
 focus_on = "專注模式：按 Esc 離開"
@@ -2973,6 +3017,10 @@ alt_label = "描述這張圖片"
 alt_hint = "寫下圖片的內容，方便看不到圖片的人與搜尋引擎理解。"
 alt_save = "儲存說明"
 alt_skip = "稍後"
+sending_album = "正在上傳相簿圖片 {n}/{total}…"
+album_failed = { other = "{total} 張圖片中有 {count} 張未上傳：{names}。" }
+album_kept = "其餘圖片已作為相簿放入內文。"
+album_unchanged = "內文未改變。"
 
 [admin.editor.pic]
 title = "從媒體庫加入"
@@ -2981,6 +3029,7 @@ library = "從媒體庫選擇"
 empty = "媒體庫中還沒有圖片。"
 empty_all = "媒體庫是空的。"
 item_label = "{name}（{type}）"
+album_hint = "一次選擇多張圖片即可做成相簿。兩張圖片之間留一行空白就會分開。"
 
 [admin.editor.conflict]
 server_title = "這篇文章在你這部裝置的草稿之後已被更動。"

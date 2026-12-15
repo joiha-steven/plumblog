@@ -139,3 +139,12 @@ pub(crate) fn attach_theme(
     b.assets.extend(extra);
     Ok(t.record())
 }
+
+/// The theme on record is a pooled document (`THEME_API_POOL`), which a Worker from before it
+/// does not read.
+pub(super) fn is_pooled(run: &Run, theme: Option<&ThemeRecord>) -> bool {
+    theme.is_some_and(|t| {
+        store::load(run.cx.dir, &t.name, &t.hash)
+            .is_ok_and(|b| b.doc.api > plumblog_render::THEME_API)
+    })
+}

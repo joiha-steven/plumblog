@@ -697,6 +697,9 @@ seen_theme_default = "/ 用默认主题渲染，而不是已推送的主题 {wan
 seen_theme_still = "/ 用已推送的主题 {got} 渲染，而不是默认主题"
 seen_theme_other = "/ 用主题 {got} 渲染，而不是 {want}"
 fast_path_unseen = "警告（deploy.fast_path_unseen）：站点有响应，但在限定时间内没有页面从快速缓存路径返回。缓存可能还是冷的，或请求落在了另一个数据中心。本次部署照常生效；如果所有页面一直很慢，请检查 PLUMBLOG_THEME_TAG 是否与主题一致。"
+analytics_beacon = "警告 (deploy.analytics_beacon)：Cloudflare 在你的页面中加入了它的 Web Analytics 脚本。plumblog 会拦截它，所以它什么也统计不到，并且每个页面都会记录一条控制台错误。要关闭它，请在 Cloudflare 为此主机名添加一条启用“Disable Real User Monitoring (RUM)”的 Configuration Rule，或为整个域名停用 Web Analytics。plumblog 自带的统计：blog guide analytics"
+analytics_beacon_anonymity = "警告 (deploy.analytics_beacon_anonymity)：匿名模式已开启，而该脚本用于把读者的访问发送给 Cloudflare。目前它已被拦截，仍请将其关闭。"
+analytics_beacon_mode_unread = "注意 (deploy.analytics_beacon_mode_unread)：无法检查匿名模式是否开启（{error}）。如果已开启，该脚本用于把读者的访问发送给 Cloudflare。"
 tag_doc_missing = "theme.json 不在这个版本上传的文件中"
 tag_doc_changed = "theme.json 在列入上传清单之后发生了变化"
 log_failed = "注意：无法把这次部署写入站点的系统日志：{error}"
@@ -1155,6 +1158,8 @@ stats_left = "未处理：令牌“{name}”不是 `blog` 为这个博客创建�
 stats_kept = "警告：无法吊销以前的统计令牌（{reason}）。它暂时留在 Worker 中；下次 `blog deploy` 会再试。"
 updater_left = "旧版 `blog` 创建的旧更新令牌 {secret} 会在几分钟内自动移除。"
 updater_by_hand = "旧版 `blog` 创建的旧更新令牌 {secret} 仍然保留：这个令牌不能读取或撤销令牌，因此无法自动移除。请给这个令牌添加权限 {permission} 并再次运行 `blog deploy`，Worker 会在几分钟内移除它；或者在 Cloudflare 账户的令牌页面自行撤销 \"{name}\"。"
+updater_unchecked = "旧版 `blog` 创建的旧更新令牌 {secret} 暂时保留：`blog` 无法确认此令牌是否可以吊销令牌（{why}）。若它有 {permission} 权限，Worker 会在几分钟内删除它；之后若仍在，请到 Cloudflare 账户的令牌页面自行吊销 \"{name}\"。"
+unread = "它读不到自己的权限"
 unmarked = "警告：令牌尚未存入 Worker：这个站点早于 `blog deploy` 给 Worker 加标记的版本。本次部署会加上标记，下次 `blog deploy` 会存入令牌。"
 stats_unconfirmed = "Cloudflare 无法确认这个令牌能读取统计，因此没有做任何更改，保留原来的设置。请过几分钟再运行一次命令。"
 
@@ -1388,6 +1393,7 @@ restore_media_incomplete = "媒体恢复不完整：{conflict} 个文件与 R2 �
 restore_media_missing_incomplete = "媒体恢复不完整：数据库列出的 {missing} 个文件不在备份中（{list}），{conflict} 个与 R2 中不同的文件冲突，{failed} 个失败（其中 {retry} 个因 Cloudflare 错误）。上面的行逐一列出了它们。再次运行 blog restore --media --yes 只会重试 Cloudflare 错误。其余的需要所有者处理：备份中缺少的文件可能在更早的备份里（--from <dir>）；冲突，或读回内容有误的上传，说明 R2（存储桶 {bucket}）中有一个与备份不同的对象：请在 Cloudflare 控制台删除后再运行，或保留它；损坏的备份副本或有问题的媒体记录会一直处于失败状态，直到修复。"
 restore_reset_failed = "重置凭据失败（{detail}）；没有其他改动。请再次运行 `{command}`。"
 smoke_rolled_back = "新版本 {version} 未通过部署后检查：{seen}。它已自动回滚：现在由版本 {previous} 重新提供站点服务。数据库迁移保持已应用状态；它们与上一个版本兼容。这次部署已记录在 {path}。"
+smoke_rolled_back_theme_newer = "新版本 {version} 未通过冒烟检查：{seen}。这个站点的主题需要比你部署的更新的安装包，所以已自动回滚：版本 {previous} 重新为站点提供服务。请用当前这个版本的 `blog` 部署（不要用旧版本的 `--bundle`），或加上 `--theme-default` 不带主题部署。数据库迁移保持已应用。部署记录在 {path}。"
 smoke_rollback_failed = "新版本 {version} 未通过部署后检查：{seen}。回到版本 {previous} 也失败了：{error} 新版本可能仍在提供站点服务。请运行 `blog rollback --to {previous}`。"
 smoke_no_previous = "新版本 {version} 未通过部署后检查：{seen}。没有更早的版本可回到，所以它仍在提供站点服务。"
 rollback_smoke_failed = "版本 {version} 未通过部署后检查：{seen}。回到回滚之前提供服务的版本 {previous} 也失败了：{error} 请运行 `blog rollback --to {previous}`。"
@@ -1511,6 +1517,8 @@ filter_unsafe = "{path}：不允许使用 {filter} 过滤器；partial 的输出
 path_outside = "plugin.toml：“{path}”必须是文件夹内的路径。"
 asset_not_in_assets = "plugin.toml：“{path}”必须位于 assets/ 内。"
 detail = "{detail}"
+server_unreadable = "plugin.toml [server]：\"{key}\" 缺失，或值的类型不对。"
+server_not_table = "plugin.toml [server]：\"server\" 必须是一个表。"
 server_entry = "plugin.toml [server]：entry \"{entry}\" 必须是 server/ 下的小写 .mjs 路径。"
 server_api_range = "plugin.toml [server]：api 的 min {min} 和 max {max} 必须从 1 起，且 min 不大于 max。"
 server_api_unsupported = "plugin.toml [server]：它使用服务器 API {min} 到 {max}，本博客支持 {low} 到 {high}。"
@@ -1822,6 +1830,41 @@ asks_permissions = "新的权限 {list}"
 about = "列出站点上已安装的插件"
 empty = "站点上还没有安装插件。"
 col_id = "插件"
+
+[cli.plugin.switch]
+name_help = "插件名称（与“设置 > 插件”中显示的一致，见 `blog guide plugin`）"
+on_about = "开启插件"
+off_about = "关闭插件（它保存的数据会保留）"
+on = "已开启 {name}。"
+off = "已关闭 {name}。它保存的数据仍保留。"
+err_unknown = "没有名为 {name} 的插件。现有插件：{names}"
+err_no_cf_token = "{name} 带有后台部分，需要此文件夹的 Cloudflare 令牌（`blog guide token`）。未做任何更改。{why}"
+off_left = "{name} 已关闭，但它的后台代码仍在 Cloudflare 上（{code}）。博客不会再向它发送任何内容；下次 `blog deploy` 会将其移除。"
+refused = "{why}（{code}）"
+err_deploy = "{name}：后台部分部署失败，因此未切换。请运行 `blog deploy` 后重试。"
+
+[cli.plugin.remove]
+about = "删除已关闭的已安装插件及其保存的数据"
+name_help = "插件（名称或 作者/名称，见 `blog plugin installed`）"
+warn = "删除 {id} 将从本博客移除该插件、它的所有版本和设置。以后可以重新安装 zip。"
+warn_data = "删除 {id} 将移除该插件、它的所有版本和它保存的全部数据。此操作无法撤销。"
+done = "已删除 {id}。"
+err_on = "{name} 处于开启状态，无法删除。请先关闭：blog plugin off {name}"
+err_bundled = "{name} 是博客自带的插件，无法删除。可以用以下命令关闭：blog plugin off {name}"
+err_missing = "没有名为 {name} 的已安装插件。见 `blog plugin installed`。"
+err_many = "有多个名为 {name} 的已安装插件：{ids}。请指定 作者/名称。"
+part_left = "{id} 已删除，但它的后台代码仍在 Cloudflare 上：{why} 运行 `blog deploy` 即可移除。"
+
+[cli.theme.remove]
+about = "删除未在使用的已安装主题版本"
+target_help = "已安装的主题，格式为 id@版本（见 `blog theme installed`）"
+warn = "删除 {id} {version} 将从本博客移除它。以后可以重新上传 zip。"
+done = "已删除 {id} {version}。"
+err_in_use = "{id} {version} 正在使用或保留用于回退，无法删除。"
+err_missing = "网站上未安装 {id} {version}。见 `blog theme installed`。"
+
+[cli.package.remove]
+ask = "确定删除？[y/N] "
 
 [cli.package.kind]
 theme = "主题"
@@ -2930,6 +2973,7 @@ link_to = "链接到"
 link_apply = "添加链接"
 link_text = "链接"
 picture_no_alt = "还没有描述：请说明图片的内容"
+album_no_alt = { other = "{total} 张图片中有 {count} 张还没有描述" }
 table_column = "第 {n} 列"
 focus = "专注模式"
 focus_on = "专注模式：按 Esc 退出"
@@ -2973,6 +3017,10 @@ alt_label = "描述这张图片"
 alt_hint = "说明图片的内容，方便看不到图片的人，也有利于搜索引擎。"
 alt_save = "保存描述"
 alt_skip = "稍后"
+sending_album = "正在上传相册图片 {n}/{total}…"
+album_failed = { other = "{total} 张图片中有 {count} 张未上传：{names}。" }
+album_kept = "其余图片已作为相册放入正文。"
+album_unchanged = "正文未改变。"
 
 [admin.editor.pic]
 title = "从媒体库添加"
@@ -2981,6 +3029,7 @@ library = "从媒体库选择"
 empty = "媒体库里还没有图片。"
 empty_all = "媒体库是空的。"
 item_label = "{name}（{type}）"
+album_hint = "一次选择多张图片即可做成相册。两张图片之间留一个空行就会分开。"
 
 [admin.editor.conflict]
 server_title = "自你在这台设备上保存草稿以来，这篇文章已有更改。"

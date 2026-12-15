@@ -277,6 +277,11 @@ pub const RELATED_POSTS: usize = 3;
 /// The content version comes from the store (`db::ExtSource`), not from here.
 pub trait ReaderSource {
     async fn settings(&self) -> Result<Settings>;
+    /// The media with these ids as a body's images are sized with them, for a draft the store
+    /// holds no `post_media` rows of (the editor's preview). Unknown ids are left out.
+    async fn draft_media(&self, _ids: &[i64]) -> Result<BTreeMap<i64, PostImage>> {
+        Ok(BTreeMap::new())
+    }
     /// [`ReaderSource::settings`] and the index presence of `lang` (`None`: the default
     /// language) in the same read, so the footer links cost no query. The default impl reads
     /// twice; the store implementation is 1 query.

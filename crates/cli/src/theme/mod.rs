@@ -25,6 +25,7 @@ mod secrets;
 mod server;
 mod server_imports;
 pub mod store;
+pub mod switch;
 mod text;
 pub mod update;
 

@@ -1182,6 +1182,25 @@ fn reading_progress_shows_on_posts_only_with_its_thickness() {
 }
 
 #[test]
+fn lightbox_gives_its_script_the_labels_on_posts_only() {
+    let (on, problems) = with_bundled("lightbox", &[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    let en = post_html(&on, "en");
+    assert!(en.contains("<div hidden data-lightbox data-t-label=\"Picture viewer\" data-t-close=\"Close\" data-t-prev=\"Previous picture\" data-t-next=\"Next picture\" data-t-count=\"{n} / {total}\" data-t-broken=\"This picture didn&#39;t load.\" data-t-open=\"Open the picture file\"></div>"), "{en}");
+    assert!(en.contains("<script src=\"/plugin/lightbox/lightbox.js\" defer></script>"));
+    assert!(
+        !on.css().contains("dialog.lb"),
+        "the viewer's sheet loads only when needed"
+    );
+    assert!(post_html(&on, "vi").contains("data-t-close=\"\u{110}\u{f3}ng\""));
+    assert!(
+        !home(&on).html.contains("data-lightbox"),
+        "nothing to open on lists"
+    );
+    assert_zero_when_off("lightbox");
+}
+
+#[test]
 fn back_to_top_is_translated_and_can_be_limited_to_posts() {
     let (on, problems) = with_bundled("back-to-top", &[]);
     assert!(problems.is_empty(), "{problems:?}");
@@ -1293,6 +1312,7 @@ fn bundled_plugins_have_a_readme_and_a_description_in_both_languages() {
         "demo-bar",
         "weekly-backup",
         "embeds",
+        "lightbox",
     ] {
         let files = bundled(name);
         assert!(

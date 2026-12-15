@@ -3,7 +3,7 @@
 //!
 //! A theme or plugin that names an `update_url` in its `theme.toml` or `plugin.toml` is asked, at
 //! most once a UTC day, for its update index; the newest offer a site may take
-//! (`plumblog_model::package_index::pick`: strictly newer, fits the core's api for that kind,
+//! (`plumblog_model::package_index::pick_any`: strictly newer, fits the core's api for that kind,
 //! allowed from the installed version) is cached in R2 for the admin to show (a plugin under
 //! `plugin:<id>`). Nothing is installed here. Off while anonymity mode is on (the request
 //! would tell the publisher this site exists), and the request carries nothing of the site
@@ -19,7 +19,7 @@ pub(crate) mod plan;
 use plumblog_model::ErrorCode;
 use plumblog_model::api::ANONYMITY_SETTING;
 use plumblog_model::package::Version;
-use plumblog_model::package_index::pick;
+use plumblog_model::package_index::pick_any;
 use plumblog_model::package_store::{PackageKind, ThemeRef};
 use plumblog_render::pushed::MAX_DOCUMENT;
 use plumblog_store::SettingsStore;
@@ -305,7 +305,7 @@ async fn check(
     let Ok(active) = Version::parse(from) else {
         return Ok(error("version"));
     };
-    let choice = pick(&parsed.offers, &active, plan::api(head.kind));
+    let choice = pick_any(&parsed.offers, &active, plan::apis(head.kind));
     for (version, why) in &choice.skipped {
         let why = plan::skip_code(*why);
         console_log!("{prefix} package_updates skip id={id} version={version} why={why}");

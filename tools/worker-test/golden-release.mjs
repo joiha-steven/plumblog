@@ -45,22 +45,29 @@ export const BACKFILLED = {
 };
 
 /**
- * 0051 turns the bundled `embeds` plugin on (owner's decision): one new `plugins` row, and the
- * trigger on that table moves `site.content_version`. Only a release without the migration differs.
+ * Migrations that turn a bundled plugin on (owner's decisions): each adds one `plugins` row, and
+ * the trigger on that table moves `site.content_version`. Only a release without one differs.
  */
-export const EMBEDS_ON = "0051_embeds_on.sql";
+export const DEFAULT_ON = { "0051_embeds_on.sql": "embeds", "0055_lightbox_on.sql": "lightbox" };
 
-/** The `plugins` rows are those of before plus exactly one: embeds, on. */
-export function assertOnlyEmbedsAdded(before, after) {
+/** The plugin ids an upgrade from this release turns on: those whose migration it lacks. */
+export function turnedOn(releaseMigrations) {
+  const have = readdirSync(releaseMigrations);
+  return Object.entries(DEFAULT_ON).filter(([f]) => !have.includes(f)).map(([, id]) => id).sort();
+}
+
+/** The `plugins` rows are those of before plus exactly one per id in `ids`, on. */
+export function assertOnlyPluginsAdded(before, after, ids) {
   const now = after.map((r) => JSON.stringify(r));
   assert.deepEqual(before.filter((r) => !now.includes(JSON.stringify(r))), [], "every plugins row from before is kept as it was");
   const old = before.map((r) => JSON.stringify(r));
-  const added = after.filter((r) => !old.includes(JSON.stringify(r)));
-  assert.deepEqual(added.map((r) => [r.id, r.enabled, r.disabled_reason]), [["embeds", 1, null]], "0051 adds only the embeds row, on");
+  const added = after.filter((r) => !old.includes(JSON.stringify(r))).sort((a, b) => a.id.localeCompare(b.id));
+  assert.deepEqual(added.map((r) => [r.id, r.enabled, r.disabled_reason]), ids.map((id) => [id, 1, null]), "the default-on migrations add only their rows, on");
 }
 
 export const UPGRADE_ADDS = {
   "plugin embeds": "0051_embeds_on.sql: the bundled embeds plugin is on",
+  "plugin lightbox": "0055_lightbox_on.sql: the bundled lightbox plugin is on",
   ...Object.fromEntries(["cloudflare_plan", "cloudflare_plan_detected"].map((k) => [`setting ${k}`, "the deploy records the plan Cloudflare's answer to the upload shows (#901)"])),
   ...Object.fromEntries(["commenter_id", "author_user_id", "reply_to_id", "edited_at", "edit_locked"].map((c) => [`comment ${c}`, "0041_commenters.sql: a new column; old comments get its default"])),
   "tag section_order": "0042_tag_order.sql: a new column; no old tag is a section (post_tags.position stays 0, so a post keeps its tag-id order)",
@@ -262,6 +269,6 @@ export function migrateRelease(rel, state) {
 }
 
 /** Starts the released Worker on `state` with the release's assets; its origin moves to its local URL. */
-export function startRelease(rel, state, vars, seedSql) {
-  return startWorker({ state, config: bundleConfig(rel.bundle), main: rel.bundle.worker, assets: rel.bundle.assets, vars, seedSql });
+export function startRelease(rel, state, vars, seedSql, assets = rel.bundle.assets) {
+  return startWorker({ state, config: bundleConfig(rel.bundle), main: rel.bundle.worker, assets, vars, seedSql });
 }

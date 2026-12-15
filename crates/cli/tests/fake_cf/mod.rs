@@ -136,6 +136,9 @@ pub struct Site {
     /// `/` is rendered by an installed theme from R2 (issue #456): `x-plumblog-package` with
     /// this hash prefix and no `x-plumblog-theme`, whatever version is active.
     pub package: Option<String>,
+    /// Cloudflare's Web Analytics auto-injection is on for this zone: `/` asked for as HTML
+    /// carries its script.
+    pub beacon: bool,
     /// The active version at each `/` request so far.
     pub home_seen: Vec<String>,
     pub hits: usize,
@@ -626,7 +629,17 @@ fn serve_public(st: &mut State, req: &Recorded) -> Option<(u16, String, String)>
                 }
                 st.site.home_seen.push(a);
             }
-            Some((status, "<html></html>".into(), header))
+            // Injected only into what is asked for as HTML, with the versioned script name.
+            let asks_html = req
+                .headers
+                .iter()
+                .any(|(n, v)| n == "accept" && v.contains("text/html"));
+            let body = if st.site.beacon && asks_html {
+                r#"<html><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/v1a2b"></script></html>"#
+            } else {
+                "<html></html>"
+            };
+            Some((status, body.into(), header))
         }
         ("PUT", p) if p.starts_with("/__upload/") => Some(upload(st, req, p)),
         ("POST", "/api/v1/plugins/jobs/deploy") => Some(match &st.site.jobs_deploy {
@@ -857,7 +870,8 @@ fn route(st: &mut State, req: &Recorded) -> (u16, Value) {
         (_, ["accounts", _, "d1", ..]) => route_d1(st, req, &segs, &need),
         (_, ["accounts", _, "r2", ..]) => route_r2(st, req, &segs, &need),
         (_, ["accounts", _, "analytics_engine", "sql"]) => analytics_sql(st, req, &need),
-        (_, ["accounts", _, "tokens", ..]) => tokens::route(st, req, &segs, &need),
+        (_, ["accounts", _, "tokens", ..]) => tokens::route(st, req, &segs, &token),
+        ("GET", ["user", "tokens", id]) => tokens::user_get(id, &token),
         (_, ["accounts", _, "workers", ..]) => route_workers(st, req, &segs, &need),
         (_, ["zones", ..]) => route_zones(st, req, &segs, &need),
         (_, ["accounts", _, "challenges", ..]) => route_turnstile(st, req, &segs, &need),

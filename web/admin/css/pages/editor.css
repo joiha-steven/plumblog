@@ -48,6 +48,8 @@
 .ed.focus .cm-line:not(.cm-cur) :is(.cm-searchMatch, .cm-searchMatch *) { color: var(--ink-text) !important; }
 .ed.focus .cm-img:not(.cm-cur) img { opacity: var(--a-dim); transition: opacity var(--dur-3) var(--ease); }
 .ed.focus .cm-img:not(.cm-cur) .cm-cap { color: var(--faint); }
+.ed.focus .cm-album:not(.cm-cur) img { opacity: var(--a-dim); transition: opacity var(--dur-3) var(--ease); }
+.ed.focus .cm-album:not(.cm-cur) .cm-cap { color: var(--faint); }
 /* CodeMirror glue: transparent, inherits the column's font. */
 .cm-editor { background: transparent; color: var(--ink-text); font-family: inherit; }
 .cm-editor.cm-focused { outline: none; }
@@ -137,6 +139,12 @@
 .cm-img img { width: 100%; aspect-ratio: var(--w-pic-ratio); object-fit: contain; background: var(--well); border-radius: var(--r-4); display: block; }
 .cm-img .cm-cap { font-family: var(--ty-caption-font); font-style: var(--ty-caption-style); font-size: var(--w-caption); line-height: var(--lh-cap); color: var(--ink-soft); text-align: center; }
 .cm-img .cm-cap.miss { color: var(--st-sched); }
+/* An album (editor/album-view.ts): one block of square thumbnails, three a row, one note under it. */
+.cm-album { padding: var(--w-pic-space); display: grid; gap: var(--sp-6); }
+.cm-album-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); }
+.cm-album-grid img, .cm-album-ph { width: 100%; aspect-ratio: 1; object-fit: cover; background: var(--well); border-radius: var(--r-4); display: block; }
+.cm-album .cm-cap { font-family: var(--ty-caption-font); font-style: var(--ty-caption-style); font-size: var(--w-caption); line-height: var(--lh-cap); color: var(--ink-soft); text-align: center; }
+.cm-album .cm-cap.miss { color: var(--st-sched); }
 /* Preview: the Worker's page for the draft, in a sandboxed frame (editor/preview.ts). The frame
    is as wide as the pane or the device chosen (--pv-w), a device scaled down (--pv-s) to fit, so
    the page lays out and sets its type as on that screen. */

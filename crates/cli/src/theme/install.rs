@@ -79,6 +79,7 @@ pub enum PackageAction {
     Install(InstallArgs),
     Use(UseArgs),
     Installed,
+    Remove(super::switch::ThemeRemoveArgs),
     Update(super::update::UpdateArgs),
     Pack(pack::PackArgs),
     Keygen(pack::KeygenArgs),
@@ -95,6 +96,9 @@ impl PackageAction {
             Self::Install(a) => install(text, a),
             Self::Use(a) => use_theme(text, a),
             Self::Installed => installed(text),
+            Self::Remove(a) => super::switch::run(text, |c, input, out| {
+                super::switch::remove_theme_to(c, a, input, out)
+            }),
             Self::Update(a) => super::update::run(
                 text,
                 PackageKind::Theme,
@@ -132,6 +136,14 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.theme.installed.about")))
+    })
+    .mut_subcommand("remove", |c| {
+        c.about(t(key!("cli.theme.remove.about")))
+            .mut_arg("target", |a| {
+                a.help(t(key!("cli.theme.remove.target_help")))
+                    .value_name(leak(t(key!("cli.theme.use.target_value"))))
+            })
+            .mut_arg("yes", |a| a.help(t(key!("cli.package.update.yes_help"))))
     })
     .mut_subcommand("update", |c| {
         super::update::help(c, text, key!("cli.theme.update.about"))
@@ -221,6 +233,33 @@ fn upload_failure(api: &SiteApi, text: &Text, e: &SiteError) -> Failure {
         return failure(text, &too_old);
     }
     failure(text, e)
+}
+
+/// Before anything is sent: a document of the pooled shape (`THEME_API_POOL`) needs a site that
+/// says it reads it (`theme_api.max` in the packages list, which a site from before the shape
+/// lacks). A site that does not gets the "run `blog deploy`" message and nothing is uploaded.
+/// Any other failure of the read is left to the call that follows.
+fn reads_shape(api: &SiteApi, text: &Text, document: &[u8]) -> Result<()> {
+    let shape = serde_json::from_slice::<Value>(document)
+        .ok()
+        .and_then(|d| d.get("api")?.as_u64())
+        .unwrap_or(0);
+    if shape <= u64::from(plumblog_render::THEME_API) {
+        return Ok(());
+    }
+    let max = match api.get("/api/v1/packages") {
+        // Not a packages list at all: not this check's to judge.
+        Ok(list) if !list["packages"].is_array() => return Ok(()),
+        Ok(list) => list["theme_api"]["max"]
+            .as_u64()
+            .unwrap_or(u64::from(plumblog_render::THEME_API)),
+        Err(e @ SiteError::RouteMissing) => return Err(generic_failure(text, &e)),
+        Err(_) => return Ok(()),
+    };
+    if max < shape {
+        return Err(generic_failure(text, &SiteError::RouteMissing));
+    }
+    Ok(())
 }
 
 /// A call's refusal in words an owner can act on; what is not theirs to fix keeps the
@@ -325,6 +364,7 @@ pub fn install_to(
     let built = pack::build(text, &a.dir, out)?;
     let (id, body) = (built.id.clone(), built.body.clone());
     let api = open(text, site, env)?;
+    reads_shape(&api, text, &body)?;
 
     let have: BTreeMap<&str, &[u8]> = built
         .files
@@ -398,6 +438,7 @@ pub(super) fn send_zip(
         return Err(Failure::new(Code::PackageInvalid, text, k, &[path]));
     }
     let api = open(text, site, env)?;
+    reads_shape(&api, text, &p.document)?;
     let answer = api
         .post_zip(ZIP, &bytes)
         .map_err(|e| upload_failure(&api, text, &e))?;

@@ -9,6 +9,7 @@ mod css;
 const SHEETS: &[(&str, &str)] = &[
     ("motion", "core-css/motion.css"),
     ("comments", "core-css/comments.css"),
+    ("gallery", "core-css/gallery.css"),
     ("text", "../../typography/sheets/text.css"),
     ("layout", "../../typography/sheets/layout.css"),
 ];

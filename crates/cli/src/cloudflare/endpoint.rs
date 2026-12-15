@@ -106,6 +106,9 @@ endpoints! {
     TokenGet => Get "/accounts/{account_id}/tokens/{token_id}", Some(ApiTokensEdit), ApiToken,
         key!("cli.call.token_get"),
         "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/get/";
+    // A user token is not on the account's list; it reads its policies here (#923).
+    UserTokenGet => Get "/user/tokens/{token_id}", None, ApiToken, key!("cli.call.token_get"),
+        "https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/get/";
     TokenDelete => Delete "/accounts/{account_id}/tokens/{token_id}", Some(ApiTokensEdit),
         ApiToken, key!("cli.call.token_delete"),
         "https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/delete/";

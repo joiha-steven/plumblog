@@ -19,6 +19,10 @@ pub(crate) struct Fonts {
     /// Every variable the admin's editor reads, at any level; the reader's CSS is unchanged.
     #[serde(default)]
     pub(crate) editor_css: Option<String>,
+    /// Font rules shared by two styles but not in `faces_css`, which a style's `faces_css` names
+    /// by marker (`crate::face_pool`); absent when the document uses no markers.
+    #[serde(default)]
+    faces_pool: Option<Vec<String>>,
     /// The admin ships this set's font files already: the editor CSS leaves the rules out.
     #[serde(default)]
     editor_baked: bool,
@@ -42,16 +46,28 @@ impl Fonts {
     }
 
     /// Each style choice's type, `{{fonts}}` and asset paths turned into URLs by `asset`.
-    pub(crate) fn for_styles(&self, asset: &dyn Fn(&str) -> String) -> BTreeMap<String, Fonts> {
+    ///
+    /// # Errors
+    /// A style's font rules name a shared rule the document does not hold.
+    pub(crate) fn for_styles(
+        &self,
+        asset: &dyn Fn(&str) -> String,
+    ) -> Result<BTreeMap<String, Fonts>, crate::theme::ThemeError> {
         let urls = |v: &[String]| v.iter().map(|p| asset(p)).collect::<Vec<_>>();
         let fonts_url = asset("assets/fonts");
+        // Expanded first, in a plain loop, so the map below stays an infallible collect (a
+        // `Result` collect here is a second copy of this whole body in the wasm).
+        let mut expanded = Vec::with_capacity(self.by_style.len());
+        for (key, f) in &self.by_style {
+            expanded.push(self.own_faces(key, f)?);
+        }
         let mut map: BTreeMap<String, Fonts> = self
             .by_style
             .iter()
-            .map(|(key, f)| {
+            .zip(expanded)
+            .map(|((key, f), own_faces)| {
                 let fonts = Fonts {
-                    faces_css: f
-                        .faces_css
+                    faces_css: own_faces
                         .as_ref()
                         .map(|c| c.replace("{{fonts}}", &fonts_url)),
                     vars_css: f.vars_css.clone(),
@@ -59,7 +75,7 @@ impl Fonts {
                     // the editor's sheet for the style is built from it, as for the theme.
                     editor_css: Some(crate::editor_css::for_theme(
                         f.vars_css.as_deref(),
-                        f.faces_css.as_deref(),
+                        own_faces.as_deref(),
                         f.editor_baked,
                         &fonts_url,
                     )),
@@ -75,7 +91,23 @@ impl Fonts {
             })
             .collect();
         self.add_toggled_editor_sheets(&mut map, &fonts_url);
-        map
+        Ok(map)
+    }
+
+    /// A style's font rules with the markers of `faces_pool` put back.
+    fn own_faces(&self, key: &str, f: &Fonts) -> Result<Option<String>, crate::theme::ThemeError> {
+        let (Some(c), Some(pool)) = (&f.faces_css, &self.faces_pool) else {
+            return Ok(f.faces_css.clone());
+        };
+        let theme = self.faces_css.as_deref().unwrap_or_default();
+        crate::face_pool::expand(c, theme, pool)
+            .map(Some)
+            .map_err(|e| {
+                // `concat`, not `format!` with `{key:?}`: the Worker keeps its formatting small.
+                crate::theme::ThemeError::parsed(
+                    ["theme.toml: fonts.by_style \"", key, "\": ", &e].concat(),
+                )
+            })
     }
 
     /// The editor's sheet for a style with a font-set toggle on: the style's own variables (the

@@ -698,6 +698,9 @@ seen_theme_default = "/ was rendered with the default theme, not the pushed them
 seen_theme_still = "/ was rendered with the pushed theme {got}, not the default theme"
 seen_theme_other = "/ was rendered with theme {got}, not {want}"
 fast_path_unseen = "Warning (deploy.fast_path_unseen): the site answered, but no page came back from the fast cache path in the time allowed. The cache may be cold, or the request landed on another data centre. The deploy stands; if every page stays slow, check that PLUMBLOG_THEME_TAG matches the theme."
+analytics_beacon = "Warning (deploy.analytics_beacon): Cloudflare adds its Web Analytics script to your pages. plumblog blocks it, so it counts nothing and each page logs a console error. To turn it off, add a Cloudflare Configuration Rule for this hostname with \"Disable Real User Monitoring (RUM)\", or disable Web Analytics for the whole domain. For plumblog's own statistics: blog guide analytics."
+analytics_beacon_anonymity = "Warning (deploy.analytics_beacon_anonymity): anonymity mode is on, and that script is there to send your readers' visits to Cloudflare. It is blocked today; turn it off anyway."
+analytics_beacon_mode_unread = "Note (deploy.analytics_beacon_mode_unread): could not check whether anonymity mode is on ({error}). If it is, that script is there to send your readers' visits to Cloudflare."
 tag_doc_missing = "theme.json is not among the files this version uploads"
 tag_doc_changed = "theme.json changed after it was listed for upload"
 log_failed = "Note: the deploy could not be written to the site's system log: {error}"
@@ -1156,6 +1159,8 @@ stats_left = "Left alone: the token \"{name}\" is not the statistics token `blog
 stats_kept = "Warning: the old statistics token could not be revoked ({reason}). It stays in the Worker for now; the next `blog deploy` tries again."
 updater_left = "The old updater token {secret} that an older `blog` made will be removed automatically within a few minutes."
 updater_by_hand = "The old updater token {secret} that an older `blog` made stays: this token can't read or revoke tokens, so it can't be removed automatically. Add the permission {permission} to this token and run `blog deploy` again: the Worker then removes it within a few minutes, or revoke \"{name}\" yourself on your Cloudflare account's tokens page."
+updater_unchecked = "The old updater token {secret} that an older `blog` made stays for now: `blog` could not check whether this token may revoke tokens ({why}). If it has {permission}, the Worker removes it within a few minutes; if it is still there later, revoke \"{name}\" yourself on your Cloudflare account's tokens page."
+unread = "it can't read its own permissions"
 unmarked = "Warning: the token was not stored in the Worker yet: this site is from before `blog deploy` marked its Worker. This deploy adds the mark, and the next `blog deploy` stores the token."
 stats_unconfirmed = "Cloudflare couldn't confirm that the token can read statistics, so nothing was changed and the old setup is kept. Run the command again in a few minutes."
 
@@ -1389,6 +1394,7 @@ restore_media_incomplete = "The media restore is not complete: {conflict} files 
 restore_media_missing_incomplete = "The media restore is not complete: {missing} files the database lists are not in the backup ({list}), {conflict} conflict with a different file in R2 and {failed} failed ({retry} of them on a Cloudflare error). The lines above name each. Running blog restore --media --yes again retries only the Cloudflare errors. The rest need the owner: a file missing from the backup may be in an older one (--from <dir>); a conflict, or an upload that read back wrong, is an object in R2 (bucket {bucket}) that differs from the backup: delete it in the Cloudflare dashboard and run again, or keep it; a damaged backup copy or a bad media row stays failed until it is fixed."
 restore_reset_failed = "Resetting the credentials failed ({detail}); nothing else changed. Run `{command}` again."
 smoke_rolled_back = "The new version {version} failed the smoke check: {seen}. It was rolled back by itself: version {previous} serves the site again. Database migrations stay applied; they work with the previous version. The deploy is recorded in {path}."
+smoke_rolled_back_theme_newer = "The new version {version} failed the smoke check: {seen}. The theme on this site needs a newer bundle than the one you deployed, so it was rolled back by itself: version {previous} serves the site again. Deploy with this version of `blog` (no `--bundle` of an older release), or add `--theme-default` to leave the theme out. Database migrations stay applied. The deploy is recorded in {path}."
 smoke_rollback_failed = "The new version {version} failed the smoke check: {seen}. Going back to version {previous} also failed: {error} The new version may still be serving the site. Run `blog rollback --to {previous}`."
 smoke_no_previous = "The new version {version} failed the smoke check: {seen}. There was no earlier version to go back to, so it still serves the site."
 rollback_smoke_failed = "Version {version} failed the smoke check: {seen}. Going back to version {previous}, which served before the rollback, also failed: {error} Run `blog rollback --to {previous}`."
@@ -1512,6 +1518,8 @@ filter_unsafe = "{path}: the {filter} filter is not allowed; partial output is a
 path_outside = 'plugin.toml: "{path}" must be a path inside the folder.'
 asset_not_in_assets = 'plugin.toml: "{path}" must be in assets/.'
 detail = "{detail}"
+server_unreadable = "plugin.toml [server]: \"{key}\" is missing or has a value of the wrong kind."
+server_not_table = "plugin.toml [server]: \"server\" must be a table."
 server_entry = "plugin.toml [server]: entry \"{entry}\" must be a lowercase .mjs path under server/."
 server_api_range = "plugin.toml [server]: api min {min} and max {max} must be from 1, with min not above max."
 server_api_unsupported = "plugin.toml [server]: it runs on server API {min} to {max}; this blog speaks {low} to {high}."
@@ -1823,6 +1831,41 @@ asks_permissions = "new permissions {list}"
 about = "List the plugins installed on the site"
 empty = "No plugin is installed on the site."
 col_id = "Plugin"
+
+[cli.plugin.switch]
+name_help = "The plugin's name, as Settings > Plugins shows it (see `blog guide plugin`)"
+on_about = "Switch a plugin on"
+off_about = "Switch a plugin off (it keeps what it saved)"
+on = "{name} is on."
+off = "{name} is off. What it saved is kept."
+err_unknown = "There is no plugin named {name}. Plugins: {names}"
+err_no_cf_token = "{name} has a background part, so this needs this folder's Cloudflare token (`blog guide token`). Nothing was changed. {why}"
+off_left = "{name} is off, but its background code is still on Cloudflare ({code}). The blog sends it nothing; the next `blog deploy` removes it."
+refused = "{why} ({code})"
+err_deploy = "{name}: its background part could not be deployed, so the switch was not made. Run `blog deploy`, then try again."
+
+[cli.plugin.remove]
+about = "Remove an installed plugin that is switched off, with what it saved"
+name_help = "The plugin, as its name or author/name (see `blog plugin installed`)"
+warn = "Removing {id} deletes the plugin, all its versions and its settings from this blog. You can install the zip again later."
+warn_data = "Removing {id} deletes the plugin, all its versions and everything it saved. This cannot be undone."
+done = "Removed {id}."
+err_on = "{name} is switched on, so it can't be removed. Switch it off first: blog plugin off {name}"
+err_bundled = "{name} comes with the blog, so it can't be removed. Switch it off with: blog plugin off {name}"
+err_missing = "No installed plugin is named {name}. See `blog plugin installed`."
+err_many = "More than one installed plugin is named {name}: {ids}. Give author/name."
+part_left = "{id} is removed, but its background code is still on Cloudflare: {why} Run `blog deploy` to take it off."
+
+[cli.theme.remove]
+about = "Remove an installed theme version that is not in use"
+target_help = "The installed theme, as id@version (see `blog theme installed`)"
+warn = "Removing {id} {version} deletes it from this blog. You can upload the zip again later."
+done = "Removed {id} {version}."
+err_in_use = "{id} {version} is in use now or kept for rolling back, so it can't be removed."
+err_missing = "{id} {version} is not installed on the site. See `blog theme installed`."
+
+[cli.package.remove]
+ask = "Remove it? [y/N] "
 
 [cli.package.kind]
 theme = "theme"
@@ -2932,6 +2975,7 @@ link_to = "Link to"
 link_apply = "Add link"
 link_text = "link"
 picture_no_alt = "No description yet: say what the picture shows"
+album_no_alt = { one = "{count} of {total} pictures has no description yet", other = "{count} of {total} pictures have no description yet" }
 table_column = "Column {n}"
 focus = "Focus mode"
 focus_on = "Focus mode: press Esc to leave"
@@ -2975,6 +3019,10 @@ alt_label = "Describe this picture"
 alt_hint = "Say what it shows, for people who cannot see it and for search engines."
 alt_save = "Save description"
 alt_skip = "Later"
+sending_album = "Uploading picture {n} of {total} for the album…"
+album_failed = { one = "{count} of {total} pictures was not uploaded: {names}.", other = "{count} of {total} pictures were not uploaded: {names}." }
+album_kept = "The others are in your text as an album."
+album_unchanged = "Your text is unchanged."
 
 [admin.editor.pic]
 title = "Add from the library"
@@ -2983,6 +3031,7 @@ library = "From the library"
 empty = "No pictures in the library yet."
 empty_all = "The library is empty."
 item_label = "{name} ({type})"
+album_hint = "Pick several pictures at once to make an album. A blank line between two pictures splits it."
 
 [admin.editor.conflict]
 server_title = "This post changed since your draft on this device."

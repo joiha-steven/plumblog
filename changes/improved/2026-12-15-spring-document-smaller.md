@@ -1,0 +1,1 @@
+- Spring's theme document is about 10 KB smaller, which leaves room for new options. A theme that uses the new compact form needs a blog of this version or later: an older blog refuses it, and `blog theme install` tells you to run `blog deploy`.

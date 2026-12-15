@@ -390,10 +390,11 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             format!("GET {w}/versions/{P}"),
             // The key secrets the upload inherits exist (a button install may lack them).
             format!("GET {w}/secrets"),
-            // Plugin markers reconciled from D1: only `embeds` is on (migration 0051), none to
-            // delete.
+            // Plugin markers reconciled from D1: only `embeds` and `lightbox` are on
+            // (migrations 0051, 0055), none to delete.
             "GET /accounts/acc1/r2/buckets/plumblog-media/objects".into(),
             "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/plugins/on/embeds".into(),
+            "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/plugins/on/lightbox".into(),
             // The plugin Worker and its D1 exist (setup made them) and are left as they are;
             // the blog Worker already has its tag.
             "GET /accounts/acc1/d1/database".into(),
@@ -918,6 +919,32 @@ fn a_slow_site_within_the_budget_passes() {
             .filter(|r| r.path.ends_with("/healthz"))
             .count(),
         5
+    );
+}
+
+#[test]
+fn an_injected_analytics_beacon_is_warned_about_once_and_the_deploy_stands() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let quiet = deploy(&fake, &dir, &bundle);
+    ok(&quiet);
+    assert!(
+        !quiet.out.contains("deploy.analytics_beacon"),
+        "{}",
+        quiet.out
+    );
+    fake.state().site.beacon = true;
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert_eq!(
+        r.out.matches("deploy.analytics_beacon").count(),
+        1,
+        "{}",
+        r.out
+    );
+    assert!(
+        !r.out.contains("deploy.analytics_beacon_anonymity"),
+        "{}",
+        r.out
     );
 }
 
@@ -2174,8 +2201,8 @@ fn deploy_reconciles_the_plugin_markers_from_d1() {
     }
     crate::backup::put_object(&fake, "media/aaa/one.png", "ONE", None);
     ok(&deploy(&fake, &dir, &bundle));
-    // `embeds` is on from migration 0051.
-    assert_eq!(plugin_markers(&fake), ["embeds", "stats"]);
+    // `embeds` and `lightbox` are on from migrations 0051 and 0055.
+    assert_eq!(plugin_markers(&fake), ["embeds", "lightbox", "stats"]);
     assert!(
         fake.state()
             .objects
@@ -2222,8 +2249,8 @@ fn a_failed_marker_put_still_deletes_a_stray_marker() {
     ok(&r);
     assert_eq!(
         plugin_markers(&fake),
-        ["embeds"],
-        "the stray is gone (embeds is on from migration 0051)"
+        ["embeds", "lightbox"],
+        "the stray is gone (embeds and lightbox are on from migrations 0051, 0055)"
     );
     assert!(
         r.out
@@ -2253,8 +2280,8 @@ fn deploy_reconciles_markers_over_more_than_one_list_page() {
         "{}",
         r.out
     );
-    // `embeds` is on from migration 0051.
-    assert_eq!(plugin_markers(&fake), ["embeds", "stats"]);
+    // `embeds` and `lightbox` are on from migrations 0051 and 0055.
+    assert_eq!(plugin_markers(&fake), ["embeds", "lightbox", "stats"]);
     let lists = fake
         .requests()
         .iter()

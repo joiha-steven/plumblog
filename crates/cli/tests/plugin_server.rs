@@ -17,6 +17,11 @@ hosts = ["api.example.com"]
 
 /// The `hello` fixture plugin with a server file and `table` as its `[server]`.
 fn plugin(table: &str) -> PathBuf {
+    plugin_toml(|toml| format!("{toml}\n[server]\n{table}"))
+}
+
+/// The same folder with a `plugin.toml` that `edit` makes of the fixture's.
+fn plugin_toml(edit: impl FnOnce(&str) -> String) -> PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir()
         .join(format!(
@@ -30,11 +35,7 @@ fn plugin(table: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("server")).unwrap();
     std::fs::write(dir.join("server/jobs.mjs"), "export default {};\n").unwrap();
     let toml = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
-    std::fs::write(
-        dir.join("plugin.toml"),
-        format!("{toml}\n[server]\n{table}"),
-    )
-    .unwrap();
+    std::fs::write(dir.join("plugin.toml"), edit(&toml)).unwrap();
     dir
 }
 
@@ -229,4 +230,60 @@ fn an_import_leaving_server_is_refused() {
     let got = with_file("server/b.mjs", "const m = (n) => import(n);\n");
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].0, Kind::PluginServerImportComputed);
+}
+
+/// A `[server]` table the reader refuses is said in the owner's language, at the line of the
+/// key that is wrong (of `[server]` when one is left out), never as the parser wrote it (#861).
+#[test]
+fn an_unreadable_server_table_names_the_line_in_the_owners_language() {
+    // The table, the line of plugin.toml to point at, the key named.
+    let cases = [
+        ("entry = \"server/jobs.mjs\"\napi = 1\n", "api = 1", "api"),
+        (
+            "entry = \"server/jobs.mjs\"\napi = { min = 1, max = 1 }\nplan = \"team\"\n",
+            "plan = ",
+            "plan",
+        ),
+        ("api = { min = 1, max = 1 }\n", "[server]", "entry"),
+    ];
+    for (table, at, key) in cases {
+        for (lang, not) in [("en", "\u{0}"), ("vi", "The server part")] {
+            let dir = plugin(table);
+            let toml = std::fs::read_to_string(dir.join("plugin.toml")).unwrap();
+            let line = 1 + toml.lines().position(|l| l.starts_with(at)).unwrap();
+            let files = DirFiles::read(&dir).unwrap();
+            let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+            let said: Vec<String> = check_plugin(&files, "hello")
+                .iter()
+                .filter(|f| f.kind == Kind::PluginServer)
+                .map(|f| f.render(&Text::new(lang)))
+                .collect();
+            let [said] = said.as_slice() else {
+                panic!("{table}: {said:?}");
+            };
+            assert!(said.contains(&format!("plugin.toml:{line}: ")), "{said}");
+            assert!(said.contains(&format!("\"{key}\"")), "{said}");
+            for parser in ["missing field", "invalid type", "unknown variant", not] {
+                assert!(!said.contains(parser), "{lang}: {said}");
+            }
+        }
+    }
+}
+
+/// `server = "x"` is no table at all: said in the owner's words, at its own line.
+#[test]
+fn a_server_that_is_not_a_table_is_said_so_at_its_line() {
+    let dir = plugin_toml(|toml| format!("server = \"x\"\n{toml}"));
+    let files = DirFiles::read(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    let said: Vec<String> = check_plugin(&files, "hello")
+        .iter()
+        .filter(|f| f.kind == Kind::PluginServer)
+        .map(|f| f.render(&Text::new("en")))
+        .collect();
+    let [said] = said.as_slice() else {
+        panic!("{said:?}");
+    };
+    assert!(said.contains("plugin.toml:1: "), "{said}");
+    assert!(said.contains("must be a table"), "{said}");
 }

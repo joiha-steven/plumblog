@@ -346,6 +346,54 @@ fn width_sheet_follows_the_style_and_the_default_adds_none() {
     }
 }
 
+/// The header logo height (#logo-size): 0 ships nothing; a value ships the sheet after the style,
+/// filled in for both the row and the phone cap; anything outside 0..=160 or fractional is refused.
+#[test]
+fn logo_height_ships_its_sheet_only_when_set_and_refuses_bad_values() {
+    let files = theme_files();
+    let unset = load(&files, &BTreeMap::new());
+    let mut chosen = BTreeMap::new();
+    chosen.insert("logo_height".to_owned(), serde_json::json!(0));
+    assert_eq!(load(&files, &chosen).css(), unset.css(), "0 is the default");
+    assert!(!unset.css().contains(".site-logo{height:"));
+    chosen.insert("logo_height".to_owned(), serde_json::json!(72));
+    let css = load(&files, &chosen).css().to_owned();
+    assert!(
+        css.contains(".site-logo{height:72px;max-width:100%}"),
+        "{css}"
+    );
+    assert!(css.contains("height:min(72px,3.5rem)"), "phone cap");
+    // `height:auto` drops the styles' own height, so the link keeps its tap target itself:
+    // writer and magazine have no min-height of their own (a 16 px logo made a 16 px link).
+    assert!(
+        css.contains(".site-head .has-logo{height:auto;min-height:var(--tap)}"),
+        "the logo link loses its tap target"
+    );
+    assert!(!css.contains("{value}"), "placeholder left in the css");
+    let style = css.find(".wrap").expect("style.css is in");
+    assert!(style < css.find(".site-logo{height:72px").unwrap());
+    let theme = Theme::load(
+        &runtime(files.iter().map(|(a, b)| (a, b))),
+        None,
+        Vec::new(),
+        "/theme/assets",
+    )
+    .unwrap();
+    for stored in ["-1", "161", "48.5", "\"big\"", "true"] {
+        let stored = [("logo_height".to_owned(), stored.to_owned())];
+        let (theme, problems) = theme.with_options(&stored, &[]);
+        assert_eq!(
+            problems
+                .iter()
+                .filter(|p| p.starts_with("option.invalid") && p.contains("key=logo_height"))
+                .count(),
+            1,
+            "{stored:?}: {problems:?}"
+        );
+        assert_eq!(theme.css(), unset.css(), "{stored:?} falls back");
+    }
+}
+
 #[test]
 fn the_default_width_is_byte_identical_to_unset() {
     let unset = load(&theme_files(), &BTreeMap::new());
@@ -547,6 +595,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/book.css", ""),
         ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
+        ("styles/logo.css", ".site-logo{height:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
@@ -578,6 +627,7 @@ fn partial_theme_falls_back_and_bad_slots_fail() {
         ("styles/book.css", ""),
         ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
+        ("styles/logo.css", ".site-logo{height:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
@@ -693,6 +743,7 @@ fn post_flags_reach_templates() {
         ("styles/book.css", ""),
         ("styles/magazine.css", ""),
         ("styles/width.css", ":root{--measure:{value}px}"),
+        ("styles/logo.css", ".site-logo{height:{value}px}"),
         ("styles/grid.css", ""),
         ("styles/cloud.css", ""),
         ("styles/frame.css", ""),
