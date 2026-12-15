@@ -1114,7 +1114,7 @@ fn check_fails_on_a_carried_file_that_is_not_utf8() {
 /// Rewrites the `core_css` line the copy of the default theme comes with.
 fn set_core_css(dir: &Path, value: &str) {
     edit(dir, "theme.toml", |s| {
-        let line = "core_css = [\"motion\", \"text\", \"layout\", \"comments\"]\n";
+        let line = "core_css = [\"motion\", \"text\", \"layout\", \"gallery\", \"comments\"]\n";
         assert!(s.contains(line), "{s}");
         s.replacen(line, &format!("core_css = {value}\n"), 1)
     });
@@ -1180,7 +1180,7 @@ fn literal_motion_is_an_error_only_for_a_theme_with_the_core_sheet() {
     );
     edit(&dir, "theme.toml", |s| {
         s.replace(
-            "core_css = [\"motion\", \"text\", \"layout\", \"comments\"]\n",
+            "core_css = [\"motion\", \"text\", \"layout\", \"gallery\", \"comments\"]\n",
             "",
         )
     });

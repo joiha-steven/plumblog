@@ -53,8 +53,8 @@ top heading: start the body at `##`. A YouTube, Vimeo, X, Instagram, TikTok, Fac
 URL alone on a line shows that player (Embeds plugin; else a link). Mark sparingly: `==text==` highlights (yellow; `=={green}text==`, `=={pink}text==`, `=={orange}text==`, `=={blue}text==`, any case),
 `++text++` underlines, `@@text@@` circles with a pen (`@@{red}text@@` in red).
 
-Put each image in a paragraph of its own, with blank lines around it: then it is a figure, and its
-title is the caption: `![alt](/media/12/heron.jpg "A heron")`. An image with text on the same line
-is a small inline image with no caption.
+An image alone in a paragraph is a figure and its title is the caption: `![alt](/media/12/heron.jpg "A heron")`;
+with text on its line it is small and inline. Two or more images on consecutive lines (no blank line)
+are one grid, no captions, each opening the original: give each an alt.
 
 Images and their sizes: `blog guide media`.
