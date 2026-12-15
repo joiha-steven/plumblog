@@ -4,7 +4,7 @@
 // Rules shared with Rust (the api range, the theme hash) are pinned by
 // crates/model/tests/package-cases.json (tools/worker-test/packages-js.test.mjs reads it too).
 // scripts/worker-entry ships this file with whole-line comments stripped.
-import { API, MAX_DOCUMENT, THEME_API, isSha256, packageId, packageRef, plainObject, utf8 } from "./packages.mjs";
+import { API, MAX_DOCUMENT, THEME_API, THEME_API_POOL, isSha256, packageId, packageRef, plainObject, utf8 } from "./packages.mjs";
 
 // A refusal with an API error code (crates/model/src/lib.rs ErrorCode::as_str); the wasm picks
 // the status and logs `detail`. `extra`: fields the error body carries besides `error`.
@@ -133,7 +133,7 @@ export async function checkedDocument(bytes, kind = "theme") {
   }
   const files = stringMap(v.files, "files", doc);
   const assets = v.assets === undefined ? {} : stringMap(v.assets, "assets", doc);
-  if (api !== THEME_API) throw packageInvalid(`${doc}: api ${api} is not ${THEME_API}; push the ${kind} again with a matching blog`);
+  if (api !== THEME_API && api !== THEME_API_POOL) throw packageInvalid(`${doc}: api ${api} is not ${THEME_API} or ${THEME_API_POOL}; push the ${kind} again with a matching blog`);
   if (name !== pid.name) throw packageInvalid(`${doc}: name ${JSON.stringify(name)} is not the active ${kind} ${JSON.stringify(pid.name)}`);
   if (!isSha256(hash)) throw packageInvalid(`${doc}: hash is not 64 lowercase hex digits`);
   const bad = [...Object.keys(files), ...Object.keys(assets)].find((p) => !safePath(p));

@@ -131,14 +131,36 @@ pub fn check(o: &RawOffer, active: &Version, core_api: u32) -> Result<Offer, Ski
     })
 }
 
+/// [`check`] against several apis a core reads (a Worker that reads two document shapes): the
+/// offer passes when its range holds any of them; the error is the last one's.
+///
+/// # Errors
+/// The first rule the offer breaks, for the last api tried.
+pub fn check_any(o: &RawOffer, active: &Version, core_apis: &[u32]) -> Result<Offer, Skip> {
+    let mut last = Err(Skip::Api);
+    for api in core_apis {
+        last = check(o, active, *api);
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
+}
+
 /// The newest offer that passes [`check`]; ties (the same precedence, other build metadata)
 /// keep the one listed first.
 #[must_use]
 pub fn pick(offers: &[RawOffer], active: &Version, core_api: u32) -> Choice {
+    pick_any(offers, active, &[core_api])
+}
+
+/// [`pick`] for a core that reads several apis ([`check_any`]).
+#[must_use]
+pub fn pick_any(offers: &[RawOffer], active: &Version, core_apis: &[u32]) -> Choice {
     let mut update: Option<Offer> = None;
     let mut skipped = Vec::new();
     for o in offers {
-        match check(o, active, core_api) {
+        match check_any(o, active, core_apis) {
             Ok(ok) => {
                 if update.as_ref().is_none_or(|u| ok.version > u.version) {
                     update = Some(ok);
@@ -221,5 +243,33 @@ mod tests {
         };
         let got = check(&o, &Version::parse("1.0.0").unwrap(), 2).unwrap();
         assert_eq!(got.changelog.chars().count(), MAX_CHANGELOG);
+    }
+
+    #[test]
+    fn a_core_reading_two_apis_takes_an_offer_for_either() {
+        let offer = |min, max| RawOffer {
+            version: "2.0.0".into(),
+            url: "https://example.com/a.zip".into(),
+            sha256: "a".repeat(64),
+            size: 10,
+            api_min: min,
+            api_max: max,
+            min_from: None,
+            changelog: String::new(),
+        };
+        let active = Version::parse("1.0.0").unwrap();
+        for (min, max, ok) in [
+            (2, 2, true),
+            (3, 3, true),
+            (2, 3, true),
+            (4, 4, false),
+            (1, 1, false),
+        ] {
+            let got = pick_any(&[offer(min, max)], &active, &[2, 3])
+                .update
+                .is_some();
+            assert_eq!(got, ok, "{min}..{max}");
+        }
+        assert!(pick(&[offer(3, 3)], &active, 2).update.is_none());
     }
 }

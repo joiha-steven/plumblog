@@ -9,7 +9,7 @@
 // update install's plan and offer checks in packages-update.mjs, the switch back after a theme failed to render in packages-revert.mjs.
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { readPackage } from "./packages-zip.mjs";
-import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
+import { BLOBS, MAX_FILE_BYTES, MAX_LIST_PAGES, MAX_ROWS, MAX_THEME_UPLOAD, THEME_API, THEME_API_POOL, isSha256, isVersion, packageId, packageRef, plainObject } from "./packages.mjs";
 import { Fail, checkedDocument, packageInvalid, sha256 } from "./packages-check.mjs";
 import { updateRevert, useRevert } from "./packages-revert.mjs";
 import { checkGrants, checkIdentity, documentFactsIn, expectIn, grantsOf, hostList, permissionList, readAuto, readAnonymous, readCache, readHeld, readOffer, requireAccepted, updatePlan, withAuto, withUpdates } from "./packages-update.mjs";
@@ -196,7 +196,8 @@ async function listJson(DB, MEDIA) {
     return { ...rowJson(r), hosts: f?.hosts ?? null, ...(f?.server ? { server: f.server } : {}) };
   });
   const waiting = [...held].some((e) => e.endsWith("!token"));
-  return { packages: withAuto(withUpdates(listed, cache, waiting ? await withoutOff(DB, held) : held), auto) };
+  // `theme_api`: the document shapes this Worker installs, so `blog` can tell before it uploads.
+  return { theme_api: { min: THEME_API, max: THEME_API_POOL }, packages: withAuto(withUpdates(listed, cache, waiting ? await withoutOff(DB, held) : held), auto) };
 }
 
 // System log lines the wasm writes (crates/syslog EventKind::ThemeChanged, PluginChanged), as

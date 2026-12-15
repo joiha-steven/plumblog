@@ -475,7 +475,19 @@ pub(crate) fn release(
     let want = ThemeWant::of(theme.as_ref(), &active);
     let smoked = smoke(run, &flow.targets, &version, want, flow.rt);
     let beacon = matches!(smoked, Ok(true));
-    settle(run, site, rec, smoked.map(drop), &version, &previous)?;
+    let pooled = theme.as_ref().is_some_and(|t| {
+        store::load(run.cx.dir, &t.name, &t.hash)
+            .is_ok_and(|b| b.doc.api > plumblog_render::THEME_API)
+    });
+    settle(
+        run,
+        site,
+        rec,
+        smoked.map(drop),
+        &version,
+        &previous,
+        pooled,
+    )?;
     crate::smoke_theme::warn_fallback(run, &active);
     let on_domain = check_domain(run, &flow.targets, &version, want, flow.rt)?;
     cron(run, site, rec)?;
