@@ -2975,6 +2975,7 @@ link_to = "Link to"
 link_apply = "Add link"
 link_text = "link"
 picture_no_alt = "No description yet: say what the picture shows"
+album_no_alt = { one = "{count} of {total} pictures has no description yet", other = "{count} of {total} pictures have no description yet" }
 table_column = "Column {n}"
 focus = "Focus mode"
 focus_on = "Focus mode: press Esc to leave"
@@ -3018,6 +3019,10 @@ alt_label = "Describe this picture"
 alt_hint = "Say what it shows, for people who cannot see it and for search engines."
 alt_save = "Save description"
 alt_skip = "Later"
+sending_album = "Uploading picture {n} of {total} for the album…"
+album_failed = { one = "{count} of {total} pictures was not uploaded: {names}.", other = "{count} of {total} pictures were not uploaded: {names}." }
+album_kept = "The others are in your text as an album."
+album_unchanged = "Your text is unchanged."
 
 [admin.editor.pic]
 title = "Add from the library"
@@ -3026,6 +3031,7 @@ library = "From the library"
 empty = "No pictures in the library yet."
 empty_all = "The library is empty."
 item_label = "{name} ({type})"
+album_hint = "Pick several pictures at once to make an album. A blank line between two pictures splits it."
 
 [admin.editor.conflict]
 server_title = "This post changed since your draft on this device."

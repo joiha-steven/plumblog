@@ -2973,6 +2973,7 @@ link_to = "リンク先"
 link_apply = "リンクを追加"
 link_text = "リンク"
 picture_no_alt = "説明がありません。画像の内容を書いてください"
+album_no_alt = { other = "{total}枚中{count}枚の画像に説明がありません" }
 table_column = "列{n}"
 focus = "集中モード"
 focus_on = "集中モード：Escで終了"
@@ -3016,6 +3017,10 @@ alt_label = "この画像の説明"
 alt_hint = "画像の内容を書いてください。目の見えない人や検索エンジンに伝わります。"
 alt_save = "説明を保存"
 alt_skip = "あとで"
+sending_album = "アルバムの画像をアップロード中（{n}/{total}）…"
+album_failed = { other = "{total}枚中{count}枚の画像をアップロードできませんでした：{names}。" }
+album_kept = "残りの画像はアルバムとして本文に入っています。"
+album_unchanged = "本文は変わっていません。"
 
 [admin.editor.pic]
 title = "ライブラリから追加"
@@ -3024,6 +3029,7 @@ library = "ライブラリから"
 empty = "ライブラリに画像はまだありません。"
 empty_all = "ライブラリは空です。"
 item_label = "{name}（{type}）"
+album_hint = "複数の画像を一度に選ぶとアルバムになります。画像の間に空行を入れると分かれます。"
 
 [admin.editor.conflict]
 server_title = "この端末の下書きを作成したあとに、投稿が変更されました。"
