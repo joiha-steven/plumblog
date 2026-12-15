@@ -181,16 +181,35 @@ const REMOVE_ALL_FIELDS: &[Field] = &[path_name("author"), path_name("name")];
 /// a plugin with a server part is redeployed into the plugin Worker once more, though off, gets
 /// `uninstall` (its own hook runs), and its results and install state are forgotten, answered or
 /// not; then the plugin Worker is redeployed without it (decisions 2026-12-13-plugin-off-keeps-data,
-/// 2026-12-15-plugin-remove-runs-uninstall), with the remembered Cloudflare token, so only from
-/// an admin session (a DELETE carries no body, and a token never goes in a URL). A failed or
-/// refused deploy is logged and does not stop the removal. 409 `package.in_use` while the plugin is switched on; a retry after a partial run
-/// finishes it; nothing stored is 404. Answers the list.
+/// 2026-12-15-plugin-remove-runs-uninstall), with the remembered Cloudflare token, which only an
+/// admin session may use (a DELETE carries no body, and a token never goes in a URL; an API
+/// token sends its own with the `POST` form below). A failed or refused deploy is logged and
+/// does not stop the removal. 409 `package.in_use` while the plugin is switched on,
+/// `update.run_busy` while another removal of it runs; a retry after a partial run finishes
+/// it; nothing stored is 404. Answers the list.
 pub(super) const PACKAGE_PLUGIN_REMOVE_ALL_ROUTE: Route = route(
     RouteId::PackagePluginRemoveAll,
     Method::Delete,
     "/api/v1/packages/plugins/{author}/{name}",
     PLUGINS,
     REMOVE_ALL_FIELDS,
+    200,
+    "package_list",
+);
+
+/// The removal above with a Cloudflare token in the body (`token`, used for this call only and
+/// never stored), so the `blog` CLI's owner API token can run the plugin's `uninstall` hook.
+/// Without `token` it is the `DELETE` above. No MCP tool: the token must never go through MCP.
+pub(super) const PACKAGE_PLUGIN_REMOVE_WITH_TOKEN_ROUTE: Route = route(
+    RouteId::PackagePluginRemoveWithToken,
+    Method::Post,
+    "/api/v1/packages/plugins/{author}/{name}",
+    PLUGINS,
+    &[
+        path_name("author"),
+        path_name("name"),
+        opt("token", Type::Str),
+    ],
     200,
     "package_list",
 );

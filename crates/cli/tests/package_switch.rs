@@ -281,13 +281,17 @@ fn removing_a_background_plugin_redeploys_the_plugin_worker() {
     r.unwrap();
     assert!(out.contains("cannot be undone"), "{out}");
     assert!(!out.contains(CF), "{out}");
+    let writes = site.writes();
+    let lines: Vec<&str> = writes.iter().map(|(l, _)| l.as_str()).collect();
     assert_eq!(
-        site.lines(),
+        lines,
         [
-            "DELETE /api/v1/packages/plugins/you/badge",
+            "POST /api/v1/packages/plugins/you/badge",
             "POST /api/v1/plugins/jobs/deploy"
         ]
     );
+    // The removal carries the token, so the site can run the plugin's own uninstall hook.
+    assert!(writes[0].1.contains(CF), "{}", writes[0].1);
 }
 
 #[test]

@@ -269,8 +269,18 @@ pub fn remove_plugin_to(
         say(out, c.text, key!("cli.package.update.declined"), &[]);
         return Ok(());
     }
-    api.delete(&format!("{PACKAGES}/plugins/{id}"))
-        .map_err(|e| refusal(c, &args[0].1, &e))?;
+    let path = format!("{PACKAGES}/plugins/{id}");
+    // With a background part the token goes in the body, so the site can carry the part
+    // into the plugin Worker once more and its own `uninstall` hook runs.
+    let api = match &cf {
+        Some(cf) => api.hide(cf),
+        None => api,
+    };
+    let removed = match &cf {
+        Some(cf) => api.post(&path, Some(&json!({"token": cf}))),
+        None => api.delete(&path),
+    };
+    removed.map_err(|e| refusal(c, &args[0].1, &e))?;
     say(out, c.text, key!("cli.plugin.remove.done"), &args);
     if let Some(cf) = cf {
         take_down(c, api, &cf, &args)?;

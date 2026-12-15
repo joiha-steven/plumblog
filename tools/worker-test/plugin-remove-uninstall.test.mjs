@@ -14,6 +14,7 @@ import { startWorker } from "./harness.mjs";
 import { fakeJobsCloudflare } from "./jobs-cf-fake.mjs";
 import { wrapperSource } from "./jobs-fake.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
+import { NORMAL, cron } from "./subreq.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = process.env.WORKER_TEST_OUT ?? join(ROOT, "target/worker-test");
@@ -179,6 +180,49 @@ test("the drop deploy failing: logged at step drop, 200", async () => {
   assert.equal(drop.length, 1, JSON.stringify(logs("plugin.changed", from)));
   assert.equal(drop[0][0], "update.cloudflare_error");
   assert.equal(cf.uploads.length, 1, "only the carry upload ran");
+  // Its code stays in the plugin Worker until the next deploy, but the blog sends a part events
+  // only while it is switched on: a cron run sends it nothing (at most `uninstall` again).
+  await configure({ installed: { stuck: "1.0.0" } });
+  await seen();
+  await cron(w, NORMAL);
+  const after = (await seen()).events.filter((e) => e.plugin === "stuck" && e.kind !== "uninstall");
+  await configure();
+  assert.deepEqual(after, [], "no event for the removed part");
+});
+
+test("two removals at once (two tabs, a double click): uninstall goes once", async () => {
+  await ready("twice");
+  await configure({ installed: { twice: "1.0.0" }, carried: { twice: 0 } });
+  // The first is held after its `uninstall`, before its delete, while the second runs whole.
+  w.exec("INSERT INTO test_pause (point) VALUES ('plugin:remove:sent')");
+  const first = remove("twice");
+  for (let i = 0; i < 150 && !w.query("SELECT holder FROM test_pause")[0]?.holder; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(w.query("SELECT holder FROM test_pause")[0]?.holder, "the first removal holds");
+  const second = await remove("twice");
+  w.exec("UPDATE test_pause SET released = 1");
+  const done = await first;
+  w.exec("DELETE FROM test_pause");
+  await configure();
+  assert.deepEqual(await uninstalls(), ["twice"], "uninstall is sent once");
+  gone("twice", done);
+  assert.equal(second.status, 409, second.text);
+  assert.equal(second.json.error, "update.run_busy", second.text);
+  assert.equal(w.query("SELECT count(*) n FROM log_claims WHERE key = 'plugin.remove:test/twice'")[0].n, 0, "the claim is let go");
+});
+
+// version-moves: PackagePluginRemoveWithToken
+test("the CLI's removal with its own Cloudflare token in the body: the hook runs", async () => {
+  await ready("cli");
+  await configure({ installed: { cli: "1.0.0" }, carried: { cli: 0 } });
+  const from = lastLog();
+  gone("cli", await call("POST", "/api/v1/packages/plugins/test/cli", CF));
+  await configure();
+  assert.equal(cf.uploads.length, 2, "carried, then dropped");
+  assert.ok(cf.uploads[0].includes("cli") && !cf.uploads[1].includes("cli"));
+  assert.deepEqual(await uninstalls(), ["cli"]);
+  assert.ok(logs("plugin.changed", from).some(([, d]) => d.includes("uninstalled")), "the hook's answer is logged");
+  assert.deepEqual(removeLine(from, "carry"), [], "no refusal logged");
+  assert.doesNotMatch(w.query("SELECT coalesce(plugin_packages, '') p FROM site")[0].p, /test\/cli/, "gone from the active set");
 });
 
 test("an API token (no remembered token for it): carry refused and logged, removal completes", async () => {

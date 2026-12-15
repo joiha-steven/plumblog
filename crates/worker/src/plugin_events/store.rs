@@ -87,6 +87,36 @@ pub async fn forget(store: &D1Store, plugin: &str) -> Result<()> {
     store.batch("plugin_forget", stmts).await.map(drop)
 }
 
+/// Claims the one-call removal of plugin `id` in `log_claims` (key `plugin.remove:<id>`, the
+/// minute of `now_ms`): `false` while another removal of it holds a claim from the last two
+/// minutes, so two at once (two tabs, a double click) send `uninstall` once. One statement, so
+/// two isolates cannot both claim; a claim left by a request that died ends by itself, and
+/// `claim_log_minute`'s sweep drops old rows. 1 query.
+pub async fn claim_removal(store: &D1Store, id: &str, now_ms: i64) -> Result<bool> {
+    let s = store.stmt(
+        "plugin_remove_claim",
+        "INSERT INTO log_claims (key, minute) SELECT ?1, ?2 WHERE NOT EXISTS \
+         (SELECT 1 FROM log_claims WHERE key = ?1 AND minute >= ?2 - 2)",
+        &[text(&removal_key(id)), bound(now_ms / 60_000)],
+    )?;
+    let r = store.exec(s).await?;
+    Ok(D1Store::changes("plugin_remove_claim", &r)? > 0)
+}
+
+/// Ends [`claim_removal`]'s claim, so a retry need not wait. 1 query.
+pub async fn release_removal(store: &D1Store, id: &str) -> Result<()> {
+    let s = store.stmt(
+        "plugin_remove_release",
+        "DELETE FROM log_claims WHERE key = ?",
+        &[text(&removal_key(id))],
+    )?;
+    store.exec(s).await.map(drop)
+}
+
+fn removal_key(id: &str) -> String {
+    format!("plugin.remove:{id}")
+}
+
 /// The scheduled posts waiting for their `post.published`, oldest first, at most `limit`, none
 /// queued more than `stale_ms` ago (by D1's clock, as [`drop_pending`]). 1 query.
 pub async fn pending(store: &D1Store, limit: u32, stale_ms: i64) -> Result<Vec<i64>> {

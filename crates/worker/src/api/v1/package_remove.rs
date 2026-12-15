@@ -46,12 +46,39 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
             format!("plugin {id} is not installed"),
         ));
     };
+    // Two removals at once would both send `uninstall`: the second is turned away.
+    if !crate::plugin_events::claim_removal(&ctx.store, &id, ctx.now).await? {
+        return Err(Error::new(
+            ErrorCode::UpdateRunBusy,
+            format!("plugin {id} is being removed by another request; try again in a minute"),
+        ));
+    }
+    let token = input.str("token");
+    let out = versions_away(ctx, p, (author, name), (last, older), token).await;
+    if let Err(e) = crate::plugin_events::release_removal(&ctx.store, &id).await {
+        // The claim then ends by itself after two minutes.
+        worker::console_warn!("plugin.remove_release_failed id={id} error={}", e.detail);
+    }
+    out
+}
+
+/// Deletes `older`, then `last` after its `uninstall`, with the carried code around it.
+async fn versions_away(
+    ctx: &Ctx,
+    p: &Principal,
+    (author, name): (&str, &str),
+    (last, older): (&String, &[String]),
+    token: Option<&str>,
+) -> Result<Reply> {
+    let id = format!("{author}/{name}");
     for v in older {
         one(ctx, p, author, name, v, false).await?;
     }
-    let carried = carry(ctx, p, &id, last).await?;
+    let carried = carry(ctx, p, &id, last, token).await?;
     let out = async {
         let forgot = crate::plugin_events::before_version(ctx, p, &id, last, true).await?;
+        // A test holds one removal here, past `uninstall`, while another runs.
+        crate::test_hooks::pause(ctx, "plugin:remove:sent").await;
         interrupted(
             one(ctx, p, author, name, last, true).await,
             forgot,
@@ -62,7 +89,7 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
     .await;
     // Whatever happened since, the carried code must not stay uploaded for a part that is off.
     if carried {
-        redeploy(ctx, p, &id, None, "drop").await;
+        redeploy(ctx, p, &id, (token, None), "drop").await;
     }
     out
 }
@@ -72,11 +99,17 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
 /// not live in time is a `plugin.unavailable` line at step `live`, and `uninstall` still goes). `true` when a deploy
 /// was tried that may have reached Cloudflare (a refusal before any call, no token or the admin
 /// switch, uploads nothing).
-async fn carry(ctx: &Ctx, p: &Principal, id: &str, last: &str) -> Result<bool> {
+async fn carry(
+    ctx: &Ctx,
+    p: &Principal,
+    id: &str,
+    last: &str,
+    token: Option<&str>,
+) -> Result<bool> {
     let Some(r) = crate::plugin_events::carried(ctx, id, last).await? else {
         return Ok(false);
     };
-    let deployed = redeploy(ctx, p, id, Some(&r), "carry").await;
+    let deployed = redeploy(ctx, p, id, (token, Some(&r)), "carry").await;
     let name = id.split_once('/').map_or(id, |(_, n)| n);
     if deployed == Deployed::Up && !crate::plugin_events::live(ctx, name).await {
         worker::console_warn!("plugin.remove_not_live id={id}");
@@ -101,19 +134,20 @@ enum Deployed {
     Refused,
 }
 
-/// One deploy of the removal, by `plugin_parts::deploy`'s rules, with the remembered token: a
-/// session needs the admin switch, and an API token is refused (`update.token_missing`), as a
-/// DELETE has no body to carry a token of its own and a token never goes in a URL. A failure is logged at
+/// One deploy of the removal, by `plugin_parts::deploy`'s rules: with `token` (the `POST` form
+/// the `blog` CLI sends) or else the remembered one, which a session may use behind the admin
+/// switch and an API token may not (`update.token_missing`: the `DELETE` has no body, and a
+/// token never goes in a URL). A failure is logged at
 /// `step` and does not stop the removal: without the code, the runtime still drops the part's
 /// tables; with it left, the part gets no event and the next deploy drops it.
 async fn redeploy(
     ctx: &Ctx,
     p: &Principal,
     id: &str,
-    carry: Option<&PackageRef>,
+    (token, carry): (Option<&str>, Option<&PackageRef>),
     step: &str,
 ) -> Deployed {
-    let Err(e) = plugin_parts::deploy(ctx, p, id, None, carry).await else {
+    let Err(e) = plugin_parts::deploy(ctx, p, id, token, carry).await else {
         return Deployed::Up;
     };
     worker::console_warn!(
