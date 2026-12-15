@@ -127,21 +127,19 @@ async function settled(page) {
 const frameWidth = (page, px) => page.waitForFunction(([shown, want]) => document.querySelector(shown)?.offsetWidth === (want ?? document.querySelector(".pv-stage").clientWidth), [SHOWN, px]);
 
 /** The editor on the long post, side by side, its preview loaded. */
-async function open({ width = 1440, height = 900, lang = "en", scheme = "light" } = {}) {
+async function open({ width = 1440, height = 900, lang = "en", scheme = "light", hold } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, locale: "en-US", colorScheme: scheme, serviceWorkers: "block" });
   await context.addCookies([...(WEBKIT ? [] : cookies), { name: "pb_lang", value: lang, url: at("/admin") }]);
   // WebKit keeps no Secure cookie over http, so it goes on each request.
   if (WEBKIT) await context.route("**/*", async (r) => r.fulfill({ response: await r.fetch({ headers: { ...r.request().headers(), cookie: `__Host-plumblog_session=${session}; pb_lang=${lang}` } }) }));
+  // `hold`: pictures the preview asks for stay on the way until it resolves.
+  if (hold) await context.route(/\/media\/\d+\//, async (r) => (await hold, r.fallback()));
   const page = await context.newPage();
   await page.goto(at(`/admin/posts/${postId}`));
   await page.locator(".cm-content .cm-line").first().waitFor();
   await page.locator(".ed-mid .seg button:nth-child(2)").click();
   await page.locator(SHOWN).waitFor();
-  // The preview's pictures carry no size and load lazily: one that arrived after a position was
-  // taken made the preview's document 786 px longer (CI run 49338599925). All in, then measure.
-  await (await frameOf(page)).evaluate(() =>
-    Promise.all([document.fonts.ready, ...[...document.images].map((i) => ((i.loading = "eager"), i.decode()))]),
-  );
+  await (await frameOf(page)).evaluate(() => document.fonts.ready);
   await settled(page);
   return { context, page };
 }
@@ -206,6 +204,25 @@ test("fit is the default: the preview is as wide as its pane, unscaled; a wide d
     assert.equal(s.frame, 390);
     assert.equal(s.zoom, "", "a phone fits unscaled");
   } finally {
+    await context.close();
+  }
+});
+
+test("a picture that arrives late moves nothing: the preview holds its room", async () => {
+  let release;
+  const { context, page } = await open({ hold: new Promise((r) => (release = r)) });
+  try {
+    const frame = await frameOf(page);
+    const measure = () =>
+      frame.evaluate(() => ({ page: document.documentElement.scrollHeight, pictures: [...document.querySelectorAll("article img")].map((i) => ({ sized: i.hasAttribute("width") && i.hasAttribute("height"), height: Math.round(i.getBoundingClientRect().height) })) }));
+    const before = await measure();
+    assert.ok(before.pictures.length > 1, "the long post has pictures");
+    assert.ok(before.pictures.every((p) => p.sized && p.height > 100), JSON.stringify(before.pictures));
+    release();
+    await frame.evaluate(() => Promise.all([...document.images].map((i) => ((i.loading = "eager"), i.decode()))));
+    assert.deepEqual(await measure(), before);
+  } finally {
+    release();
     await context.close();
   }
 });
