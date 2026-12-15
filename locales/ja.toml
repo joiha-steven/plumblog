@@ -699,6 +699,7 @@ seen_theme_other = "/は、{want}ではなく、テーマ{got}で表示されま
 fast_path_unseen = "警告（deploy.fast_path_unseen）：サイトは応答しましたが、制限時間内に高速キャッシュ経由のページが返りませんでした。キャッシュが空か、リクエストが別のデータセンターに届いた可能性があります。デプロイは有効です。どのページも遅いままの場合は、PLUMBLOG_THEME_TAGがテーマと一致しているか確認してください。"
 analytics_beacon = "警告 (deploy.analytics_beacon): Cloudflare がページに Web Analytics のスクリプトを追加しています。plumblog はこれをブロックするため何も計測されず、各ページでコンソールエラーが出ます。停止するには、このホスト名に対して「Disable Real User Monitoring (RUM)」を指定した Cloudflare の Configuration Rule を追加するか、ドメイン全体の Web Analytics を無効にしてください。plumblog 独自の統計: blog guide analytics"
 analytics_beacon_anonymity = "警告 (deploy.analytics_beacon_anonymity): 匿名モードがオンですが、このスクリプトは読者のアクセスを Cloudflare に送るためのものです。現在はブロックされていますが、停止してください。"
+analytics_beacon_mode_unread = "注意 (deploy.analytics_beacon_mode_unread): 匿名モードがオンかどうか確認できませんでした（{error}）。オンの場合、このスクリプトは読者のアクセスを Cloudflare に送るためのものです。"
 tag_doc_missing = "theme.jsonは、このバージョンがアップロードするファイルに含まれていません"
 tag_doc_changed = "theme.jsonは、アップロード対象に挙げられた後で変更されました"
 log_failed = "注：デプロイをサイトのシステムログに書き込めませんでした：{error}"

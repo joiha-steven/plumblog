@@ -218,7 +218,15 @@ pub(super) fn smoke_url(origin: &str, rt: &Runtime, text: &Text) -> Result<Strin
 /// off is a zone setting, which the deploy never changes.
 pub(super) fn warn_beacon(run: &mut Run, db: &Database) {
     run.line(key!("cli.deploy.analytics_beacon"), &[]);
-    if crate::anonymity::on(db).unwrap_or(false) {
-        run.line(key!("cli.deploy.analytics_beacon_anonymity"), &[]);
+    match crate::anonymity::on(db) {
+        Ok(true) => run.line(key!("cli.deploy.analytics_beacon_anonymity"), &[]),
+        Ok(false) => {}
+        Err(e) => {
+            let error = e.message(run.cx.text);
+            run.line(
+                key!("cli.deploy.analytics_beacon_mode_unread"),
+                &[("error", error)],
+            );
+        }
     }
 }
