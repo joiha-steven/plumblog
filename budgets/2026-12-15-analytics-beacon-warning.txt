@@ -1,0 +1,2 @@
+# why: the analytics guide says how to stop Cloudflare's injected beacon; measured 49358 by CI on a merge with main 1b18566b2
+guides-js 58
