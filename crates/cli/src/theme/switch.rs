@@ -47,18 +47,32 @@ pub struct ThemeRemoveArgs {
     pub yes: bool,
 }
 
+/// This folder's Cloudflare token, or why `blog` cannot read it, in the owner's language.
+pub type CfToken = std::result::Result<String, (Code, String)>;
+
 /// What a command is given: the state folder, the environment, this folder's Cloudflare token
 /// (read only when a background part needs it) and where an answer is read from.
 pub struct Ctx<'a> {
     pub text: &'a Text,
     pub site: &'a Path,
     pub env: &'a Env,
-    pub cf: &'a dyn Fn() -> Option<String>,
+    pub cf: &'a dyn Fn() -> CfToken,
 }
 
 impl Ctx<'_> {
     fn fail(&self, k: Key, args: &[(&str, String)]) -> Failure {
         Failure::new(Code::SiteApi, self.text, k, args)
+    }
+
+    /// That the plugin `name` needs the Cloudflare token, with why it cannot be read.
+    fn needs_cf(&self, name: &str, (code, why): (Code, String)) -> Failure {
+        let args = [("name", name.to_string()), ("why", why)];
+        Failure::new(
+            code,
+            self.text,
+            key!("cli.plugin.switch.err_no_cf_token"),
+            &args,
+        )
     }
 
     fn open(&self) -> Result<SiteApi> {
@@ -106,10 +120,13 @@ pub fn switch_to(c: &Ctx, a: &SwitchArgs, want: bool, out: &mut dyn Write) -> Re
             &[("name", name), ("names", names.join(", "))],
         ));
     };
-    let cf = p.server.then(c.cf).flatten();
-    if want && p.server && cf.is_none() {
-        return Err(c.fail(key!("cli.plugin.switch.err_no_cf_token"), &[("name", name)]));
-    }
+    // Off works without the token (decision 2026-12-14-plugin-off-always-works); on does not.
+    let (cf, unread) = match p.server.then(c.cf) {
+        Some(Ok(t)) => (Some(t), None),
+        Some(Err(e)) if want => return Err(c.needs_cf(&name, e)),
+        Some(Err((_, why))) => (None, Some(why)),
+        None => (None, None),
+    };
     let mut body = json!({"enabled": want});
     let api = match &cf {
         Some(t) => {
@@ -122,12 +139,16 @@ pub fn switch_to(c: &Ctx, a: &SwitchArgs, want: bool, out: &mut dyn Write) -> Re
         .put(&format!("{PLUGINS}/{}", p.name), Some(&body))
         .map_err(|e| refusal(c, &name, &e))?;
     if let Some(code) = answer.pointer("/redeploy/error").and_then(Value::as_str) {
-        return Err(Failure::new(
+        let mut left = Failure::new(
             Code::PluginsIncomplete,
             c.text,
             key!("cli.plugin.switch.off_left"),
             &[("name", name), ("code", printable(code))],
-        ));
+        );
+        if let Some(why) = unread {
+            left.message = format!("{} {why}", left.message);
+        }
+        return Err(left);
     }
     let done = if want {
         key!("cli.plugin.switch.on")
@@ -232,6 +253,12 @@ pub fn remove_plugin_to(
         };
         return Err(refusal(c, &args[0].1, &e));
     }
+    // Before anything is deleted: the redeploy after it cannot run without the token.
+    let cf = match server.then(c.cf) {
+        Some(Ok(t)) => Some(t),
+        Some(Err(e)) => return Err(c.needs_cf(&args[0].1, e)),
+        None => None,
+    };
     let warning = if server {
         key!("cli.plugin.remove.warn_data")
     } else {
@@ -245,32 +272,26 @@ pub fn remove_plugin_to(
     api.delete(&format!("{PACKAGES}/plugins/{id}"))
         .map_err(|e| refusal(c, &args[0].1, &e))?;
     say(out, c.text, key!("cli.plugin.remove.done"), &args);
-    if server {
-        take_down(c, api, &args)?;
+    if let Some(cf) = cf {
+        take_down(c, api, &cf, &args)?;
     }
     Ok(())
 }
 
 /// The redeploy the screen runs after removing a plugin with a background part.
-fn take_down(c: &Ctx, api: SiteApi, args: &[(&str, String)]) -> Result<()> {
-    let left = |why: String| {
-        let mut all = args.to_vec();
-        all.push(("why", why));
-        Failure::new(
-            Code::PluginsIncomplete,
-            c.text,
-            key!("cli.plugin.remove.part_left"),
-            &all,
-        )
-    };
-    let Some(cf) = (c.cf)() else {
-        return Err(left(c.text.t(key!("cli.plugin.remove.no_cf_token"), &[])));
-    };
+fn take_down(c: &Ctx, api: SiteApi, cf: &str, args: &[(&str, String)]) -> Result<()> {
     let body = json!({"token": cf});
-    api.hide(&cf)
-        .post(JOBS_DEPLOY, Some(&body))
-        .map(drop)
-        .map_err(|e| left(printable(&e.to_string())))
+    let Err(e) = api.hide(cf).post(JOBS_DEPLOY, Some(&body)) else {
+        return Ok(());
+    };
+    let mut args = args.to_vec();
+    args.push(("why", failure(c.text, &e).message));
+    Err(Failure::new(
+        Code::PluginsIncomplete,
+        c.text,
+        key!("cli.plugin.remove.part_left"),
+        &args,
+    ))
 }
 
 /// `blog theme remove <id>@<version>`: one installed version that is not in use.
@@ -319,12 +340,7 @@ pub(super) fn run(
 ) -> std::result::Result<String, (Code, String)> {
     let env = Env::from_process();
     let site = Path::new(".");
-    // Without a readable token the callers say what is missing, in their own words.
-    let cf = || {
-        connect(site, text)
-            .ok()
-            .map(|c| c.client.token().expose().to_string())
-    };
+    let cf = || connect(site, text).map(|c| c.client.token().expose().to_string());
     let c = Ctx {
         text,
         site,

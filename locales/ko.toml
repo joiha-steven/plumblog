@@ -1830,7 +1830,7 @@ off_about = "플러그인 끄기(저장한 데이터는 유지됨)"
 on = "{name}을(를) 켰습니다."
 off = "{name}을(를) 껐습니다. 저장한 데이터는 유지됩니다."
 err_unknown = "{name}(이)라는 플러그인이 없습니다. 플러그인: {names}"
-err_no_cf_token = "{name}에는 백그라운드 부분이 있어 켜려면 Cloudflare 토큰이 필요합니다. 환경 변수나 이 폴더의 .env에 CLOUDFLARE_API_TOKEN을 설정하세요(`blog guide token`). 변경된 것은 없습니다."
+err_no_cf_token = "{name}에는 백그라운드 부분이 있어서 이 폴더의 Cloudflare 토큰이 필요해요(`blog guide token`). 아무것도 바뀌지 않았어요. {why}"
 off_left = "{name}은(는) 꺼졌지만 백그라운드 코드가 Cloudflare에 남아 있습니다({code}). 블로그는 아무것도 보내지 않으며, 다음 `blog deploy`에서 제거됩니다."
 refused = "{why} ({code})"
 err_deploy = "{name}: 백그라운드 부분을 배포하지 못해 전환하지 않았습니다. `blog deploy`를 실행한 뒤 다시 시도하세요."
@@ -1846,7 +1846,6 @@ err_bundled = "{name}은(는) 블로그에 포함되어 있어 제거할 수 없
 err_missing = "{name}(이)라는 설치된 플러그인이 없습니다. `blog plugin installed`를 확인하세요."
 err_many = "{name}(이)라는 설치된 플러그인이 여러 개입니다: {ids}. 작성자/이름을 지정하세요."
 part_left = "{id}은(는) 제거했지만 백그라운드 코드가 Cloudflare에 남아 있습니다: {why} `blog deploy`를 실행하면 제거됩니다."
-no_cf_token = "환경 변수와 .env 어디에도 Cloudflare 토큰이 없습니다."
 
 [cli.theme.remove]
 about = "사용하지 않는 설치된 테마 버전 제거"

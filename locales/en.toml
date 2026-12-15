@@ -1831,7 +1831,7 @@ off_about = "Switch a plugin off (it keeps what it saved)"
 on = "{name} is on."
 off = "{name} is off. What it saved is kept."
 err_unknown = "There is no plugin named {name}. Plugins: {names}"
-err_no_cf_token = "{name} has a background part, so switching it on needs a Cloudflare token: set CLOUDFLARE_API_TOKEN in the environment or in .env in this folder (`blog guide token`). Nothing was changed."
+err_no_cf_token = "{name} has a background part, so this needs this folder's Cloudflare token (`blog guide token`). Nothing was changed. {why}"
 off_left = "{name} is off, but its background code is still on Cloudflare ({code}). The blog sends it nothing; the next `blog deploy` removes it."
 refused = "{why} ({code})"
 err_deploy = "{name}: its background part could not be deployed, so the switch was not made. Run `blog deploy`, then try again."
@@ -1847,7 +1847,6 @@ err_bundled = "{name} comes with the blog, so it can't be removed. Switch it off
 err_missing = "No installed plugin is named {name}. See `blog plugin installed`."
 err_many = "More than one installed plugin is named {name}: {ids}. Give author/name."
 part_left = "{id} is removed, but its background code is still on Cloudflare: {why} Run `blog deploy` to take it off."
-no_cf_token = "there is no Cloudflare token in the environment or in .env."
 
 [cli.theme.remove]
 about = "Remove an installed theme version that is not in use"

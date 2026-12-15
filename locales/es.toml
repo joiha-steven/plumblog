@@ -1830,7 +1830,7 @@ off_about = "Desactivar un plugin (conserva lo que guardó)"
 on = "{name} está activado."
 off = "{name} está desactivado. Lo que guardó se conserva."
 err_unknown = "No hay ningún plugin llamado {name}. Plugins: {names}"
-err_no_cf_token = "{name} tiene una parte en segundo plano, así que para activarlo hace falta un token de Cloudflare: define CLOUDFLARE_API_TOKEN en el entorno o en el .env de esta carpeta (`blog guide token`). No se cambió nada."
+err_no_cf_token = "{name} tiene una parte en segundo plano, así que hace falta el token de Cloudflare de esta carpeta (`blog guide token`). No se cambió nada. {why}"
 off_left = "{name} está desactivado, pero su código en segundo plano sigue en Cloudflare ({code}). El blog no le envía nada; el próximo `blog deploy` lo quitará."
 refused = "{why} ({code})"
 err_deploy = "{name}: no se pudo desplegar su parte en segundo plano, así que no se cambió. Ejecuta `blog deploy` e inténtalo de nuevo."
@@ -1846,7 +1846,6 @@ err_bundled = "{name} viene con el blog, así que no se puede eliminar. Desactí
 err_missing = "No hay ningún plugin instalado llamado {name}. Ver `blog plugin installed`."
 err_many = "Hay más de un plugin instalado llamado {name}: {ids}. Indica autor/nombre."
 part_left = "Se eliminó {id}, pero su código en segundo plano sigue en Cloudflare: {why} Ejecuta `blog deploy` para quitarlo."
-no_cf_token = "no hay token de Cloudflare en el entorno ni en .env."
 
 [cli.theme.remove]
 about = "Eliminar una versión de tema instalada que no esté en uso"

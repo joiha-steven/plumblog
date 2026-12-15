@@ -1830,7 +1830,7 @@ off_about = "關閉外掛（它儲存的資料會保留）"
 on = "已開啟 {name}。"
 off = "已關閉 {name}。它儲存的資料仍保留。"
 err_unknown = "沒有名為 {name} 的外掛。現有外掛：{names}"
-err_no_cf_token = "{name} 有背景部分，開啟它需要 Cloudflare 權杖：請在環境變數或本資料夾的 .env 中設定 CLOUDFLARE_API_TOKEN（見 `blog guide token`）。未做任何變更。"
+err_no_cf_token = "{name} 帶有背景部分，需要此資料夾的 Cloudflare 權杖（`blog guide token`）。未做任何變更。{why}"
 off_left = "{name} 已關閉，但它的背景程式碼仍在 Cloudflare 上（{code}）。網誌不會再傳送任何內容給它；下次 `blog deploy` 會將其移除。"
 refused = "{why}（{code}）"
 err_deploy = "{name}：背景部分部署失敗，因此未切換。請執行 `blog deploy` 後再試。"
@@ -1846,7 +1846,6 @@ err_bundled = "{name} 是網誌內建的外掛，無法移除。可用以下指�
 err_missing = "沒有名為 {name} 的已安裝外掛。見 `blog plugin installed`。"
 err_many = "有多個名為 {name} 的已安裝外掛：{ids}。請指定 作者/名稱。"
 part_left = "{id} 已移除，但它的背景程式碼仍在 Cloudflare 上：{why} 執行 `blog deploy` 即可移除。"
-no_cf_token = "環境變數和 .env 中都沒有 Cloudflare 權杖。"
 
 [cli.theme.remove]
 about = "移除未使用中的已安裝主題版本"

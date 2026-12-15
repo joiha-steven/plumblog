@@ -1811,7 +1811,7 @@ off_about = "Tắt một plugin (dữ liệu nó đã lưu vẫn giữ)"
 on = "Đã bật {name}."
 off = "Đã tắt {name}. Dữ liệu nó đã lưu vẫn còn."
 err_unknown = "Không có plugin nào tên {name}. Các plugin: {names}"
-err_no_cf_token = "{name} có phần chạy nền nên muốn bật cần token Cloudflare: đặt CLOUDFLARE_API_TOKEN trong biến môi trường hoặc trong .env ở thư mục này (`blog guide token`). Chưa thay đổi gì."
+err_no_cf_token = "{name} có phần chạy nền, nên việc này cần khoá Cloudflare của thư mục này (`blog guide token`). Chưa có gì thay đổi. {why}"
 off_left = "Đã tắt {name}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare ({code}). Blog không gửi gì cho nó nữa; lần `blog deploy` sau sẽ gỡ."
 refused = "{why} ({code})"
 err_deploy = "{name}: không triển khai được phần chạy nền nên chưa đổi công tắc. Chạy `blog deploy` rồi thử lại."
@@ -1827,7 +1827,6 @@ err_bundled = "{name} đi kèm blog nên không gỡ được. Tắt bằng: blo
 err_missing = "Không có plugin đã cài nào tên {name}. Xem `blog plugin installed`."
 err_many = "Có nhiều plugin đã cài cùng tên {name}: {ids}. Hãy ghi tác-giả/tên."
 part_left = "Đã gỡ {id}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare: {why} Chạy `blog deploy` để gỡ."
-no_cf_token = "không có token Cloudflare trong biến môi trường hay trong .env."
 
 [cli.theme.remove]
 about = "Gỡ một phiên bản giao diện đã cài và không dùng"

@@ -1830,7 +1830,7 @@ off_about = "关闭插件（它保存的数据会保留）"
 on = "已开启 {name}。"
 off = "已关闭 {name}。它保存的数据仍保留。"
 err_unknown = "没有名为 {name} 的插件。现有插件：{names}"
-err_no_cf_token = "{name} 有后台部分，开启它需要 Cloudflare 令牌：请在环境变量或本文件夹的 .env 中设置 CLOUDFLARE_API_TOKEN（见 `blog guide token`）。未做任何更改。"
+err_no_cf_token = "{name} 带有后台部分，需要此文件夹的 Cloudflare 令牌（`blog guide token`）。未做任何更改。{why}"
 off_left = "{name} 已关闭，但它的后台代码仍在 Cloudflare 上（{code}）。博客不会再向它发送任何内容；下次 `blog deploy` 会将其移除。"
 refused = "{why}（{code}）"
 err_deploy = "{name}：后台部分部署失败，因此未切换。请运行 `blog deploy` 后重试。"
@@ -1846,7 +1846,6 @@ err_bundled = "{name} 是博客自带的插件，无法删除。可以用以下�
 err_missing = "没有名为 {name} 的已安装插件。见 `blog plugin installed`。"
 err_many = "有多个名为 {name} 的已安装插件：{ids}。请指定 作者/名称。"
 part_left = "{id} 已删除，但它的后台代码仍在 Cloudflare 上：{why} 运行 `blog deploy` 即可移除。"
-no_cf_token = "环境变量和 .env 中都没有 Cloudflare 令牌。"
 
 [cli.theme.remove]
 about = "删除未在使用的已安装主题版本"

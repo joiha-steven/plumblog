@@ -88,7 +88,10 @@ impl Site {
             token: Some(format!("plb_{}", base64url::encode(&[7u8; 32]))),
             base: Some(self.base.clone()),
         };
-        let cf = || cf.map(str::to_string);
+        let cf = || {
+            cf.map(str::to_string)
+                .ok_or_else(|| (Code::TokenMissing, "No CLOUDFLARE_API_TOKEN.".to_string()))
+        };
         let c = Ctx {
             text: &text,
             site: &self.dir,
@@ -301,11 +304,20 @@ fn a_failed_redeploy_after_a_remove_says_it_is_removed() {
     assert!(e.message.contains("you/badge is removed"), "{}", e.message);
     assert!(e.message.contains("blog deploy"), "{}", e.message);
     assert!(!e.message.contains(CF), "{}", e.message);
+}
 
+#[test]
+fn removing_a_background_plugin_needs_the_cloudflare_token_before_it_deletes() {
     let site = Site::start(ok);
     let e = remove(&site, "badge", true, None, None).0.unwrap_err();
-    assert_eq!(e.code, Code::PluginsIncomplete);
-    assert_eq!(site.lines(), ["DELETE /api/v1/packages/plugins/you/badge"]);
+    assert_eq!(e.code, Code::TokenMissing);
+    assert!(e.message.contains("Nothing was changed."), "{}", e.message);
+    assert!(
+        e.message.contains("No CLOUDFLARE_API_TOKEN."),
+        "{}",
+        e.message
+    );
+    assert!(site.writes().is_empty());
 }
 
 #[test]
@@ -364,4 +376,49 @@ fn a_target_that_could_change_the_address_is_refused_before_any_call() {
         );
     }
     assert!(site.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_token_the_site_refuses_is_said_in_plain_words() {
+    let refuse: [Writes; 2] = [
+        |_| (401, r#"{"error":"auth.unauthorized"}"#.into()),
+        |_| (403, r#"{"error":"auth.forbidden"}"#.into()),
+    ];
+    for status in refuse {
+        let site = Site::start(status);
+        let messages = [
+            switch(&site, "reading-time", true, None).0.unwrap_err(),
+            remove(&site, "plain", true, None, None).0.unwrap_err(),
+            remove_theme(&site, "you/paper@1.0.0", true).0.unwrap_err(),
+        ];
+        for e in messages {
+            assert!(e.message.contains("token"), "{}", e.message);
+        }
+    }
+}
+
+#[test]
+fn a_site_that_does_not_answer_is_said_and_nothing_is_claimed() {
+    let mut site = Site::start(ok);
+    // Nothing listens on port 1.
+    site.base = "http://127.0.0.1:1".into();
+    let (r, out) = switch(&site, "reading-time", true, None);
+    assert_eq!(r.unwrap_err().code, Code::SiteApi);
+    assert!(out.is_empty(), "{out}");
+    assert!(remove(&site, "plain", true, None, None).0.is_err());
+    let (r, out) = remove_theme(&site, "you/paper@1.0.0", true);
+    assert!(r.is_err());
+    assert!(!out.contains("Removed"), "{out}");
+}
+
+#[test]
+fn a_theme_that_is_not_there_is_named_and_one_is_not_removed_unasked() {
+    let site = Site::start(|_| (404, r#"{"error":"not_found"}"#.into()));
+    let e = remove_theme(&site, "you/paper@9.9.9", true).0.unwrap_err();
+    assert!(e.message.contains("9.9.9"), "{}", e.message);
+
+    let site = Site::start(ok);
+    let e = remove_theme(&site, "you/paper@1.0.0", false).0.unwrap_err();
+    assert!(e.message.contains("--yes"), "{}", e.message);
+    assert!(site.writes().is_empty());
 }
