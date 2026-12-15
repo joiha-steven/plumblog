@@ -13,12 +13,20 @@ magazine repeat each other's serif rules, about 10 KB in all.
   page are byte-identical (`crates/render/tests/face_pool.rs` compares writer, book, magazine, with and
   without system fonts, in six languages). A pack that would not expand to the same bytes is not applied.
 - A document with a pool carries `api` 3 (`THEME_API_POOL`); every other document stays at 2. A new
-  Worker accepts both. v0.1.2 and v0.1.3 accept only 2: they refuse a pooled document at install
-  with `package.invalid` (and a pushed one at load, keeping the fallback theme), instead of serving
-  book and magazine without their shared rules. `blog theme install` (folder or zip) turns that
-  refusal into the "run `blog deploy`" message and writes nothing. A zip from `blog theme pack`
-  carries the same document, so it installs only on a Worker of this version or later.
-  `compat.test.mjs` proves all three paths against the real v0.1.3 Worker.
+  Worker accepts both everywhere a document is read: the Rust parse, the install checks in
+  `packages-check.mjs` (its constants are pinned to Rust by `packages_js.rs`) and the update offers
+  (`plan::apis`). The packages list names what it reads (`theme_api: {min, max}`).
+- v0.1.2 and v0.1.3 accept only 2: they refuse a pooled document at install with `package.invalid`
+  (and a pushed one at load, keeping the fallback theme), instead of serving book and magazine
+  without their shared rules. Before anything is sent, `blog theme install` (folder or zip) reads
+  the list; a site with no `theme_api` (or a lower `max`) gets the "run `blog deploy`" message, so
+  nothing is uploaded and no orphan files are left in R2. The message never keys on the shape of
+  a refusal: a current Worker's other refusals (bad hash, load error, inline script) say why.
+  A zip from `blog theme pack` carries the same document, so it installs only on a Worker of this
+  version or later. `blog deploy` keeping a pooled theme onto an older bundle is caught by the smoke
+  check and rolled back, with its own message (`smoke_rolled_back_theme_newer`).
+  `compat.test.mjs` proves folder, zip and pushed document against the real v0.1.3 Worker, and
+  the same folder and zip, with book and magazine fonts served, on this tree's Worker.
 - Packing applies only when it saves 4 KB or more, so a theme that shares little stays at api 2 and installs anywhere. A fresh `blog theme new` (it carries Spring's style typography) is pooled, so it is api 3.
 - Rejected: sending the whole shape to old Workers. It would need the CLI to know each Worker's
   version, and the zip is built once for every site.

@@ -410,4 +410,40 @@ describe("this tree's bundled Spring against the newest pinned release's Worker"
     assert.match(r.text, NEEDS_UPDATE, r.text);
     assert.equal(packages(), before);
   });
+
+  test("this tree's Worker takes the same pooled Spring from a folder and a zip, and serves book and magazine fonts", async () => {
+    const head = await startWorker({ seedSql: SEED });
+    try {
+      const runHead = (args) => {
+        const r = spawnSync(cli.blog, ["--lang", "en", ...args], {
+          cwd: site(),
+          env: { ...process.env, NO_COLOR: "1", PLUMBLOG_TOKEN: TOKEN, PLUMBLOG_SITE_BASE: head.url },
+          encoding: "utf8",
+          timeout: 120_000,
+        });
+        return { ...r, text: `${r.stdout}\n${r.stderr}` };
+      };
+      const count = () => head.query("SELECT COUNT(*) AS n FROM packages")[0].n;
+      const before = count();
+      const folder = runHead(["theme", "install", join(ROOT, "themes/spring"), "--no-activate"]);
+      assert.equal(folder.status, 0, folder.text);
+      assert.equal(count(), before + 1, "the folder install stored a package");
+      const out = join(work, "zips-head");
+      mkdirSync(out, { recursive: true });
+      assert.equal(runHead(["theme", "pack", join(ROOT, "themes/spring"), "--out", out]).status, 0);
+      const zip = readdirSync(out).find((f) => f.endsWith(".zip"));
+      const zipped = runHead(["theme", "install", join(out, zip), "--no-activate"]);
+      assert.equal(zipped.status, 0, zipped.text);
+      const use = runHead(["theme", "use", `plumblog/spring@${readFileSync(join(ROOT, "themes/spring/theme.toml"), "utf8").match(/^version = "(.*)"$/m)[1]}`]);
+      assert.equal(use.status, 0, use.text);
+      for (const [style, family] of [["book", "Source Serif 4"], ["magazine", "Fraunces"]]) {
+        head.exec(`INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('theme', 'spring', 'style', '"${style}"', 1) ON CONFLICT (owner_kind, owner_id, key) DO UPDATE SET value_json = excluded.value_json`);
+        const html = await (await fetch(`${head.url}/`)).text();
+        assert.ok(html.includes(`@font-face{font-family:"${family}"`), `${style}: its font rules are served`);
+        assert.ok(!html.includes("/*f") && !html.includes("/*p"), `${style}: no marker is left in the page`);
+      }
+    } finally {
+      await head.stop();
+    }
+  });
 });

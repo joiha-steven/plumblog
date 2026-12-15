@@ -199,6 +199,7 @@ pub(super) fn settle(
     smoked: Result<(), Seen>,
     version: &str,
     previous: &str,
+    pooled_theme: bool,
 ) -> Result<(), Failure> {
     let cx = run.cx;
     let seen = match smoked {
@@ -209,6 +210,7 @@ pub(super) fn settle(
         }
         Err(seen) => seen,
     };
+    let seen_theme = matches!(seen, super::smoke::Seen::Theme(_));
     rec.smoke = Some(seen.record());
     let words = seen.words(cx.text, version);
     if let Err(e) = deploy_version(run.client, &site.worker, previous) {
@@ -226,10 +228,17 @@ pub(super) fn settle(
         ));
     }
     rec.outcome = "rolled_back".into();
+    // The carried theme is of a shape an older bundle does not read, and the site rendered
+    // another theme: say that, not only what the check saw.
+    let k = if pooled_theme && seen_theme {
+        key!("cli.error.smoke_rolled_back_theme_newer")
+    } else {
+        key!("cli.error.smoke_rolled_back")
+    };
     Err(Failure::new(
         Code::SmokeFailed,
         cx.text,
-        key!("cli.error.smoke_rolled_back"),
+        k,
         &[
             ("version", version.to_string()),
             ("seen", words),
