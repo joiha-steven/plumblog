@@ -153,7 +153,7 @@ cargo fmt --all --check || fail "rustfmt: run 'cargo fmt --all'"
 
 step "default icon PNGs"
 node scripts/icon-render.mjs --check || fail "web/icons/ differ from mark.rs (above)"
-node tools/gen-spring-pens.mjs --check || fail "themes/spring/assets/pens/ differ from tools/gen-spring-pens.mjs: run it"
+node tools/gen-spring-pens.mjs --check || fail "themes/spring/assets/pens/ or templates/pen-writer.html differ from tools/gen-spring-pens.mjs: run it"
 
 if [ "$mode" = full ]; then
 step "clippy (host: every crate but worker)"

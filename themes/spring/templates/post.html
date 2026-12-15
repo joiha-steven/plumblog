@@ -24,7 +24,7 @@
 {%- elif theme.options.style == "magazine" %}
 <link rel="stylesheet" href="{{ asset("pens/magazine.css") }}">
 {%- elif 'data-form="ring"' in post.html %}
-<link rel="stylesheet" href="{{ asset("pens/writer.css") }}">
+{% include "pen-writer.html" %}
 {%- endif %}
 {%- endif %}
 {%- if 'class="callout"' in post.html %}

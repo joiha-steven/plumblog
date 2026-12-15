@@ -632,6 +632,44 @@ fn highlighter_loads_only_on_posts_with_code() {
     assert!(render(&p).contains(scroll));
 }
 
+/// The writer pen's few heading rules travel in the page (#873): a linked sheet of under 1 KB
+/// held back the first paint. Book and magazine keep their sheets, and only a post with a mark
+/// gets either.
+#[test]
+fn writer_pen_rules_are_inline_and_only_on_posts_with_a_ring() {
+    let files = theme_files();
+    let rule = "mark[data-form=\"ring\"]){line-height:";
+    let render = |style: &str, html: &str| {
+        let chosen = BTreeMap::from([("style".to_string(), serde_json::json!(style))]);
+        let mut p = post("x", "X", 0, false);
+        p.body.html = html.into();
+        load(&files, &chosen)
+            .render(
+                &site(),
+                &page("en"),
+                &Body::Post {
+                    post: &p,
+                    prev: None,
+                    next: None,
+                    comments: None,
+                },
+            )
+            .unwrap()
+    };
+    let ring = "<h2><mark data-form=\"ring\">x</mark></h2>";
+    let writer = render("writer", ring);
+    assert!(writer.contains(rule), "inline");
+    assert!(!writer.contains("pens/"), "no linked sheet");
+    for plain in ["<p>x</p>", "<mark>x</mark>"] {
+        assert!(!render("writer", plain).contains(rule), "{plain}");
+    }
+    for style in ["book", "magazine"] {
+        let page = render(style, ring);
+        assert!(!page.contains(rule), "{style}");
+        assert!(page.contains(&format!("pens/{style}.css")), "{style}");
+    }
+}
+
 #[test]
 fn callout_labels_are_css_strings_on_posts_with_alerts_only() {
     // A label with every character HTML escaping would get wrong inside <style>.
