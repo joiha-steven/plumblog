@@ -110,15 +110,33 @@ function gone(name, r) {
 
 test("removal uploads the off part once more, sends it uninstall, then uploads without it", async () => {
   await ready("tidy");
+  // Cloudflare reaches the new upload only after a few seconds: the hook runs once `info` lists it.
+  await configure({ installed: { tidy: "1.0.0" }, carried: { tidy: 3 } });
+  await seen();
   const from = lastLog();
   const r = await remove("tidy");
   gone("tidy", r);
   assert.equal(cf.uploads.length, 2, `two uploads: ${JSON.stringify(cf.uploads)}`);
   assert.ok(cf.uploads[0].includes("tidy"), "the first carries the part");
   assert.ok(!cf.uploads[1].includes("tidy"), "the second drops it");
-  assert.deepEqual(await uninstalls(), ["tidy"]);
+  const got = await seen();
+  assert.deepEqual(got.events.filter((e) => e.kind === "uninstall").map((e) => e.plugin), ["tidy"]);
+  assert.ok(got.info >= 4, `info is asked until the part is there (${got.info})`);
   assert.ok(logs("plugin.changed", from).some(([, d]) => d.includes("uninstalled")), "the hook's answer is logged");
   assert.deepEqual(removeLine(from, "carry"), [], "no failure logged");
+  assert.deepEqual(logs("plugin.unavailable", from), [], "it went live in time");
+});
+
+test("the carried part never reached in time: logged at step live, uninstall still goes, 200", async () => {
+  await ready("slow");
+  await configure({ installed: { slow: "1.0.0" }, carried: { slow: 99 } });
+  const from = lastLog();
+  gone("slow", await remove("slow"));
+  await configure();
+  const live = logs("plugin.unavailable", from).filter(([, d]) => d.includes("plugin.remove") && d.includes("live"));
+  assert.equal(live.length, 1, JSON.stringify(logs("plugin.unavailable", from)));
+  assert.deepEqual(await uninstalls(), ["slow"], "the runtime still drops the tables");
+  assert.equal(cf.uploads.length, 2, "carried, then dropped");
 });
 
 test("the carry deploy refused by Cloudflare: logged at step carry, the removal still finishes", async () => {
@@ -137,7 +155,7 @@ test("the carry deploy refused by Cloudflare: logged at step carry, the removal 
 
 test("no answer to uninstall: the data is forgotten anyway, logged, 200", async () => {
   await ready("silent");
-  await configure({ mode: "hang", installed: { silent: "1.0.0" } });
+  await configure({ mode: "hang", installed: { silent: "1.0.0" }, carried: { silent: 0 } });
   const from = lastLog();
   const r = await remove("silent");
   await configure();
@@ -150,7 +168,7 @@ test("no answer to uninstall: the data is forgotten anyway, logged, 200", async 
 test("the drop deploy failing: logged at step drop, 200", async () => {
   await ready("stuck");
   // The deploy after uninstall fails: the fake runs this on the blog's D1 while it answers.
-  await configure({ installed: { stuck: "1.0.0" }, onUninstall: "INSERT OR IGNORE INTO test_fail (point) VALUES ('plugin:deploy_jobs')" });
+  await configure({ installed: { stuck: "1.0.0" }, carried: { stuck: 0 }, onUninstall: "INSERT OR IGNORE INTO test_fail (point) VALUES ('plugin:deploy_jobs')" });
   const from = lastLog();
   const r = await remove("stuck");
   w.exec("DELETE FROM test_fail");

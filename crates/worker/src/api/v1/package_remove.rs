@@ -68,30 +68,53 @@ pub async fn remove_plugin(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
 }
 
 /// Redeploys the plugin Worker with `id@last`'s part though it is off, when it has one and the
-/// blog has a `JOBS` binding. `true` when a deploy was tried that may have reached Cloudflare
-/// (a refusal before any call, no token or the admin switch, uploads nothing).
+/// blog has a `JOBS` binding, then waits until `JOBS` answers with that code (`plugin_events::live`;
+/// not live in time is a `plugin.unavailable` line at step `live`, and `uninstall` still goes). `true` when a deploy
+/// was tried that may have reached Cloudflare (a refusal before any call, no token or the admin
+/// switch, uploads nothing).
 async fn carry(ctx: &Ctx, p: &Principal, id: &str, last: &str) -> Result<bool> {
     let Some(r) = crate::plugin_events::carried(ctx, id, last).await? else {
         return Ok(false);
     };
-    Ok(redeploy(ctx, p, id, Some(&r), "carry").await)
+    let deployed = redeploy(ctx, p, id, Some(&r), "carry").await;
+    let name = id.split_once('/').map_or(id, |(_, n)| n);
+    if deployed == Deployed::Up && !crate::plugin_events::live(ctx, name).await {
+        worker::console_warn!("plugin.remove_not_live id={id}");
+        ctx.syslog(
+            p.event(ctx, EventKind::PluginUnavailable)
+                .subject(id)
+                .field("action", "plugin.remove")
+                .field("step", "live"),
+        )
+        .await;
+    }
+    Ok(deployed != Deployed::Refused)
+}
+
+/// How one deploy of the removal went.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Deployed {
+    Up,
+    /// Failed, perhaps after reaching Cloudflare.
+    Failed,
+    /// Refused before any Cloudflare call: no token, or the admin switch off.
+    Refused,
 }
 
 /// One deploy of the removal, by `plugin_parts::deploy`'s rules, with the remembered token: a
 /// session needs the admin switch, and an API token is refused (`update.token_missing`), as a
 /// DELETE has no body to carry a token of its own and a token never goes in a URL. A failure is logged at
 /// `step` and does not stop the removal: without the code, the runtime still drops the part's
-/// tables; with it left, the part gets no event and the next deploy drops it. `false` when it
-/// was refused before any Cloudflare call.
+/// tables; with it left, the part gets no event and the next deploy drops it.
 async fn redeploy(
     ctx: &Ctx,
     p: &Principal,
     id: &str,
     carry: Option<&PackageRef>,
     step: &str,
-) -> bool {
+) -> Deployed {
     let Err(e) = plugin_parts::deploy(ctx, p, id, None, carry).await else {
-        return true;
+        return Deployed::Up;
     };
     worker::console_warn!(
         "plugin.remove_deploy_failed id={id} step={step} error={}",
@@ -105,10 +128,14 @@ async fn redeploy(
             .error(e.code),
     )
     .await;
-    !matches!(
+    if matches!(
         e.code,
         ErrorCode::UpdateTokenMissing | ErrorCode::UpdateAdminDisabled
-    )
+    ) {
+        Deployed::Refused
+    } else {
+        Deployed::Failed
+    }
 }
 
 /// A last version's delete refused with `package.in_use` after its data was forgotten: switched

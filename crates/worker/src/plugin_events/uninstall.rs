@@ -140,6 +140,29 @@ pub async fn carried(ctx: &Ctx, id: &str, version: &str) -> Result<Option<Packag
     Ok(leaving(ctx, id, version, true).await?.map(|(r, _)| r))
 }
 
+/// How many `info()` calls [`live`] makes, [`LIVE_STEP_MS`] apart. Cloudflare routes `JOBS` to
+/// a new upload only after a few seconds (about 4 on the 2026-12-15 drill): until then an
+/// `uninstall` reaches the old code, which does not carry the part, and its hook never runs.
+const LIVE_TRIES: u32 = 10;
+const LIVE_STEP_MS: u64 = 1_000;
+
+/// Whether the plugin Worker answering `JOBS` carries the part `name`, asked until it does.
+pub async fn live(ctx: &Ctx, name: &str) -> bool {
+    let Some(jobs) = rpc::binding(&ctx.env) else {
+        return false;
+    };
+    for n in 0..LIVE_TRIES {
+        if n > 0 {
+            worker::Delay::from(std::time::Duration::from_millis(LIVE_STEP_MS)).await;
+        }
+        let info = rpc::info(&jobs).await;
+        if info.is_ok_and(|i| i.plugins.iter().any(|p| p.name == name)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// [`carried`] without the binding check: `None` unless the last version goes and has a part.
 async fn leaving(
     ctx: &Ctx,

@@ -13,7 +13,7 @@ mod rpc;
 mod save;
 mod uninstall;
 pub use store::plugin_versions;
-pub use uninstall::{before_remove, before_version, carried, uninstall};
+pub use uninstall::{before_remove, before_version, carried, live, uninstall};
 mod send;
 pub(crate) mod store;
 
