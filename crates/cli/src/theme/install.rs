@@ -235,6 +235,21 @@ fn upload_failure(api: &SiteApi, text: &Text, e: &SiteError) -> Failure {
     failure(text, e)
 }
 
+/// [`upload_failure`] for a theme document. A site that refuses a document of the
+/// `THEME_API_POOL` shape as invalid is one from before it: its only objection is the api number,
+/// so the owner is told to update the blog, not that the theme is broken. A refusal that names a
+/// field is a real objection to the document and stays as it is.
+fn sent_failure(api: &SiteApi, text: &Text, e: &SiteError, document: &[u8]) -> Failure {
+    let pooled = serde_json::from_slice::<Value>(document)
+        .ok()
+        .and_then(|d| d.get("api")?.as_u64())
+        == Some(u64::from(plumblog_render::THEME_API_POOL));
+    if pooled && matches!(e, SiteError::PackageInvalid { field: None }) {
+        return generic_failure(text, &SiteError::RouteMissing);
+    }
+    upload_failure(api, text, e)
+}
+
 /// A call's refusal in words an owner can act on; what is not theirs to fix keeps the
 /// generic message with its code.
 pub(super) fn failure(text: &Text, e: &SiteError) -> Failure {
@@ -367,7 +382,7 @@ pub fn install_to(
         }
         other => other,
     };
-    posted.map_err(|e| failure(text, &e))?;
+    posted.map_err(|e| sent_failure(&api, text, &e, &body))?;
     let name = vec![("id", id), ("version", built.version)];
     say(out, text, key!("cli.theme.install.installed"), &name);
     switch(&api, text, a, &name, out)
@@ -412,7 +427,7 @@ pub(super) fn send_zip(
     let api = open(text, site, env)?;
     let answer = api
         .post_zip(ZIP, &bytes)
-        .map_err(|e| upload_failure(&api, text, &e))?;
+        .map_err(|e| sent_failure(&api, text, &e, &p.document))?;
     let name = vec![("id", p.id), ("version", p.version)];
     say(out, text, key!("cli.theme.install.installed"), &name);
     let signed = answer.get("signed") == Some(&Value::Bool(true));

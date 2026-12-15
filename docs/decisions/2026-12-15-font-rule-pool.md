@@ -12,10 +12,19 @@ magazine repeat each other's serif rules, about 10 KB in all.
   loader expands them before anything else reads the sheet, so reader CSS, the editor sheet and every
   page are byte-identical (`crates/render/tests/face_pool.rs` compares writer, book, magazine, with and
   without system fonts, in six languages). A pack that would not expand to the same bytes is not applied.
-- Old documents have no markers and no pool and load as before.
-- A Worker from before this loads the new document (unknown `faces_pool` is ignored, a marker is a CSS
-  comment) but book and magazine lose the shared rules, so their fonts fall back to the system
-  ones. `compat.test.mjs` pushes the bundled Spring to the newest pinned release's Worker (v0.1.2; v0.1.1 already refuses today's Spring for `reads`, unrelated) and checks it serves the pushed theme.
+- A document with a pool carries `api` 3 (`THEME_API_POOL`); every other document stays at 2. A new
+  Worker accepts both. v0.1.2 and v0.1.3 accept only 2: they refuse a pooled document at install
+  with `package.invalid` (and a pushed one at load, keeping the fallback theme), instead of serving
+  book and magazine without their shared rules. `blog theme install` (folder or zip) turns that
+  refusal into the "run `blog deploy`" message and writes nothing. A zip from `blog theme pack`
+  carries the same document, so it installs only on a Worker of this version or later.
+  `compat.test.mjs` proves all three paths against the real v0.1.3 Worker.
+- Packing applies only when it saves 4 KB or more, so a theme that shares little stays at api 2 and installs anywhere. A fresh `blog theme new` (it carries Spring's style typography) is pooled, so it is api 3.
+- Rejected: sending the whole shape to old Workers. It would need the CLI to know each Worker's
+  version, and the zip is built once for every site.
+- Strict reading: only exact `/*f<n>*/` and `/*p<n>*/` are markers, other comments stay as written;
+  a marker naming no rule fails the theme load; a sheet that already holds a marker-shaped comment
+  stops the packing (no `faces_pool`, api 2).
 - Result: 261,937 B to 251,841 B (-10,096 B). Cold `Theme::load` of Spring: 1.76 ms to 1.81 ms
   natively (expanding costs what parsing saved), so the cap's cost is unchanged.
 - Not done: the editor variable blocks of the three styles (about 4 KB each) are also mostly the same.

@@ -1015,11 +1015,13 @@ fn check_names_the_toml_file_and_line_that_does_not_convert() {
 
 /// A push carries TOML as JSON under `<path>.json`, never as TOML text.
 #[test]
-fn push_builds_the_api_2_document_without_toml_text() {
+fn push_builds_the_pooled_document_without_toml_text() {
     let (_t, dir) = fresh_theme("t");
     let built = theme::store::build(&dir).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(built.doc.api, plumblog_render::THEME_API);
-    assert_eq!(built.doc.api, 2);
+    // A new theme carries the style typography the pool shrinks, so its document is the pooled
+    // shape (api 3); one that shares less than 4 KB of font rules stays at 2.
+    assert_eq!(built.doc.api, plumblog_render::THEME_API_POOL);
+    assert_eq!(built.doc.api, plumblog_render::api_for(&built.doc.files));
     let files = &built.doc.files;
     assert!(files.contains_key("theme.toml.json") && files.contains_key("locales/en.toml.json"));
     assert!(
