@@ -132,19 +132,24 @@ pub fn check(o: &RawOffer, active: &Version, core_api: u32) -> Result<Offer, Ski
 }
 
 /// [`check`] against several apis a core reads (a Worker that reads two document shapes): the
-/// offer passes when its range holds any of them; the error is the last one's.
+/// offer passes when its range holds any of them; the error is the first one that is not about
+/// the api (a bad url is a bad url whichever api is tried), else `Skip::Api`.
 ///
 /// # Errors
-/// The first rule the offer breaks, for the last api tried.
+/// The first rule the offer breaks.
 pub fn check_any(o: &RawOffer, active: &Version, core_apis: &[u32]) -> Result<Offer, Skip> {
-    let mut last = Err(Skip::Api);
+    let mut why = Skip::Api;
     for api in core_apis {
-        last = check(o, active, *api);
-        if last.is_ok() {
-            break;
+        match check(o, active, *api) {
+            Err(Skip::Api) => {}
+            Err(other) => {
+                why = other;
+                break;
+            }
+            ok => return ok,
         }
     }
-    last
+    Err(why)
 }
 
 /// The newest offer that passes [`check`]; ties (the same precedence, other build metadata)
@@ -271,5 +276,13 @@ mod tests {
             assert_eq!(got, ok, "{min}..{max}");
         }
         assert!(pick(&[offer(3, 3)], &active, 2).update.is_none());
+        // A fault that is not about the api is named whichever api was tried.
+        let mut bad = offer(2, 2);
+        bad.sha256 = "x".into();
+        assert_eq!(check_any(&bad, &active, &[2, 3]).unwrap_err(), Skip::Sha256);
+        assert_eq!(
+            check_any(&offer(9, 9), &active, &[2, 3]).unwrap_err(),
+            Skip::Api
+        );
     }
 }
