@@ -2,7 +2,7 @@
 
 This page takes you from nothing to a working blog on your own Cloudflare account. You do not need to be a programmer. You do need to be willing to type a few commands into a terminal and copy them exactly.
 
-There is a shorter way if you only want a working blog: the Deploy to Cloudflare button in the [README](../README.md#install) needs no terminal. It isn't ready until release 0.1.2, and it leaves comments off, because it doesn't set up Turnstile. This page is the full way, with your own domain, Turnstile and updates.
+There is a shorter way if you only want a working blog: the Deploy to Cloudflare button in the [README](../README.md#install) needs no terminal. Nobody has run it end to end yet, and it leaves comments off, because it doesn't set up Turnstile. This page is the full way, with your own domain, Turnstile and updates.
 
 **Which release are you on?** The latest download is v0.1.1. This page describes `main`, so a few options are marked *(0.1.2)*: `--region`, `--alias`, `blog setup owner` and `blog posts rerender`. v0.1.1 doesn't know them and stops with an unknown option if you type one. Where it matters, the step says what to do instead.
 
