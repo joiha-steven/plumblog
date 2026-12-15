@@ -76,7 +76,7 @@ One envelope per plugin per event, sent as JSON:
 | `kind` | When | `data` |
 |---|---|---|
 | `install` | The part is switched on or updated, or the plugin Worker's D1 has no record of it; sent before any other event | `{version}` |
-| `uninstall` | The plugin's package is removed, before the redeploy that drops its code; switching a part off sends nothing | none |
+| `uninstall` | The plugin's package is removed; switching a part off sends nothing. Removal needs the part off, and switching it off already dropped its code, so only the runtime drops its tables: the part's own hook does not run yet ([#926](https://github.com/joiha-steven/plumblog/issues/926)) | none |
 | `hourly` | Once per UTC hour, from the blog's cron | none |
 | `daily` | Once per UTC day, from the blog's cron | none |
 | `post.published` | A post becomes published (by hand or on schedule) | `{post}` |
@@ -161,6 +161,9 @@ A broken, slow or missing plugin Worker never stops a page, a save or a cron run
 Removing or changing a field bumps `SERVER_API`; `SERVER_API_MIN` stays on the old number for one release, so parts written for it keep running, and the CHANGELOG says so under "For theme and plugin authors".
 
 ## Backup, restore, rollback, removal
+
+- Removing a plugin's last version also forgets its on/off switch, so no row for it stays on the Plugins screen.
+- The blog calls the plugin Worker with `Reflect::apply`, never `f.apply`/`f.call`: on an RPC stub those name remote methods. The test fake (`tools/worker-test/jobs-fake.mjs`) refuses them as Cloudflare does.
 
 - `blog backup`, the weekly backup and `blog restore` cover the `<name>-jobs` D1 beside the blog's. The weekly copy asks the plugin Worker for its tables over RPC (`dump`), since the blog Worker has no binding to that D1.
 - The blog D1's list of switched-on parts is the truth; the plugin Worker follows it. After `blog restore`, `blog rollback` and a restore from the weekly copy, the plugin Worker is reconciled to that list in the same command:

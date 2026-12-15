@@ -1,0 +1,1 @@
+- A plugin that runs in the background did nothing on Cloudflare: the blog's call to it failed, with no error on the screen. It now runs (#723).

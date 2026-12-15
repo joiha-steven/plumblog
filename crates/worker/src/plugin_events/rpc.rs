@@ -69,7 +69,9 @@ async fn call(jobs: &JsValue, method: &str, args: &Array) -> Result<JsValue, Una
         .ok()
         .and_then(|f| f.dyn_into::<Function>().ok())
         .ok_or(Unavailable::Down)?;
-    let p = f.apply(jobs, args).map_err(|e| {
+    // Not `f.apply(jobs, args)`: `f` is an RPC stub, so reading `apply` on it names a remote
+    // method, and every call failed on Cloudflare.
+    let p = Reflect::apply(&f, jobs, args).map_err(|e| {
         console_error!("plugin.rpc {method} threw: {e:?}");
         Unavailable::Down
     })?;
