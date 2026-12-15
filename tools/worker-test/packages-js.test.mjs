@@ -219,7 +219,7 @@ test("update_revert: back to the replaced version only while the site still name
 
 test("list: every row in order; an unknown route or a D1 failure is a logged 500", async () => {
   const b = { DB: fakeD1(), MEDIA: fakeR2() };
-  assert.deepEqual(await call(b, "list"), { status: 200, json: { packages: [] }, log: null });
+  assert.deepEqual(await call(b, "list"), { status: 200, json: { theme_api: { min: 2, max: 3 }, packages: [] }, log: null });
   await install(b, doc("1.0.0"));
   await install(b, doc("1.1.0", { text: "c{}" }));
   const l = await call(b, "list");

@@ -91,7 +91,7 @@ test("a healthy Use is unchanged: it becomes active, nothing is reverted", async
   const lines = revertLines();
   const r = await use("1.2.0");
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(Object.keys(r.json), ["packages"]);
+  assert.deepEqual(Object.keys(r.json).sort(), ["packages", "theme_api"]);
   assert.equal(statuses(r.json.packages)["1.2.0"], "active");
   assert.match(site(), /^test\/paper@1\.2\.0#/);
   assert.ok(useCalls() <= 35, `${useCalls()} calls on the healthy path`);
@@ -142,7 +142,7 @@ test("back to the bundled theme is not tried and works as before", async () => {
   const lines = revertLines();
   const r = await call(w, "PUT", "/packages/themes/active", { default: true });
   assert.equal(r.status, 200, r.text);
-  assert.deepEqual(Object.keys(r.json), ["packages"]);
+  assert.deepEqual(Object.keys(r.json).sort(), ["packages", "theme_api"]);
   assert.equal(statuses(r.json.packages)["1.0.0"], "previous");
   assert.equal(site(), null);
   assert.equal(revertLines(), lines, "no smoke render, no revert line");
