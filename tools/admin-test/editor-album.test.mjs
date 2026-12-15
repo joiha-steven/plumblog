@@ -235,6 +235,36 @@ test("a picture line inside a text paragraph, or alone, stays a single picture",
   assert.equal(box.querySelectorAll(".cm-img").length, 3);
 });
 
+/** The writing view's album blocks for `text`: for each, its thumbnail count and note. */
+async function albumsOf(text) {
+  const { box } = await editor(`Top.\n\n${text}`, 0);
+  await new Promise((r) => setTimeout(r, 20));
+  return [...box.querySelectorAll(".cm-album")].map((a) => [a.querySelectorAll(".cm-album-grid img").length, a.querySelector(".cm-cap")?.textContent ?? ""]);
+}
+
+test("videos are never album tiles, as on the page: two videos, or a picture and a video, stay apart", async () => {
+  assert.deepEqual(await albumsOf("![](/media/a.mp4)\n![](/media/b.webm#wide)"), []);
+  assert.deepEqual(await albumsOf("![](/media/a.png)\n![](/media/b.MP4)"), []);
+  assert.equal((await albumsOf("![](/media/a.png#wide)\n![](/media/b.png)")).length, 1, "a size hint on a picture is fine");
+});
+
+test("a heading above or a code fence below ends the paragraph, so the album still shows", async () => {
+  const note = en["admin.editor.album_no_alt.other"].replace("{count}", "2").replace("{total}", "2");
+  assert.deepEqual(await albumsOf("## Trip\n![](/media/a.png)\n![](/media/b.png)"), [[2, note]]);
+  assert.deepEqual(await albumsOf("![](/media/a.png)\n![](/media/b.png)\n```\ncode\n```"), [[2, note]]);
+});
+
+test("a description of spaces only counts as missing", async () => {
+  const note = en["admin.editor.album_no_alt.one"].replace("{count}", "1").replace("{total}", "2");
+  assert.deepEqual(await albumsOf("![ ](/media/a.png)\n![Heron](/media/b.png)"), [[2, note]]);
+});
+
+test("an address the page would refuse (javascript:, data:) makes no album", async () => {
+  assert.deepEqual(await albumsOf("![](javascript:void0)\n![](/media/b.png)"), []);
+  assert.deepEqual(await albumsOf("![](data:image/png;base64,AA)\n![](/media/b.png)"), []);
+  assert.equal((await albumsOf("![](https://example.com/a.png)\n![](/media/b.png)")).length, 1, "http(s) is fine");
+});
+
 test("offline, an album is not started: the text is unchanged and the message says why", async () => {
   const { view, content, sent } = await editor("Hello.", 6, [], { offline: true });
   await paste(content, ["a.png", "b.png"]);

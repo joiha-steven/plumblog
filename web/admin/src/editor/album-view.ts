@@ -5,7 +5,6 @@
  */
 
 import { WidgetType } from "@codemirror/view";
-import type { EditorState } from "@codemirror/state";
 import { t } from "../i18n";
 
 /** A picture alone on its line, as cm.ts found it. */
@@ -14,17 +13,29 @@ export interface LinePic {
   alt: string;
 }
 
-/** Runs of 2+ picture lines that are a whole paragraph (a blank line or the text's edge on each
- * side), as [first line, last line]: the same rule the renderer uses for its grid. */
-export function albumRuns(state: EditorState, pics: ReadonlyMap<number, LinePic>): [number, number][] {
-  const blank = (n: number) => n < 1 || n > state.doc.lines || !state.doc.line(n).text.trim();
-  const runs: [number, number][] = [];
-  for (const n of [...pics.keys()].sort((a, b) => a - b)) {
-    const last = runs.at(-1);
-    if (last && last[1] === n - 1) last[1] = n;
-    else runs.push([n, n]);
-  }
-  return runs.filter(([a, z]) => z > a && blank(a - 1) && blank(z + 1));
+/** Whether the renderer would put this picture in a grid tile (crates/markdown: `gallery.rs`,
+ * `link::safe_url`): an http(s) or same-site address, not a video. `blob:` is the mock's own
+ * just-uploaded picture (api/mock-media.ts), never in a real post. */
+export function gridPic(src: string): boolean {
+  const url = src.trim();
+  const head = (/^[^/?#]*/.exec(url)?.[0] ?? "").replace(/[\s\x00-\x1f\x7f]/g, "");
+  const colon = head.indexOf(":");
+  if (colon >= 0 && !["http", "https", "blob"].includes(head.slice(0, colon).toLowerCase())) return false;
+  const bare = url.replace(/#(wide|full)$/, "").toLowerCase();
+  return !bare.endsWith(".mp4") && !bare.endsWith(".webm");
+}
+
+/** Paragraphs (first and last line, from the syntax tree, so a heading, fence, rule or table
+ * ends one as it does for the renderer) of 2+ lines that are each one grid picture: the albums. */
+export function albumRuns(paragraphs: readonly [number, number][], pics: ReadonlyMap<number, LinePic>): [number, number][] {
+  return paragraphs.filter(([a, z]) => {
+    if (z <= a) return false;
+    for (let n = a; n <= z; n++) {
+      const p = pics.get(n);
+      if (!p || !gridPic(p.src)) return false;
+    }
+    return true;
+  });
 }
 
 /** The note under an album: how many of its pictures still need a description, or nothing. */
@@ -64,7 +75,8 @@ export class Album extends WidgetType {
       }
     }
     box.append(grid);
-    const missing = this.pics.filter((p) => !p.alt).length;
+    // Blank or spaces only is no description, as for the renderer (`alt.trim().is_empty()`).
+    const missing = this.pics.filter((p) => !p.alt.trim()).length;
     if (missing) {
       const cap = document.createElement("div");
       cap.className = "cm-cap miss";

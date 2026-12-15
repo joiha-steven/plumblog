@@ -84,7 +84,7 @@ interface Labels {
 
 /** Pictures alone on their lines: an album (album-view.ts) for 2+ that make a paragraph, else
  * each under its line. With the caret on one, its source shows and the picture or album under it. */
-function pictureWidgets(state: EditorState, pics: Map<number, LinePic>, labels: Labels, add: (n: number, c: string) => void): { widgets: [number, number, Decoration][]; collapsed: Set<number> } {
+function pictureWidgets(state: EditorState, pics: Map<number, LinePic>, paragraphs: [number, number][], labels: Labels, add: (n: number, c: string) => void): { widgets: [number, number, Decoration][]; collapsed: Set<number> } {
   const [curFrom, curTo] = paragraph(state);
   const caretLine = state.doc.lineAt(state.selection.main.head).number;
   const widgets: [number, number, Decoration][] = [];
@@ -101,7 +101,7 @@ function pictureWidgets(state: EditorState, pics: Map<number, LinePic>, labels: 
     }
   };
   const lit = (a: number, z: number) => z >= curFrom && a <= curTo;
-  for (const [a, z] of albumRuns(state, pics)) {
+  for (const [a, z] of albumRuns(paragraphs, pics)) {
     const list: LinePic[] = [];
     for (let n = a; n <= z; n++) {
       const p = pics.get(n);
@@ -119,6 +119,7 @@ function decorate(state: EditorState, labels: Labels): DecorationSet {
   const tree = ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state);
   const lines = new Map<number, string[]>();
   const pics = new Map<number, LinePic>();
+  const paragraphs: [number, number][] = [];
   const add = (n: number, c: string) => lines.set(n, [...(lines.get(n) ?? []), c]);
   tree.iterate({
     enter(node) {
@@ -136,6 +137,7 @@ function decorate(state: EditorState, labels: Labels): DecorationSet {
         // The code font, so columns padded by table.ts line up.
         for (let i = l1; i <= l2; i++) add(i, "cm-table");
       } else if (node.name === "HorizontalRule") add(l1, "cm-hr");
+      else if (node.name === "Paragraph") paragraphs.push([l1, l2]);
       else if (node.name === "Image") {
         const text = state.doc.sliceString(node.from, node.to);
         const m = /^!\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)$/.exec(text);
@@ -146,7 +148,7 @@ function decorate(state: EditorState, labels: Labels): DecorationSet {
     },
   });
   // [from, to, decoration]: a point for a widget under a line, a range for collapsed lines.
-  const { widgets, collapsed } = pictureWidgets(state, pics, labels, add);
+  const { widgets, collapsed } = pictureWidgets(state, pics, paragraphs, labels, add);
   // Display math blocks: `$$` lines and what is between them.
   let inMath = false;
   for (let i = 1; i <= state.doc.lines; i++) {
