@@ -109,6 +109,20 @@ default = 608
 css = "styles/width.css"
 sizes = "(min-width: calc({value}px + 4rem)) {value}px, calc(100vw - 2rem)"
 
+[options.logo_height]
+type = "number"
+group = "look"
+label = "options.logo_height"
+help = "options.logo_height_help"
+# The header logo's height in px. 0 keeps each style's own (writer 2rem, book 3.5rem, magazine a
+# clamp); any other value ships styles/logo.css, which also stops a phone at 3.5rem. Nothing is
+# shipped, and no cap moves, while it stays 0.
+min = 0
+max = 160
+step = 1
+default = 0
+css = "styles/logo.css"
+
 [options.accent]
 type = "color"
 group = "look"

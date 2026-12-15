@@ -6,9 +6,10 @@ Home, pagination, tag/author/series pages, yearly archive, search (accent-insens
 
 Header logo (decision `2026-12-14-site-logo`): core stores `site_logo` and `site_logo_dark` and
 hands themes `site.logo` and `site.logo_dark` (`url`, `width`, `height`, `alt` = the site name;
-`width`/`height` none for SVG or when unknown). A theme decides where and how big (spring: `--logo-h`, the dark
+`width`/`height` none for SVG or when unknown). A theme decides where and how big (spring: `--logo-h`, or the owner's `logo_height` in px, the dark
 one following the light/dark switch) and shows `site.title` when there is none. Core also names the
 logo as the JSON-LD publisher's `logo`.
+Spring's `logo_height` option (px, 0 to 160, default 0 = each style's own height) ships `styles/logo.css` only when set: a fixed height, `max-width:100%` so a wide logo shrinks inside the row, a header link that grows with a tall one, and a 3.5rem stop under 36rem (decision `2026-12-15-logo-height`).
 
 Navigation feels instant without JS frameworks: Speculation Rules prefetch, cross-document View Transitions.
 
