@@ -1,0 +1,1 @@
+- `blog deploy` now tells you when Cloudflare adds its own Web Analytics script to your pages, and how to turn that off. plumblog blocks the script, so it only left an error in the browser console (#873).

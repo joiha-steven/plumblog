@@ -1,8 +1,20 @@
 use super::{
-    Code, Duration, ENTRY_HEADER, Failure, HIT_PROBES, Run, Runtime, SMOKE_BASE_ENV,
+    Code, Database, Duration, ENTRY_HEADER, Failure, HIT_PROBES, Run, Runtime, SMOKE_BASE_ENV,
     SMOKE_CALL_TIMEOUT, SMOKE_FIRST_WAIT, SMOKE_MAX_WAIT, Targets, Text, ThemeWant, VERSION_HEADER,
     key, plain_agent, printable,
 };
+
+/// Cloudflare's Web Analytics script as its automatic setup injects it (the versioned name; a
+/// snippet the owner added by hand names no version).
+const INJECTED_BEACON: &str = r#"src="https://static.cloudflareinsights.com/beacon.min.js/v"#;
+
+/// What a passed check saw besides the version.
+pub(super) struct Home {
+    /// A page came from the JS entry's cache.
+    pub(super) hit: bool,
+    /// Cloudflare injects its analytics script into the pages of this address.
+    pub(super) beacon: bool,
+}
 
 /// What a failed smoke check saw: data for the record, words for the owner.
 pub(super) enum Seen {
@@ -51,7 +63,7 @@ pub(super) fn smoke_once(
     left: &dyn Fn() -> Duration,
     pause: &dyn Fn(Duration),
     probes: usize,
-) -> Result<bool, Seen> {
+) -> Result<Home, Seen> {
     let get = |path: &'static str| -> Result<ureq::http::Response<ureq::Body>, Seen> {
         let time = left().min(SMOKE_CALL_TIMEOUT);
         if time.is_zero() {
@@ -59,6 +71,8 @@ pub(super) fn smoke_once(
         }
         let r = agent
             .get(&format!("{base}{path}"))
+            // Cloudflare injects its script only into what is asked for as HTML.
+            .header("accept", "text/html")
             .config()
             .timeout_global(Some(time))
             .build()
@@ -95,6 +109,11 @@ pub(super) fn smoke_once(
     let package = header(plumblog_model::package_store::PACKAGE_HEADER);
     let got = header(plumblog_render::pushed::THEME_HEADER);
     theme.check(got, package).map_err(Seen::Theme)?;
+    // A body that cannot be read says nothing either way: the status already passed.
+    let beacon = home
+        .into_body()
+        .read_to_string()
+        .is_ok_and(|b| b.contains(INJECTED_BEACON));
     // The Worker's JS entry serves cache hits from a key built from `PLUMBLOG_THEME_TAG`; the
     // cache put runs after the first response, so ask a few times. Only a JS hit proves the
     // binding matches the Rust key (a wrong one just misses into wasm, which still sends the
@@ -110,22 +129,23 @@ pub(super) fn smoke_once(
         let is =
             |name: &str, v: &str| r.headers().get(name).and_then(|h| h.to_str().ok()) == Some(v);
         if is(ENTRY_HEADER, "js") && is("x-plumblog-cache", "hit") {
-            return Ok(true);
+            return Ok(Home { hit: true, beacon });
         }
     }
-    Ok(false)
+    Ok(Home { hit: false, beacon })
 }
 
 /// `GET <base>/healthz` until it answers 200 with `x-plumblog-version: <version>`, then
 /// `GET <base>/` for 200 rendered with the theme `theme` names; retried with backoff. Calls
-/// and waits together end within `rt.smoke_budget`.
+/// and waits together end within `rt.smoke_budget`. `true`: the page carried the injected
+/// analytics script.
 pub(super) fn smoke(
     run: &mut Run,
     t: &Targets,
     version: &str,
     theme: ThemeWant,
     rt: &Runtime,
-) -> Result<(), Seen> {
+) -> Result<bool, Seen> {
     let base = t.main.as_str();
     run.line(
         key!("cli.deploy.smoke_wait"),
@@ -154,7 +174,7 @@ pub(super) fn smoke(
             &|d| rt.clock.sleep(d),
             probes,
         ) {
-            Ok(hit) => {
+            Ok(Home { hit, beacon }) => {
                 run.line(
                     key!("cli.deploy.smoke_ok"),
                     &[("version", version.to_string())],
@@ -162,7 +182,7 @@ pub(super) fn smoke(
                 if probes > 0 && !hit {
                     run.line(key!("cli.deploy.fast_path_unseen"), &[]);
                 }
-                return Ok(());
+                return Ok(beacon);
             }
             Err(s) => s,
         };
@@ -191,5 +211,22 @@ pub(super) fn smoke_url(origin: &str, rt: &Runtime, text: &Text) -> Result<Strin
             &[("var", SMOKE_BASE_ENV.to_string()), ("value", printable(b))],
         )),
         None => Ok(origin.to_string()),
+    }
+}
+
+/// The script policy blocks the injected script, so it only costs a console error; turning it
+/// off is a zone setting, which the deploy never changes.
+pub(super) fn warn_beacon(run: &mut Run, db: &Database) {
+    run.line(key!("cli.deploy.analytics_beacon"), &[]);
+    match crate::anonymity::on(db) {
+        Ok(true) => run.line(key!("cli.deploy.analytics_beacon_anonymity"), &[]),
+        Ok(false) => {}
+        Err(e) => {
+            let error = e.message(run.cx.text);
+            run.line(
+                key!("cli.deploy.analytics_beacon_mode_unread"),
+                &[("error", error)],
+            );
+        }
     }
 }

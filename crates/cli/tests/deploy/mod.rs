@@ -922,6 +922,32 @@ fn a_slow_site_within_the_budget_passes() {
 }
 
 #[test]
+fn an_injected_analytics_beacon_is_warned_about_once_and_the_deploy_stands() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let quiet = deploy(&fake, &dir, &bundle);
+    ok(&quiet);
+    assert!(
+        !quiet.out.contains("deploy.analytics_beacon"),
+        "{}",
+        quiet.out
+    );
+    fake.state().site.beacon = true;
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert_eq!(
+        r.out.matches("deploy.analytics_beacon").count(),
+        1,
+        "{}",
+        r.out
+    );
+    assert!(
+        !r.out.contains("deploy.analytics_beacon_anonymity"),
+        "{}",
+        r.out
+    );
+}
+
+#[test]
 fn a_wrong_version_header_rolls_back() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
     fake.state().site.version_override = Some("old-version".into());

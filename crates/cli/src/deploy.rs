@@ -34,7 +34,7 @@ mod upload;
 pub use self::rollback::rollback;
 use self::rollback::version_bindings;
 pub(crate) use self::rollback::{CURRENT_OUTCOMES, refuse_placeholder, rollback_to};
-use self::smoke::{Seen, smoke, smoke_once, smoke_url};
+use self::smoke::{Seen, smoke, smoke_once, smoke_url, warn_beacon};
 pub(crate) use self::stages::{Targets, at_ms, log_events, request_id, targets};
 use self::stages::{check_domain, check_not_older, cron, log_run, settle, ship, switch};
 use self::theme::carry_theme;
@@ -474,10 +474,14 @@ pub(crate) fn release(
     let active = crate::smoke_theme::active(run, site);
     let want = ThemeWant::of(theme.as_ref(), &active);
     let smoked = smoke(run, &flow.targets, &version, want, flow.rt);
-    settle(run, site, rec, smoked, &version, &previous)?;
+    let beacon = matches!(smoked, Ok(true));
+    settle(run, site, rec, smoked.map(drop), &version, &previous)?;
     crate::smoke_theme::warn_fallback(run, &active);
-    check_domain(run, &flow.targets, &version, want, flow.rt)?;
+    let on_domain = check_domain(run, &flow.targets, &version, want, flow.rt)?;
     cron(run, site, rec)?;
+    if beacon || on_domain {
+        warn_beacon(run, &db);
+    }
     run.line(
         key!("cli.deploy.done"),
         &[("version", version), ("origin", site.origin.clone())],
