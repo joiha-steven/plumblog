@@ -2973,6 +2973,7 @@ link_to = "链接到"
 link_apply = "添加链接"
 link_text = "链接"
 picture_no_alt = "还没有描述：请说明图片的内容"
+album_no_alt = { other = "{total} 张图片中有 {count} 张还没有描述" }
 table_column = "第 {n} 列"
 focus = "专注模式"
 focus_on = "专注模式：按 Esc 退出"
@@ -3016,6 +3017,10 @@ alt_label = "描述这张图片"
 alt_hint = "说明图片的内容，方便看不到图片的人，也有利于搜索引擎。"
 alt_save = "保存描述"
 alt_skip = "稍后"
+sending_album = "正在上传相册图片 {n}/{total}…"
+album_failed = { other = "{total} 张图片中有 {count} 张未上传：{names}。" }
+album_kept = "其余图片已作为相册放入正文。"
+album_unchanged = "正文未改变。"
 
 [admin.editor.pic]
 title = "从媒体库添加"
@@ -3024,6 +3029,7 @@ library = "从媒体库选择"
 empty = "媒体库里还没有图片。"
 empty_all = "媒体库是空的。"
 item_label = "{name}（{type}）"
+album_hint = "一次选择多张图片即可做成相册。两张图片之间留一个空行就会分开。"
 
 [admin.editor.conflict]
 server_title = "自你在这台设备上保存草稿以来，这篇文章已有更改。"
