@@ -86,18 +86,39 @@ pub fn name_of(client: &Client, id: &str) -> Result<Option<String>, ApiError> {
 /// Cloudflare's permission group "Account API Tokens Write"; its id is the same on every account.
 const TOKENS_WRITE: &str = "5bc3f8b21c554832afc660159ab75fa4";
 
-/// Whether the policies of the client's own token `own` let it revoke tokens of `account`, as the
-/// Worker's cron does to retire the old updater token. Only a policy that says so is a yes: a
-/// token `blog` cannot read is a no (#923). A user token is not on the account's list, so it is
-/// asked for at `/user`.
+/// Whether a token may revoke the account's tokens, as the cron must to retire the old updater.
+#[derive(Debug)]
+pub enum Revoke {
+    /// Its own policies allow it.
+    Yes,
+    /// Its policies were read (or the account refused it any token) and do not.
+    No,
+    /// `blog` could not tell: a token that may not read its own policies (a user token without
+    /// the user-level "API Tokens Read" is the common one, and the cron may still revoke with
+    /// it), or an answer that was no answer. Holds that answer, if there was one.
+    Unknown(Option<ApiError>),
+}
+
+/// Whether the policies of the client's own token `own` let it revoke tokens of `account` (#923).
+/// A user token is not on the account's list, so it is asked for at `/user` next. Only what the
+/// policies say is a yes or a no; a policy limited by a `condition` (an IP range) is read as if it
+/// had none.
 #[must_use]
-pub fn revokes_tokens(client: &Client, own: &str, account: &str) -> bool {
+pub fn revokes_tokens(client: &Client, own: &str, account: &str) -> Revoke {
     let get = |endpoint| client.call(&Call::new(endpoint).param("token_id", own.to_string()));
     let token = match get(Endpoint::TokenGet) {
-        Err(e) if e.status == Some(404) => get(Endpoint::UserTokenGet),
+        Err(e) if e.status == Some(404) => match get(Endpoint::UserTokenGet) {
+            Err(e) if refusal(&e) || e.status == Some(404) => return Revoke::Unknown(None),
+            r => r,
+        },
         r => r,
     };
-    token.is_ok_and(|t| allows(&t, TOKENS_WRITE, account))
+    match token {
+        Ok(t) if allows(&t, TOKENS_WRITE, account) => Revoke::Yes,
+        Ok(_) => Revoke::No,
+        Err(e) if refusal(&e) => Revoke::No,
+        Err(e) => Revoke::Unknown(Some(e)),
+    }
 }
 
 /// Whether `token` (as Cloudflare returns it) allows the permission group `group` on `account`

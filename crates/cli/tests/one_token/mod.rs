@@ -350,20 +350,34 @@ fn an_updater_token_this_token_cannot_read_is_left_to_the_owner_not_promised_awa
     assert!(out.contains("\"plumblog plumblog updater\""), "{out}");
 }
 
-/// `sync` of a site with the old updater secret, run with `token`; whether it promised the
-/// secret away.
-fn promised(token: Token) -> bool {
+/// What `sync` said of the old updater secret when run with `token`.
+#[derive(Debug, PartialEq)]
+enum Said {
+    Left,
+    ByHand,
+    Unchecked,
+}
+
+fn said(token: Token, break_read: bool) -> (Said, String) {
     let (fake, dir) = set_up(ALL);
     fake.state().tokens.insert(GOOD.into(), token);
+    if break_read {
+        // Once per try: the client retries a 500.
+        for _ in 0..6 {
+            fake.fail_on("GET /accounts/acc1/tokens/t1", Failure::Status(500));
+        }
+    }
     put_secret(&fake, "UPDATE_TOKEN", OLD_VALUE);
     let out = sync(&fake, &dir);
-    let by_hand = out.contains("can't be removed automatically");
-    assert_ne!(
-        out.contains("removed automatically within"),
-        by_hand,
-        "{out}"
-    );
-    !by_hand
+    let said = if out.contains("could not check") {
+        Said::Unchecked
+    } else if out.contains("can't be removed automatically") {
+        Said::ByHand
+    } else {
+        assert!(out.contains("removed automatically within"), "{out}");
+        Said::Left
+    };
+    (said, out)
 }
 
 #[test]
@@ -375,10 +389,33 @@ fn the_updater_token_is_promised_away_only_to_a_token_that_may_revoke_it() {
     };
     let mut read_only = all_but("API Tokens");
     read_only.push("Account | Account API Tokens | Read");
-    assert!(promised(account(ALL)));
-    assert!(!promised(account(&read_only)));
-    // A user token that cannot read its own policies: not known, so not promised.
-    assert!(!promised(Token::user(ALL)));
+    let mut user_read = ALL.to_vec();
+    user_read.push("User | API Tokens | Read");
+    assert_eq!(said(account(ALL), false).0, Said::Left);
+    assert_eq!(said(Token::user(&user_read), false).0, Said::Left);
+    assert_eq!(said(account(&read_only), false).0, Said::ByHand);
+    assert_eq!(
+        said(Token::user(&all_but("API Tokens")), false).0,
+        Said::ByHand
+    );
+}
+
+#[test]
+fn a_user_token_that_cannot_read_its_own_policies_is_not_told_to_add_what_it_has() {
+    // A token made in My Profile with exactly what `blog` asks for: neither path answers.
+    let (said, out) = said(Token::user(ALL), false);
+    assert_eq!(said, Said::Unchecked, "{out}");
+    assert!(!out.contains("Add the permission"), "{out}");
+    assert!(out.contains("can't read its own permissions"), "{out}");
+    assert!(out.contains("Account | Account API Tokens | Edit"), "{out}");
+}
+
+#[test]
+fn an_answer_that_is_no_answer_is_said_as_unchecked_with_what_came_back() {
+    let (said, out) = said(Token::user(ALL), true);
+    assert_eq!(said, Said::Unchecked, "{out}");
+    assert!(!out.contains("Add the permission"), "{out}");
+    assert!(!out.contains("can't read its own permissions"), "{out}");
 }
 
 #[test]

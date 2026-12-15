@@ -5,7 +5,7 @@
 
 use crate::admin;
 use crate::cloudflare::token::TokenError;
-use crate::cloudflare::token::narrow::{self, Analytics};
+use crate::cloudflare::token::narrow::{self, Analytics, Revoke};
 use crate::cloudflare::{ApiError, Client, Permission};
 use crate::d1::Database;
 use crate::deploy::{self, Lock, Site};
@@ -151,15 +151,29 @@ fn keep(run: &mut Run, site: &Site, stats: bool) -> Result<Option<Permission>, F
         // The cron reads and revokes it with this token, so only a token that may is promised. Asked
         // here whatever the stats part did: a site without stats never reaches a token read there.
         let secret = ("secret", UPDATE_SECRET.to_string());
-        if tokens_refused || !narrow::revokes_tokens(run.client, &own, &site.account) {
-            let name = ("name", format!("plumblog {} updater", site.worker));
-            let permission = ("permission", Permission::ApiTokensEdit.label());
-            run.line(
+        let revoke = if tokens_refused {
+            Revoke::No
+        } else {
+            narrow::revokes_tokens(run.client, &own, &site.account)
+        };
+        let name = ("name", format!("plumblog {} updater", site.worker));
+        let permission = ("permission", Permission::ApiTokensEdit.label());
+        match revoke {
+            Revoke::Yes => run.line(key!("cli.one_token.updater_left"), &[secret]),
+            Revoke::No => run.line(
                 key!("cli.one_token.updater_by_hand"),
                 &[secret, name, permission],
-            );
-        } else {
-            run.line(key!("cli.one_token.updater_left"), &[secret]);
+            ),
+            Revoke::Unknown(why) => {
+                let why = match why {
+                    Some(e) => api(run, &e).message,
+                    None => run.cx.text.t(key!("cli.one_token.unread"), &[]),
+                };
+                run.line(
+                    key!("cli.one_token.updater_unchecked"),
+                    &[secret, name, permission, ("why", why)],
+                );
+            }
         }
     }
     Ok(None)

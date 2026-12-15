@@ -1158,6 +1158,8 @@ stats_left = "そのままにしました: トークン「{name}」は、`blog` 
 stats_kept = "警告: 古い統計用トークンを失効させられませんでした ({reason})。いまは Worker に残しています。次の `blog deploy` でもう一度試します。"
 updater_left = "古い `blog` が作成した古い更新用トークン {secret} は、数分以内に自動で削除されます。"
 updater_by_hand = "古い `blog` が作成した古い更新用トークン {secret} は残ります。このトークンはトークンの読み取りも取り消しもできないため、自動では削除できません。このトークンに権限 {permission} を追加して `blog deploy` をもう一度実行すると、数分以内に Worker が削除します。または Cloudflare アカウントのトークンページで \"{name}\" を自分で取り消してください。"
+updater_unchecked = "古い `blog` が作成した古い更新用トークン {secret} は今のところ残ります。このトークンがトークンを取り消せるか `blog` では確認できませんでした（{why}）。{permission} の権限があれば、Worker が数分以内に削除します。あとでも残っていたら、Cloudflare アカウントのトークンのページで \"{name}\" を自分で取り消してください。"
+unread = "自分の権限を読み取れません"
 unmarked = "警告: トークンはまだ Worker に保存されていません。このサイトは `blog deploy` が Worker に目印を付ける前のものです。今回のデプロイで目印が付き、次の `blog deploy` でトークンが保存されます。"
 stats_unconfirmed = "このトークンで統計を読めることを Cloudflare で確認できなかったため、何も変更せず以前の設定のままにしました。数分後にもう一度コマンドを実行してください。"
 
