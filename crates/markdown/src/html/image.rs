@@ -3,7 +3,7 @@
 use super::Writer;
 
 /// `(address, size)` for an image address ending in `#wide` or `#full`; any other fragment stays.
-fn split_size_hint(src: &str) -> (&str, Option<&'static str>) {
+pub(super) fn split_size_hint(src: &str) -> (&str, Option<&'static str>) {
     for size in ["wide", "full"] {
         if let Some(rest) = src.strip_suffix(size).and_then(|r| r.strip_suffix('#')) {
             return (rest, Some(size));

@@ -1,0 +1,10 @@
+/* The picture grid (a `<ul class="gallery">` the Markdown renderer writes for pictures on
+   consecutive lines): two columns on a phone, three from 32rem, every tile 3:2 and cropped to
+   fill, so nothing moves when a picture arrives (the size is known before it loads). Each tile
+   is a link to the original. A theme sets --gallery-gap and --gallery-radius; the fallbacks
+   are its picture radius and half a line. Engine tokens only. */
+ul.gallery[class] { list-style: none; margin: 0 0 var(--space, 1.1em); padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gallery-gap, .5rem); }
+@media (min-width: 32rem) { ul.gallery[class] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+ul.gallery[class] > li { margin: 0; padding: 0; break-inside: avoid; }
+.gallery a { display: block; border-radius: var(--gallery-radius, var(--r-item, 8px)); }
+.gallery img { display: block; width: 100%; height: auto; aspect-ratio: 3/2; object-fit: cover; border-radius: inherit; background: var(--c-surface); }
