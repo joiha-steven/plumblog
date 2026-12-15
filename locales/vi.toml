@@ -1804,6 +1804,42 @@ about = "Liệt kê các plugin đã cài trên blog"
 empty = "Blog chưa cài plugin nào."
 col_id = "Plugin"
 
+[cli.plugin.switch]
+name_help = "Tên plugin, như trong Cài đặt > Plugin (xem `blog guide plugin`)"
+on_about = "Bật một plugin"
+off_about = "Tắt một plugin (dữ liệu nó đã lưu vẫn giữ)"
+on = "Đã bật {name}."
+off = "Đã tắt {name}. Dữ liệu nó đã lưu vẫn còn."
+err_unknown = "Không có plugin nào tên {name}. Các plugin: {names}"
+err_no_cf_token = "{name} có phần chạy nền nên muốn bật cần token Cloudflare: đặt CLOUDFLARE_API_TOKEN trong biến môi trường hoặc trong .env ở thư mục này (`blog guide token`). Chưa thay đổi gì."
+off_left = "Đã tắt {name}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare ({code}). Blog không gửi gì cho nó nữa; lần `blog deploy` sau sẽ gỡ."
+refused = "{why} ({code})"
+err_deploy = "{name}: không triển khai được phần chạy nền nên chưa đổi công tắc. Chạy `blog deploy` rồi thử lại."
+
+[cli.plugin.remove]
+about = "Gỡ một plugin đã cài và đang tắt, cùng dữ liệu nó đã lưu"
+name_help = "Plugin, ghi tên hoặc tác-giả/tên (xem `blog plugin installed`)"
+warn = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và cài đặt của nó khỏi blog. Sau này có thể cài lại tệp zip."
+warn_data = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và mọi dữ liệu nó đã lưu. Không hoàn tác được."
+done = "Đã gỡ {id}."
+err_on = "{name} đang bật nên không gỡ được. Tắt trước: blog plugin off {name}"
+err_bundled = "{name} đi kèm blog nên không gỡ được. Tắt bằng: blog plugin off {name}"
+err_missing = "Không có plugin đã cài nào tên {name}. Xem `blog plugin installed`."
+err_many = "Có nhiều plugin đã cài cùng tên {name}: {ids}. Hãy ghi tác-giả/tên."
+part_left = "Đã gỡ {id}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare: {why} Chạy `blog deploy` để gỡ."
+no_cf_token = "không có token Cloudflare trong biến môi trường hay trong .env."
+
+[cli.theme.remove]
+about = "Gỡ một phiên bản giao diện đã cài và không dùng"
+target_help = "Giao diện đã cài, dạng id@phiên-bản (xem `blog theme installed`)"
+warn = "Gỡ {id} {version} sẽ xoá nó khỏi blog. Sau này có thể tải tệp zip lên lại."
+done = "Đã gỡ {id} {version}."
+err_in_use = "{id} {version} đang được dùng hoặc được giữ để quay lại, nên không gỡ được."
+err_missing = "{id} {version} chưa được cài trên trang. Xem `blog theme installed`."
+
+[cli.package.remove]
+ask = "Gỡ? [y/N] "
+
 [cli.package.kind]
 theme = "giao diện"
 plugin = "plugin"

@@ -5,6 +5,7 @@
 //! bundled plugin, and its options carry over between versions (they are kept by name).
 
 use super::install::{Env, failure, finish, open, say, send_zip};
+use super::switch::{self, RemoveArgs, SwitchArgs};
 use super::update::Accepted;
 use crate::help::leak;
 use crate::setup::Failure;
@@ -73,6 +74,9 @@ pub enum PluginInstall {
     Use(UseArgs),
     Installed,
     Update(super::update::PluginUpdateArgs),
+    On(SwitchArgs),
+    Off(SwitchArgs),
+    Remove(RemoveArgs),
 }
 
 impl PluginInstall {
@@ -88,12 +92,26 @@ impl PluginInstall {
             };
             return super::update::run(text, PackageKind::Plugin, &a.base, accepted);
         }
+        match self {
+            Self::On(a) => {
+                return switch::run(text, |c, _, out| switch::switch_to(c, a, true, out));
+            }
+            Self::Off(a) => {
+                return switch::run(text, |c, _, out| switch::switch_to(c, a, false, out));
+            }
+            Self::Remove(a) => {
+                return switch::run(text, |c, input, out| {
+                    switch::remove_plugin_to(c, a, input, out)
+                });
+            }
+            _ => {}
+        }
         let (site, env) = (Path::new("."), Env::from_process());
         finish(|out| match self {
             Self::Install(a) => install_to(text, site, &env, a, out),
             Self::Use(a) => use_to(text, site, &env, a, out),
             Self::Installed => installed_to(text, site, &env, out),
-            Self::Update(_) => Ok(()),
+            Self::Update(_) | Self::On(_) | Self::Off(_) | Self::Remove(_) => Ok(()),
         })
     }
 }
@@ -134,6 +152,19 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.plugin.installed.about")))
+    })
+    .mut_subcommand("on", |c| {
+        c.about(t(key!("cli.plugin.switch.on_about")))
+            .mut_arg("name", |a| a.help(t(key!("cli.plugin.switch.name_help"))))
+    })
+    .mut_subcommand("off", |c| {
+        c.about(t(key!("cli.plugin.switch.off_about")))
+            .mut_arg("name", |a| a.help(t(key!("cli.plugin.switch.name_help"))))
+    })
+    .mut_subcommand("remove", |c| {
+        c.about(t(key!("cli.plugin.remove.about")))
+            .mut_arg("name", |a| a.help(t(key!("cli.plugin.remove.name_help"))))
+            .mut_arg("yes", |a| a.help(t(key!("cli.package.update.yes_help"))))
     })
     .mut_subcommand("update", |c| {
         super::update::help(c, text, key!("cli.plugin.update.about"))

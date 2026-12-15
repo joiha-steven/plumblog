@@ -1823,6 +1823,42 @@ about = "サイトにインストールされたプラグインを一覧表示�
 empty = "サイトにはプラグインがインストールされていません。"
 col_id = "プラグイン"
 
+[cli.plugin.switch]
+name_help = "プラグイン名（設定 > プラグインに表示される名前。`blog guide plugin` を参照）"
+on_about = "プラグインをオンにする"
+off_about = "プラグインをオフにする（保存したデータは残ります）"
+on = "{name} をオンにしました。"
+off = "{name} をオフにしました。保存したデータは残っています。"
+err_unknown = "{name} というプラグインはありません。プラグイン: {names}"
+err_no_cf_token = "{name} にはバックグラウンド部分があるため、オンにするには Cloudflare トークンが必要です。環境変数かこのフォルダの .env に CLOUDFLARE_API_TOKEN を設定してください（`blog guide token`）。何も変更していません。"
+off_left = "{name} はオフになりましたが、バックグラウンドのコードは Cloudflare に残っています（{code}）。ブログは何も送りません。次の `blog deploy` で削除されます。"
+refused = "{why}（{code}）"
+err_deploy = "{name}: バックグラウンド部分をデプロイできなかったため、切り替えていません。`blog deploy` を実行してから、もう一度お試しください。"
+
+[cli.plugin.remove]
+about = "オフになっているインストール済みプラグインを、保存したデータごと削除する"
+name_help = "プラグイン（名前または 作者/名前。`blog plugin installed` を参照）"
+warn = "{id} を削除すると、プラグイン、すべてのバージョン、設定がこのブログから消えます。zip は後でもう一度インストールできます。"
+warn_data = "{id} を削除すると、プラグイン、すべてのバージョン、保存したデータがすべて消えます。元に戻せません。"
+done = "{id} を削除しました。"
+err_on = "{name} はオンのため削除できません。先にオフにしてください: blog plugin off {name}"
+err_bundled = "{name} はブログに付属しているため削除できません。オフにするには: blog plugin off {name}"
+err_missing = "{name} という名前のインストール済みプラグインはありません。`blog plugin installed` を参照してください。"
+err_many = "{name} という名前のインストール済みプラグインが複数あります: {ids}。作者/名前を指定してください。"
+part_left = "{id} は削除しましたが、バックグラウンドのコードは Cloudflare に残っています: {why} `blog deploy` を実行すると削除されます。"
+no_cf_token = "環境変数にも .env にも Cloudflare トークンがありません。"
+
+[cli.theme.remove]
+about = "使用していないインストール済みテーマのバージョンを削除する"
+target_help = "インストール済みテーマ（id@バージョン。`blog theme installed` を参照）"
+warn = "{id} {version} を削除すると、このブログから消えます。zip は後でもう一度アップロードできます。"
+done = "{id} {version} を削除しました。"
+err_in_use = "{id} {version} は使用中か、元に戻すために保持されているため、削除できません。"
+err_missing = "{id} {version} はサイトにインストールされていません。`blog theme installed` を参照してください。"
+
+[cli.package.remove]
+ask = "削除しますか? [y/N] "
+
 [cli.package.kind]
 theme = "テーマ"
 plugin = "プラグイン"

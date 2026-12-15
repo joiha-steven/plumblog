@@ -1824,6 +1824,42 @@ about = "List the plugins installed on the site"
 empty = "No plugin is installed on the site."
 col_id = "Plugin"
 
+[cli.plugin.switch]
+name_help = "The plugin's name, as Settings > Plugins shows it (see `blog guide plugin`)"
+on_about = "Switch a plugin on"
+off_about = "Switch a plugin off (it keeps what it saved)"
+on = "{name} is on."
+off = "{name} is off. What it saved is kept."
+err_unknown = "There is no plugin named {name}. Plugins: {names}"
+err_no_cf_token = "{name} has a background part, so switching it on needs a Cloudflare token: set CLOUDFLARE_API_TOKEN in the environment or in .env in this folder (`blog guide token`). Nothing was changed."
+off_left = "{name} is off, but its background code is still on Cloudflare ({code}). The blog sends it nothing; the next `blog deploy` removes it."
+refused = "{why} ({code})"
+err_deploy = "{name}: its background part could not be deployed, so the switch was not made. Run `blog deploy`, then try again."
+
+[cli.plugin.remove]
+about = "Remove an installed plugin that is switched off, with what it saved"
+name_help = "The plugin, as its name or author/name (see `blog plugin installed`)"
+warn = "Removing {id} deletes the plugin, all its versions and its settings from this blog. You can install the zip again later."
+warn_data = "Removing {id} deletes the plugin, all its versions and everything it saved. This cannot be undone."
+done = "Removed {id}."
+err_on = "{name} is switched on, so it can't be removed. Switch it off first: blog plugin off {name}"
+err_bundled = "{name} comes with the blog, so it can't be removed. Switch it off with: blog plugin off {name}"
+err_missing = "No installed plugin is named {name}. See `blog plugin installed`."
+err_many = "More than one installed plugin is named {name}: {ids}. Give author/name."
+part_left = "{id} is removed, but its background code is still on Cloudflare: {why} Run `blog deploy` to take it off."
+no_cf_token = "there is no Cloudflare token in the environment or in .env."
+
+[cli.theme.remove]
+about = "Remove an installed theme version that is not in use"
+target_help = "The installed theme, as id@version (see `blog theme installed`)"
+warn = "Removing {id} {version} deletes it from this blog. You can upload the zip again later."
+done = "Removed {id} {version}."
+err_in_use = "{id} {version} is in use now or kept for rolling back, so it can't be removed."
+err_missing = "{id} {version} is not installed on the site. See `blog theme installed`."
+
+[cli.package.remove]
+ask = "Remove it? [y/N] "
+
 [cli.package.kind]
 theme = "theme"
 plugin = "plugin"
