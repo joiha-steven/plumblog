@@ -15,7 +15,7 @@ magazine repeat each other's serif rules, about 10 KB in all.
 - Old documents have no markers and no pool and load as before.
 - A Worker from before this loads the new document (unknown `faces_pool` is ignored, a marker is a CSS
   comment) but book and magazine lose the shared rules, so their fonts fall back to the system
-  ones. `compat.test.mjs` pushes the bundled Spring to a v0.1.1 Worker and checks it serves.
+  ones. `compat.test.mjs` pushes the bundled Spring to the newest pinned release's Worker (v0.1.2; v0.1.1 already refuses today's Spring for `reads`, unrelated) and checks it serves the pushed theme.
 - Result: 261,937 B to 251,841 B (-10,096 B). Cold `Theme::load` of Spring: 1.76 ms to 1.81 ms
   natively (expanding costs what parsing saved), so the cap's cost is unchanged.
 - Not done: the editor variable blocks of the three styles (about 4 KB each) are also mostly the same.
