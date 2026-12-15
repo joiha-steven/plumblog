@@ -61,10 +61,10 @@ export class FetchError extends Error {
   }
 }
 
-/** One request, redirects returned as they are. Throws `FetchError` (network) with the error's name only. */
-export async function send(method, url, headers = {}, body) {
+/** One request, redirects returned as they are, cut at `timeoutMs`. Throws `FetchError` (network) with the error's name only. */
+export async function send(method, url, headers = {}, body, timeoutMs = TIMEOUT_MS) {
   try {
-    return await fetch(url, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    return await fetch(url, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
   } catch (e) {
     throw new FetchError("network", `network: ${e?.name ?? "fetch failed"}`);
   }

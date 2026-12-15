@@ -19,7 +19,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const REPO = "joiha-steven/plumblog";
 const sha256hex = (b) => createHash("sha256").update(b).digest("hex");
 /** The API token in the site folder's .env; the fake accepts only this one. */
-const TOKEN = "tok_golden_0123456789abcdefABCDEF";
+export const TOKEN = "tok_golden_0123456789abcdefABCDEF";
 // A setup or deploy against the local fake: seconds. A hang must fail the test, not stall it.
 const CLI_TIMEOUT_MS = 120_000;
 

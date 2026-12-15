@@ -10,7 +10,7 @@ mod fake_cf;
 mod fake_release;
 mod listing;
 mod media_clean;
-mod narrow;
+mod one_token;
 mod owner;
 mod packages_backup;
 mod rerender;

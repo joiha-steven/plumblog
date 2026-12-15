@@ -1,6 +1,6 @@
 // After the one token is stored (update-token.mjs, issue #908): revoke the narrow tokens
 // `blog` minted before it, by id and never by name, then delete their secrets. The stats token's
-// id is in the setting `stats_token_id` (crates/cli/src/narrow_secrets.rs); the updater's is
+// id is in the setting `stats_token_id` (crates/cli/src/one_token.rs); the updater's is
 // asked of Cloudflare with that token itself, and it is revoked only if its name is the one
 // `blog` gave it for this Worker: an UPDATE_TOKEN the owner pasted before #908 may be their own,
 // even shared with another blog, so only its secret goes and the answer
@@ -8,7 +8,7 @@
 // row restored from another blog's backup carries that blog's id. The one just stored is never revoked. A revoke or verify that fails for any reason but "already gone" keeps that old
 // secret and id, so the next save tries again; the answer names it and the log says why.
 
-import { activeId, mintedStatsName, mintedUpdaterName, oldUpdater, revoke, scrub, STATS_SECRET, tokenName, UPDATE_SECRET } from "./update-cf-token.mjs";
+import { activeId, mintedStatsName, mintedUpdaterName, oldStats, oldUpdater, revoke, scrub, STATS_SECRET, tokenName, UPDATE_SECRET } from "./update-cf-token.mjs";
 import { api } from "./update-cloudflare.mjs";
 
 const MARKER = "stats_token_id";
@@ -19,6 +19,41 @@ async function statsId(db) {
   if (!row) return null;
   const id = JSON.parse(row.value_json);
   return typeof id === "string" && id ? id : null;
+}
+
+/**
+ * Retires the old token `old` held in secret `secret` once `given` (id `ownId`) is stored; `cf`
+ * calls with `given`. `old` verifies itself under the account for its id; `given` reads that one
+ * id and revokes it only under the name `minted`; then the secret goes. Returns `{ outcome, left }`:
+ * "revoked", "left" (another name: the owner's own token, left alone and named in `left`) or
+ * "dropped" (invalid, revoked or the same token: only the secret went). Throws on any other
+ * failure, the secret kept. `timeoutMs` cuts `old`'s own call.
+ */
+export async function retire(c, s, cf, given, ownId, { secret, old, minted, timeoutMs }) {
+  const base = c.bases.cloudflare;
+  let outcome = "dropped";
+  let left = null;
+  if (old !== given) {
+    const id = await activeId(api(base, s, old, timeoutMs).call, base, s.account, true);
+    // null (the id or the name): gone already.
+    const name = id && id !== ownId ? await tokenName(cf.call, base, s.account, id) : null;
+    if (name === minted) await revoke(cf.call, base, s.account, id);
+    else if (name !== null) left = scrub(name, given, old);
+    outcome = name === null ? "dropped" : left === null ? "revoked" : "left";
+  }
+  await cf.deleteSecret(secret);
+  // Only once its secret is gone: until then the next try looks again.
+  return { outcome, left };
+}
+
+/** The old tokens held for the cron's cleanup (update-old-token.mjs): `[["updater" | "stats", token]]`. */
+export const oldHeld = (env) => [["updater", oldUpdater(env)], ["stats", oldStats(env)]].filter(([, t]) => t);
+
+/** `retire` for the cron: old token `which` ("updater" | "stats", from `oldHeld`), its secret and minted name. */
+export function retireOld(c, s, cf, given, ownId, [which, old], timeoutMs) {
+  const stats = which === "stats";
+  const minted = (stats ? mintedStatsName : mintedUpdaterName)(s.script);
+  return retire(c, s, cf, given, ownId, { secret: stats ? STATS_SECRET : UPDATE_SECRET, old, minted, timeoutMs });
 }
 
 /**
@@ -33,7 +68,6 @@ export async function cleanUp(c, s, cf, given, ownId, names, { stats = true } = 
   const old = oldUpdater(c.env);
   const kept = [];
   let left = null;
-  let foreign = null;
   const keep = (which, e) => {
     kept.push(which);
     console.error(`${c.log} update: old ${which} token not revoked, kept for the next save: ${scrub(e?.message ?? e, given, old)}`);
@@ -41,16 +75,7 @@ export async function cleanUp(c, s, cf, given, ownId, names, { stats = true } = 
   // No UPDATE_TOKEN secret: nothing to revoke, nothing said.
   if (old) {
     try {
-      if (old !== given) {
-        const id = await activeId(api(base, s, old).call, base, s.account, true);
-        // null (the id or the name): gone already. Another name: the owner's own token, left alone.
-        const name = id && id !== ownId ? await tokenName(cf.call, base, s.account, id) : null;
-        if (name === mintedUpdaterName(s.script)) await revoke(cf.call, base, s.account, id);
-        else if (name !== null) foreign = scrub(name, given, old);
-      }
-      await cf.deleteSecret(UPDATE_SECRET);
-      // Only once its secret is gone: until then the next save looks again.
-      left = foreign;
+      left = (await retire(c, s, cf, given, ownId, { secret: UPDATE_SECRET, old, minted: mintedUpdaterName(s.script) })).left;
     } catch (e) {
       keep("updater", e);
     }

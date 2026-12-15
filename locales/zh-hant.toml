@@ -1146,16 +1146,21 @@ invalid_value = "不允許這個值：{arg}。"
 not_usable = "這些引數無法一起使用：{arg}。"
 hint = "執行 `blog --help` 查看可用的選項。"
 
-[cli.narrow]
-skipped = "警告：部落格的受限權杖未能更新：{reason}"
-stats_stored = "統計已連接：已建立唯讀權杖「{name}」並儲存到 Worker。"
-updater_stored = "從管理後台更新：已建立權杖「{name}」並儲存到 Worker。"
-updater_removed = "從管理後台更新已關閉：已從 Worker 刪除更新權杖。"
+[cli.one_token]
+stored = "已把執行這個指令所用的權杖存入 Worker，名為 {name}：管理後台的更新、外掛部署和統計都使用它。"
+skipped = "警告：權杖沒有存入 Worker：{reason}"
+needs = "警告：權杖缺少權限 {permission}，因此沒有存入 Worker。請為權杖加上這個權限，再執行一次這個指令。其他內容都沒有變更。"
+stats_revoked = "已撤銷 `blog` 先前建立的統計權杖「{name}」；統計現在用這一個權杖讀取。"
+stats_left = "未處理：權杖「{name}」不是 `blog` 為這個部落格建立的統計權杖。如果沒有其他地方在用，請在 Cloudflare 帳戶的權杖頁面刪除它。"
+stats_kept = "警告：無法撤銷先前的統計權杖（{reason}）。它暫時留在 Worker 中；下次 `blog deploy` 會再試一次。"
+updater_left = "舊版 `blog` 建立的舊更新權杖 {secret} 會在幾分鐘內自動移除。"
+updater_by_hand = "舊版 `blog` 建立的舊更新權杖 {secret} 仍然保留：這個權杖不能讀取或撤銷權杖，因此無法自動移除。請為這個權杖加上權限 {permission} 並再次執行 `blog deploy`，Worker 會在幾分鐘內移除它；或在 Cloudflare 帳戶的權杖頁面自行撤銷 \"{name}\"。"
+unmarked = "警告：權杖尚未存入 Worker：這個網站早於 `blog deploy` 為 Worker 加上標記的版本。這次部署會加上標記，下次 `blog deploy` 會存入權杖。"
+stats_unconfirmed = "Cloudflare 無法確認這個權杖能讀取統計，因此沒有做任何變更，保留原本的設定。請過幾分鐘再執行一次指令。"
 
 [cli.call]
 token_groups = "列出可授予權杖的權限"
-token_list = "列出帳號的權杖"
-token_create = "為部落格建立權限受限的權杖"
+token_get = "讀取部落格先前建立的某一個權杖的名稱"
 token_delete = "刪除部落格不再需要的權杖"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "驗證權杖"
@@ -2084,7 +2089,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` 必須是從 0 開始�
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API 權杖"
 intro = "如何建立 `blog` 使用的 API 權杖（由程式碼中的 API 呼叫表產生）。"
-narrow = "只需建立這一個權杖：部落格自己持有的受限權杖（統計、從管理後台更新）由 `blog` 用它來建立，除非你自己把它貼到管理後台，否則你的權杖不會離開這台電腦。「Account API Tokens」這一列就是讓它能這樣做的權限。帶有這一列的權杖可以建立其他權杖，請像保管 Cloudflare 帳號的鑰匙一樣保管它。"
+narrow = "只需建立這一個權杖：`blog setup` 和 `blog deploy` 會把它存進部落格的 Worker（機密 CLOUDFLARE_TOKEN），管理後台的更新、外掛部署和統計都使用它；管理後台的「設定 > 更新」會遮住顯示它，也能替換它。「Account API Tokens」這一列只用於讓部落格撤銷舊版 `blog` 建立的受限權杖。帶有這一列的權杖可以建立其他權杖，請把它當作你 Cloudflare 帳戶的鑰匙。"
 global_key = "千萬不要使用 Global API Key：它能變更你所有帳號中的一切，而且 `blog` 也無法使用。請改建立限定範圍的 API 權杖。"
 step_open = "1. 開啟 {page}，選擇 Create Token，再選 Custom token。"
 step_permissions = "2. 在 Permissions 下，依照下方每一行各加一列，並照所示選擇三個下拉選單。"

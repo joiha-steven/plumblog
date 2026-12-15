@@ -5,7 +5,7 @@
 //! request shape and returns the Cloudflare envelope. D1 query runs the SQL in a real
 //! in-memory SQLite per database (rusqlite), so tests can read the rows the Worker would.
 
-mod tokens;
+pub mod tokens;
 
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
@@ -183,9 +183,8 @@ pub enum CpuLimits {
 
 #[derive(Default)]
 pub struct State {
-    /// Tokens made through the API, and how many ever were.
+    /// Narrow tokens `blog` minted before the one token.
     pub made: Vec<tokens::Made>,
-    pub next_token: usize,
     /// The object list uses this prefix instead of the one asked (a server that ignores it).
     pub list_prefix: Option<String>,
     /// `<bucket>/<key>` -> `last_modified` of an object listed as newer than the default.

@@ -7,10 +7,11 @@
 // wasm renders `notes` into `latest.notes_html`, writes `logs` to the system log and turns
 // `error` (an ErrorCode string) into the API's error answer, `detail` only logged.
 
-import { TOKEN_SECRET, UPDATE_SECRET, oldUpdater, pasted, redact, remembered } from "./update-cf-token.mjs";
+import { TOKEN_SECRETS, oldStats, oldUpdater, pasted, redact, remembered } from "./update-cf-token.mjs";
 import { cron } from "./update-cron.mjs";
 import { VIA } from "./update-counter.mjs";
 import { bases } from "./update-fetch.mjs";
+import { oldToken } from "./update-old-token.mjs";
 import { HEALTH_WINDOW_MS } from "./update-plan.mjs";
 import { run } from "./update-run.mjs";
 import { probe } from "./update-steps-live.mjs";
@@ -19,7 +20,7 @@ import { token } from "./update-token.mjs";
 import { tokenView } from "./update-token-view.mjs";
 
 const INPUT = ["route", "request_id", "fields", "plan", "running", "release_key", "anonymous", "needed", "test"];
-const BINDINGS = ["MEDIA", "DB", TOKEN_SECRET, UPDATE_SECRET, "CF_ACCOUNT_ID", "CF_SCRIPT_NAME"];
+const BINDINGS = ["MEDIA", "DB", ...TOKEN_SECRETS, "STATS_ACCOUNT_ID", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME"];
 
 /**
  * The request context every route gets: `now` (ms), `log` (`[request id]`), `fields` (the
@@ -61,6 +62,8 @@ export async function handle(input, env) {
         return await status(c);
       case "cron":
         return await cron(c);
+      case "old_token":
+        return await oldToken(c);
       case "token":
         return await token(c);
       case "token_view":
@@ -75,6 +78,6 @@ export async function handle(input, env) {
   } catch (e) {
     // A bug, not a refusal: the wasm logs it as `internal`. Scrubbed, since a stack or message
     // could quote a value that held the token.
-    return { error: "internal", detail: redact(e?.stack ?? e, pasted(c.fields), remembered(env), oldUpdater(env)) };
+    return { error: "internal", detail: redact(e?.stack ?? e, pasted(c.fields), remembered(env), oldUpdater(env), oldStats(env)) };
   }
 }

@@ -48,8 +48,8 @@ export function classify(status, doc, token) {
   return new CfError("cloudflare_error", detail, status, codes);
 }
 
-/** Calls about one Worker (`site`) with one token, at `base` (update-fetch.mjs `bases().cloudflare`). */
-export function api(base, s, token) {
+/** Calls about one Worker (`site`) with one token, at `base` (update-fetch.mjs `bases().cloudflare`); `timeoutMs` cuts each call (update-fetch.mjs's default when absent). */
+export function api(base, s, token, timeoutMs = undefined) {
   const scriptUrl = (rest) => `${base}/accounts/${s.account}/workers/scripts/${s.script}${rest}`;
   /** One call (`body`: an object sent as JSON, or a string sent as text); the answer's `result`. Throws CfError. */
   async function call(method, url, body) {
@@ -58,7 +58,7 @@ export function api(base, s, token) {
     if (body !== undefined) headers["content-type"] = text ? "text/plain" : "application/json";
     let res, raw;
     try {
-      res = await send(method, url, headers, body === undefined || text ? body : JSON.stringify(body));
+      res = await send(method, url, headers, body === undefined || text ? body : JSON.stringify(body), timeoutMs);
       raw = await bytes(res, MAX_BODY);
     } catch (e) {
       throw new CfError("cloudflare_error", scrub(e.message, token));

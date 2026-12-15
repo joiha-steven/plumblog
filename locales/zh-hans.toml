@@ -1146,16 +1146,21 @@ invalid_value = "这个值不被允许：{arg}。"
 not_usable = "这些参数不能一起使用：{arg}。"
 hint = "运行 `blog --help` 查看可用的内容。"
 
-[cli.narrow]
-skipped = "警告：博客的受限令牌未能更新：{reason}"
-stats_stored = "统计已连接：已创建只读令牌“{name}”并保存到 Worker。"
-updater_stored = "从管理后台更新：已创建令牌“{name}”并保存到 Worker。"
-updater_removed = "从管理后台更新已关闭：已从 Worker 删除更新令牌。"
+[cli.one_token]
+stored = "已把运行这条命令所用的令牌存入 Worker，名为 {name}：管理后台的更新、插件部署和统计都用它。"
+skipped = "警告：令牌没有存入 Worker：{reason}"
+needs = "警告：令牌缺少权限 {permission}，因此没有存入 Worker。请给令牌加上这个权限，再运行一次这条命令。其他内容都没有改动。"
+stats_revoked = "已吊销 `blog` 以前创建的统计令牌“{name}”；统计现在用这一个令牌读取。"
+stats_left = "未处理：令牌“{name}”不是 `blog` 为这个博客创建的统计令牌。如果没有别的地方在用，请在 Cloudflare 账户的令牌页面删除它。"
+stats_kept = "警告：无法吊销以前的统计令牌（{reason}）。它暂时留在 Worker 中；下次 `blog deploy` 会再试。"
+updater_left = "旧版 `blog` 创建的旧更新令牌 {secret} 会在几分钟内自动移除。"
+updater_by_hand = "旧版 `blog` 创建的旧更新令牌 {secret} 仍然保留：这个令牌不能读取或撤销令牌，因此无法自动移除。请给这个令牌添加权限 {permission} 并再次运行 `blog deploy`，Worker 会在几分钟内移除它；或者在 Cloudflare 账户的令牌页面自行撤销 \"{name}\"。"
+unmarked = "警告：令牌尚未存入 Worker：这个站点早于 `blog deploy` 给 Worker 加标记的版本。本次部署会加上标记，下次 `blog deploy` 会存入令牌。"
+stats_unconfirmed = "Cloudflare 无法确认这个令牌能读取统计，因此没有做任何更改，保留原来的设置。请过几分钟再运行一次命令。"
 
 [cli.call]
 token_groups = "列出可授予令牌的权限"
-token_list = "列出账户的令牌"
-token_create = "为博客创建权限受限的令牌"
+token_get = "读取博客以前创建的某一个令牌的名称"
 token_delete = "删除博客不再需要的令牌"
 # What a Cloudflare API call does; read as "to ...", e.g. "needed to {what}".
 user_token_verify = "验证令牌"
@@ -2084,7 +2089,7 @@ inline_scripts_invalid = "`[capabilities] inline_scripts` 必须是从 0 开始�
 # Cloudflare dashboard's own English labels; keep them as they are.
 title = "# Cloudflare API 令牌"
 intro = "如何创建 `blog` 使用的 API 令牌（根据代码中的 API 调用表生成）。"
-narrow = "只需创建这一个令牌：博客自己持有的受限令牌（统计、从管理后台更新）由 `blog` 用它来创建，除非你自己把它粘贴到管理后台，否则你的令牌不会离开这台电脑。“Account API Tokens”这一行就是让它能这样做的权限。带有这一行的令牌可以创建其他令牌，请像保管 Cloudflare 账户的钥匙一样保管它。"
+narrow = "只需创建这一个令牌：`blog setup` 和 `blog deploy` 会把它存进博客的 Worker（机密 CLOUDFLARE_TOKEN），管理后台的更新、插件部署和统计都用它；管理后台的“设置 > 更新”会遮住显示它，也能替换它。“Account API Tokens”这一行只用于让博客吊销旧版 `blog` 创建的受限令牌。带这一行的令牌可以创建其他令牌，请把它当作你 Cloudflare 账户的钥匙。"
 global_key = "不要使用 Global API Key：它可以修改你名下所有账号里的一切，而且 `blog` 也无法使用它。请改为创建一个限定范围的 API 令牌。"
 step_open = "1. 打开 {page}，选择 Create Token，然后选择 Custom token。"
 step_permissions = "2. 在 Permissions 下，为下面的每一行添加一行权限，并按所示选择三个下拉菜单。"

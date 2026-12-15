@@ -89,7 +89,9 @@ async function call(method, path, body, token = OWNER) {
 const jobs = (path, body) => fetch(`${w.url}/__jobs/${path}`, { method: "POST", body: JSON.stringify(body ?? {}) }).then((r) => r.text());
 const configure = (c = {}) => jobs("config", c);
 let clock = 0;
-const shift = (ms) => jobs(`clock?shift=${(clock += ms)}`);
+// Moves the wall clock only (the cron's scheduled times stay NORMAL + clock): a day boundary is UTC midnight.
+let wall = 0;
+const shift = (ms) => jobs(`clock?shift=${wall + (clock += ms)}`);
 /** What the fake got since the last read. */
 const seen = () => fetch(`${w.url}/__jobs/seen`).then((r) => r.json());
 /** Waits (bounded) for `n` events: a save's events go out after its answer. */
@@ -126,6 +128,8 @@ test("no server part: one run notes the plugin set, then the gate stays shut for
 });
 
 test("install first, once; then hourly and daily, each once per hour and day", async () => {
+  // Its runs start at 01:00 UTC, so two hour runs never cross midnight by the time CI runs it.
+  wall = (((HOUR - Date.now() - clock) % (24 * HOUR)) + 24 * HOUR) % (24 * HOUR);
   const doc = serverPlugin("pulse");
   assert.equal((await call("POST", "/api/v1/packages/zip", packageZip(Buffer.from(JSON.stringify(doc)), [], KEY))).status, 201);
   assert.equal((await call("PUT", "/api/v1/packages/plugins/active", { id: doc.id, version: "1.0.0", ...CF })).status, 200);

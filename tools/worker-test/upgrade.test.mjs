@@ -17,7 +17,7 @@ import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { after, before, describe, test } from "node:test";
 
 import { diff, packagesAppeared, r2BlobPath, r2Media, report, snapshot, tableDiff, tableDigests } from "./golden-check.mjs";
-import { BACKFILLED, EMBEDS_ON, RELEASES, UPGRADE_ADDS, assertOnlyEmbedsAdded, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
+import { BACKFILLED, EMBEDS_ON, RELEASES, TOKEN, UPGRADE_ADDS, assertOnlyEmbedsAdded, buildHeadCli, deploy, fakeCloudflare, mirrorR2, released, setUpSite, startRelease } from "./golden-release.mjs";
 import { SITE, buildSite, client, signIn, siteVars, turnstileStub } from "./golden-site.mjs";
 import { d1Exec, d1Query, makeStateDir, startWorker } from "./harness.mjs";
 
@@ -89,7 +89,9 @@ for (const release of RELEASES) {
       deployOut = deploy(head, site, fake);
       originAfterDeploy = storedOrigin(stateDir.dir);
       const deployed = await fake.dump();
-      assert.deepEqual(deployed.secrets.plumblog, secrets, "the deploy keeps the secrets setup put");
+      // The deploy stores the one token it ran with (#908), and only that: every secret setup put stays as it was.
+      assert.equal(secrets.CLOUDFLARE_TOKEN, undefined, "the release's setup stored no one token");
+      assert.deepEqual(deployed.secrets.plumblog, { ...secrets, CLOUDFLARE_TOKEN: TOKEN }, "the deploy keeps the secrets setup put and adds the one token");
       mirrorR2(deployed.objects, stateDir.dir);
       worker = await startWorker({ state: stateDir.dir, vars: siteVars(secrets, stub), seedSql: setOrigin });
       workers.push(worker);

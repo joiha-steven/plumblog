@@ -45,6 +45,15 @@ export async function statsUsed(c, names) {
 /** `{ body: { remember_token, old_tokens_kept, old_token_left, stats_stopped } }` and its log record, or `{ error, detail }` (an `update.*` code; detail token-free). */
 export async function token(c) {
   const refuse = (code, detail) => ({ error: `update.${code}`, detail });
+  return await guarded(c, refuse, () => change(c, refuse));
+}
+
+/**
+ * Runs `work()` only where a secret change is safe from the run (the header): under the run's
+ * lease, with no run going and no failed run holding its rollback; else `refuse(code, detail)`'s
+ * answer. The cron's old token cleanup (update-old-token.mjs) goes through here too.
+ */
+export async function guarded(c, refuse, work) {
   const bucket = c.env.MEDIA;
   let lease;
   try {
@@ -54,10 +63,26 @@ export async function token(c) {
   }
   if (!lease) return refuse("run_busy", "a run step holds the lease");
   try {
-    return await change(c, refuse);
+    let stored;
+    try {
+      stored = await loadRun(bucket);
+    } catch (e) {
+      return refuse("state_unreadable", String(e));
+    }
+    if (busy(stored?.run)) return refuse("run_busy", "a run is going");
+    // A failed run leaves its canary as the newest upload until the owner rolls back and dismisses it.
+    const held = stored?.run;
+    if (held && !held.dismissed && (held.status === "failed" || holdsRestore(held))) return refuse("rollback_first", `${held.status} run at ${held.step}: roll back or dismiss it first`);
+    return await work();
   } finally {
     await dropLease(bucket, lease).catch((e) => console.error(`${c.log} update: lease not dropped: ${e}`));
   }
+}
+
+/** `refuse`'s answer when the newest upload (`cf`) is not the version live alone at 100%, else null. Call it just before the first write. */
+export async function unserved(cf, refuse) {
+  const v = await cf.versions();
+  return v.newest !== null && v.newest === v.live ? null : refuse("rollback_first", `newest upload ${v.newest ?? "unknown"} is not the version live at 100% (${v.live ?? "split or unknown"})`);
 }
 
 /**
@@ -80,19 +105,9 @@ async function lacking(c, s, cf, stats) {
   return null;
 }
 
-/** The token change itself, under the lease. */
+/** The token change itself, `guarded`. */
 async function change(c, refuse) {
   const remember = c.fields.remember === true;
-  let stored;
-  try {
-    stored = await loadRun(c.env.MEDIA);
-  } catch (e) {
-    return refuse("state_unreadable", String(e));
-  }
-  if (busy(stored?.run)) return refuse("run_busy", "a run is going");
-  // A failed run leaves its canary as the newest upload until the owner rolls back and dismisses it.
-  const held = stored?.run;
-  if (held && !held.dismissed && (held.status === "failed" || holdsRestore(held))) return refuse("rollback_first", `${held.status} run at ${held.step}: roll back or dismiss it first`);
   const s = site(c.env);
   if (!s) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
   const given = pasted(c.fields);
@@ -101,11 +116,7 @@ async function change(c, refuse) {
     body: { remember_token: on, old_tokens_kept: kept, old_token_left: left, stats_stopped: stopped },
     logs: [{ kind: "settings.changed", subject: TOKEN_SECRET, fields: [["action", on ? "update.token_remember" : "update.token_forget"]] }],
   });
-  /** The refusal when the newest upload is not the version live alone at 100%, else null. */
-  const unsafe = async (cf) => {
-    const v = await cf.versions();
-    return v.newest !== null && v.newest === v.live ? null : refuse("rollback_first", `newest upload ${v.newest ?? "unknown"} is not the version live at 100% (${v.live ?? "split or unknown"})`);
-  };
+  const unsafe = (cf) => unserved(cf, refuse);
   try {
     if (remember) {
       if (!given) return refuse("token_missing", "remember without token");

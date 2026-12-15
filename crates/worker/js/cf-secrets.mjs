@@ -15,3 +15,6 @@ export const STATS_SECRET = "STATS_READ_TOKEN";
  * updater's and opens nothing.
  */
 export const hasStatsToken = (env) => Boolean(env.STATS_ACCOUNT_ID && (env[TOKEN_SECRET] || env[STATS_SECRET]));
+
+/** Whether an old minted token waits for the cron to retire it (update-old-token.mjs): the one is stored next to it. */
+export const hasOldToken = (env) => Boolean(env[TOKEN_SECRET] && (env[UPDATE_SECRET] || env[STATS_SECRET]));

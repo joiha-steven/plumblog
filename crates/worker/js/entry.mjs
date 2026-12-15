@@ -11,7 +11,7 @@
 // ./stats.mjs, imported only for them (stats.test.mjs).
 // scripts/worker-entry ships this file with whole-line comments stripped.
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { hasStatsToken } from "./cf-secrets.mjs";
+import { hasOldToken, hasStatsToken } from "./cf-secrets.mjs";
 
 // A failed import is not retried: ES modules cache a failed evaluation, so a retry would get
 // the same error. Non-fast-path requests of this isolate fail (the runtime logs why) until
@@ -287,7 +287,8 @@ const PLUGINS_DUE =
  * Why the cron run at `t` must load wasm ([] when nothing is due), mirroring crates/worker:
  * the daily slot (jobs::is_daily; NaN counts as daily), publish_due's and claim_deliveries'
  * due rows (both read the clock, not `t`), the stats rollup window, and pages::prerender's done
- * marker, which it writes only once pre-render and cleanup both finished. When unsure it names
+ * marker, which it writes only once pre-render and cleanup both finished, and an old updater
+ * token next to the one (jobs::old_token; no call). When unsure it names
  * a reason. `c.n` counts
  * its D1 and R2 calls, reserved in the wasm's budget as webhooks::GATE_SUBREQUESTS.
  * The same D1 query reads the weekly backup plugin's switch and state; `c.backup` gets
@@ -338,7 +339,7 @@ async function due(t, env, c) {
   if (!Number.isSafeInteger(r?.v) || r.v < 0) throw new Error(`content_version is ${JSON.stringify(r?.v)}`);
   c.comments = !!r.n; // the wasm skips its notice job on "no" (webhooks::gate_says_none)
   c.backup = backupDue(t, m, r.be === 1, r.bs);
-  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments", r.a && m >= 200 && m < 210 && "package_auto_update", r.pl && "plugins"].filter(Boolean);
+  const why = [r.p && "posts", r.d && "deliveries", r.n && "comments", r.a && m >= 200 && m < 210 && "package_auto_update", r.pl && "plugins", hasOldToken(env) && "old_token"].filter(Boolean);
   const theme = themeTag(env, r.tp), tag = theme === null ? null : theme + yearTag(r.y, Date.now());
   if (tag === null) why.push("theme");
   if (stats) return ["stats", ...why];

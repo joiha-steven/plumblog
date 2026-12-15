@@ -45,6 +45,29 @@ pub(crate) fn remembered(env: &Env) -> Option<String> {
     stored(env, TOKEN_SECRET).or_else(|| stored(env, UPDATE_SECRET))
 }
 
+/// Whether an old minted token (updater or stats) waits next to the one for the cron to retire
+/// it (`hasOldToken` in cf-secrets.mjs; `api::v1::update::old_token`).
+pub(crate) fn old_token_waits(env: &Env) -> bool {
+    stored(env, TOKEN_SECRET).is_some()
+        && (stored(env, UPDATE_SECRET).is_some()
+            || stored(env, plumblog_model::STATS_READ_TOKEN).is_some())
+}
+
+/// The bindings the lazy `update` module gets (`lazy_js::MODULES`): its state and migrations,
+/// the one token and the old updater token (its fallback, and asked its own id when the one
+/// replaces it), the old stats token and its account id (the cron retires that token:
+/// `update-old-token.mjs`), and this Worker's account and script.
+pub(crate) const UPDATE_BINDINGS: &[&str] = &[
+    "MEDIA",
+    "DB",
+    TOKEN_SECRET,
+    UPDATE_SECRET,
+    plumblog_model::STATS_READ_TOKEN,
+    plumblog_model::STATS_ACCOUNT_ID,
+    "CF_ACCOUNT_ID",
+    "CF_SCRIPT_NAME",
+];
+
 /// Every Cloudflare token this Worker holds, for scrubbing a text of them.
 pub(crate) fn held(env: &Env) -> Vec<String> {
     [
