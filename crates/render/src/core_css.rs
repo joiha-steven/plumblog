@@ -13,6 +13,10 @@ const SHEETS: &[(&str, &str)] = &[
         "comments",
         include_str!(concat!(env!("OUT_DIR"), "/comments.css")),
     ),
+    (
+        "gallery",
+        include_str!(concat!(env!("OUT_DIR"), "/gallery.css")),
+    ),
     ("text", include_str!(concat!(env!("OUT_DIR"), "/text.css"))),
     (
         "layout",
@@ -89,6 +93,7 @@ mod tests {
         let sources = [
             ("motion", include_str!("../core-css/motion.css")),
             ("comments", include_str!("../core-css/comments.css")),
+            ("gallery", include_str!("../core-css/gallery.css")),
             ("text", include_str!("../../../typography/sheets/text.css")),
             (
                 "layout",
