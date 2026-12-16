@@ -1,1 +1,0 @@
-- `blog deploy` now also warns when Cloudflare's bot detection (JavaScript detections, from Bot Fight Mode) adds its script to your pages, and says where to turn it off. plumblog blocks that script, so it only left a console error (#941).

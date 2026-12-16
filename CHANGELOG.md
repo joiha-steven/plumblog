@@ -20,6 +20,45 @@ Write for the owner, in plain American English: short sentences, one change per 
 issue or PR number at the end, numbers instead of adjectives, no dashes as punctuation and no
 semicolons. `scripts/check-changelog` checks the groups, the files and the punctuation.
 
+## 0.1.4 Alpha
+
+This release is about pictures. Put several pictures in a post and readers see a grid, and a click on any of them opens it full screen. In the editor you can now pick a whole album at once. Removing a plugin now also runs its own clean-up. Read "Before you update" first.
+
+### New
+
+- Pictures alone in a paragraph, one per line, show as a grid: two columns on a phone and three beyond. A blank line between two pictures keeps them stacked.
+- A click on a picture in a grid, or on a picture you linked to its file, opens it full screen over a dark background, with its description and a "3 / 8" count. Readers move with the arrow buttons, the arrow keys or a swipe, and close with Esc, the close button or a click outside the picture. It's the new Lightbox plugin, on for every site after the update. Switch it off in Settings > Plugins and the click opens the picture file as before.
+- `blog plugin on`, `off` and `remove`, and `blog theme remove`, do from a terminal what the Plugins and Appearance screens do. Removing asks first, or takes `--yes`.
+- Spring has a "Logo height" option under Appearance: set the header logo's height in pixels (0 keeps the style's own). Phones cap it at 56 px so the header stays on one screen.
+
+### Improved
+
+- Pick several pictures at once in the editor, and they go in as one album: a line each, shown as a grid on the page and as a block of thumbnails while you write. The picture menu says so, and a blank line between two pictures splits the album. If some pictures fail to upload, the rest still go in and a message names the ones that failed.
+- A plugin with a background part that you set to install its own small fixes now does so by itself, with the Cloudflare token your blog keeps. This includes plugins that already had automatic updates turned on: from this version they redeploy themselves. Before, it waited for you to press Update. It still waits when no token is stored, or when Cloudflare refuses the token, and the system log then says why. (#892)
+- `blog deploy` now tells you when Cloudflare adds its own Web Analytics script to your pages, and how to turn that off. plumblog blocks the script, so it only left an error in the browser console (#873).
+- `blog deploy` now also warns when Cloudflare's bot detection (JavaScript detections, from Bot Fight Mode) adds its script to your pages, and says where to turn it off. plumblog blocks that script too (#941).
+- Spring's theme document is about 10 KB smaller, which leaves room for new options.
+
+### Fixed
+
+- Removing a plugin with a background part now runs the plugin's own clean-up before its data is deleted. Before, only its tables were dropped. This works from the admin and from `blog plugin remove`. If Cloudflare is down or no token is at hand, the plugin is still removed and the System log says what was skipped (#926).
+- A price range such as `$800-$1000` showed as a formula. It now stays plain text (#939).
+- The editor's preview no longer jumps while pictures load: they carry their width and height there too, as on the published page, including videos showing as videos. Old posts need no re-save: the sizes are added when a page is shown (#919).
+- `blog plugin check` used to show an English parser error for a `[server]` table it could not read. It now names the key and the line of `plugin.toml`, in your language. (#861)
+- `blog deploy` said the old updater token would be removed automatically when the token could read other tokens but not revoke them. It now says so only when the token is allowed to revoke, and otherwise tells you to revoke it yourself. (#923)
+
+### Before you update
+
+- Run `blog posts rerender` after `blog deploy`. Posts saved before keep their old rendering until then: pictures one per line stay inline instead of a grid, and a price range like `$800-$1000` stays a formula.
+
+### For theme and plugin authors
+
+- A theme that uses Spring's new compact document form needs a blog of this version or later. An older blog refuses it, and `blog theme install` tells you to run `blog deploy`.
+
+### For contributors
+
+- Worktrees that share one Cargo target no longer pick up another worktree's build script output for the typography crate (#938).
+
 ## 0.1.3 Alpha
 
 This release brings plugins that run in the background, embeds for YouTube and six other sites, two-step sign-in, your own header logo and a pen that circles words. Your blog now keeps one Cloudflare token, the one you set it up with, and you can see, replace or forget it in Settings > Update. Read "Before you update" first.

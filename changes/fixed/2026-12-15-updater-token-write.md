@@ -1,1 +1,0 @@
-- `blog deploy` said the old updater token would be removed automatically when the token could read other tokens but not revoke them. It now says so only when the token is allowed to revoke, and otherwise tells you to revoke it yourself. (#923)

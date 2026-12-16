@@ -1,1 +1,0 @@
-- `blog plugin check` used to show an English parser error for a `[server]` table it could not read. It now names the key and the line of `plugin.toml`, in your language. (#861)
