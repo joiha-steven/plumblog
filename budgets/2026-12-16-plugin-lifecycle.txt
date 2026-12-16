@@ -2,3 +2,5 @@
 wasm-gzip 5556
 # why: same code as above; measured 4949421 by CI on a merge with main ab7b5c196
 wasm-raw 5770
+# why: the guide's plugin-removal lines (the hook runs on `blog plugin remove`); measured 49682 by CI on a merge with main ab7b5c196
+guides-js 11
