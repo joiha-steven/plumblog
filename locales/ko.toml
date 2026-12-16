@@ -700,6 +700,7 @@ fast_path_unseen = "경고(deploy.fast_path_unseen): 사이트는 응답했지�
 analytics_beacon = "경고 (deploy.analytics_beacon): Cloudflare가 페이지에 Web Analytics 스크립트를 넣고 있습니다. plumblog가 차단하므로 아무것도 집계되지 않고 페이지마다 콘솔 오류가 남습니다. 끄려면 이 호스트 이름에 \"Disable Real User Monitoring (RUM)\"을 적용한 Cloudflare Configuration Rule을 추가하거나, 도메인 전체의 Web Analytics를 끄세요. plumblog 자체 통계: blog guide analytics"
 analytics_beacon_anonymity = "경고 (deploy.analytics_beacon_anonymity): 익명 모드가 켜져 있는데, 이 스크립트는 독자의 방문을 Cloudflare로 보내기 위한 것입니다. 지금은 차단되어 있지만 그래도 끄세요."
 analytics_beacon_mode_unread = "참고 (deploy.analytics_beacon_mode_unread): 익명 모드가 켜져 있는지 확인하지 못했습니다({error}). 켜져 있다면 이 스크립트는 독자의 방문을 Cloudflare로 보내기 위한 것입니다."
+bot_script = "경고 (deploy.bot_script): Cloudflare의 봇 감지(Bot Fight Mode의 일부인 JavaScript detections)가 페이지에 스크립트를 넣고 있습니다. plumblog가 차단하므로 페이지마다 콘솔 오류가 남고 Cloudflare는 JavaScript 신호를 받지 못합니다. 끄려면 Cloudflare 대시보드의 Security > Bots에서 JavaScript detections를 끄거나, 이 호스트 이름에 Configuration Rule을 추가하세요. 배포는 존 설정을 전혀 바꾸지 않습니다."
 tag_doc_missing = "theme.json이 이 버전이 업로드하는 파일에 없어요"
 tag_doc_changed = "theme.json이 업로드 목록에 올린 뒤에 바뀌었어요"
 log_failed = "참고: 배포 기록을 사이트의 시스템 로그에 쓰지 못했어요: {error}"

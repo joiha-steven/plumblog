@@ -139,6 +139,8 @@ pub struct Site {
     /// Cloudflare's Web Analytics auto-injection is on for this zone: `/` asked for as HTML
     /// carries its script.
     pub beacon: bool,
+    /// Inject the JavaScript detections script.
+    pub jsd: bool,
     /// The active version at each `/` request so far.
     pub home_seen: Vec<String>,
     pub hits: usize,
@@ -636,6 +638,8 @@ fn serve_public(st: &mut State, req: &Recorded) -> Option<(u16, String, String)>
                 .any(|(n, v)| n == "accept" && v.contains("text/html"));
             let body = if st.site.beacon && asks_html {
                 r#"<html><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/v1a2b"></script></html>"#
+            } else if st.site.jsd && asks_html {
+                r"<html><script>var s=document.createElement('script');s.src='/cdn-cgi/challenge-platform/scripts/jsd/main';</script></html>"
             } else {
                 "<html></html>"
             };

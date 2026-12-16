@@ -700,6 +700,7 @@ fast_path_unseen = "警告（deploy.fast_path_unseen）：サイトは応答し�
 analytics_beacon = "警告 (deploy.analytics_beacon): Cloudflare がページに Web Analytics のスクリプトを追加しています。plumblog はこれをブロックするため何も計測されず、各ページでコンソールエラーが出ます。停止するには、このホスト名に対して「Disable Real User Monitoring (RUM)」を指定した Cloudflare の Configuration Rule を追加するか、ドメイン全体の Web Analytics を無効にしてください。plumblog 独自の統計: blog guide analytics"
 analytics_beacon_anonymity = "警告 (deploy.analytics_beacon_anonymity): 匿名モードがオンですが、このスクリプトは読者のアクセスを Cloudflare に送るためのものです。現在はブロックされていますが、停止してください。"
 analytics_beacon_mode_unread = "注意 (deploy.analytics_beacon_mode_unread): 匿名モードがオンかどうか確認できませんでした（{error}）。オンの場合、このスクリプトは読者のアクセスを Cloudflare に送るためのものです。"
+bot_script = "警告 (deploy.bot_script): Cloudflare のボット検出（Bot Fight Mode の一部である JavaScript detections）がページにスクリプトを追加しています。plumblog はこれをブロックするため、各ページでコンソールエラーが出て、Cloudflare は JavaScript のシグナルを得られません。停止するには、Cloudflare ダッシュボードの Security > Bots で JavaScript detections をオフにするか、このホスト名に Configuration Rule を追加してください。デプロイはゾーンの設定を一切変更しません。"
 tag_doc_missing = "theme.jsonは、このバージョンがアップロードするファイルに含まれていません"
 tag_doc_changed = "theme.jsonは、アップロード対象に挙げられた後で変更されました"
 log_failed = "注：デプロイをサイトのシステムログに書き込めませんでした：{error}"

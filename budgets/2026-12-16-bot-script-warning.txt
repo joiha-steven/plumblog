@@ -1,0 +1,6 @@
+# why: guides/analytics.md gains one line on the bot-detection script warning (embedded in guides-*.mjs); measured 49752+ by CI on a merge with main 618fe7fae
+guides-js 85
+# why: #948's price-range rule (crates/markdown/src/math.rs) on top of #934's caps; this PR adds no worker code; measured 1927545 by CI on a merge with main 618fe7fae
+wasm-gzip 19
+# why: same as above; measured 4949543 by CI on a merge with main 618fe7fae
+wasm-raw 122

@@ -5,7 +5,8 @@ Turn on the built-in statistics and connect the token the admin reads them with.
 Statistics come from the bundled `stats` plugin: no cookies, nothing stored on the reader's device, Do Not Track and GPC respected (what it keeps: docs/ARCHITECTURE.md, Analytics).
 Run these in the site's folder, like `blog deploy` (`blog guide setup`). Cloudflare's own Web Analytics beacon is blocked by the reader script policy.
 It sends no data and logs one console error per page; `blog deploy` warns (`deploy.analytics_beacon`) and changes nothing.
-Turn it off with a Cloudflare Configuration Rule for this hostname, "Disable Real User Monitoring (RUM)", or disable Web Analytics for the zone.
+A zone with Bot Fight Mode also gets a JavaScript detections script, blocked the same way; `blog deploy` warns (`deploy.bot_script`). Turn it off under Security > Bots, or with a Configuration Rule.
+Turn the beacon off with a Cloudflare Configuration Rule for this hostname, "Disable Real User Monitoring (RUM)", or disable Web Analytics for the zone.
 
 ```sh
 blog deploy

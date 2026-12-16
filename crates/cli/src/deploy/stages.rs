@@ -1,6 +1,6 @@
 use super::{
     Bundle, CRON, Call, Code, Context, Database, DeployRecord, Endpoint, Event, EventKind, Failure,
-    RequestId, Run, Runtime, SMOKE_CALL_TIMEOUT, Seen, Site, ThemeWant, active_version,
+    Injected, RequestId, Run, Runtime, SMOKE_CALL_TIMEOUT, Seen, Site, ThemeWant, active_version,
     deploy_version, json, key, plain_agent, printable, put_record, setup, smoke_once, smoke_url,
     state, store, upload_assets, upload_version,
 };
@@ -62,8 +62,8 @@ pub(super) fn check_domain(
     version: &str,
     theme: ThemeWant,
     rt: &Runtime,
-) -> Result<bool, Failure> {
-    let mut beacon = false;
+) -> Result<Injected, Failure> {
+    let mut injected = Injected::default();
     let passed = match &t.domain {
         None => t.domain_is_main,
         Some((url, shown)) => {
@@ -71,7 +71,7 @@ pub(super) fn check_domain(
             let left = || SMOKE_CALL_TIMEOUT;
             match smoke_once(&agent, url, version, theme, &left, &|_| {}, 0) {
                 Ok(home) => {
-                    beacon = home.beacon;
+                    injected = home.injected;
                     run.line(key!("cli.deploy.domain_ok"), &[("origin", shown.clone())]);
                     true
                 }
@@ -89,7 +89,7 @@ pub(super) fn check_domain(
     if passed {
         run.update(|s| s.domain_smoke_passed = true)?;
     }
-    Ok(beacon)
+    Ok(injected)
 }
 
 /// One system log row per event in the site's own D1, as the Worker writes them
