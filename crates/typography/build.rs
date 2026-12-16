@@ -125,6 +125,8 @@ fn main() {
     let root = Path::new(&manifest).join("../../typography");
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).to_path_buf();
     println!("cargo:rerun-if-changed={}", root.display());
+    // Belt and braces: a different worktree path always reruns the script.
+    println!("cargo:rerun-if-env-changed=CARGO_MANIFEST_DIR");
 
     let mut names: Vec<String> = fs::read_dir(root.join("sets"))
         .expect("typography/sets")
