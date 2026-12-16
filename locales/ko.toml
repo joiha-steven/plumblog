@@ -1851,10 +1851,10 @@ warn = "{id}을(를) 제거하면 플러그인, 모든 버전, 설정이 이 블
 warn_data = "{id}을(를) 제거하면 플러그인, 모든 버전, 저장한 모든 데이터가 삭제됩니다. 되돌릴 수 없습니다."
 done = "{id}을(를) 제거했습니다."
 err_on = "{name}이(가) 켜져 있어 제거할 수 없습니다. 먼저 끄세요: blog plugin off {name}"
+err_busy = "{name}은(는) 지금 다른 요청에서 제거하는 중입니다. 1분 뒤에 다시 시도하세요."
 err_bundled = "{name}은(는) 블로그에 포함되어 있어 제거할 수 없습니다. 끄려면: blog plugin off {name}"
 err_missing = "{name}(이)라는 설치된 플러그인이 없습니다. `blog plugin installed`를 확인하세요."
 err_many = "{name}(이)라는 설치된 플러그인이 여러 개입니다: {ids}. 작성자/이름을 지정하세요."
-part_left = "{id}은(는) 제거했지만 백그라운드 코드가 Cloudflare에 남아 있습니다: {why} `blog deploy`를 실행하면 제거됩니다."
 
 [cli.theme.remove]
 about = "사용하지 않는 설치된 테마 버전 제거"
@@ -2552,7 +2552,7 @@ update_held_token = "{version} 업데이트가 준비됐어요. 백그라운드 
 adds_read = "읽기: {what}"
 auto_label = "패치 버전 자동 업데이트"
 auto_hint = "같은 제작자의 작은 수정(1.2.3에서 1.2.4처럼 마지막 숫자만 오르는 것)을, 새 외부 사이트나 권한을 추가하지 않을 때에 한해 하루에 한 번 자동으로 설치합니다. 더 큰 업데이트는 직접 누를 때까지 기다립니다. 사이트가 표시되지 않으면 이전 버전으로 돌아갑니다. 모든 단계는 시스템 로그에 남습니다."
-auto_hint_background = "이 플러그인은 백그라운드에서 실행되므로 업데이트는 누를 때까지 기다려요."
+auto_hint_background = "작은 수정은 블로그의 Cloudflare 토큰으로 저절로 설치돼요. 저장된 토큰이 없으면, 이 플러그인은 백그라운드에서 실행되므로 누를 때까지 기다려요."
 auto_on_toast = "{id}이(가) 작은 수정을 자동으로 설치합니다."
 auto_off_toast = "{id}은(는) 직접 누를 때만 업데이트됩니다."
 auto_err = "저장하지 못했습니다. 연결을 확인하고 다시 시도하세요."

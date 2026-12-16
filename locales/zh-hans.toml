@@ -1851,10 +1851,10 @@ warn = "删除 {id} 将从本博客移除该插件、它的所有版本和设置
 warn_data = "删除 {id} 将移除该插件、它的所有版本和它保存的全部数据。此操作无法撤销。"
 done = "已删除 {id}。"
 err_on = "{name} 处于开启状态，无法删除。请先关闭：blog plugin off {name}"
+err_busy = "另一个请求正在移除 {name}。请一分钟后再试。"
 err_bundled = "{name} 是博客自带的插件，无法删除。可以用以下命令关闭：blog plugin off {name}"
 err_missing = "没有名为 {name} 的已安装插件。见 `blog plugin installed`。"
 err_many = "有多个名为 {name} 的已安装插件：{ids}。请指定 作者/名称。"
-part_left = "{id} 已删除，但它的后台代码仍在 Cloudflare 上：{why} 运行 `blog deploy` 即可移除。"
 
 [cli.theme.remove]
 about = "删除未在使用的已安装主题版本"
@@ -2552,7 +2552,7 @@ update_held_token = "到 {version} 的更新已就绪。重新部署它的后台
 adds_read = "读取{what}"
 auto_label = "自动更新补丁版本"
 auto_hint = "同一作者发布的小修复（只有最后一位数字变化，例如 1.2.3 到 1.2.4），在不新增外部站点和权限时，每天自动安装一次。更大的更新仍等你点击。如果站点无法渲染，会恢复旧版本。每一步都记录在系统日志里。"
-auto_hint_background = "此插件在后台运行，更新会等你点击。"
+auto_hint_background = "小修复会用博客的 Cloudflare 令牌自动安装。没有保存令牌时，由于此插件在后台运行，更新会等你点击。"
 auto_on_toast = "{id} 将自动安装小修复。"
 auto_off_toast = "{id} 只会在你点击时更新。"
 auto_err = "无法保存。请检查网络连接后重试。"

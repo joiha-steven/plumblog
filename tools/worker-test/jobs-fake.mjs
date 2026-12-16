@@ -13,6 +13,9 @@
 // - config `onUninstall`: SQL run on the blog's D1 while `uninstall` is answered (another tab's
 //   write landing mid-removal).
 // - config `installed`: `{name: version}` taken as installed, as an earlier install would leave.
+// - config `carried`: `{name: n}`, parts an upload just added that the binding reaches only after
+//   `n` more `info()` calls, as Cloudflare routes a new upload after a few seconds; until then
+//   `info` leaves them out and `uninstall` answers `not_bundled`, as the old code does.
 // - POST /__jobs/unbind?on=1: hides the binding, as a blog with one Worker.
 
 /** The wrapper module's source, importing the Worker entry at `entry`. */
@@ -31,6 +34,8 @@ let db = null;
 const installed = {};
 const seen = { info: 0, events: [], answers: [] };
 const VERSIONS = {};
+let late = {};
+const notYet = (name) => (late[name] ?? 0) > 0;
 async function answer(event, api) {
   seen.events.push(event);
   const got = [];
@@ -44,6 +49,7 @@ async function answer(event, api) {
   }
   if (event.kind === "uninstall") {
     delete installed[event.plugin];
+    if (notYet(event.plugin)) return { outcome: "not_bundled", fetches: 0, calls: 0, code: "plugin.not_bundled" };
     if (config.onUninstall) await db.prepare(config.onUninstall).run();
   }
   for (const c of config.calls) got.push(await api.call(c));
@@ -66,6 +72,10 @@ const methods = {
     seen.info++;
     if (config.mode === "throw") throw new Error("plugin Worker down");
     const names = new Set([...Object.keys(VERSIONS), ...(config.bundled ?? [])]);
+    for (const n of Object.keys(late)) {
+      if (notYet(n)) late[n]--;
+      else names.add(n);
+    }
     // config stale: names whose code a deploy_jobs dropped; listed as stale while installed.
     const stale = config.stale ?? [];
     return {
@@ -77,7 +87,15 @@ const methods = {
   dispatch: (event, api) => answer(event, api),
   uninstall: (event, api) => answer(event, api),
 };
-const JOBS = Object.fromEntries(Object.entries(methods).map(([name, fn]) => [name, stub(fn)]));
+// The binding itself is a stub too: any other name is a remote method the plugin Worker does not
+// have, and calling it rejects, as Cloudflare does, so a call to a misspelled method never passes.
+const known = Object.fromEntries(Object.entries(methods).map(([name, fn]) => [name, stub(fn)]));
+const JOBS = new Proxy(known, {
+  get: (t, p) =>
+    typeof p !== "string" || p in t || p === "then"
+      ? t[p]
+      : stub(() => Promise.reject(new TypeError(\`The RPC receiver does not implement the method "\${p}".\`))),
+});
 const withJobs = (env) => ((db = env.DB), unbound ? { ...env } : { ...env, JOBS });
 export default class extends WorkerEntrypoint {
   async fetch(req) {
@@ -85,6 +103,7 @@ export default class extends WorkerEntrypoint {
     if (u.pathname === "/__jobs/config") {
       config = { mode: "ok", calls: [], failInstall: false, code: null, ...(await req.json()) };
       Object.assign(installed, config.installed ?? {});
+      late = { ...(config.carried ?? {}) };
       return new Response("ok");
     }
     if (u.pathname === "/__jobs/seen") {

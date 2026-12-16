@@ -1852,10 +1852,10 @@ warn = "Removing {id} deletes the plugin, all its versions and its settings from
 warn_data = "Removing {id} deletes the plugin, all its versions and everything it saved. This cannot be undone."
 done = "Removed {id}."
 err_on = "{name} is switched on, so it can't be removed. Switch it off first: blog plugin off {name}"
+err_busy = "{name} is being removed by another request right now. Try again in a minute."
 err_bundled = "{name} comes with the blog, so it can't be removed. Switch it off with: blog plugin off {name}"
 err_missing = "No installed plugin is named {name}. See `blog plugin installed`."
 err_many = "More than one installed plugin is named {name}: {ids}. Give author/name."
-part_left = "{id} is removed, but its background code is still on Cloudflare: {why} Run `blog deploy` to take it off."
 
 [cli.theme.remove]
 about = "Remove an installed theme version that is not in use"
@@ -2555,7 +2555,7 @@ update_held_token = "Update to {version} is ready. Its background part needs you
 adds_read = "Read {what}"
 auto_label = "Update patch versions automatically"
 auto_hint = "Installs small fixes (only the last number, like 1.2.3 to 1.2.4) by itself, once a day, when they come from the same author and add no new outside sites or permissions. Bigger updates wait for your click. If your site stops rendering, the old version comes back. Every step is in the system log."
-auto_hint_background = "Updates wait for your click: this plugin runs in the background."
+auto_hint_background = "Small fixes install by themselves with your blog's Cloudflare token. With no token stored, they wait for your click: this plugin runs in the background."
 auto_on_toast = "{id} will now install small fixes by itself."
 auto_off_toast = "{id} will only update when you click."
 auto_err = "Couldn't save this. Check your connection and try again."

@@ -1832,10 +1832,10 @@ warn = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và cài đặt của nó
 warn_data = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và mọi dữ liệu nó đã lưu. Không hoàn tác được."
 done = "Đã gỡ {id}."
 err_on = "{name} đang bật nên không gỡ được. Tắt trước: blog plugin off {name}"
+err_busy = "{name} đang được gỡ bởi một yêu cầu khác. Hãy thử lại sau một phút."
 err_bundled = "{name} đi kèm blog nên không gỡ được. Tắt bằng: blog plugin off {name}"
 err_missing = "Không có plugin đã cài nào tên {name}. Xem `blog plugin installed`."
 err_many = "Có nhiều plugin đã cài cùng tên {name}: {ids}. Hãy ghi tác-giả/tên."
-part_left = "Đã gỡ {id}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare: {why} Chạy `blog deploy` để gỡ."
 
 [cli.theme.remove]
 about = "Gỡ một phiên bản giao diện đã cài và không dùng"
@@ -2518,7 +2518,7 @@ update_held_token = "Đã có bản {version}. Phần chạy nền cần bạn b
 adds_read = "Đọc {what}"
 auto_label = "Tự cập nhật bản vá"
 auto_hint = "Tự cài các bản sửa nhỏ (chỉ số cuối đổi, ví dụ 1.2.3 lên 1.2.4) mỗi ngày một lần, khi chúng đến từ cùng tác giả và không thêm trang bên ngoài hay quyền mới nào. Bản cập nhật lớn hơn vẫn chờ bạn bấm. Nếu trang không hiển thị được nữa, bản cũ sẽ quay lại. Mọi bước đều có trong nhật ký hệ thống."
-auto_hint_background = "Bản cập nhật chờ bạn bấm: tiện ích này có chạy nền."
+auto_hint_background = "Bản sửa nhỏ tự cài bằng token Cloudflare của blog. Chưa lưu token thì chúng chờ bạn bấm: tiện ích này có chạy nền."
 auto_on_toast = "{id} sẽ tự cài các bản sửa nhỏ."
 auto_off_toast = "{id} chỉ cập nhật khi bạn bấm."
 auto_err = "Không lưu được. Kiểm tra kết nối rồi thử lại."
