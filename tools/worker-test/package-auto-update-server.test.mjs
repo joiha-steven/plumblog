@@ -1,8 +1,8 @@
 // Automatic updates of plugins with a background part (decision 2026-12-14-plugin-off-always-works,
-// docs/architecture/plugin-server.md): the scheduled run has no Cloudflare token, so a plugin whose
+// docs/architecture/plugin-server.md), on a blog with no Cloudflare token stored: a plugin whose
 // background part is on is held for a click before anything is downloaded, and the next package
 // still installs; one whose update adds a background part is installed, put back when its redeploy
-// fails, held, and the run stops there.
+// fails, held, and the run stops there. With a token stored: package-auto-update-token.test.mjs.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -64,8 +64,9 @@ before(async () => {
   pub = createServer((req, res) => (routes[req.url.split("?")[0]] ?? ((_q, r) => r.writeHead(404).end("no")))(req, res));
   await new Promise((ok) => pub.listen(0, "127.0.0.1", ok));
   cf = await fakeJobsCloudflare();
-  // The blog has a remembered token (cf.vars UPDATE_TOKEN): only an admin session may use it, never the scheduled run.
-  w = await startWorker({ seedSql, vars: { PLUMBLOG_TEST_PACKAGE_BASE: `http://127.0.0.1:${pub.address().port}`, ...cf.vars } });
+  // No token stored (cf.vars without UPDATE_TOKEN): the switches below paste the API token's own.
+  const { UPDATE_TOKEN: _none, ...vars } = cf.vars;
+  w = await startWorker({ seedSql, vars: { PLUMBLOG_TEST_PACKAGE_BASE: `http://127.0.0.1:${pub.address().port}`, ...vars } });
   for (const [name, server] of [["mailer", true], ["plain", false], ["later", false]]) {
     assert.equal((await call("POST", "/packages/zip", zip(name, "1.0.0", server))).status, 201);
     assert.equal((await call("PUT", "/packages/plugins/active", { id: `test/${name}`, version: "1.0.0", ...CF })).status, 200);

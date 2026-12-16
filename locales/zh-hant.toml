@@ -1850,10 +1850,10 @@ warn = "移除 {id} 會從本網誌刪除該外掛、它的所有版本和設定
 warn_data = "移除 {id} 會刪除該外掛、它的所有版本和它儲存的全部資料。此操作無法復原。"
 done = "已移除 {id}。"
 err_on = "{name} 為開啟狀態，無法移除。請先關閉：blog plugin off {name}"
+err_busy = "另一個請求正在移除 {name}。請一分鐘後再試。"
 err_bundled = "{name} 是網誌內建的外掛，無法移除。可用以下指令關閉：blog plugin off {name}"
 err_missing = "沒有名為 {name} 的已安裝外掛。見 `blog plugin installed`。"
 err_many = "有多個名為 {name} 的已安裝外掛：{ids}。請指定 作者/名稱。"
-part_left = "{id} 已移除，但它的背景程式碼仍在 Cloudflare 上：{why} 執行 `blog deploy` 即可移除。"
 
 [cli.theme.remove]
 about = "移除未使用中的已安裝主題版本"
@@ -2551,7 +2551,7 @@ update_held_token = "到 {version} 的更新已就緒。重新部署它的背景
 adds_read = "讀取{what}"
 auto_label = "自動更新修補版本"
 auto_hint = "同一作者發布的小修正（只有最後一位數字變動，例如 1.2.3 到 1.2.4），在不新增外部網站和權限時，每天自動安裝一次。較大的更新仍等你點擊。如果網站無法渲染，會還原舊版本。每一步都記錄在系統日誌裡。"
-auto_hint_background = "此外掛在背景執行，更新會等你點擊。"
+auto_hint_background = "小修正會用部落格的 Cloudflare 權杖自動安裝。沒有儲存權杖時，由於此外掛在背景執行，更新會等你點擊。"
 auto_on_toast = "{id} 將自動安裝小修正。"
 auto_off_toast = "{id} 只會在你點擊時更新。"
 auto_err = "無法儲存。請檢查網路連線後再試一次。"
