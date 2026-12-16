@@ -326,11 +326,11 @@ describe("client compatibility with v0.1.1", () => {
 
 });
 
-describe("this tree's bundled Spring against the newest pinned release's Worker", () => {
+describe("this tree's bundled Spring against the v0.1.3 Worker (before the font pool)", () => {
   // The document stores the font rules two styles share once (`fonts.faces_pool`) and says so
   // with a newer `api`. A Worker from before it must never serve such a document with the
-  // shared rules missing: it refuses it, and `blog` tells the owner to update the blog. The
-  // newest release in releases.json is used: v0.1.1 predates other fields Spring uses.
+  // shared rules missing: it refuses it, and `blog` tells the owner to update the blog. v0.1.3 is
+  // the last release before the pool (v0.1.1 predates other fields Spring uses; v0.1.4 has it).
   let rel, doc, w, wState, work, cli;
   const site = () => {
     const dir = join(work, "site");
@@ -352,7 +352,7 @@ describe("this tree's bundled Spring against the newest pinned release's Worker"
   const packages = () => w.query("SELECT COUNT(*) AS n FROM packages")[0].n;
 
   before(async () => {
-    rel = await released(RELEASES[RELEASES.length - 1]);
+    rel = await released(RELEASES.find((r) => r.version === "0.1.3"));
     cli = buildHeadCli();
     work = mkdtempSync(join(tmpdir(), "plumblog-compat-spring-"));
     doc = execFileSync("cargo", ["run", "-q", "-p", "plumblog-cli", "--example", "theme_document", "--", join(ROOT, "themes/spring"), "spring", "--existing"], {
