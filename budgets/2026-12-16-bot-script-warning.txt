@@ -1,0 +1,2 @@
+# why: guides/analytics.md gains one line on the bot-detection script warning (embedded in guides-*.mjs); measured 49752 by CI on a merge with main ab7b5c19
+guides-js 81
