@@ -1,1 +1,0 @@
-- Removing a plugin with a background part now runs the plugin's own clean-up before its data is deleted. Before, only its tables were dropped. This works from the admin and from `blog plugin remove`. If Cloudflare is down or no token is at hand, the plugin is still removed and the System log says what was skipped (#926).

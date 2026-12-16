@@ -1,1 +1,0 @@
-- A price range such as `$800-$1000` no longer renders as a formula and stays plain text. Posts already saved keep their old rendering until you run `blog posts rerender` after updating. (#939)

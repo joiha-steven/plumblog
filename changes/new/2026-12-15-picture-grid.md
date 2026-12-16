@@ -1,1 +1,0 @@
-- Pictures alone in a paragraph, one per line, show as a grid: two columns on a phone and three beyond, each opening full size. A blank line keeps them stacked. Before you update: such a paragraph used to show its pictures inline and now becomes a grid, so run `blog posts rerender` to apply it to existing posts.
