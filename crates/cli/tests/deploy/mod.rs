@@ -2356,3 +2356,13 @@ fn a_deploy_keeps_the_limit_key_the_worker_reads() {
 }
 
 mod plan;
+
+#[test]
+fn an_injected_bot_script_is_warned_about_and_the_beacon_line_stays_away() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    fake.state().site.jsd = true;
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert_eq!(r.out.matches("(deploy.bot_script)").count(), 1, "{}", r.out);
+    assert!(!r.out.contains("deploy.analytics_beacon"), "{}", r.out);
+}

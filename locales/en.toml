@@ -701,6 +701,7 @@ fast_path_unseen = "Warning (deploy.fast_path_unseen): the site answered, but no
 analytics_beacon = "Warning (deploy.analytics_beacon): Cloudflare adds its Web Analytics script to your pages. plumblog blocks it, so it counts nothing and each page logs a console error. To turn it off, add a Cloudflare Configuration Rule for this hostname with \"Disable Real User Monitoring (RUM)\", or disable Web Analytics for the whole domain. For plumblog's own statistics: blog guide analytics."
 analytics_beacon_anonymity = "Warning (deploy.analytics_beacon_anonymity): anonymity mode is on, and that script is there to send your readers' visits to Cloudflare. It is blocked today; turn it off anyway."
 analytics_beacon_mode_unread = "Note (deploy.analytics_beacon_mode_unread): could not check whether anonymity mode is on ({error}). If it is, that script is there to send your readers' visits to Cloudflare."
+bot_script = "Warning (deploy.bot_script): Cloudflare's bot detection (JavaScript detections, part of Bot Fight Mode) adds a script to your pages. plumblog blocks it, so each page logs a console error and Cloudflare gets no JavaScript signal. To turn it off, open Security > Bots in the Cloudflare dashboard and switch off JavaScript detections, or add a Configuration Rule for this hostname. The deploy changes no zone setting."
 tag_doc_missing = "theme.json is not among the files this version uploads"
 tag_doc_changed = "theme.json changed after it was listed for upload"
 log_failed = "Note: the deploy could not be written to the site's system log: {error}"
