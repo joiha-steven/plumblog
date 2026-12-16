@@ -1,0 +1,1 @@
+export default {"messages":{"admin.install.steps":"{share} 버튼을 누르고 ‘홈 화면에 추가’를 선택하세요.","admin.install.title":"plumblog를 홈 화면에 추가해 보세요","admin.install.why":"초안이 이 기기에 안전하게 남고, 댓글 알림도 받을 수 있어요."},"fallback":{}};

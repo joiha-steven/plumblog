@@ -1,0 +1,1 @@
+export default {"messages":{"admin.install.steps":"Chạm {share}, rồi Thêm vào Màn hình chính.","admin.install.title":"Thêm plumblog vào Màn hình chính","admin.install.why":"Bản nháp được giữ an toàn trên máy này và nhận được thông báo bình luận."},"fallback":{}};

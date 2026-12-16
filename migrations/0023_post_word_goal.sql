@@ -1,0 +1,13 @@
+-- plumblog schema v23: a post's word goal, the number of words its writer aims for (set in the
+-- editor, from the header's word count). NULL = no goal. For the people who can edit the post:
+-- the API returns it with the full post; no reader page or feed shows it, no listing copies it.
+--
+-- Existing rows: word_goal is NULL for all of them; no row is read or written (ADD COLUMN with
+-- no default only changes the schema, at the same cost on 10 posts or 15k).
+-- Re-running: wrangler and `blog` record applied files and never run one twice; run by hand a
+-- second time, the ALTER fails ("duplicate column name") and changes nothing. Rollback:
+-- ALTER TABLE posts DROP COLUMN word_goal; a Worker from before never names the column.
+--
+-- Cost per write: none added. No trigger names the column, and setting only the goal is one
+-- UPDATE by primary key that leaves updated_at, the listing and the search index alone.
+ALTER TABLE posts ADD COLUMN word_goal INTEGER;

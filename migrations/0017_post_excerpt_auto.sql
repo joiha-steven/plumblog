@@ -1,0 +1,22 @@
+-- plumblog schema v17: whether a post's excerpt is automatic (computed from its Markdown) or
+-- written by hand. Without it an update that sent the Markdown but no excerpt (the admin's
+-- autosave) could not tell them apart and replaced a written excerpt with the automatic one.
+-- 1 = automatic (follows the Markdown), 0 = written (kept until replaced), NULL = unknown.
+--
+-- Existing rows: excerpt_auto is NULL for all of them. `blog` decides them right after applying
+-- migrations (crates/cli/src/excerpt_auto.rs: 0 if the stored excerpt differs from the automatic
+-- excerpt of the stored Markdown, else 1; batches of 100, each write a compare-and-set on the
+-- version read and on the column still being NULL, so an edit a Worker made meanwhile wins;
+-- the version is not bumped, so an open editor never sees a conflict). A Worker updating a
+-- NULL row decides it the same way. No row is read, changed or dropped here.
+-- Re-running: wrangler and `blog` record applied files and never run one twice; run by hand a
+-- second time, the ALTER fails ("duplicate column name") before anything else. Rollback:
+-- DROP INDEX posts_excerpt_auto_unknown; ALTER TABLE posts DROP COLUMN excerpt_auto; a Worker
+-- from before never names the column. A rolled-back Worker that edits an excerpt leaves this
+-- column stale if the column is kept; to have it decided again after rolling forward, run
+-- UPDATE posts SET excerpt_auto = NULL.
+--
+-- Cost: none per post once decided; the partial index holds only unknown rows, so the check on
+-- every deploy reads no row in steady state.
+ALTER TABLE posts ADD COLUMN excerpt_auto INTEGER;
+CREATE INDEX IF NOT EXISTS posts_excerpt_auto_unknown ON posts (id) WHERE excerpt_auto IS NULL;

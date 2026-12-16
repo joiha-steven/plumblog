@@ -1,0 +1,11 @@
+-- plumblog schema v12: author pages read one author's posts of one language (issue: author pages).
+-- posts_author (author_id, status, published_at) cannot filter `kind` or `lang`, so an author
+-- with many posts in another language paid for every one of them on each page, count and
+-- hreflang check. This index puts kind and lang before the date: the count and the page read
+-- only the matching rows, in date order.
+--
+-- Only an index is added; no row changes. IF NOT EXISTS makes a re-run a no-op. Rollback:
+-- DROP INDEX posts_author_listing; no Worker depends on it for correctness, only for cheaper reads.
+-- posts_author stays (the admin may use it). Cost: one more index entry per post write that
+-- sets author, status, kind, lang or published_at.
+CREATE INDEX IF NOT EXISTS posts_author_listing ON posts (author_id, status, kind, lang, published_at);

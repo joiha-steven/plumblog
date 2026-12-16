@@ -1,0 +1,12 @@
+/* One-line strip: badge, sentence, links. Same width and gutter as the header. The sentence shows whole or not at all: the container query width is the longer (en) string's natural width, about 39.2em, with 0.1em to spare: the column is only 39.4em wide at 1440 (the gaps are px, so the figure moves a little with the fluid font). */
+.demo-bar { border-bottom: 1px solid var(--c-border); font-size: var(--t-xs); color: var(--c-text-2); }
+.demo-bar-in { display: flex; align-items: center; gap: var(--s-3); min-height: var(--ctl); max-width: calc(max(var(--list-max, 0px), var(--measure)) + 2 * var(--gutter)); margin: auto; padding: 0 var(--gutter); white-space: nowrap; container-type: inline-size; }
+.has-cards .demo-bar-in { max-width: calc(var(--list-max) + 2 * var(--gutter)); }
+.demo-bar-tag { padding: 0 var(--s-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--c-accent) 14%, var(--c-bg)); color: var(--c-text); }
+.demo-bar-text { display: none; }
+.demo-bar-links { display: flex; margin-left: auto; }
+.demo-bar a { display: inline-flex; align-items: center; min-width: var(--ctl); min-height: var(--ctl); padding: 0 var(--s-2); color: var(--c-text); text-decoration: none }
+.demo-bar a:hover { text-decoration: underline; }
+.demo-bar-main { font-weight: var(--w-strong); }
+@container (min-width: 39.3em) { .demo-bar-text { display: block; } }
+.demo-bar-go { margin-left: .25em; }

@@ -1,0 +1,1 @@
+var a=[480,960,1600,2400],x=64e6,d=9e4,c=1.1;function h(i,t=a){let n=Math.floor(i);if(!(n>=1))return[];let u=[...new Set(t)].filter(r=>r>=1).sort((r,o)=>r-o),e=u.filter(r=>r<=n),f=e[e.length-1];return f===void 0?[n]:u.length>e.length&&n>=f*c?[...e,n]:e}function l(i,t=d){return i>=t?"timeout":"continue"}var p=256*1024;export{a,x as b,d as c,h as d,l as e};

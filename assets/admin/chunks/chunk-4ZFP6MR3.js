@@ -1,0 +1,1 @@
+var n=t=>t.replace(/[\\<>()\s]/gu,r=>r<""?`%${r.charCodeAt(0).toString(16).toUpperCase().padStart(2,"0")}`:encodeURIComponent(r)),o=t=>t.replace(/\s+/g," ").trim().replace(/[\\[\]*_`<]/g,"\\$&");export{n as a,o as b};

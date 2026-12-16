@@ -1,0 +1,1 @@
+export default {"messages":{"admin.install.steps":"Toca {share} y después Añadir a pantalla de inicio.","admin.install.title":"Añade plumblog a tu pantalla de inicio","admin.install.why":"Los borradores se guardan de forma segura en este dispositivo y recibes avisos de comentarios."},"fallback":{}};

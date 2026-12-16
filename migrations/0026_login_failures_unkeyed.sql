@@ -1,0 +1,13 @@
+-- plumblog schema v26: forget the sign-in limiter rows written before the keys became HMACs
+-- (docs/decisions/2026-12-05-limiter-keys-hmac.md). Until now `login_failures.key_hash` was a bare
+-- SHA-256 of "ip:<address>" or "login:<name>", which anyone holding the database can reverse for
+-- an IPv4 address in minutes. Windows are 15 minutes and the sweep only reaches a row when it
+-- is old, so those hashes could outlive the change.
+--
+-- Existing rows: every row but the site-wide counter `global` (a fixed word, not derived from a
+-- person) is deleted. Live failure counts and locks reset once at this upgrade; the new keys
+-- cannot read the old rows anyway.
+-- Re-running: a second run finds no such row (new keys are 64 hex characters from an HMAC, and
+-- the old Worker is gone after the deploy) and writes 0 rows.
+-- Rollback: nothing to undo; an older Worker starts counting again from zero.
+DELETE FROM login_failures WHERE key_hash <> 'global';
