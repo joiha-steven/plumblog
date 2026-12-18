@@ -214,6 +214,8 @@ cases! {
     counts::reader_presence_is_exact,
     counts::reader_counts_follow_random_writes,
     groups::reader_lists_each_translation_group_once,
+    groups::a_kind_change_takes_the_whole_group,
+    groups::a_translation_with_a_stale_kind_is_refused,
     reps::reader_representatives_for_one_language,
     reps::reader_lists_the_representatives,
     reps::reader_archive_neighbours_related_reps,

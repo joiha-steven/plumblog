@@ -125,14 +125,31 @@ pub(super) async fn answer(
     (post, tag_names): (&Post, &[String]),
     warnings: &[&str],
 ) -> Result<Reply> {
+    answer_with(ctx, p, status, (post, tag_names), warnings, None).await
+}
+
+/// [`answer`] for an update that changed the post's kind: `translations_changed` says how many
+/// other versions of its group changed with it (#911).
+pub(super) async fn answer_with(
+    ctx: &Ctx,
+    p: &Principal,
+    status: u16,
+    (post, tag_names): (&Post, &[String]),
+    warnings: &[&str],
+    translations_changed: Option<usize>,
+) -> Result<Reply> {
     let unsized_media = missing_sizes(ctx, post).await;
     if !unsized_media.is_empty() {
         log_missing_sizes(ctx, p, post, &unsized_media).await;
     }
-    Ok(Reply::json(
-        status,
-        post_json_with(post, tag_names, warnings, &unsized_media),
-    ))
+    let mut fields = post_fields(post, tag_names, warnings, &unsized_media);
+    if let Some(n) = translations_changed {
+        fields.push((
+            "translations_changed",
+            Out::Int(i64::try_from(n).unwrap_or(i64::MAX)),
+        ));
+    }
+    Ok(Reply::json(status, object(&fields)))
 }
 
 /// The answer to a read or a replay of a save: the post with its notices computed again, never

@@ -7,8 +7,9 @@
 
 use plumblog_model::{PostId, SeriesId, TagId, UserId};
 
-use super::kit::{Check, Got, eq, ok, post, save, user};
+use super::kit::{Check, Got, eq, fails, ok, post, save, update, user};
 use crate::{PostKind, PostStatus, ReaderFilter, SavePost, Store};
+use plumblog_model::ErrorCode;
 
 /// `(total, ids)` of a listing page.
 async fn ids<S: Store>(
@@ -302,5 +303,50 @@ async fn searches<S: Store>(db: &S, g: &Groups) -> Check {
             .map(|r| r.post.lang.as_str())
             .collect::<Vec<_>>(),
         vec!["en", "vi", "en", "vi"]
+    )
+}
+
+/// A post's kind belongs to its whole translation group (#911): a save that changes it on one
+/// version changes every other, whatever its status, and bumps their versions.
+pub async fn a_kind_change_takes_the_whole_group<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
+    let alice = user(db, "alice").await?;
+    let en = save(db, post(alice, "en", "trip", PostStatus::Published)).await?;
+    let mut vi = post(alice, "vi", "chuyen", PostStatus::Draft);
+    vi.translation_group = Some(en);
+    let vi = save(db, vi).await?;
+    let before = ok("get_post vi", db.get_post(vi).await)?.version;
+    for kind in [PostKind::Page, PostKind::Post] {
+        let mut p = post(alice, "en", "trip", PostStatus::Published);
+        p.kind = kind;
+        let p = update(db, en, p).await?;
+        save(db, p).await?;
+        let en_kind = ok("get_post en", db.get_post(en).await)?.kind;
+        let vi_kind = ok("get_post vi", db.get_post(vi).await)?.kind;
+        eq!("kinds after the change", (en_kind, vi_kind), (kind, kind))?;
+    }
+    let after = ok("get_post vi", db.get_post(vi).await)?.version;
+    eq!(
+        "the other version's version rose with each change",
+        after,
+        before + 2
+    )
+}
+
+/// A translation saved with a kind its group no longer has (the group changed after the caller
+/// read it) is refused, so a racing create cannot leave a group half page, half post (#911).
+pub async fn a_translation_with_a_stale_kind_is_refused<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
+    let alice = user(db, "alice").await?;
+    let en = save(db, post(alice, "en", "trip", PostStatus::Published)).await?;
+    let mut page = post(alice, "en", "trip", PostStatus::Published);
+    page.kind = PostKind::Page;
+    save(db, update(db, en, page).await?).await?;
+    let mut vi = post(alice, "vi", "chuyen", PostStatus::Draft);
+    vi.translation_group = Some(en);
+    fails(
+        "a post-kind translation of a page group",
+        db.save_post(vi).await,
+        ErrorCode::Conflict,
     )
 }

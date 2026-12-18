@@ -168,8 +168,13 @@ impl D1Store {
                 Err(Failure::Guard) => {
                     // A version race re-reads and ends in `Conflict`; a slug taken meanwhile
                     // would fire again every time, so it is told apart here.
-                    if let Some(probe) =
-                        slug_probe_if_moved(&input, id, &old).filter(|_| one_address)
+                    // The write rolled back, so the group still holds the old kind.
+                    if let Some(probe) = slug_probe_if_moved(&input, id, &old)
+                        .map(|p| SlugProbe {
+                            kind: &old.kind,
+                            ..p
+                        })
+                        .filter(|_| one_address)
                         && let Some(e) = self.slug_refusal(probe).await?
                     {
                         return Err(e);
@@ -214,12 +219,13 @@ impl D1Store {
     ) -> Result<Saved> {
         let mut stmts = Vec::new();
         if let Some(g) = p.translation_group {
-            // A group is the id of its first post; it exists while any post has it.
+            // A group is the id of its first post; it exists while any post has it. It holds one
+            // kind (#911): a kind change that landed since the caller read it refuses the insert.
             stmts.push(guard(
                 self,
                 "save_post_group",
-                "EXISTS (SELECT 1 FROM posts WHERE translation_group = ?)",
-                &[bound(g.0)],
+                "EXISTS (SELECT 1 FROM posts WHERE translation_group = ? AND kind = ?)",
+                &[bound(g.0), text(p.kind.as_str())],
             )?);
         }
         // Off: no other group's live post at this slug, checked in the write itself.
@@ -293,7 +299,10 @@ impl D1Store {
             );
             return changed_concurrently("save_post");
         }
-        invalid(format!("translation group {group} does not exist"))
+        match self.list_translations(PostId(group)).await {
+            Ok(rows) if !rows.is_empty() => changed_concurrently("save_post"),
+            _ => invalid(format!("translation group {group} does not exist")),
+        }
     }
 
     /// A refused insert that carries a client id: if that id is stored (an earlier request,
@@ -313,6 +322,28 @@ impl D1Store {
             Some(id) => Ok(Saved { id, wrote: false }),
             None => Err(e),
         }
+    }
+
+    /// A post's kind belongs to its whole translation group (#911): a save that changes it
+    /// changes every other version in the same batch, trashed ones too, and bumps their
+    /// versions so an editor still holding one cannot write the old kind back.
+    fn group_kind_stmt(&self, p: &SavePost, id: PostId, old: &Old) -> Result<Option<Stmt>> {
+        if p.kind.as_str() == old.kind {
+            return Ok(None);
+        }
+        self.stmt(
+            "save_post_group_kind",
+            "UPDATE posts SET kind = ?, updated_at = ?, version = version + 1 \
+             WHERE translation_group = ? AND id <> ? AND kind <> ?",
+            &[
+                text(p.kind.as_str()),
+                int(p.now)?,
+                bound(old.group),
+                bound(id.0),
+                text(p.kind.as_str()),
+            ],
+        )
+        .map(Some)
     }
 
     pub(super) async fn update_post(
@@ -336,6 +367,8 @@ impl D1Store {
                 text(&old.slug),
             ],
         )?];
+        // Before the slug guard, which lets a post share its slug with its own group's, of its own kind.
+        stmts.extend(self.group_kind_stmt(p, id, old)?);
         if let Some(probe) = slug_probe_if_moved(p, id, old).filter(|_| one_address) {
             stmts.push(self.slug_free_guard(probe)?);
         }

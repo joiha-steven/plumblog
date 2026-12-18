@@ -31,7 +31,7 @@ mod read;
 mod validate;
 pub use edit::update;
 use edit::{check_restore, owned_or_any, stored_is_auto};
-use json::{answer, answer_again, missing_sizes, post_fields, summary_fields};
+use json::{answer, answer_again, answer_with, missing_sizes, post_fields, summary_fields};
 pub use read::{get, list};
 // Only the tests below name these through `super`.
 use validate::{
@@ -368,10 +368,11 @@ async fn update_lang(
         // language, where `not_reserved` already refuses these). Every live one, not only its
         // group's listed one: a sibling taken down later makes it the listed one.
         not_router_owned(slug)?;
+        // As stored: a kind change takes the whole group along, so its versions are no clash.
         let probe = SlugProbe {
             id: old.id.0,
             group: old.translation_group.0,
-            kind: kind.as_str(),
+            kind: old.kind.as_str(),
             slug,
         };
         refuse_slug_clash(ctx, probe).await?;
