@@ -56,61 +56,57 @@ for (let i = 1; i <= 26; i++) {
 
 Check: `curl -H "cookie: __Host-plumblog_session=AAAA...(43 A)" "localhost:8790/api/v1/posts?limit=3"`.
 
-## 3. Run Lighthouse (offline npx cache)
+## 3. Run Lighthouse
 
-Find the cached binary: `ls ~/.npm/_npx/*/node_modules/.bin/lighthouse` (use the first). Per page, 3 runs:
+Generic method (3 runs per form factor, medians, reading LCP phases, traps): skill
+`joiha-dev:web-perf`. Its `scripts/lh-run.mjs` runs offline on the cached npx binary:
 
 ```sh
-LH=<that path>; C='{"Cookie":"__Host-plumblog_session=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}'
-for i in 1 2 3; do
-  $LH "http://127.0.0.1:8790/admin/" --output=json --output-path=/tmp/lh-$i.json --quiet \
-    --only-categories=performance --chrome-flags="--headless=new --no-sandbox" --extra-headers="$C"   # desktop: add --preset=desktop
-  node -e 'const r=require(process.argv[1]),a=r.audits;console.log(r.categories.performance.score*100,"LCP",a["largest-contentful-paint"].displayValue,"FCP",a["first-contentful-paint"].displayValue,"TBT",a["total-blocking-time"].displayValue,"CLS",a["cumulative-layout-shift"].displayValue)' /tmp/lh-$i.json
-done
+export LIGHTHOUSE_BIN=$(ls ~/.npm/_npx/*/node_modules/.bin/lighthouse | head -1)
+B=http://127.0.0.1:8790
+node <web-perf skill dir>/scripts/lh-run.mjs --header "Cookie: __Host-plumblog_session=$(printf 'A%.0s' {1..43})" \
+  --url $B/admin/ --url $B/admin/pages --url "$B/admin/?status=draft" --url $B/admin/posts/1
 ```
 
-Pages: `/admin/`, `/admin/pages`, `/admin/?status=draft`, an editor page `/admin/posts/1`; run every
-page in both mobile and desktop, never desktop on `/admin/` alone. Roughly 25 s per run, so run the batch in the background and wait once.
-zsh does not word-split `set -- $x`; use bash for loops over "name path" pairs.
+Those four pages, both mobile and desktop, never desktop on `/admin/` alone. Roughly 25 s per
+run: run the batch in the background and wait once. Use bash, not zsh, for loops.
+`lh-run.mjs` deletes the raw reports; to read `network-requests` or the LCP element, run one page
+by hand with `$LIGHTHOUSE_BIN <url> --output=json --output-path=/tmp/lh.json --extra-headers=...`.
 
 ## 4. Report
 
-A before/after table per page: score of each of the 3 runs, LCP, FCP, TBT, CLS (CLS must be 0).
-Take "before" on main with the same data. To see what gates LCP, read `audits["network-requests"]`
-(start/end per request) and `audits["largest-contentful-paint-element"]`; try one change at a
-time: here removing 60 KB of unused font preloads moved LCP 1.8 s to 1.2 s, more than anything else.
+A before/after table per page (CLS must be 0); take "before" on main with the same seed. Biggest
+win so far: removing 60 KB of unused font preloads moved LCP 1.8 s to 1.2 s.
 
-## Traps
+## Admin findings and traps
 
-- General depends on the machine's time zone: an alias such as `Asia/Saigon` takes a second lookup. Measure also with `TZ=America/New_York` before the `lighthouse` command.
-
-- Only the performance category is the goal. SEO shows 54 by design (`noindex` on the admin).
-- localhost is HTTP/1.1 (6 connections per origin); production is HTTP/2. Scores can differ there.
-  The shell is 12 requests (CSS, app.js, the locale, 9 shared chunks), so Lantern queues them in
-  2-3 waves; each extra early request (e.g. preloading a screen's chunk from the Worker) can cost
-  a wave instead of saving one: it made People 100 -> 99 in #229 and was dropped.
-- The core locale chunk `i18n/<lang>.js` is already modulepreloaded from the HTML head (`admin.rs`).
-  Its cost is size, not discovery: the whole text (13.4 KB gzip) ended at ~1.36 s simulated, the LCP
-  floor of every screen (#229); it is now the core file (~2.3 KB) and each lazy screen loads its area
-  file `i18n/<lang>/<area>-<hash>.js` beside its chunk (`loadArea`). Posts/Pages/Drafts add no request.
+- General depends on the machine's time zone: an alias such as `Asia/Saigon` takes a second
+  lookup. Measure also with `TZ=America/New_York` before the Lighthouse command.
+- SEO shows 54 by design (`noindex` on the admin).
+- One request wave matters: the first wave is css, `app.js` (the static chunks merged by
+  `tools/admin-merge.mjs` since #229), the locale and the icons. Each extra early request can
+  cost a wave: preloading a screen's chunk from the Worker made People 100 -> 99 (#229), and
+  starting a screen's reads at boot (`startEarly`) made Settings 0.2 s slower. Measure each.
+- Lantern counts every request that ends before the observed LCP (about 150 ms real), so work a
+  screen starts right after its first paint (chips, zone, counts) still costs; `afterPaint`
+  (ui.ts) moves it behind the LCP.
+- The core locale chunk `i18n/<lang>.js` is modulepreloaded from the HTML head (`admin.rs`); its
+  cost was size, not discovery (13.4 KB gzip set a ~1.36 s LCP floor, #229). It is now ~2.3 KB
+  and each lazy screen loads its area file `i18n/<lang>/<area>-<hash>.js` beside its chunk
+  (`loadArea`). Posts/Pages/Drafts add no request.
+- A chunk on the LCP path over 3 TCP segments (4380 B with 6 requests active) costs one more
+  150 ms round trip. Transfer = gzip + ~250 B of headers, so the real gzip limit is ~4130 B
+  (`scripts/admin-build` warns). Appearance's options chunk (4.5 KB) sat over it (LCP 1.54 s);
+  People's (3.5 KB) did not (1.40 s). Check `transferSize` of the last request before LCP.
+- The editor page (`/admin/posts/<id>`, `vi`) has a cliff at `app.js` ~21,900 B transferred
+  (gzip + ~450 B of headers): past it the shell ends one round trip later (+150 ms LCP, #587),
+  because the preloaded fonts share the bandwidth.
+- To see or test a threshold: run Lighthouse with `-G` (artifacts in `latest-run/`), load them
+  with `LanternLargestContentfulPaint` (`computed/metrics/lantern-largest-contentful-paint.js`),
+  print `nodeTimings`, or edit one request's `encodedDataLength` in the devtools log; 5 runs per
+  side, medians.
+- A Settings section whose chunk and first API read start only after the Settings chunk runs
+  adds 155 ms per hop: start both from `main.ts` with `me`, as People and Webhooks do (#223).
 - Editor FCP is noisy (1.1 s or 2.2 s between identical runs); judge it over 3+ runs.
-- Run only one `scripts/worker-test` or `scripts/check` at a time (shared ports and target dirs).
-- Shut the server down afterwards by the PID you started it with (`kill $!` right after the `&`).
-  Never a `pgrep`/`pkill` pattern: other sessions run the same command line.
-- Rebuild the Worker after changing `PLUMBLOG_ADMIN_PRELOAD` or the admin: the list is embedded at compile time.
-- Mobile LCP is simulated (Lantern), and a chunk on the LCP path whose transfer size is over 3 TCP segments (4380 bytes
-  when 6 requests are active) costs one more 150 ms round trip. Appearance's options chunk (4.5 KB) sat just over it
-  (LCP 1.54 s, score 99-100); People's (3.5 KB) did not (1.40 s). Check `transferSize` of the last request to end
-  before LCP. To see the simulated graph: run Lighthouse with `-G`, then load `latest-run/` artifacts into
-  `computed/metrics/lantern-largest-contentful-paint.js` and print `nodeTimings`.
-  Transfer size is gzip plus ~250 B of headers, so the real gzip limit is ~4130 B (`scripts/admin-build` warns).
-- A Settings section whose chunk and first API read start only after the Settings chunk runs adds
-  155 ms per hop: start both from `main.ts` with `me`, as People and Webhooks do (#223).
-- The shell is one script since #229: `app.js` holds the static chunks (tools/admin-merge.mjs), so the first wave is css, app.js, the
-  locale and the icons. Lantern counts every request that ends before the observed LCP (about 150 ms real), so a request a screen
-  makes at once after its first paint (chips, zone, counts) still costs; `afterPaint` (ui.ts) moves such work behind the LCP.
-  Starting a screen's reads at boot (`startEarly`) added a request to the first wave and made Settings 0.2 s slower: measure each.
-- The editor page (`/admin/posts/<id>`, `vi`) has a cliff at `app.js` ~21,900 B transferred (gzip + ~450 B of headers): past it the simulated shell
-  ends one round trip later (+150 ms LCP, #587), because the preloaded fonts share the bandwidth. To find such a threshold, run `-G` (artifacts in
-  `latest-run/`), load them with `LanternLargestContentfulPaint` and edit `encodedDataLength` of one request in the devtools log; 5 runs per side, medians.
-
+- Shut the server down by the PID you started (`kill $!` right after the `&`), never a
+  `pgrep`/`pkill` pattern: other sessions run the same command line.
