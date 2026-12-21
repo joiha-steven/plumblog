@@ -23,7 +23,7 @@ Rules for working here: `AGENTS.md`.
 | `docs/decisions/` | One file per decision, `YYYY-MM-DD-<slug>.md` |
 | `tools/` | Node tests (`worker-test`, `admin-test`, ...) and helpers |
 | `scripts/` | `check` (the one check), test runners, deploy and drill helpers |
-| `.claude/skills/` | Repeatable workflows: `land-pr`, `ui-review`, `deploy-demo`, `release`, ... |
+| `.claude/skills/` | Repeatable workflows: `land-pr`, `ui-review`, `deploy-demo`, `release`, ... (plumblog specifics only; the generic method is linked from the `joiha-*` plugin skills) |
 
 ## Commands you will use
 
