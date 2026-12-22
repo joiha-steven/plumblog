@@ -5,7 +5,7 @@ description: Measure the admin's Lighthouse performance (mobile and desktop) on 
 
 # Admin Lighthouse on the real build
 
-Measured this way in #84, #91 and #85. Run everything from the repo (or worktree) root.
+Run everything from the repo (or worktree) root.
 Never use `scripts/worker-test --serve` for this: it serves the MOCK admin build.
 
 ## 1. Build and serve the real Worker
