@@ -20,7 +20,7 @@ cargo run -p plumblog-cli -- guide # the `blog` CLI
 - Core stays minimal. A feature that is not essential to a working blog belongs in a theme or plugin.
 - New dependency: only in the workspace `Cargo.toml`, with a `# why` comment that beats writing the code.
 - Decisions go in the `docs/architecture/` file they affect plus one new file `docs/decisions/YYYY-MM-DD-<slug>.md` with a `Status: Accepted` (or `Superseded by <file>.md`) line (one file per decision, so parallel PRs never conflict on a shared log); progress in `docs/worklog.md`, written once a day by the PM, never in a feature PR (every PR appending to it caused merge conflicts and re-runs of the full check); no other notes, plans or reports as files.
-- Parallel sessions share this machine: kill only processes you started (never `pkill workerd`/`wrangler`), never `git stash`, run one full check at a time, worktrees share the main checkout's Cargo target dir (`.claude/worktrees/.cargo/config.toml`; resolve it with `scripts/target-dir`, never hard-code `./target` for Cargo output), so parallel builds queue on Cargo's lock; delete your worktree's own `target/` scratch when idle.
+- Parallel sessions share this machine: kill only processes you started (never `pkill workerd`/`wrangler`), never `git stash`, run one heavy build or test at a time, worktrees share the main checkout's Cargo target dir (`.claude/worktrees/.cargo/config.toml`; resolve it with `scripts/target-dir`, never hard-code `./target` for Cargo output), so parallel builds queue on Cargo's lock; delete your worktree's own `target/` scratch when idle.
 - Files <= 800 lines, TS/JS functions <= 150 (`scripts/check-code-length`; old offenders in `tools/code-length.txt` may only shrink; never edit the list to lower it, the PM batches that).
 - Small, scoped changes: no renames or refactors outside the task. Generate references from code; never hand-write them. Errors are never silent: a plain message for the user, enough in the log for the next agent.
 - A workflow done 3+ times becomes a skill: `.claude/skills/<name>/SKILL.md`, English, <= 120 lines. Update an existing skill instead of adding a near-duplicate. Guides, skills and this file: short, precise, each thing said once, in one place.
@@ -47,7 +47,7 @@ cargo run -p plumblog-cli -- guide # the `blog` CLI
 
 ## Done means
 
-- The PR's required statuses `check` and `fresh` green on a merge with current main (`main` is protected: every change lands as a PR, skill `land-pr`). Push and read CI; never the full check locally. Never bypass or weaken `scripts/check`; if a rule is wrong, change it in the same commit and say why.
+- The PR's required statuses `check` and `fresh` green; merge main in only on a conflict or a red `fresh` (`main` is protected: every change lands as a PR, skill `land-pr`). Push and read CI; never the full check locally. Never bypass or weaken `scripts/check`; if a rule is wrong, change it in the same commit and say why.
 - Bug fix: a test that failed before and passes after. Feature: "do this, see that" steps, including empty, offline and no-permission cases. UI change: skill `ui-review` (shots at its widths, light and dark, en and vi; zoom; Lighthouse 100). Screenshots are for layout: `scale: 0.5` unless a detail needs full size; read text with `get_page_text`/`read_page`, never shoot a page to read it.
 - Docs in the same PR: the `docs/architecture/` file, the guide, the README line and a `changes/` file for what an owner would notice.
 

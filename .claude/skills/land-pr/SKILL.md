@@ -45,7 +45,8 @@ Tell the app: `ccd_pr get_status`, then `bind_pr <url>` if it is not shown. Don'
 
 - A rerun re-tests its run's old merge commit (#498, #501). `fresh` (required) re-runs the text
   rules on the PR merged with main's tip: red = merge main.
-- Merge queue: when its ruleset exists (`docs/decisions/2026-12-09-merge-queue.md`).
+- No merge queue. `main` itself red: open one PR titled `Main red: <what>` at once and tell the PM
+  (`docs/decisions/2026-12-09-merge-queue.md`).
 - `dependency audit` red: `NOT CHECKED` = network, rerun that job; an advisory or license finding
   = bump, or an entry with its why in `deny.toml` or `tools/audit-allow.json`.
 - Logs: `gh run view <run-id> --job <job-id> --log`; each shard ends its timing table in a totals
@@ -60,7 +61,7 @@ Compare the timing table with a green run on main (the totals line above).
 
 If the suite really outgrew the cap or the 600 s shard budget (`shards.test.mjs`): rebalance with
 `node tools/worker-test/rebalance.mjs --run <id>` (the only writer of `shards.json`, the PM's job;
-shard 1 none), or speed the slow files up (issue #168). A new `*.test.mjs` needs no `shards.json`
+shard 1 none), or speed the slow files up. A new `*.test.mjs` needs no `shards.json`
 entry (it runs on the lightest test shard); feature PRs never edit it.
 
 ## 6b. Size caps: line = growth against main
