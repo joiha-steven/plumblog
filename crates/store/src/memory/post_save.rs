@@ -117,11 +117,8 @@ impl State {
             None => None,
         };
         self.check_post_refs(&input)?;
-        if old.is_none()
-            && let Some(g) = input.translation_group
-            && !self.posts.values().any(|p| p.translation_group == g)
-        {
-            return Err(invalid(format!("translation group {} does not exist", g.0)));
+        if old.is_none() {
+            self.group_accepts(&input)?;
         }
         // Only reserved once the input is valid; `write` discards it on a later error anyway.
         let id = input
@@ -185,6 +182,7 @@ impl State {
             input.revision,
             (input.now, &input.media_ids),
         )?;
+        self.group_takes_kind(&post, old.as_ref());
         self.posts.insert(id, post);
         if let Some(k) = input.client_id.filter(|_| old.is_none()) {
             self.client_ids.insert(id, k);
@@ -193,6 +191,39 @@ impl State {
         self.post_media
             .extend(input.media_ids.into_iter().map(|m| (id, m)));
         Ok(Saved { id, wrote: true })
+    }
+
+    /// A new post's group must exist and hold its kind, as D1's insert guard: a group holds one
+    /// kind, so a stale one is a retryable conflict.
+    fn group_accepts(&self, input: &SavePost) -> Result<()> {
+        let Some(g) = input.translation_group else {
+            return Ok(());
+        };
+        let mut members = self.posts.values().filter(|p| p.translation_group == g);
+        let Some(first) = members.next() else {
+            return Err(invalid(format!("translation group {} does not exist", g.0)));
+        };
+        if first.kind == input.kind {
+            return Ok(());
+        }
+        Err(conflict(format!(
+            "translation group {} changed kind; retry",
+            g.0
+        )))
+    }
+
+    /// The kind belongs to the whole translation group (#911), as D1's one batch does it.
+    fn group_takes_kind(&mut self, post: &Post, old: Option<&Post>) {
+        let Some(old) = old.filter(|o| o.kind != post.kind) else {
+            return;
+        };
+        for other in self.posts.values_mut().filter(|p| {
+            p.translation_group == old.translation_group && p.id != post.id && p.kind != post.kind
+        }) {
+            other.kind = post.kind;
+            other.updated_at = post.updated_at;
+            other.version += 1;
+        }
     }
 
     /// Whether post `id`'s media links would change to `ids` (D1's `post_media` triggers).
