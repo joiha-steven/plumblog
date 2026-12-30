@@ -4,8 +4,8 @@
  * renderer accepts in crates/markdown/src.
  */
 import { BLOCK, type Rules, type Walk } from "../editor/paste-md.ts";
-import { VIDEO, hasText, isVerse, peek, stylesOf, type Surroundings } from "./clean.ts";
-import { BREAK, EDGE, PLAYER, STAND_INS, codeBlock, styled } from "./inline.ts";
+import { VIDEO, hasText, isVerse, peek, stylesIn, stylesOf, takesBack, type Surroundings } from "./clean.ts";
+import { BREAK, EDGE, PLAYER, STAND_INS, codeBlock, styled, takenBack, unstyled } from "./inline.ts";
 import { BOLD, CODE, STRIKE, STYLES } from "./marks.ts";
 import { list, quote } from "./lists.ts";
 import { table } from "./table.ts";
@@ -17,13 +17,22 @@ const SAYS = STRIKE;
 /** Bold already. */
 const HEADING = /^H[1-6]$/;
 
+/** A link or code is in a style as a whole: what a part of it takes back cannot be written. */
+function whole(out: Env["out"], el: Element, inner: string): void {
+  const back = takenBack(inner);
+  if (!back) return;
+  const above: Element[] = [];
+  for (let e: Element | null = el; e; e = e.parentElement) above.push(e);
+  out.lose(back & above.reduceRight(stylesIn, 0), peek(el));
+}
+
 export function rulesFor(base: Env): Rules {
   const { out, issues, nesting } = base;
   let inCode = 0;
 
   const carry = (run: string): string => {
     // An address alone is a player only without signs around it.
-    if (!nesting.style || !PLAYER.test(run.trim())) return out.paragraph(inStyles(run, nesting.style));
+    if (!nesting.style || !PLAYER.test(run.replace(STAND_INS, "").trim())) return out.paragraph(inStyles(run, nesting.style));
     out.lose(nesting.style & SAYS, run);
     return out.paragraph(run);
   };
@@ -31,7 +40,7 @@ export function rulesFor(base: Env): Rules {
 
   const within = <T>(el: Element, write: () => T): T => {
     const around = nesting.style;
-    nesting.style |= stylesOf(el);
+    nesting.style = stylesIn(nesting.style, el);
     try {
       return write();
     } finally {
@@ -71,6 +80,7 @@ export function rulesFor(base: Env): Rules {
     }
     const to = href(env, el);
     if (!to) return inner + after;
+    whole(out, el, inner);
     const bare = inner.replace(STAND_INS, "");
     return `${/^\s/.test(bare) ? " " : ""}${out.atom({ md: `[${label}](${to})` })}${/\s$/.test(bare) ? " " : ""}${after}`;
   };
@@ -105,6 +115,7 @@ export function rulesFor(base: Env): Rules {
         inCode++;
         const inner = walk.inline(el);
         inCode--;
+        whole(out, el, inner);
         return styled(CODE, inner);
       }
       case "PRE":
@@ -126,7 +137,7 @@ export function rulesFor(base: Env): Rules {
   const inlineElement = (el: Element, walk: Walk): string => {
     if (el.tagName === "BR") return BREAK;
     if (el.tagName === "IMG" || el.tagName === VIDEO) return picture(env, el, undefined, "");
-    return inStyles(plain(el, walk), stylesOf(el) & (HEADING.test(el.tagName) ? ~BOLD : ~0));
+    return unstyled(takesBack(el), inStyles(plain(el, walk), stylesOf(el) & (HEADING.test(el.tagName) ? ~BOLD : ~0)));
   };
 
   const block = (el: Element, walk: Walk): string | undefined => {
@@ -139,7 +150,7 @@ export function rulesFor(base: Env): Rules {
         return quote(el, walk, nesting, issues);
       case "TABLE":
         nesting.written++;
-        return table(el, walk, out, issues, (run, ...from) => inStyles(run, from.reduce((st, e) => st | stylesOf(e), nesting.style)));
+        return table(el, walk, out, issues, (run, ...from) => inStyles(run, from.reduce(stylesIn, nesting.style)));
       case "PRE":
         // The Verse block is a poem: its lines matter, a code block would be wrong.
         return isVerse(el) ? paragraph(walk.inline(el)) : code(env, el);

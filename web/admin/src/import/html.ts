@@ -34,13 +34,53 @@ export interface Converted {
 }
 
 /** Chromium walks the whole tree for each of these taken out of it: 40,000 forms took 10 seconds. */
-const SLOW = /<(\/?)(?=(?:form|video|audio)[\s>/])/gi;
+const SLOW = /<(\/?)(?=(?:form|video|audio)[\s>/])/iy;
 const MANY = 500;
+/** Elements whose content is text, up to their own end tag. */
+const RAW = /^<(script|style|textarea|title|xmp|iframe|noembed|noframes)(?=[\s>/])/i;
+
+/** SLOW elements under another name, and nothing else: `alt="use <form > here"` and comments stay. */
+function renamed(html: string): string {
+  let out = "";
+  let from = 0;
+  const past = (what: RegExp, at: number): number => {
+    what.lastIndex = at;
+    return what.exec(html) ? what.lastIndex : html.length;
+  };
+  /** Past the tag at `at`: a quote counts only at the start of a value, so `<p don't>` ends there. */
+  const tagEnd = (at: number): number => {
+    const stop = /=\s*(?:(["'])|[^\s>]*)|>/g;
+    stop.lastIndex = at;
+    for (let m = stop.exec(html); m; m = stop.exec(html)) {
+      if (m[0] === ">") return stop.lastIndex;
+      if (m[1]) stop.lastIndex = html.indexOf(m[1], stop.lastIndex) + 1 || html.length;
+    }
+    return html.length;
+  };
+  const next = /<(?=[a-z/!?])/gi;
+  for (let m = next.exec(html); m; m = next.exec(html)) {
+    const at = m.index;
+    if (html.startsWith("<!--", at)) next.lastIndex = past(/--!?>/g, at + 2);
+    else if (!/^<\/?[a-z]/i.test(html.slice(at, at + 3))) next.lastIndex = past(/>/g, at);
+    else {
+      SLOW.lastIndex = at;
+      const slow = SLOW.exec(html);
+      if (slow) {
+        out += `${html.slice(from, at)}<${slow[1]}gone-`;
+        from = at + slow[0].length;
+      }
+      next.lastIndex = tagEnd(at);
+      const raw = RAW.exec(html.slice(at, at + 12))?.[1];
+      if (raw) next.lastIndex = Math.max(past(new RegExp(`</${raw}(?=[\\s>/])`, "gi"), next.lastIndex) - raw.length - 2, next.lastIndex);
+    }
+  }
+  return out + html.slice(from);
+}
 
 function parse(source: string): Document {
   // By another name they are plain elements to the browser, and clean.ts knows them. Few keep theirs:
   // the parser closes a real form where a custom element would swallow what follows a stray end tag.
-  const html = (source.match(SLOW)?.length ?? 0) > MANY ? source.replace(SLOW, "<$1gone-") : source;
+  const html = (source.match(/<\/?(?:form|video|audio)[\s>/]/gi)?.length ?? 0) > MANY ? renamed(source) : source;
   // The leading <br> keeps a `<frameset>` in the body from replacing it; a first break is never shown.
   return new DOMParser().parseFromString(`<!doctype html><body><br>${html}`, "text/html");
 }

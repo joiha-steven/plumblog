@@ -480,4 +480,52 @@ export const cases = [
     "## Hi \u2764\n\n![](https://old.test/a.jpg \"So \u2764\")",
     [],
   ],
+  [
+    "cover: a picture of the same name in another folder is another picture",
+    "<!-- wp:cover {\"url\":\"https://old.test/2019/01/header.jpg\"} --><div class=\"wp-block-cover\"><img src=\"https://old.test/2021/05/header.jpg\"></div><!-- /wp:cover --><!-- wp:cover {\"url\":\"https://old.test/2019/01/b.jpg\"} --><div class=\"wp-block-cover\"><img src=\"/2019/01/b-300x200.jpg\"></div><!-- /wp:cover -->",
+    "![](https://old.test/2019/01/header.jpg)\n\n![](https://old.test/2021/05/header.jpg)\n\n![](https://old.test/2019/01/b-300x200.jpg)",
+    [],
+  ],
+  [
+    "cover: its picture on an element inside, and one from the post",
+    "<!-- wp:cover {\"url\":\"https://old.test/a.jpg\"} --><div class=\"wp-block-cover\"><div role=\"img\" class=\"wp-block-cover__image-background\" style=\"background-image:url(https://old.test/a.jpg)\"></div><p>x</p></div><!-- /wp:cover --><div class=\"wp-block-cover\"><div role=\"img\" class=\"wp-block-cover__image-background\" style=\"background-image:url(/b.jpg)\"></div><p>y</p></div><!-- wp:cover {\"useFeaturedImage\":true,\"dimRatio\":50} --><div class=\"wp-block-cover\"><p>z</p></div><!-- /wp:cover -->",
+    "![](https://old.test/a.jpg)\n\nx\n\n![](https://old.test/b.jpg)\n\ny\n\nz",
+    ["dropped:background"],
+  ],
+  [
+    "noscript: every picture in it is another's copy or reported",
+    "<p>a<img src=\"/2021/a.jpg\"><noscript><img src=\"/2019/a.jpg\"></noscript></p><p>b<img src=\"/b.jpg\"><noscript><img src=\"/b.jpg\"><img src=\"/c.jpg\"><iframe src=\"https://x.test/f\"></iframe></noscript></p><p><img src=\"/d.jpg\"><img src=\"/e.jpg\"><noscript><img src=\"/d.jpg\"><img src=\"/e-300x200.jpg\"></noscript></p>",
+    "a\n\n![](https://old.test/2021/a.jpg)\n\nb\n\n![](https://old.test/b.jpg)\n\n![](https://old.test/d.jpg)\n\n![](https://old.test/e.jpg)",
+    ["dropped:noscriptx3"],
+  ],
+  [
+    "shortcode: names in another letter case are words",
+    "<p>[Gallery] [Video] [[Audio]] [Audio src=\"/a.mp3\"] [Youtube x] [Caption]c[/Caption] [CODE]d[/CODE]</p><p>[Box a=1]in[/box] out[/Box]</p>",
+    "\\[Gallery\\] \\[Video\\] \\[\\[Audio\\]\\] \\[Audio src=\"/a.mp3\"\\] \\[Youtube x\\] \\[Caption\\]c\\[/Caption\\] \\[CODE\\]d\\[/CODE\\]\n\nin\\[/box\\] out",
+    ["shortcode:Box"],
+  ],
+  [
+    "hidden: every way a style hides",
+    "<p>a<span style=\"display : none\">1</span><span style=\"DISPLAY:NONE !important\">2</span><span style=\"color:red;visibility: Hidden\">3</span><span style=\"display:none!important;display:block\">4</span><span hidden>5</span><span style=\"display/**/:none\">6</span></p><p><img src=\"/p.jpg\" style=\"display: none\">b<span style=\"display:none;display:inline\">c</span><span style=\"background:url('x;display:none')\">d</span><span data-x=\"display:none\" style=\"--display:none\">e</span></p>",
+    "a\n\nbcde",
+    ["dropped:hiddenx7", "dropped:background"],
+  ],
+  [
+    "links around players, which cannot carry one",
+    "<a href=\"/one\"><iframe src=\"https://www.youtube.com/embed/dQw4w9WgXcQ\"></iframe></a><p><a href=\"/two\">w<video src=\"/v.mp4\"></video></a></p><a href=\"/three\"><audio src=\"/s.mp3\"></audio></a>",
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ\n\n[w](https://old.test/two)\n\n![](https://old.test/v.mp4)\n\n[s.mp3](https://old.test/s.mp3)",
+    ["link_lostx3", "media_link:audio"],
+  ],
+  [
+    "links around a picture in a caption",
+    "<figure><img src=\"/a.jpg\"><figcaption>C <a href=\"/shop\"><img src=\"/b.jpg\"></a></figcaption></figure>",
+    "![](https://old.test/a.jpg \"C\")\n\n![](https://old.test/b.jpg)",
+    ["link_lost"],
+  ],
+  [
+    "styles: one switched off inside itself",
+    "<p><b>a <span style=\"font-weight:400\">b <strong>c</strong></span> d</b> <em>e <span style=\"font-style: normal\">f</span></em> <i style=\"font-style:normal\">g</i> <s style=\"text-decoration:none\">h</s> <u style=\"text-decoration: none\">i</u></p><div style=\"font-weight:bold\"><p style=\"font-weight:normal\">j</p><p>k</p><h2 style=\"font-weight:400\">l</h2><p style=\"font-weight:400\">https://youtu.be/dQw4w9WgXcQ</p></div><p><b><a href=\"/x\">m <span style=\"font-weight:400\">n</span></a> <code>o<i style=\"font-weight:400\">p</i></code></b><a href=\"/y\"><b>q <span style=\"font-weight:400\">r</span></b></a></p>",
+    "**a** b **c d** *e* f g h i\n\nj\n\n**k**\n\n## l\n\nhttps://youtu.be/dQw4w9WgXcQ\n\n**[m n](https://old.test/x) `op`**[**q** r](https://old.test/y)",
+    ["style:boldx2", "style:italic"],
+  ],
 ];

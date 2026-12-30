@@ -140,6 +140,8 @@ export const figure = (env: Env, el: Element): string | undefined => {
       captions.set(fig, `${captions.get(fig) ?? ""} ${flat(e)}`.trim());
       for (const c of [e, ...Array.from(e.querySelectorAll("*"))]) {
         if (c.tagName === "IMG" || c.tagName === VIDEO) inCaption.push(c);
+        const to = c.tagName === "A" && !hasText(c) && c.querySelector("img") ? c.getAttribute("href")?.trim() : "";
+        if (to) env.issues.add("link_lost", to);
         flattened(c);
       }
     } else {

@@ -70,14 +70,20 @@ hundreds of MB) read?
 - Shortcodes are read before parsing, since `[code]` holds raw `<`. An unknown one counts only with a
   closing tag or a `name=value`, else it is text; it keeps its content and is reported. `[[x]]` is
   `[x]` only for the names WordPress registers itself, else it is somebody's wiki link or C++.
+  Letter case counts, as in WordPress: `[Gallery]` is a word in brackets.
 - `[gallery]` never guesses: another post's `id`, or an `exclude` that cannot be matched to a picture,
   shows none and is reported, so a picture held back does not become public.
 - Styles are placed knowing the whole paragraph and checked against the renderer's own pairing
   rules. One that would be misread (`==` inside a word) goes and is reported; the text never does.
   A style on or around blocks goes onto each line in them: `<del><p>` must not turn into a claim.
+  `font-weight:400` or `font-style:normal` inside ends bold or italic there. `text-decoration:none`
+  does not end the line of an element around it: browsers still draw that.
+- What the source hides (`hidden`, `display:none`, `visibility:hidden`) stays out, and is reported.
 - A link around a picture goes in silence only when it opens that picture: `rel="attachment"`, an
   attachment page of the old site, the same file in any size. Any other stays, or is reported.
 - A cover's background is its picture and is kept; behind other blocks it is decoration, reported.
+  A cover showing the featured image has no picture in the body: reported.
+- Pictures are the same when their whole path is, sizes aside; the host may differ (relative, CDN).
 - The renderer's players take no start time and no key of an unlisted Vimeo video: reported.
 - A caption is the picture's title. In a list it is a paragraph, because the renderer draws no
   caption in a tight list. A captioned picture cannot also be a link: the link is reported.

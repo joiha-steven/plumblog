@@ -14,6 +14,9 @@ const ATOM = "\ufdd0";
 const ATOM_END = "\ufdd1";
 const OPEN = 0xfdd2;
 const CLOSE = 0xfde2;
+/** Around text whose own style takes back bold or italic: `<b>a <span style="font-weight:400">b</span></b>`. */
+const OFF = 0xfddc;
+const ON = 0xfdec;
 const BITS = [...STYLES, CODE];
 /** Taken out of the source's text, so nothing in an export can pose as a stand-in. */
 export const STAND_INS = /[\ufdd0-\ufdef]/g;
@@ -22,6 +25,11 @@ export const styled = (bit: number, inner: string): string => {
   const k = BITS.indexOf(bit);
   return String.fromCharCode(OPEN + k) + inner + String.fromCharCode(CLOSE + k);
 };
+
+export const unstyled = (styles: number, inner: string): string =>
+  [BOLD, ITALIC].reduce((s, bit, k) => (styles & bit ? String.fromCharCode(OFF + k) + s + String.fromCharCode(ON + k) : s), inner);
+/** The styles that something in a run takes back. */
+export const takenBack = (run: string): number => [BOLD, ITALIC].reduce((st, bit, k) => (run.includes(String.fromCharCode(OFF + k)) ? st | bit : st), 0);
 
 /** Finished Markdown inside a line, or a block (a picture, a code block) that ends the paragraph around it. */
 export interface Atom {
@@ -123,6 +131,8 @@ class Reader {
   readonly pieces: Piece[] = [];
   private items: Item[] = [];
   private readonly open = new Array<number>(BITS.length).fill(0);
+  /** How often bold and italic were open where they were taken back. */
+  private readonly before: number[][] = [[], []];
   /** Styles around inline code count for it; styles inside it do not. */
   private codeStyle = 0;
   private code = "";
@@ -155,7 +165,11 @@ class Reader {
         this.endCode();
         this.blank = true;
         this.gap &= this.style();
-      } else if (c >= CLOSE && c < CLOSE + BITS.length) this.close(c - CLOSE);
+      } else if (c === OFF || c === OFF + 1) {
+        this.before[c - OFF]?.push(this.open[c - OFF] ?? 0);
+        this.open[c - OFF] = 0;
+      } else if (c === ON || c === ON + 1) this.open[c - ON] = this.before[c - ON]?.pop() ?? 0;
+      else if (c >= CLOSE && c < CLOSE + BITS.length) this.close(c - CLOSE);
       else if (c >= OPEN && c < OPEN + BITS.length) this.start(c - OPEN);
       else if (this.inCode()) {
         this.code += part;

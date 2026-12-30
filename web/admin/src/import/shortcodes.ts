@@ -24,6 +24,11 @@ export interface GallerySource {
 
 /** SyntaxHighlighter's shortcodes named after a language, beside `[code]` and `[sourcecode]`. */
 const LANGUAGES = new Set("bash,shell,c,cpp,csharp,css,diff,go,html,java,javascript,js,json,perl,php,powershell,python,py,r,ruby,scala,sql,swift,xml,yaml".split(","));
+/** WordPress knows a shortcode by its exact letters: `[Gallery]` is a word in brackets. */
+const isWord = (name: string): boolean => {
+  const known = name.toLowerCase();
+  return known !== name && (CORE.has(known) || PLAYERS.has(known) || isCode(known) || known === "youtube" || known === "vimeo");
+};
 const isCode = (name: string): boolean => name === "code" || name === "sourcecode" || LANGUAGES.has(name);
 /** The names WordPress registers itself: `[[x]]` stands for `[x]` with these, and is only text with another. */
 const CORE = new Set(["caption", "wp_caption", "gallery", "playlist", "audio", "video", "embed"]);
@@ -83,7 +88,7 @@ class Scanner {
   constructor(html: string) {
     this.html = html;
     for (const m of html.matchAll(/\[\/([a-z][\w-]*)\]/gi)) {
-      const name = (m[1] ?? "").toLowerCase();
+      const name = m[1] ?? "";
       const at = this.closers.get(name);
       if (at) at.push(m.index);
       else this.closers.set(name, [m.index]);
@@ -144,7 +149,7 @@ class Scanner {
 
 const TAG = /\[(\/?)([a-z][\w-]*)((?:[\s/][^[\]]*)?)\]/iy;
 /** WordPress.com also writes `[youtube=ADDRESS&w=640]`. */
-const PLAYER_TAG = /\[(youtube|vimeo)([\s=][^[\]<]*)?\]/iy;
+const PLAYER_TAG = /\[(youtube|vimeo)([\s=][^[\]<]*)?\]/y;
 const ESCAPED = /\[\[([a-z][\w-]*(?:\s[^[\]]*)?)\]\]/iy;
 
 /** The body with its shortcodes gone or turned into HTML. */
@@ -191,7 +196,8 @@ export function expandShortcodes(html: string, source: GallerySource, issues: Is
     const tag = TAG.exec(html);
     if (!tag) continue;
     const [raw, slash, , rest = ""] = tag;
-    const name = (tag[2] ?? "").toLowerCase();
+    const name = tag[2] ?? "";
+    if (isWord(name)) continue;
     const end = at + raw.length;
     if (slash) {
       const left = open.get(name) ?? 0;
@@ -237,7 +243,7 @@ function playerAt(scan: Scanner, at: number): { name: string; page: string; end:
   PLAYER_TAG.lastIndex = at;
   const m = PLAYER_TAG.exec(scan.html);
   if (!m) return null;
-  const name = (m[1] ?? "").toLowerCase();
+  const name = m[1] ?? "";
   const end = at + m[0].length;
   const given = m[2] ?? "";
   const page = playerPage(name, given, attrsOf(given)) ?? "";
@@ -253,11 +259,11 @@ function playerAt(scan: Scanner, at: number): { name: string; page: string; end:
 function escapedEnd(scan: Scanner, at: number): { at: number; own: boolean } {
   ESCAPED.lastIndex = at;
   const m = ESCAPED.exec(scan.html);
-  if (m) return { at: at + m[0].length, own: CORE.has((/^[\w-]+/.exec(m[1] ?? "")?.[0] ?? "").toLowerCase()) };
+  if (m) return { at: at + m[0].length, own: CORE.has(/^[\w-]+/.exec(m[1] ?? "")?.[0] ?? "") };
   TAG.lastIndex = at + 1;
   const tag = TAG.exec(scan.html);
   if (!tag || tag[1]) return { at: at + 1, own: false };
-  const name = (tag[2] ?? "").toLowerCase();
+  const name = tag[2] ?? "";
   const close = scan.closer(name, at + 1 + tag[0].length);
   const end = close + name.length + 3;
   if (close < 0 || scan.html.charAt(end) !== "]") return { at: at + 1, own: false };

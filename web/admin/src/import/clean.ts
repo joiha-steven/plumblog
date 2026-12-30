@@ -41,6 +41,8 @@ interface Place {
   verse?: boolean;
   heading?: { el: Element; tail: Element };
   link?: { el: Element; boxed: boolean };
+  /** The picture behind a block around this place, already kept or reported. */
+  behind?: string;
 }
 
 /** WebKit walks all siblings when a text gets another text for a neighbor: 800 KB of forms and words took 15 seconds. */
@@ -70,6 +72,40 @@ export function hasText(root: Node): boolean {
   return false;
 }
 
+/** An element's `style` as a browser reads it: the last of a property counts, `!important` before others. */
+function cssOf(el: Element): Map<string, string> {
+  const out = new Map<string, string>();
+  const strong = new Set<string>();
+  let one = "";
+  const add = (): void => {
+    const [, name, value] = /^\s*([\w-]+)\s*:([^]*)$/.exec(one) ?? [];
+    one = "";
+    if (!name || value === undefined) return;
+    const prop = name.toLowerCase();
+    const plain = value.replace(/!\s*important\s*$/i, "");
+    if (plain !== value) strong.add(prop);
+    else if (strong.has(prop)) return;
+    out.set(prop, plain.trim().toLowerCase());
+  };
+  const css = (el.getAttribute("style") ?? "").replace(/\/\*[^]*?(?:\*\/|$)/g, "");
+  // A `;` in a quoted or bracketed part ends nothing: `url(data:image/png;base64,...)`.
+  let quote = "";
+  let depth = 0;
+  for (const part of css.split(/([;"'()])/)) {
+    if (part === ";" && !quote && !depth) {
+      add();
+      continue;
+    }
+    one += part;
+    if (quote) quote = part === quote ? "" : quote;
+    else if (part === '"' || part === "'") quote = part;
+    else if (part === "(") depth++;
+    else if (part === ")") depth = Math.max(0, depth - 1);
+  }
+  add();
+  return out;
+}
+
 const PASTE_STYLE: Record<string, number> = { "**": BOLD, "*": ITALIC, "~~": STRIKE };
 /** The styles an element gives what is in it, by its tag or its `style`. */
 export function stylesOf(el: Element): number {
@@ -81,8 +117,20 @@ export function stylesOf(el: Element): number {
   if (tag === "MARK" && !/background(?:-color)?:\s*(?:transparent|rgba\(0,\s*0,\s*0,\s*0\))/.test(css)) styles |= MARK;
   // A link is underlined by the theme.
   if (tag === "U" || tag === "INS" || (tag !== "A" && /text-decoration[^;]*underline/.test(css))) styles |= UNDERLINE;
-  return styles;
+  if (!css) return styles;
+  // A line drawn by an element around this one stays: CSS gives no way to take it back.
+  const undrawn = /^none\b/.test(cssOf(el).get("text-decoration") ?? cssOf(el).get("text-decoration-line") ?? "");
+  return styles & ~takesBack(el) & (undrawn ? ~(STRIKE | UNDERLINE) : ~0);
 }
+/** Bold and italic of the elements around it that an element's `style` ends. */
+export function takesBack(el: Element): number {
+  if (!/font-(?:weight|style)/i.test(el.getAttribute("style") ?? "")) return 0;
+  const css = cssOf(el);
+  const thin = /^(?:normal|lighter|initial|[1-5]?\d?\d)$/.test(css.get("font-weight") ?? "");
+  return (thin ? BOLD : 0) | (/^(?:normal|initial)$/.test(css.get("font-style") ?? "") ? ITALIC : 0);
+}
+/** The styles of what is in an element, given those around it. */
+export const stylesIn = (around: number, el: Element): number => (around & ~takesBack(el)) | stylesOf(el);
 
 /** The picture a `style` puts behind an element, or "". */
 function backgroundOf(css: string): string {
@@ -90,8 +138,13 @@ function backgroundOf(css: string): string {
   const m = at < 0 ? null : /url\(\s*(?:"([^"]*)"|'([^']*)'|([^()"']*))\s*\)/i.exec(css.slice(at));
   return (m?.[1] ?? m?.[2] ?? m?.[3] ?? "").trim();
 }
-/** The last part of an address, the same for all sizes of a picture. */
-const stem = (url: string): string => sameFile(url).split("/").pop() ?? "";
+/** Whether two addresses are one picture in any size. Without the host: one may be relative, or a CDN's. */
+const samePicture = (a: string, b: string): boolean => pathOf(a) === pathOf(b);
+const pathOf = (url: string): string => {
+  const path = sameFile(url).replace(/^[^/]*/, "");
+  // `/image.php?id=7` is told from others by what follows.
+  return /\.(?:jpe?g|png|gif|webp|avif|svg|bmp)$/i.test(path) ? path : path + (/\?[^#]*/.exec(url)?.[0] ?? "");
+};
 
 const nameOf = (comment: string): string => /^\/?wp:([\w/-]+)/.exec(comment)?.[1] ?? "";
 const isFree = (name: string): boolean => name === "freeform" || name === "classic";
@@ -140,18 +193,33 @@ const unquote = (json: string): string => {
     return json.slice(1, -1);
   }
 };
-const isHidden = (el: Element): boolean => el.hasAttribute("hidden") || /display:\s*none/i.test(el.getAttribute("style") ?? "");
-/** A script that loads pictures late leaves each one in a `<noscript>` after its `<img>`. */
-function isLazyCopy(el: Element): boolean {
-  // First: looking back past the text that dropped elements leave is slow.
-  if (el.tagName !== "NOSCRIPT") return false;
-  const img = el.previousElementSibling;
-  const copy = el.querySelector("img");
-  if (img?.tagName !== "IMG" || !copy || hasText(el)) return false;
-  const src = addresses(copy)[0] ?? "";
-  const named = addresses(img).filter((a) => !a.startsWith("data:"));
-  if (src) img.setAttribute(NOSCRIPT, src);
-  return !named.length || !src || named.some((a) => stem(a) === stem(src)) || copy.getAttribute("width") === "1";
+function isHidden(el: Element): boolean {
+  if (el.hasAttribute("hidden")) return true;
+  if (!/display|visibility/i.test(el.getAttribute("style") ?? "")) return false;
+  const css = cssOf(el);
+  return css.get("display") === "none" || /^(?:hidden|collapse)$/.test(css.get("visibility") ?? "");
+}
+const MEDIA = "img,iframe,video,audio,object,embed,gone-video,gone-audio";
+/**
+ * A script that loads pictures late leaves each one in a `<noscript>` after its `<img>`. Those are
+ * noted on their `<img>`; the addresses of what else the element holds, which goes, are returned.
+ */
+function onlyInNoscript(el: Element): string[] {
+  const inside = Array.from(el.querySelectorAll(MEDIA));
+  if (!inside.length || hasText(el)) return [peek(el) || srcOf(el)];
+  const before: Element[] = [];
+  for (let e = el.previousElementSibling; e?.tagName === "IMG" && before.length < Math.min(inside.length, FIRST); e = e.previousElementSibling) before.push(e);
+  return inside.flatMap((copy, i) => {
+    const src = copy.tagName === "IMG" ? (addresses(copy)[0] ?? "") : srcOf(copy);
+    if (copy.tagName !== "IMG") return [src];
+    const names = (img: Element): string[] => addresses(img).filter((a) => !a.startsWith("data:"));
+    // An `<img>` still waiting for its address is the first copy's.
+    const img = before.find((b) => names(b).some((a) => samePicture(a, src))) ?? (i === 0 ? before[0] : undefined);
+    if (!img) return [src];
+    const named = names(img);
+    if (src) img.setAttribute(NOSCRIPT, src);
+    return !named.length || !src || named.some((a) => samePicture(a, src)) || copy.getAttribute("width") === "1" ? [] : [src];
+  });
 }
 /** WordPress draws emoji as pictures of themselves. */
 const isEmoji = (el: Element): boolean =>
@@ -166,6 +234,9 @@ class Cleaner {
   /** The picture a block's comment puts behind the block, until its element comes. */
   private behind: { url: string; cover: boolean } | null = null;
   private readonly links: { el: Element; boxed: boolean }[] = [];
+
+  /** What `player` and `media` made: a line that no link may go into. */
+  private readonly players = new WeakSet<Node>();
 
   private readonly doc: Document;
   private readonly issues: Issues;
@@ -216,6 +287,7 @@ class Cleaner {
     const cover = name === "cover" || name === "cover-image";
     const url = (cover ? /"url"\s*:\s*("[^"]+")/ : /"backgroundImage"\s*:\s*\{[^{}"]*(?:"(?!url")[^"]*"[^{}"]*)*"url"\s*:\s*("[^"]+")/).exec(text)?.[1];
     if (url) this.behind = { url: unquote(url), cover };
+    else if (cover && /"useFeaturedImage"\s*:\s*true/.test(text)) this.issues.add("dropped", text, "background");
     this.language = /"(?:language|lang)"\s*:\s*"([^"\\]{1,40})"/.exec(text)?.[1] ?? "";
   }
 
@@ -226,13 +298,15 @@ class Cleaner {
   }
 
   /** A cover's background is its picture and is kept; behind other blocks it is decoration, and reported. */
-  private background(el: Element, tag: string): void {
+  private background(el: Element, tag: string, at: Place): void {
     const url = backgroundOf(el.getAttribute("style") ?? "") || el.getAttribute("background")?.trim() || this.behind?.url || "";
-    const cover = this.behind?.cover || /(?:^|\s)wp-block-cover(?:-image)?(?:\s|$)/.test(el.getAttribute("class") ?? "");
+    const block = this.behind?.cover || /(?:^|\s)wp-block-cover(?:-image)?(?:\s|$)/.test(el.getAttribute("class") ?? "");
+    const cover = block || /(?:^|\s)wp-block-cover__image-background(?:\s|$)/.test(el.getAttribute("class") ?? "");
     this.behind = null;
-    if (!url) return;
+    if (!url || (!block && at.behind && samePicture(at.behind, url))) return;
+    at.behind = url;
     // Usually the block shows it with an element of its own.
-    if (Array.from(el.querySelectorAll("img,video,source")).slice(0, FIRST).some((e) => addresses(e).some((a) => stem(a) === stem(url)))) return;
+    if (Array.from(el.querySelectorAll("img,video,source")).slice(0, FIRST).some((e) => addresses(e).some((a) => samePicture(a, url)))) return;
     if (!cover || !BOX.test(tag)) return this.issues.add("dropped", url, "background");
     const img = this.doc.createElement("img");
     img.setAttribute("src", url);
@@ -244,7 +318,8 @@ class Cleaner {
     const tag = el.tagName.toUpperCase().replace(RENAMED, "");
     const at: Place = { ...place };
     if (tag !== "BODY" && isHidden(el)) {
-      if (hasText(el) || el.querySelector("img,iframe,video,audio,object,embed")) this.issues.add("dropped", peek(el) || srcOf(el), "hidden");
+      const media = el.matches(MEDIA) ? el : el.querySelector(MEDIA);
+      if (media || hasText(el)) this.issues.add("dropped", peek(el) || srcOf(media ?? el), "hidden");
       takeOut(el);
       return null;
     }
@@ -262,7 +337,7 @@ class Cleaner {
       el.replaceWith(text);
       return null;
     }
-    this.background(el, tag);
+    this.background(el, tag, at);
     if (BLOCK.has(tag) && at.link) at.link.boxed = true;
     if (QUIET.has(tag)) at.quiet = true;
     if (tag === "PRE") at.verse = isVerse(el);
@@ -287,7 +362,7 @@ class Cleaner {
     if (tag === "OBJECT") src ||= el.querySelector("param[name=movie]")?.getAttribute("value") ?? el.querySelector("embed")?.getAttribute("src") ?? "";
     const page = /^(IFRAME|OBJECT|EMBED)$/.test(tag) ? videoPage(src) : null;
     if (page) return this.player(el, src, page, place);
-    if (!isLazyCopy(el)) this.issues.add("dropped", src || peek(el) || srcOf(el.querySelector("img") ?? el), tag.toLowerCase());
+    for (const lost of tag === "NOSCRIPT" ? onlyInNoscript(el) : [src || peek(el) || srcOf(el.querySelector("img") ?? el)]) this.issues.add("dropped", lost, tag.toLowerCase());
     takeOut(el);
   }
 
@@ -323,7 +398,12 @@ class Cleaner {
 
   /** A block cannot stand in a heading or a link: it goes after the one and ends the other. */
   private replace(el: Element, by: Element, place: Place): void {
-    if (place.link) place.link.boxed = true;
+    if (place.link) {
+      place.link.boxed = true;
+      const to = place.link.el.getAttribute("href")?.trim();
+      if (to) this.issues.add("link_lost", to);
+    }
+    this.players.add(by);
     el.replaceWith(by);
     if (place.heading) this.moveOut(by, place.heading);
   }
@@ -356,6 +436,7 @@ class Cleaner {
   private linkRest(link: Element): void {
     for (const todo = Array.from(link.childNodes); todo.length; ) {
       const n = todo.pop() as Node;
+      if (this.players.has(n)) continue;
       if (n.nodeType === 3 ? (n.nodeValue ?? "").trim() : (n as Element).tagName === "IMG") {
         const copy = link.cloneNode(false);
         n.parentNode?.replaceChild(copy, n);
@@ -368,7 +449,7 @@ class Cleaner {
   private spread(link: Element): void {
     for (const el of Array.from(link.querySelectorAll("p,h1,h2,h3,h4,h5,h6,div,li,dt,dd,figcaption"))) {
       // A link inside a table may stand in another link, but not in Markdown's.
-      if (el.querySelector(`${BLOCKS},A`) || !hasText(el)) continue;
+      if (this.players.has(el) || el.querySelector(`${BLOCKS},A`) || !hasText(el)) continue;
       const copy = link.cloneNode(false);
       for (let c = el.firstChild; c; c = el.firstChild) copy.appendChild(c);
       el.appendChild(copy);

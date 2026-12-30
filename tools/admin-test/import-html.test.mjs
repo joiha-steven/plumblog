@@ -63,6 +63,10 @@ const CHANGED = {
   "embed: a player's address between lines": "the reader shows the address in its long form",
   "styles: what cannot carry one says so": "a player becomes its address",
   "links: every one that goes is reported": "the shortcode goes",
+  "shortcode: names in another letter case are words": "the one shortcode goes",
+  "hidden: every way a style hides": "dropped",
+  "styles: one switched off inside itself": "the reader shows the address in its long form",
+  "links around players, which cannot carry one": "a player becomes its address",
   "emoji pictures in a heading and a caption": "an emoji picture becomes the emoji",
 };
 
@@ -273,6 +277,16 @@ test("hundreds of forms and players go as one does", () =>
     assert.deepEqual(short(convert(unit.repeat(400)).issues), ["dropped:formx400"]);
   }));
 
+test("among hundreds of forms, text that only looks like one stays", () =>
+  withDom(() => {
+    const forms = '<form a=">">f</form>'.repeat(600);
+    const body = `<p><img src="/a.jpg" alt="use <form > here"><a href='/x?<video >'>it's</a> <span title=don't>b</span></p>${forms}<p>it's c</p><!-- <form > -->`;
+    const got = convert(body);
+    assert.equal(got.markdown, convert(body.replace(forms, "")).markdown);
+    assert.match(got.markdown, /use \\<form > here/);
+    assert.deepEqual(short(got.issues), ["dropped:formx600"]);
+  }));
+
 test("a body of many shortcodes takes no longer per shortcode", () =>
   withDom(() => {
     const none = { add: () => {}, list: () => [] };
@@ -311,7 +325,7 @@ function generator(seed) {
   const inline = (d) =>
     many(() => {
       if (d <= 0 || rnd() < 0.55) return text();
-      const tag = pick(["b", "i", "em", "s", "del", "code", "u", "mark", "span", "a href='/x'"]);
+      const tag = pick(["b", "i", "em", "s", "del", "code", "u", "mark", "span", "a href='/x'", "span style='font-weight: 400'", "em style='font-style:normal'"]);
       return `<${tag}>${inline(d - 1)}</${tag.split(" ")[0]}>`;
     });
   const block = (d) => {
@@ -325,7 +339,7 @@ function generator(seed) {
     }
     if (tag === "css") {
       const on = pick(["p", "div", "li"]);
-      const css = `<${on} style="${pick(["text-decoration: line-through", "font-style:italic", "font-weight:700", "text-decoration:underline"])}">${inline(2)}</${on}>`;
+      const css = `<${on} style="${pick(["text-decoration: line-through", "font-style:italic", "font-weight:700", "text-decoration:underline", "font-weight:normal", "font-style: normal"])}">${inline(2)}</${on}>`;
       return on === "li" ? `<ul>${css}</ul>` : css;
     }
     if (tag === "loose") return `\n\n${inline(2)}\n\n`;
@@ -343,6 +357,7 @@ function generator(seed) {
 
 const SHOWN = { B: "bold", STRONG: "bold", I: "italic", EM: "italic", S: "strike", DEL: "strike", MARK: "highlight", U: "underline" };
 const CSS = { "line-through": "strike", italic: "italic", 700: "bold", underline: "underline" };
+const OFF = { "font-weight:400": "bold", "font-weight:normal": "bold", "font-style:normal": "italic" };
 /** Each word with the styles and the link it stands in. */
 function styledWords(root) {
   const out = new Map();
@@ -350,7 +365,9 @@ function styledWords(root) {
     if (node.nodeType === 3) for (const w of node.nodeValue.match(/w\d+z/g) ?? []) out.set(w, has);
     if (node.nodeType !== 1) return;
     const css = /:\s*([\w-]+)$/.exec(node.getAttribute("style") ?? "")?.[1];
-    const own = [SHOWN[node.tagName], CSS[css], node.tagName === "A" && "link", /^(H\d|TH)$/.test(node.tagName) && "heading"].filter(Boolean);
+    const off = OFF[/([\w-]+:\s*[\w-]+)$/.exec(node.getAttribute("style") ?? "")?.[1].replace(" ", "")];
+    if (off) has = new Set([...has].filter((x) => x !== off));
+    const own = [SHOWN[node.tagName] !== off && SHOWN[node.tagName], CSS[css], node.tagName === "A" && "link", /^(H\d|TH)$/.test(node.tagName) && "heading"].filter(Boolean);
     for (const c of node.childNodes) go(c, own.length ? new Set([...has, ...own]) : has);
   })(root, new Set());
   return out;
