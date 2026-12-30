@@ -43,6 +43,8 @@ pub fn key_of(kind: ProblemKind) -> Key {
         ProblemKind::FilterUnsafe => key!("cli.problem.filter_unsafe"),
         ProblemKind::PathOutside => key!("cli.problem.path_outside"),
         ProblemKind::AssetNotInAssets => key!("cli.problem.asset_not_in_assets"),
+        ProblemKind::ServerUnreadable => key!("cli.problem.server_unreadable"),
+        ProblemKind::ServerNotTable => key!("cli.problem.server_not_table"),
         ProblemKind::ServerEntry => key!("cli.problem.server_entry"),
         ProblemKind::ServerApiRange => key!("cli.problem.server_api_range"),
         ProblemKind::ServerApiUnsupported => key!("cli.problem.server_api_unsupported"),

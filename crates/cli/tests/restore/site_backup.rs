@@ -758,7 +758,7 @@ fn the_jobs_own_copy_restores_through_the_command() {
     assert!(want["d1_migrations"].iter().all(|r| recorded.contains(r)));
     assert_eq!(recorded.len(), migrations::bundled().len());
     for (t, rows) in &want {
-        let apart = t == "d1_migrations" || healed.contains(&t.as_str());
+        let apart = t == "d1_migrations" || t == "plugins" || healed.contains(&t.as_str());
         if !CHANGED_BY_RESTORE.contains(&t.as_str()) && !apart {
             assert_eq!(rows, &got[t], "table {t}");
         }
@@ -768,6 +768,13 @@ fn the_jobs_own_copy_restores_through_the_command() {
         let added = got[t].iter().filter(|r| !want[t].contains(r)).count();
         (gone, added)
     };
+    // 0055, newer than the copy, turns the bundled `lightbox` plugin on: its row alone is added.
+    assert_eq!(diff("plugins"), (0, 1), "only the lightbox row added");
+    assert!(
+        got["plugins"]
+            .iter()
+            .any(|r| r.starts_with("[Text(\"lightbox\"), Integer(1),"))
+    );
     assert_eq!(diff("listing"), (1, 0), "only the late post's row dropped");
     assert_eq!(diff("tag_listing").1, 0, "no listing row added");
     // Counters change in place: each changed one is a row gone and a row added. The late post

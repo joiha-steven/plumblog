@@ -5,7 +5,49 @@ use super::files::DirFiles;
 use super::finding::{Finding, Kind, Level};
 use super::server_imports::{Import, imports};
 use plumblog_model::plugin_server::{SERVER_DIR, ServerManifest, ServerProblem};
-use plumblog_render::Plugin;
+use plumblog_render::{Plugin, Problem, ProblemKind};
+
+/// The line of `plugin.toml` to open for a `[server]` table the reader refused: the key's own,
+/// else the table's. Other problems name their value in the sentence.
+fn refused_line(toml: &str, problem: &Problem) -> Option<usize> {
+    if !matches!(
+        problem.kind,
+        ProblemKind::ServerUnreadable | ProblemKind::ServerNotTable
+    ) {
+        return None;
+    }
+    let key = problem.arg("key");
+    let plain = |part: &str| part.trim().trim_matches(['"', '\'']).to_string();
+    let (mut header, mut table) = (Vec::new(), None);
+    for (i, line) in toml.lines().enumerate() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let path: Vec<String> = if let Some(name) = line.strip_prefix('[') {
+            let name = name.split(']').next().unwrap_or_default();
+            header = name.split('.').map(plain).collect();
+            header.clone()
+        } else if let Some((name, _)) = line.split_once('=') {
+            header
+                .iter()
+                .cloned()
+                .chain(name.split('.').map(plain))
+                .collect()
+        } else {
+            continue;
+        };
+        if path.first().is_some_and(|p| p == "server") {
+            if path.get(1).map(String::as_str) == key && key.is_some() {
+                return Some(i + 1);
+            }
+            if path.len() == 1 {
+                table = Some(i + 1);
+            }
+        }
+    }
+    table
+}
 
 /// Everything wrong with the server part. The Worker runs a part with harmless problems and
 /// drops a broken one; the author fixes all.
@@ -13,7 +55,10 @@ pub fn findings(files: &DirFiles, plugin: &Plugin) -> Vec<Finding> {
     let mut out: Vec<Finding> = plugin
         .server_problems()
         .into_iter()
-        .map(|p| Finding::new(Level::Error, Kind::PluginServer, "plugin.toml", None).problem(p))
+        .map(|p| {
+            let line = refused_line(files.text("plugin.toml"), &p);
+            Finding::new(Level::Error, Kind::PluginServer, "plugin.toml", line).problem(p)
+        })
         .collect();
     // `scanned`, not `iter`: a module too big for the loader still has its imports read.
     for (path, source) in files.scanned().filter(|(p, _)| p.starts_with(SERVER_DIR)) {

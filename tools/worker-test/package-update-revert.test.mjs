@@ -90,7 +90,7 @@ test("an update that fails on the newest post is switched back: 200 with reverte
   assert.equal(r.json.reverted.version, "1.0.0");
   assert.equal(r.json.reverted.from, "1.1.0");
   assert.match(r.json.reverted.reason, /^\/real-post: /);
-  assert.deepEqual(Object.keys(r.json), ["packages", "reverted"]);
+  assert.deepEqual(Object.keys(r.json).sort(), ["packages", "reverted", "theme_api"]);
   // Nothing was in the rollback slot before the update: the broken one is plain `installed`, not a Roll back target.
   assert.deepEqual(statuses(r.json.packages), { "1.0.0": "active", "1.1.0": "installed" });
   // The revert path is held to the same subrequest budget as the passing one.
@@ -125,7 +125,7 @@ test("a healthy update stays: no reverted, every page tried, its time logged", a
   const wall = Date.now() - t0;
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.reverted, undefined);
-  assert.deepEqual(Object.keys(r.json), ["packages"]);
+  assert.deepEqual(Object.keys(r.json).sort(), ["packages", "theme_api"]);
   assert.equal(statuses(r.json.packages)["1.2.0"], "active");
   assert.equal(statuses(r.json.packages)["1.0.0"], "previous");
   assert.match(w.query("SELECT theme_package FROM site WHERE id = 1")[0].theme_package, /^test\/paper@1\.2\.0#/);

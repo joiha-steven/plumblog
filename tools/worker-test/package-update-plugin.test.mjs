@@ -15,8 +15,8 @@ import { DAILY, cron, subrequests } from "./subreq.mjs";
 
 const DAY = 86_400_000;
 const T = Date.now();
-const ID = "test/lightbox";
-const INDEX = "https://plugins.example.com/lightbox/index.json";
+const ID = "test/photobox";
+const INDEX = "https://plugins.example.com/photobox/index.json";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const OWNER = randomBytes(32).toString("base64url");
 const WRITER = randomBytes(32).toString("base64url");
@@ -37,15 +37,15 @@ function hashOf(files) {
 }
 
 const K = minisignKey();
-/** The `test/lightbox` zip at `version` declaring `hosts`, signed by K; its plugin.toml names the update index. */
+/** The `test/photobox` zip at `version` declaring `hosts`, signed by K; its plugin.toml names the update index. */
 function zip(version, hosts) {
-  const m = { name: "lightbox", id: ID, version, api: { min: 1, max: 1 }, slots: ["body_end"], update_url: INDEX, capabilities: { hosts } };
+  const m = { name: "photobox", id: ID, version, api: { min: 1, max: 1 }, slots: ["body_end"], update_url: INDEX, capabilities: { hosts } };
   const files = { "plugin.toml.json": JSON.stringify(m), "partials/body_end.html": `<p class="pkg-mark">${version}</p>` };
-  const doc = { kind: "plugin", id: ID, api: 2, name: "lightbox", version, hash: hashOf(files), files };
+  const doc = { kind: "plugin", id: ID, api: 2, name: "photobox", version, hash: hashOf(files), files };
   return packageZip(Buffer.from(JSON.stringify(doc)), [], K);
 }
 const serve = (bytes) => (_req, res) => res.writeHead(200, { "content-type": "application/zip", "content-length": bytes.length }).end(bytes);
-const offer = (version, bytes, extra = {}) => ({ version, url: `https://plugins.example.com/lightbox/${version}.zip`, sha256: sha(bytes), size: bytes.length, api: { min: 1, max: 1 }, changelog: `Notes for ${version}.`, ...extra });
+const offer = (version, bytes, extra = {}) => ({ version, url: `https://plugins.example.com/photobox/${version}.zip`, sha256: sha(bytes), size: bytes.length, api: { min: 1, max: 1 }, changelog: `Notes for ${version}.`, ...extra });
 
 async function call(w, method, path, { session = OWNER, body, raw } = {}) {
   const headers = { origin: w.url };
@@ -83,14 +83,14 @@ after(async () => {
 
 /** Publishes `offers` and runs the next day's check. */
 async function publish(...offers) {
-  routes["/lightbox/index.json"] = (_req, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: ID, versions: offers }));
+  routes["/photobox/index.json"] = (_req, res) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: ID, versions: offers }));
   await cron(w, DAILY + ++day * DAY);
   await subrequests(w, ++runs);
 }
 /** Serves `bytes` at the offer's address of `version` and publishes that offer. */
 async function release(version, hosts) {
   const bytes = zip(version, hosts);
-  routes[`/lightbox/${version}.zip`] = serve(bytes);
+  routes[`/photobox/${version}.zip`] = serve(bytes);
   await publish(offer(version, bytes));
   return bytes;
 }
@@ -123,17 +123,17 @@ test("without a cached update: package.no_update, and nothing is fetched", async
 
 test("the daily check caches a plugin's offer under plugin:<id>, held to the plugin api", async () => {
   const bytes = zip("1.1.0", ["b.example.com", "a.example.com"]);
-  routes["/lightbox/1.1.0.zip"] = serve(bytes);
+  routes["/photobox/1.1.0.zip"] = serve(bytes);
   // 2.0.0 fits only the theme api (2), not the plugin api (1): never offered to a plugin.
   await publish(offer("1.1.0", bytes), offer("2.0.0", bytes, { api: { min: 2, max: 2 } }));
-  assert.ok(hits.includes("/lightbox/index.json"), "the plugin's index was asked");
+  assert.ok(hits.includes("/photobox/index.json"), "the plugin's index was asked");
   const cache = JSON.parse(r2Body(w, r2Row(w, "_plumblog/package-updates/cache.json")));
   assert.equal(cache.packages[`plugin:${ID}`].from, "1.0.0");
   assert.equal(cache.packages[`plugin:${ID}`].update.version, "1.1.0");
   assert.equal(cache.packages[ID], undefined, "a plugin never takes a theme's bare-id key");
   const list = await call(w, "GET", "/packages");
   const v1 = list.json.packages.find((p) => p.kind === "plugin" && p.version === "1.0.0");
-  assert.deepEqual(v1.update, { version: "1.1.0", size: bytes.length, changelog: "Notes for 1.1.0.", url: "https://plugins.example.com/lightbox/1.1.0.zip", sha256: sha(bytes) });
+  assert.deepEqual(v1.update, { version: "1.1.0", size: bytes.length, changelog: "Notes for 1.1.0.", url: "https://plugins.example.com/photobox/1.1.0.zip", sha256: sha(bytes) });
 });
 
 test("a writer may not update a plugin: 403, nothing written", async () => {
@@ -148,7 +148,7 @@ test("accept_hosts that is not a list of hostnames is refused before anything is
 
 test("an update with the same hosts installs with no question: active, the old version previous; the owner's stored options are untouched", async () => {
   // Options live under the plugin's name and key, not its version: set at 1.0.0, read back after the update.
-  w.exec(`INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('plugin', 'lightbox', 'greeting', '"hello"', 12345)`);
+  w.exec(`INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('plugin', 'photobox', 'greeting', '"hello"', 12345)`);
   const options = () => w.query("SELECT owner_kind, owner_id, key, value_json, updated_at FROM extension_options ORDER BY key").map((r) => ({ ...r }));
   const before = options();
   assert.equal(before.length, 1);
@@ -156,7 +156,7 @@ test("an update with the same hosts installs with no question: active, the old v
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(options(), before, "the same rows, byte for byte, after the update");
   assert.deepEqual(statuses(r.json.packages), { "1.1.0": "active", "1.0.0": "previous" });
-  assert.match(w.query("SELECT plugin_packages FROM site WHERE id = 1")[0].plugin_packages, /^test\/lightbox@1\.1\.0#/);
+  assert.match(w.query("SELECT plugin_packages FROM site WHERE id = 1")[0].plugin_packages, /^test\/photobox@1\.1\.0#/);
   const log = w.query("SELECT detail FROM system_log WHERE kind = 'plugin.changed' ORDER BY id DESC LIMIT 1")[0];
   assert.match(String(log.detail), /update/);
 });
@@ -165,7 +165,7 @@ test("an update that adds a host is refused with the added hosts; the zip is fet
   await release("1.2.0", ["a.example.com", "c.example.com", "b.example.com", "0.example.net"]);
   const r = await refused(409, "package.hosts_added");
   assert.deepEqual(r.json.hosts, ["0.example.net", "c.example.com"], "only the added hosts, sorted");
-  assert.equal(hits.filter((h) => h === "/lightbox/1.2.0.zip").length, 1, "one download for one request");
+  assert.equal(hits.filter((h) => h === "/photobox/1.2.0.zip").length, 1, "one download for one request");
   assert.ok(!docKeys().some((k) => k.includes("/1.2.0-")), "no document of 1.2.0 stored");
 });
 

@@ -1,1 +1,0 @@
-- `blog plugin on`, `off` and `remove`, and `blog theme remove`, do from a terminal what the Plugins and Appearance screens do. Removing asks first, or takes `--yes`.

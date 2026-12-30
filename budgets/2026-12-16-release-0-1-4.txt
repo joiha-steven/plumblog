@@ -1,0 +1,4 @@
+# why: the 0.1.4 version bump alone (Cargo.toml, Cargo.lock; no worker source change) changes the wasm build; measured 1928116 by CI on a merge with main 254dcdc27
+wasm-gzip 571
+# why: same as above; measured 4954798 by CI on a merge with main 254dcdc27
+wasm-raw 5255

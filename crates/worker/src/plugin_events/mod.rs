@@ -12,8 +12,8 @@ mod request;
 mod rpc;
 mod save;
 mod uninstall;
-pub use store::plugin_versions;
-pub use uninstall::{before_remove, before_version, uninstall};
+pub use store::{claim_removal, plugin_versions, release_removal};
+pub use uninstall::{before_remove, before_version, carried, live, uninstall};
 mod send;
 pub(crate) mod store;
 

@@ -37,6 +37,7 @@ const MOVES: &[RouteId] = &[
     // Deleting a plugin's last version forgets its server part's results (plugin_events::before_remove).
     RouteId::PackagePluginRemove,
     RouteId::PackagePluginRemoveAll,
+    RouteId::PackagePluginRemoveWithToken,
     RouteId::PluginOptionPut,
     RouteId::PluginOptionsDelete,
     RouteId::PackageThemeActivate,

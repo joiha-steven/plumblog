@@ -458,7 +458,7 @@ impl Theme {
                 .iter()
                 .map(|(l, v)| (l.clone(), v.iter().map(|p| asset(p)).collect()))
                 .collect(),
-            style_fonts: manifest.fonts.for_styles(&asset),
+            style_fonts: manifest.fonts.for_styles(&asset)?,
             js: manifest.js.files.iter().map(|p| asset(p)).collect(),
             catalogs,
             plugins: infos,

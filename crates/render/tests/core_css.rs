@@ -51,7 +51,10 @@ fn an_unknown_name_is_skipped_and_reported() {
     let files = runtime([("theme.toml", manifest.as_str()), ("style.css", STYLE)]);
     let theme = Theme::load(&files, None, Vec::new(), "/_theme").map_err(|e| e.detail);
     assert_eq!(theme.unwrap().unknown_core_css(), ["nope"]);
-    assert_eq!(core_css_names(), ["motion", "comments", "text", "layout"]);
+    assert_eq!(
+        core_css_names(),
+        ["motion", "comments", "gallery", "text", "layout"]
+    );
 }
 
 /// What every opted-in page pays; run with `--nocapture` to read it.
@@ -151,4 +154,22 @@ fn comment_text_is_the_compact_context() {
         !out.contains(".comment-body{font-size:var(--ty-sm)}"),
         "no hard-coded size"
     );
+}
+
+/// The gallery sheet styles what the Markdown renderer writes (`ul.gallery` of linked, 3:2
+/// pictures), and what a page that opts in pays stays small.
+#[test]
+fn the_gallery_sheet_styles_what_the_renderer_writes_and_stays_small() {
+    let out = css("core_css = [\"gallery\"]").unwrap();
+    for part in [
+        "ul.gallery[class]",
+        "aspect-ratio:3/2",
+        "object-fit:cover",
+        ".gallery a",
+    ] {
+        assert!(out.contains(part), "{part} not in {out}");
+    }
+    let added = out.len() - css("").unwrap().len();
+    println!("gallery sheet inlined: {added} bytes");
+    assert!(added < 900, "{added}");
 }

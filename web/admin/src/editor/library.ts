@@ -19,6 +19,8 @@ export interface LibraryOptions {
   onPick: (m: MediaItem) => void;
   /** What the grid lists: pictures only (the cover), or every kind (the editor). Default: pictures. */
   kinds?: "pictures" | "all";
+  /** A line under the Upload choice (the editor's album hint); shown only with that choice. */
+  hint?: string;
 }
 
 /** The type label of a stored name: its extension, as the server wrote it (`guide.pdf` is `PDF`). */
@@ -35,7 +37,8 @@ export function libraryContent(o: LibraryOptions): HTMLElement {
   const root = h("div", { class: "libpop" });
   const upload = h("button", { type: "button", class: "btn", onclick: o.onUpload }, t("admin.editor.pic.upload"));
   const heading = h("p", { class: "label" }, t("admin.editor.pic.library"));
-  root.append(...(o.canUpload ? [upload] : []), heading, grid, tail);
+  const hint = o.canUpload && o.hint ? [h("p", { class: "hint" }, o.hint)] : [];
+  root.append(...(o.canUpload ? [upload, ...hint] : []), heading, grid, tail);
 
   const tile = (m: MediaItem): HTMLElement => {
     const name = nameOf(m.src);

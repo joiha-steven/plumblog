@@ -253,7 +253,10 @@ fn a_failed_revoke_keeps_the_old_secret_and_id_for_next_time() {
 
 #[test]
 fn the_old_updater_secret_is_left_for_the_worker_and_said() {
-    let (fake, dir) = set_up(ALL);
+    // A user token is not on the account's list: it reads its own policies at /user.
+    let mut may = ALL.to_vec();
+    may.push("User | API Tokens | Read");
+    let (fake, dir) = set_up(&may);
     put_secret(&fake, "UPDATE_TOKEN", OLD_VALUE);
     old_token(&fake, "tid-9", "plumblog plumblog updater");
     let out = sync(&fake, &dir);
@@ -264,6 +267,8 @@ fn the_old_updater_secret_is_left_for_the_worker_and_said() {
     // Only its own id is read back, to learn the cron may read tokens; nothing is revoked.
     assert_eq!(token_calls(&fake, "GET"), 1);
     assert_eq!(token_calls(&fake, "DELETE"), 0);
+    let asked = |p: &str| fake.requests().iter().any(|r| r.path == p);
+    assert!(asked("/user/tokens/t1"), "{out}");
     assert!(out.contains("UPDATE_TOKEN"), "{out}");
     assert!(out.contains("removed automatically"), "{out}");
 }
@@ -343,6 +348,74 @@ fn an_updater_token_this_token_cannot_read_is_left_to_the_owner_not_promised_awa
     assert!(out.contains("can't be removed automatically"), "{out}");
     assert!(out.contains("Account API Tokens"), "{out}");
     assert!(out.contains("\"plumblog plumblog updater\""), "{out}");
+}
+
+/// What `sync` said of the old updater secret when run with `token`.
+#[derive(Debug, PartialEq)]
+enum Said {
+    Left,
+    ByHand,
+    Unchecked,
+}
+
+fn said(token: Token, break_read: bool) -> (Said, String) {
+    let (fake, dir) = set_up(ALL);
+    fake.state().tokens.insert(GOOD.into(), token);
+    if break_read {
+        // Once per try: the client retries a 500.
+        for _ in 0..6 {
+            fake.fail_on("GET /accounts/acc1/tokens/t1", Failure::Status(500));
+        }
+    }
+    put_secret(&fake, "UPDATE_TOKEN", OLD_VALUE);
+    let out = sync(&fake, &dir);
+    let said = if out.contains("could not check") {
+        Said::Unchecked
+    } else if out.contains("can't be removed automatically") {
+        Said::ByHand
+    } else {
+        assert!(out.contains("removed automatically within"), "{out}");
+        Said::Left
+    };
+    (said, out)
+}
+
+#[test]
+fn the_updater_token_is_promised_away_only_to_a_token_that_may_revoke_it() {
+    // #923: reading the account's tokens is not enough, the cron has to delete one.
+    let account = |perms: &[&'static str]| Token {
+        owner: crate::fake_cf::Owner::Account("acc1".into()),
+        ..Token::user(perms)
+    };
+    let mut read_only = all_but("API Tokens");
+    read_only.push("Account | Account API Tokens | Read");
+    let mut user_read = ALL.to_vec();
+    user_read.push("User | API Tokens | Read");
+    assert_eq!(said(account(ALL), false).0, Said::Left);
+    assert_eq!(said(Token::user(&user_read), false).0, Said::Left);
+    assert_eq!(said(account(&read_only), false).0, Said::ByHand);
+    assert_eq!(
+        said(Token::user(&all_but("API Tokens")), false).0,
+        Said::ByHand
+    );
+}
+
+#[test]
+fn a_user_token_that_cannot_read_its_own_policies_is_not_told_to_add_what_it_has() {
+    // A token made in My Profile with exactly what `blog` asks for: neither path answers.
+    let (said, out) = said(Token::user(ALL), false);
+    assert_eq!(said, Said::Unchecked, "{out}");
+    assert!(!out.contains("Add the permission"), "{out}");
+    assert!(out.contains("can't read its own permissions"), "{out}");
+    assert!(out.contains("Account | Account API Tokens | Edit"), "{out}");
+}
+
+#[test]
+fn an_answer_that_is_no_answer_is_said_as_unchecked_with_what_came_back() {
+    let (said, out) = said(Token::user(ALL), true);
+    assert_eq!(said, Said::Unchecked, "{out}");
+    assert!(!out.contains("Add the permission"), "{out}");
+    assert!(!out.contains("can't read its own permissions"), "{out}");
 }
 
 #[test]

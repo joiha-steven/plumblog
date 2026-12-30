@@ -29,6 +29,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::PackageThemeRemove
         | RouteId::PackagePluginRemove
         | RouteId::PackagePluginRemoveAll
+        | RouteId::PackagePluginRemoveWithToken
         | RouteId::PluginJobsDeploy
         | RouteId::Reference
         | RouteId::MediaUpload

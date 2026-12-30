@@ -18,6 +18,22 @@ use std::collections::BTreeMap;
 /// [`crate::API`].
 pub const THEME_API: u32 = 2;
 
+/// The shape of a document whose font sheets use shared-rule markers (`fonts.faces_pool` in
+/// `theme.toml.json`, [`crate::face_pool`]). Only such a document carries it, so a Worker from
+/// before the markers refuses it at install ("api 3 is not 2") instead of serving styles
+/// without their shared rules; every other document stays at [`THEME_API`].
+pub const THEME_API_POOL: u32 = 3;
+
+/// The `api` a document with these files carries.
+#[must_use]
+pub fn api_for(files: &BTreeMap<String, String>) -> u32 {
+    let packed = files
+        .get("theme.toml.json")
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+        .is_some_and(|m| m["fonts"].get("faces_pool").is_some());
+    if packed { THEME_API_POOL } else { THEME_API }
+}
+
 /// `theme.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PushedTheme {
@@ -156,9 +172,9 @@ impl PushedTheme {
         if t.kind.as_deref().is_some_and(|k| k != "theme") {
             return Err(format!("theme.json: kind {:?} is not a theme", t.kind));
         }
-        if t.api != THEME_API {
+        if t.api != THEME_API && t.api != THEME_API_POOL {
             return Err(format!(
-                "theme.json: api {} is not {THEME_API}; push the theme again with a matching blog",
+                "theme.json: api {} is not {THEME_API} or {THEME_API_POOL}; push the theme again with a matching blog",
                 t.api
             ));
         }
@@ -210,7 +226,8 @@ impl ThemeFiles for PushedTheme {
 
 #[cfg(test)]
 mod tests {
-    use super::{PushedTheme, THEME_API};
+    use super::{PushedTheme, THEME_API, THEME_API_POOL};
+    use std::collections::BTreeMap;
 
     fn doc(api: u32, name: &str, hash: &str, path: &str) -> String {
         serde_json::json!({
@@ -229,13 +246,28 @@ mod tests {
     const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     #[test]
+    fn the_pool_shape_is_accepted_and_only_a_pool_asks_for_it() {
+        assert!(PushedTheme::parse(&doc(THEME_API_POOL, "paper", HASH, "a"), "paper").is_ok());
+        let files = |m: &str| BTreeMap::from([("theme.toml.json".to_owned(), m.to_owned())]);
+        assert_eq!(
+            super::api_for(&files("{\"fonts\":{\"faces_pool\":[]}}")),
+            THEME_API_POOL
+        );
+        assert_eq!(super::api_for(&files("{\"fonts\":{}}")), THEME_API);
+        assert_eq!(super::api_for(&BTreeMap::new()), THEME_API);
+    }
+
+    #[test]
     fn parses_the_contract_and_refuses_anything_else() {
         let ok =
             PushedTheme::parse(&doc(THEME_API, "paper", HASH, "theme.toml.json"), "paper").unwrap();
         assert_eq!(ok.files["theme.toml.json"], "x");
         assert!(PushedTheme::parse(&kinded("\"theme\""), "paper").is_ok());
         let bad = [
-            (doc(THEME_API + 1, "paper", HASH, "theme.toml.json"), "api"),
+            (
+                doc(THEME_API_POOL + 1, "paper", HASH, "theme.toml.json"),
+                "api",
+            ),
             (doc(THEME_API, "other", HASH, "theme.toml.json"), "name"),
             (doc(THEME_API, "paper", "ABC", "theme.toml.json"), "hash"),
             (doc(THEME_API, "paper", &HASH.to_uppercase(), "a"), "hash"),

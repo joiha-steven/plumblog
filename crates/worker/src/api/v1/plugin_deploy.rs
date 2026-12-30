@@ -7,6 +7,7 @@
 //! remembered one (`cf_token::remembered`); it is never logged, and every error text is scrubbed of it
 //! here a second time.
 
+use plumblog_model::package_store::PackageRef;
 use plumblog_model::plugin_server::SERVER_DIR;
 use plumblog_model::{Error, ErrorCode, Permission};
 use plumblog_render::Plugin;
@@ -295,21 +296,33 @@ fn known_from(
     Ok(names)
 }
 
-/// The switched-on server parts, bundled and installed. An installed plugin whose document
-/// did not read (an R2 error) refuses the deploy: an upload without it would drop its part.
-async fn switched_on(env: &Env, store: &D1Store) -> Result<Parts, String> {
+/// The switched-on server parts, bundled and installed, plus `carry`'s part though it is off:
+/// a removal uploads it once more so its `uninstall` hook runs (decision
+/// 2026-12-15-plugin-remove-runs-uninstall). An installed plugin whose document did not read (an
+/// R2 error) refuses the deploy: an upload without it would drop its part.
+async fn switched_on(
+    env: &Env,
+    store: &D1Store,
+    carry: Option<&PackageRef>,
+) -> Result<Parts, String> {
     let states = store
         .list_plugins()
         .await
         .map_err(|e| format!("plugins: {e}"))?;
-    let on = |name: &str| states.iter().any(|s| s.id == name && s.enabled);
+    let carried = carry.map(|r| r.id.name.as_str());
+    let on = |name: &str| states.iter().any(|s| s.id == name && s.enabled) || carried == Some(name);
     let mut parts = bundled_parts();
     let head = store.site_head().await.map_err(|e| format!("site: {e}"))?;
+    // Last, so it never pushes an active plugin past the reader's cap; a plugin switched off by
+    // its row is in the active set already (the second entry by that name is skipped).
+    let listed = [head.plugin_packages, carry.map(PackageRef::value)];
+    let listed = listed.into_iter().flatten().collect::<Vec<_>>().join(",");
+    let head = (!listed.is_empty()).then_some(listed);
     let read = |r: plumblog_model::package_store::PackageRef| -> std::pin::Pin<Box<dyn Future<Output = _>>> {
         let env = env.clone();
         Box::pin(async move { crate::theme_package::fetch(&env, &r).await })
     };
-    let set = crate::plugin_package::read(head.plugin_packages.as_deref(), &read, true).await;
+    let set = crate::plugin_package::read(head.as_deref(), &read, true).await;
     if set.incomplete {
         return Err("an installed plugin's document did not read; nothing deployed".to_owned());
     }
@@ -533,10 +546,10 @@ async fn give_back(env: &Env, lease: &str, secrets: &[String]) {
 type Read = (Parts, Vec<String>, bool, (String, String));
 
 /// Reads [`Read`].
-async fn read_under_lease(env: &Env) -> Result<Read, String> {
+async fn read_under_lease(env: &Env, carry: Option<&PackageRef>) -> Result<Read, String> {
     let db = env.d1("DB").map_err(|e| format!("DB: {e}"))?;
     let store = D1Store::new(db);
-    let parts = switched_on(env, &store).await?;
+    let parts = switched_on(env, &store, carry).await?;
     let known = known(&store).await?;
     // An unread setting fails the deploy: leaving the new Worker's logs on is the worse mistake.
     let anonymous = store
@@ -557,7 +570,9 @@ async fn read_under_lease(env: &Env) -> Result<Read, String> {
 
 /// Whether the remembered token may stand in for a pasted one: never for an API token, so a
 /// leaked owner token cannot upload its own code with the owner's Cloudflare token; an admin
-/// session may (its caller already passed the owner's `admin_updates` switch).
+/// session may (its caller already passed the owner's `admin_updates` switch), and so may the
+/// scheduled run, which installs only a patch from the pinned author key with nothing new to
+/// accept (decision 2026-12-15-scheduled-plugin-updates).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remembered {
     Allowed,
@@ -565,10 +580,10 @@ pub enum Remembered {
 }
 
 impl Remembered {
-    /// The rule for `p`: only a session may fall back to the remembered token.
+    /// The rule for `p`: only a session or the scheduled run may fall back to the remembered token.
     #[must_use]
     pub fn for_principal(p: &Principal) -> Self {
-        if matches!(p, Principal::Session { .. }) {
+        if matches!(p, Principal::Session { .. } | Principal::Auto) {
             Self::Allowed
         } else {
             Self::Refused
@@ -611,8 +626,9 @@ pub async fn lease_busy(env: &Env, now: i64) -> plumblog_model::Result<bool> {
 
 /// Uploads `<name>-jobs` with every switched-on server part, creating it, its D1 and the
 /// blog's `JOBS` binding when the blog has none. `token`: one the owner pasted now; else the
-/// remembered one, when `remembered` allows it. Order and what a failure leaves:
-/// `docs/architecture/plugin-server.md`.
+/// remembered one, when `remembered` allows it. `carry`: a plugin package being removed whose
+/// part goes in though it is off (only `remove_plugin` passes one). Order and what a failure
+/// leaves: `docs/architecture/plugin-server.md`.
 ///
 /// # Errors
 /// One of [`CODES`]; the detail is for the log and never holds the token.
@@ -620,6 +636,7 @@ pub async fn deploy_jobs(
     env: &Env,
     token: Option<&str>,
     remembered: Remembered,
+    carry: Option<&PackageRef>,
 ) -> Result<JobsDeployed, JobsError> {
     let pasted = token.map(str::trim).filter(|t| !t.is_empty());
     let stored = match remembered {
@@ -649,7 +666,7 @@ pub async fn deploy_jobs(
     // Test builds: a worker-test installs a plugin here, which the reads below must see.
     #[cfg(feature = "contract-tests")]
     crate::test_hooks::pause_env(env, &holder, LEASED_POINT).await;
-    let (parts, known, anonymous, (url, lang)) = match read_under_lease(env).await {
+    let (parts, known, anonymous, (url, lang)) = match read_under_lease(env, carry).await {
         Ok(read) => read,
         Err(e) => {
             give_back(env, &lease, &secrets).await;
@@ -708,7 +725,7 @@ pub async fn route(ctx: &Ctx, p: &Principal, input: &Input) -> plumblog_model::R
         return Err(super::update::admin_disabled());
     }
     let remembered = Remembered::for_principal(p);
-    let done = deploy_jobs(&ctx.env, input.str("token"), remembered).await?;
+    let done = deploy_jobs(&ctx.env, input.str("token"), remembered, None).await?;
     Ok(Reply::json(200, answer(&done).to_string()))
 }
 

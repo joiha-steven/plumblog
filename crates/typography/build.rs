@@ -119,9 +119,14 @@ fn core_defaults(css: &str) -> serde_json::Value {
 }
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../typography");
+    // Runtime lookup, not `env!`: the compiled script is shared by worktrees on one target dir, so a
+    // compile-time path would bake in the first worktree's directory (issue #938).
+    let manifest = env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+    let root = Path::new(&manifest).join("../../typography");
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).to_path_buf();
     println!("cargo:rerun-if-changed={}", root.display());
+    // Belt and braces: a different worktree path always reruns the script.
+    println!("cargo:rerun-if-env-changed=CARGO_MANIFEST_DIR");
 
     let mut names: Vec<String> = fs::read_dir(root.join("sets"))
         .expect("typography/sets")

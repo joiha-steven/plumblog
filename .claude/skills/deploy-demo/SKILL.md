@@ -5,13 +5,12 @@ description: Deploy main or a branch build to the public demo (Worker plumblog-t
 
 # Deploy to the demo
 
-The demo is production: the project's public site. Done this way for #23, #118, #154, #157,
-#161 and #165. To measure pages afterwards, see `reader-lighthouse`.
+The demo is production: the project's public site. To measure pages afterwards, see `reader-lighthouse`.
 
 ## Before
 
-- **Ask first** only when the owner has not already allowed demo deploys in this session.
-  Tokens and accounts on the demo always need the owner's own OK.
+- **Standing OK**: the owner allows demo deploys without asking. Tokens and accounts on the demo,
+  a database restore and a release always need the owner's own OK.
 - **Warn first.** Message every session measuring on the demo (a cron tail, a CPU or Lighthouse
   run) before you deploy, and again with the new version id after. A deploy restarts the
   isolates and triggers cron work, which spoils their numbers. Hold deploys while one asks you to.
@@ -30,7 +29,8 @@ A `blog` built from source has no release bundle, so `blog deploy` alone stops w
 git worktree add --detach ../wt-demo origin/main          # or origin/<branch> for a PR build
 cd ../wt-demo && cargo build --release -p plumblog-cli && scripts/build-bundle /tmp/bundle-$(git rev-parse --short HEAD)
 ls migrations | tail -1                                   # say if the build brings a migration
-cd "$SITE" && /path/to/wt-demo/target/release/blog deploy --bundle /tmp/bundle-<sha> > deploy-<label>.out 2>&1
+B="$(scripts/target-dir)/release/blog"                    # still inside wt-demo
+cd "$SITE" && "$B" deploy --bundle /tmp/bundle-<sha> > deploy-<label>.out 2>&1
 grep -E 'Migrations|now serves|Smoke|Deployed|Cron' deploy-<label>.out
 ```
 
@@ -56,6 +56,7 @@ yourself (docs/decisions/2026-12-06-demo-mode.md).
 
 Then send the version id to whoever asked and to the sessions you warned. A PR build stays live
 only for its window: put main back as soon as its measurer says done.
+Then remove the `wt-demo` worktree by exact path.
 
 ## Roll back
 
@@ -70,12 +71,11 @@ only for its window: put main back as soon as its measurer says done.
 
 - `blog backup` writes the database (`.sql`) and the media into `backups/` in the site folder.
   It reads every row, which counts against D1's free daily read limit.
-- **Never restore over the demo.** A drill goes to a throwaway site, with the owner's OK. Making
+- **Never restore over the demo.** A drill goes to a throwaway site (standing OK). Making
   and removing that site (and checking each resource is gone) is `throwaway-site`
   (`.claude/skills/throwaway-site/SKILL.md`). The restore part on it:
   1. `blog restore <file.sql> --yes --allow-other-site --bundle <dir>`.
-  2. Restore does not copy media: upload each file under `backups/media/` to the throwaway
-     bucket with `npx wrangler@4 r2 object put <bucket>/<key> --file <file> --remote`.
+  2. Media: `blog restore --media --from <old-folder>/backups --yes`; no object may fail.
   3. Compare with the demo: status and `<title>` per page, a hash of `<main>` with hosts
      stripped, and a sample of media URLs answering 200.
 

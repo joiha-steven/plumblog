@@ -10,6 +10,7 @@ import { insertNewlineContinueMarkup, markdownLanguage } from "@codemirror/lang-
 import { EditorState, type Extension, Prec, RangeSetBuilder, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, type KeyBinding, ViewPlugin, type ViewUpdate, WidgetType, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { Album, type AlbumNote, type LinePic, albumNote, albumRuns } from "./album-view";
 import { HIGHLIGHTS, RINGS, autoPair, backspace, typeInput } from "./commands";
 
 // Only the Markdown language, not `markdown()`: that one also loads HTML, CSS and JS parsers
@@ -75,14 +76,50 @@ function paragraph(state: EditorState): [number, number] {
   return [a, z];
 }
 
-function decorate(state: EditorState, missingAlt: string): DecorationSet {
+/** Words the decorations draw: a picture's missing description, an album's count of them. */
+interface Labels {
+  missingAlt: string;
+  albumNote: AlbumNote;
+}
+
+/** Pictures alone on their lines: an album (album-view.ts) for 2+ that make a paragraph, else
+ * each under its line. With the caret on one, its source shows and the picture or album under it. */
+function pictureWidgets(state: EditorState, pics: Map<number, LinePic>, paragraphs: [number, number][], labels: Labels, add: (n: number, c: string) => void): { widgets: [number, number, Decoration][]; collapsed: Set<number> } {
   const [curFrom, curTo] = paragraph(state);
   const caretLine = state.doc.lineAt(state.selection.main.head).number;
-  const tree = ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state);
-  const lines = new Map<number, string[]>();
-  // [from, to, decoration]: a point for a widget under a line, a range for a collapsed line.
   const widgets: [number, number, Decoration][] = [];
   const collapsed = new Set<number>();
+  const show = (a: number, z: number, widget: WidgetType) => {
+    if (caretLine >= a && caretLine <= z) {
+      for (let n = a; n <= z; n++) add(n, "cm-imgsrc");
+      const end = state.doc.line(z).to;
+      widgets.push([end, end, Decoration.widget({ widget, block: true, side: 1 })]);
+    } else {
+      // Elsewhere only the pictures and their caption show, as in the published post.
+      widgets.push([state.doc.line(a).from, state.doc.line(z).to, Decoration.replace({ widget, block: true })]);
+      for (let n = a; n <= z; n++) collapsed.add(n);
+    }
+  };
+  const lit = (a: number, z: number) => z >= curFrom && a <= curTo;
+  for (const [a, z] of albumRuns(paragraphs, pics)) {
+    const list: LinePic[] = [];
+    for (let n = a; n <= z; n++) {
+      const p = pics.get(n);
+      if (p) list.push(p);
+      pics.delete(n);
+    }
+    show(a, z, new Album(list, lit(a, z), labels.albumNote));
+  }
+  for (const [n, p] of pics) show(n, n, new Picture(p.src, p.alt, lit(n, n), labels.missingAlt));
+  return { widgets, collapsed };
+}
+
+function decorate(state: EditorState, labels: Labels): DecorationSet {
+  const [curFrom, curTo] = paragraph(state);
+  const tree = ensureSyntaxTree(state, state.doc.length, 50) ?? syntaxTree(state);
+  const lines = new Map<number, string[]>();
+  const pics = new Map<number, LinePic>();
+  const paragraphs: [number, number][] = [];
   const add = (n: number, c: string) => lines.set(n, [...(lines.get(n) ?? []), c]);
   tree.iterate({
     enter(node) {
@@ -100,27 +137,18 @@ function decorate(state: EditorState, missingAlt: string): DecorationSet {
         // The code font, so columns padded by table.ts line up.
         for (let i = l1; i <= l2; i++) add(i, "cm-table");
       } else if (node.name === "HorizontalRule") add(l1, "cm-hr");
+      else if (node.name === "Paragraph") paragraphs.push([l1, l2]);
       else if (node.name === "Image") {
         const text = state.doc.sliceString(node.from, node.to);
         const m = /^!\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)$/.exec(text);
         const line = state.doc.lineAt(node.to);
-        if (m && line.text.trim() === text) {
-          const cur = line.number >= curFrom && line.number <= curTo;
-          const pic = new Picture(m[2] ?? "", m[1] ?? "", cur, missingAlt);
-          if (line.number === caretLine) {
-            // The caret is on it: the source to edit, the picture under it.
-            widgets.push([line.to, line.to, Decoration.widget({ widget: pic, block: true, side: 1 })]);
-            add(line.number, "cm-imgsrc");
-          } else {
-            // Elsewhere only the picture and its caption show, as in the published post.
-            widgets.push([line.from, line.to, Decoration.replace({ widget: pic, block: true })]);
-            collapsed.add(line.number);
-          }
-        }
+        if (m && line.text.trim() === text) pics.set(line.number, { src: m[2] ?? "", alt: m[1] ?? "" });
       }
       return undefined;
     },
   });
+  // [from, to, decoration]: a point for a widget under a line, a range for collapsed lines.
+  const { widgets, collapsed } = pictureWidgets(state, pics, paragraphs, labels, add);
   // Display math blocks: `$$` lines and what is between them.
   let inMath = false;
   for (let i = 1; i <= state.doc.lines; i++) {
@@ -148,11 +176,11 @@ function decorate(state: EditorState, missingAlt: string): DecorationSet {
   return b.finish();
 }
 
-function decorations(missingAlt: string): Extension {
+function decorations(labels: Labels): Extension {
   return StateField.define<DecorationSet>({
-    create: (s) => decorate(s, missingAlt),
+    create: (s) => decorate(s, labels),
     update(v, tr: Transaction) {
-      return tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? decorate(tr.state, missingAlt) : v;
+      return tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? decorate(tr.state, labels) : v;
     },
     provide: (f) => EditorView.decorations.from(f),
   });
@@ -216,6 +244,22 @@ export function removeCard(view: EditorView, id: number): number | undefined {
   });
   view.dispatch({ effects: dropCard.of(id) });
   return at;
+}
+
+/** Puts `md` on lines of its own at the end of the line holding `at`, never glued to text. */
+export function insertOwnLine(view: EditorView, at: number, md: string): void {
+  const line = view.state.doc.lineAt(at);
+  // On the blank line under a paragraph, one more break keeps the picture out of that paragraph.
+  const above = line.number > 1 && view.state.doc.line(line.number - 1).text.trim() !== "";
+  const before = line.text.trim() ? "\n\n" : above ? "\n" : "";
+  const next = line.number < view.state.doc.lines ? view.state.doc.line(line.number + 1).text.trim() : "";
+  // The line break that ends `line` follows the insert: one more makes the blank line before text.
+  const after = next ? "\n" : line.number < view.state.doc.lines ? "" : "\n";
+  view.dispatch({
+    changes: { from: line.to, insert: before + md + after },
+    effects: EditorView.scrollIntoView(line.to + before.length, { y: "center" }),
+    userEvent: "input.paste",
+  });
 }
 
 /** Whether `pos` is inside code, where pasted text must stay as it is. */
@@ -414,6 +458,8 @@ export interface Hooks {
   label: string;
   placeholder: string;
   missingAlt: string;
+  /** Under an album: how many of its pictures have no description yet (default: album-view.ts). */
+  albumNote?: AlbumNote;
   /** Checked first: the "/" menu's arrows, Enter and Escape. */
   keys: KeyBinding[];
   /** The shortcuts (keys.ts editorKeys). */
@@ -434,7 +480,7 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: Hooks): Ed
       history(),
       language,
       syntaxHighlighting(style),
-      decorations(hooks.missingAlt),
+      decorations({ missingAlt: hooks.missingAlt, albumNote: hooks.albumNote ?? albumNote }),
       cardField,
       footnoteRefs,
       inlineMarks,

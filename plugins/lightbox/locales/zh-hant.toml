@@ -1,0 +1,14 @@
+[meta]
+name = "燈箱"
+description = "點擊相簿中的圖片，或連結到原圖的圖片，即可全螢幕檢視；用箭頭按鈕、方向鍵或滑動在文章的圖片之間切換。"
+
+[lightbox]
+label = "圖片檢視器"
+close = "關閉"
+prev = "上一張"
+next = "下一張"
+# {n} and {total} are filled in by the script: the picture shown and how many the post has.
+count = "{n} / {total}"
+# Shown in place of a picture whose file did not load, before a link to that file.
+broken = "這張圖片無法載入。"
+open = "開啟圖片檔案"

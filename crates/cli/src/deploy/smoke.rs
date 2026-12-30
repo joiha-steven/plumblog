@@ -8,12 +8,40 @@ use super::{
 /// snippet the owner added by hand names no version).
 const INJECTED_BEACON: &str = r#"src="https://static.cloudflareinsights.com/beacon.min.js/v"#;
 
+/// Cloudflare's JavaScript detections script (Bot Fight Mode), injected into HTML pages.
+const INJECTED_JSD: &str = "/cdn-cgi/challenge-platform/scripts/jsd/main";
+
+/// Which Cloudflare scripts a page carried that plumblog's script policy blocks.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(super) struct Injected {
+    /// The Web Analytics beacon.
+    pub(super) beacon: bool,
+    /// The JavaScript detections script.
+    pub(super) jsd: bool,
+}
+
+impl Injected {
+    pub(super) fn of(body: &str) -> Self {
+        Self {
+            beacon: body.contains(INJECTED_BEACON),
+            jsd: body.contains(INJECTED_JSD),
+        }
+    }
+
+    pub(super) fn or(self, other: Self) -> Self {
+        Self {
+            beacon: self.beacon || other.beacon,
+            jsd: self.jsd || other.jsd,
+        }
+    }
+}
+
 /// What a passed check saw besides the version.
 pub(super) struct Home {
     /// A page came from the JS entry's cache.
     pub(super) hit: bool,
-    /// Cloudflare injects its analytics script into the pages of this address.
-    pub(super) beacon: bool,
+    /// Scripts Cloudflare injects into the pages of this address.
+    pub(super) injected: Injected,
 }
 
 /// What a failed smoke check saw: data for the record, words for the owner.
@@ -110,10 +138,11 @@ pub(super) fn smoke_once(
     let got = header(plumblog_render::pushed::THEME_HEADER);
     theme.check(got, package).map_err(Seen::Theme)?;
     // A body that cannot be read says nothing either way: the status already passed.
-    let beacon = home
+    let injected = home
         .into_body()
         .read_to_string()
-        .is_ok_and(|b| b.contains(INJECTED_BEACON));
+        .map(|b| Injected::of(&b))
+        .unwrap_or_default();
     // The Worker's JS entry serves cache hits from a key built from `PLUMBLOG_THEME_TAG`; the
     // cache put runs after the first response, so ask a few times. Only a JS hit proves the
     // binding matches the Rust key (a wrong one just misses into wasm, which still sends the
@@ -129,23 +158,29 @@ pub(super) fn smoke_once(
         let is =
             |name: &str, v: &str| r.headers().get(name).and_then(|h| h.to_str().ok()) == Some(v);
         if is(ENTRY_HEADER, "js") && is("x-plumblog-cache", "hit") {
-            return Ok(Home { hit: true, beacon });
+            return Ok(Home {
+                hit: true,
+                injected,
+            });
         }
     }
-    Ok(Home { hit: false, beacon })
+    Ok(Home {
+        hit: false,
+        injected,
+    })
 }
 
 /// `GET <base>/healthz` until it answers 200 with `x-plumblog-version: <version>`, then
 /// `GET <base>/` for 200 rendered with the theme `theme` names; retried with backoff. Calls
-/// and waits together end within `rt.smoke_budget`. `true`: the page carried the injected
-/// analytics script.
+/// and waits together end within `rt.smoke_budget`. The result says which Cloudflare
+/// scripts the page carried.
 pub(super) fn smoke(
     run: &mut Run,
     t: &Targets,
     version: &str,
     theme: ThemeWant,
     rt: &Runtime,
-) -> Result<bool, Seen> {
+) -> Result<Injected, Seen> {
     let base = t.main.as_str();
     run.line(
         key!("cli.deploy.smoke_wait"),
@@ -174,7 +209,7 @@ pub(super) fn smoke(
             &|d| rt.clock.sleep(d),
             probes,
         ) {
-            Ok(Home { hit, beacon }) => {
+            Ok(Home { hit, injected }) => {
                 run.line(
                     key!("cli.deploy.smoke_ok"),
                     &[("version", version.to_string())],
@@ -182,7 +217,7 @@ pub(super) fn smoke(
                 if probes > 0 && !hit {
                     run.line(key!("cli.deploy.fast_path_unseen"), &[]);
                 }
-                return Ok(beacon);
+                return Ok(injected);
             }
             Err(s) => s,
         };
@@ -216,7 +251,13 @@ pub(super) fn smoke_url(origin: &str, rt: &Runtime, text: &Text) -> Result<Strin
 
 /// The script policy blocks the injected script, so it only costs a console error; turning it
 /// off is a zone setting, which the deploy never changes.
-pub(super) fn warn_beacon(run: &mut Run, db: &Database) {
+pub(super) fn warn_injected(run: &mut Run, db: &Database, found: Injected) {
+    if found.jsd {
+        run.line(key!("cli.deploy.bot_script"), &[]);
+    }
+    if !found.beacon {
+        return;
+    }
     run.line(key!("cli.deploy.analytics_beacon"), &[]);
     match crate::anonymity::on(db) {
         Ok(true) => run.line(key!("cli.deploy.analytics_beacon_anonymity"), &[]),
@@ -228,5 +269,22 @@ pub(super) fn warn_beacon(run: &mut Run, db: &Database) {
                 &[("error", error)],
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Injected;
+
+    #[test]
+    fn spots_the_bot_script_and_the_beacon_separately() {
+        let jsd = r"<script>var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';</script>";
+        let rum =
+            r#"<script src="https://static.cloudflareinsights.com/beacon.min.js/v1a2b"></script>"#;
+        let at = |beacon, jsd| Injected { beacon, jsd };
+        assert_eq!(Injected::of(jsd), at(false, true));
+        assert_eq!(Injected::of(rum), at(true, false));
+        assert_eq!(Injected::of("<html></html>"), at(false, false));
+        assert_eq!(Injected::of(&format!("{jsd}{rum}")), at(true, true));
     }
 }

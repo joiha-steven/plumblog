@@ -275,35 +275,31 @@ fn remove_asks_first() {
 }
 
 #[test]
-fn removing_a_background_plugin_redeploys_the_plugin_worker() {
+fn removing_a_background_plugin_sends_the_token_and_redeploys_nothing_more() {
     let site = Site::start(ok);
     let (r, out) = remove(&site, "badge", true, None, Some(CF));
     r.unwrap();
     assert!(out.contains("cannot be undone"), "{out}");
     assert!(!out.contains(CF), "{out}");
-    assert_eq!(
-        site.lines(),
-        [
-            "DELETE /api/v1/packages/plugins/you/badge",
-            "POST /api/v1/plugins/jobs/deploy"
-        ]
-    );
+    let writes = site.writes();
+    let lines: Vec<&str> = writes.iter().map(|(l, _)| l.as_str()).collect();
+    // The site carries the part, runs its uninstall hook and takes it off again itself.
+    assert_eq!(lines, ["POST /api/v1/packages/plugins/you/badge"]);
+    assert!(writes[0].1.contains(CF), "{}", writes[0].1);
 }
 
 #[test]
-fn a_failed_redeploy_after_a_remove_says_it_is_removed() {
+fn a_removal_already_running_elsewhere_says_try_again_not_deploy() {
     let site = Site::start(|line| match line {
-        "POST /api/v1/plugins/jobs/deploy" => (
-            502,
-            format!(r#"{{"error":"update.cloudflare_error","token":"{CF}"}}"#),
-        ),
+        "POST /api/v1/packages/plugins/you/badge" => {
+            (409, r#"{"error":"update.run_busy"}"#.to_string())
+        }
         _ => (204, String::new()),
     });
     let e = remove(&site, "badge", true, None, Some(CF)).0.unwrap_err();
-    assert_eq!(e.code, Code::PluginsIncomplete);
-    assert!(e.message.contains("you/badge is removed"), "{}", e.message);
-    assert!(e.message.contains("blog deploy"), "{}", e.message);
-    assert!(!e.message.contains(CF), "{}", e.message);
+    assert!(e.message.contains("being removed"), "{}", e.message);
+    assert!(e.message.contains("Try again in a minute"), "{}", e.message);
+    assert!(!e.message.contains("blog deploy"), "{}", e.message);
 }
 
 #[test]

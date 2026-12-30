@@ -37,7 +37,7 @@ const EDITOR = ".cm-content";
 const settle = (page, sel) =>
   page.waitForFunction((q) => [...document.querySelectorAll(q)].every((el) => el.getAnimations().every((a) => a.playState === "finished")), sel);
 // Pictures in the post must have loaded before the shot.
-const pictures = (page) => page.waitForFunction(() => [...document.querySelectorAll(".cm-img img")].every((i) => i.complete));
+const pictures = (page) => page.waitForFunction(() => [...document.querySelectorAll(".cm-img img, .cm-album img")].every((i) => i.complete));
 // Each preview refresh loads into a new frame (pb-preview-N) that replaces the shown one.
 const previewIn = async (page, click) => {
   const nav = page.waitForEvent("framenavigated", (f) => f.name().startsWith("pb-preview") && f.url() !== "about:blank");
@@ -224,18 +224,22 @@ const paste = (page, what) =>
     const cm = document.querySelector(".cm-content");
     cm.focus();
     const dt = new DataTransfer();
-    if (w === "picture") {
-      const c = document.createElement("canvas");
-      c.width = 1200;
-      c.height = 800;
-      const g = c.getContext("2d");
-      const grad = g.createLinearGradient(0, 0, 1200, 800);
-      grad.addColorStop(0, "#c9b79c");
-      grad.addColorStop(1, "#4f6b5a");
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 1200, 800);
-      const blob = await new Promise((r) => c.toBlob(r, "image/png"));
-      dt.items.add(new File([blob], "doi-thong-buoi-sang.png", { type: "image/png" }));
+    if (w === "picture" || w === "album") {
+      // An album is four pictures picked at once (editor/album.ts).
+      const tones = w === "album" ? [["#c9b79c", "#4f6b5a"], ["#9fb4c9", "#3d4f6b"], ["#d9a88c", "#6b3d3d"], ["#b9c99f", "#4f5a3d"]] : [["#c9b79c", "#4f6b5a"]];
+      for (const [i, [from, to]] of tones.entries()) {
+        const c = document.createElement("canvas");
+        c.width = 1200;
+        c.height = 800;
+        const g = c.getContext("2d");
+        const grad = g.createLinearGradient(0, 0, 1200, 800);
+        grad.addColorStop(0, from);
+        grad.addColorStop(1, to);
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 1200, 800);
+        const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+        dt.items.add(new File([blob], i ? `doi-thong-${i + 1}.png` : "doi-thong-buoi-sang.png", { type: "image/png" }));
+      }
     } else {
       dt.setData("text/plain", "x");
       dt.setData("text/html", w);
@@ -1685,6 +1689,41 @@ const STATES = [
       await paste(page, "picture");
       await page.waitForSelector(".toast");
       await settle(page, ".toast");
+    },
+  ],
+  // The picture popover from the toolbar, with its album hint.
+  [
+    "picture-picker",
+    "/admin/posts/new",
+    EDITOR,
+    async (page) => {
+      await page.click('[data-tool="picture"]');
+      await page.waitForSelector(".libpop .hint");
+      await settle(page, ".pop");
+    },
+  ],
+  // Four pictures picked at once: one block of lines, a grid on the page.
+  [
+    "picture-album",
+    "/admin/posts/new",
+    EDITOR,
+    async (page) => {
+      await paste(page, "album");
+      await page.waitForFunction(() => document.querySelectorAll(".cm-album img").length === 4, null, { timeout: 15000 });
+      await pictures(page);
+    },
+  ],
+  // The same after a line of text: the caret stays on the text, so the album shows as one block.
+  [
+    "picture-album-text",
+    "/admin/posts/new",
+    EDITOR,
+    async (page) => {
+      await page.click(EDITOR);
+      await page.keyboard.type("M\u1ed9t bu\u1ed5i s\u00e1ng tr\u00ean \u0111\u1ed3i th\u00f4ng.");
+      await paste(page, "album");
+      await page.waitForFunction(() => document.querySelectorAll(".cm-album img").length === 4, null, { timeout: 15000 });
+      await pictures(page);
     },
   ],
   [

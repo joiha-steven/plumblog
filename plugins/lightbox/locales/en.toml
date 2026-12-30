@@ -1,0 +1,14 @@
+[meta]
+name = "Lightbox"
+description = "A click on a picture in a gallery, or on a picture that links to its original, opens it full screen; arrows, keys and swipes move between the post's pictures."
+
+[lightbox]
+label = "Picture viewer"
+close = "Close"
+prev = "Previous picture"
+next = "Next picture"
+# {n} and {total} are filled in by the script: the picture shown and how many the post has.
+count = "{n} / {total}"
+# Shown in place of a picture whose file did not load, before a link to that file.
+broken = "This picture didn't load."
+open = "Open the picture file"

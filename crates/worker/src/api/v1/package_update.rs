@@ -11,7 +11,7 @@
 
 use plumblog_model::api::ANONYMITY_SETTING;
 use plumblog_model::package::Version;
-use plumblog_model::package_index::{Offer, RawOffer, check};
+use plumblog_model::package_index::{Offer, RawOffer, check_any};
 use plumblog_model::package_store::{MAX_FILE_BYTES, PackageKind};
 use plumblog_model::{Error, ErrorCode, Permission, Result};
 use plumblog_render::MAX_HOSTS;
@@ -96,7 +96,7 @@ fn offer_for(
         )));
     }
     let active = Version::parse(from).map_err(|_| no_update(format!("{id}@{from}: not semver")))?;
-    check(raw, &active, plan::api(kind))
+    check_any(raw, &active, plan::apis(kind))
         .map_err(|why| no_update(format!("{id}: the cached offer fails `{}`", why.code())))
 }
 

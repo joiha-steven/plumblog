@@ -36,7 +36,20 @@ const UPDATE_PROPS: &[Prop] = &[
     nullable("held_token", Ty::Bool),
 ];
 
-const LIST_PROPS: &[Prop] = &[list("packages", Ty::Shape("package"))];
+/// `theme_api`: the theme document shapes this Worker installs, so `blog` can tell before it
+/// uploads whether a pooled document (shape 3) will be read.
+const LIST_PROPS: &[Prop] = &[
+    p("theme_api", Ty::Shape("package_theme_api")),
+    list("packages", Ty::Shape("package")),
+];
+
+const THEME_API_PROPS: &[Prop] = &[p("min", Ty::Int), p("max", Ty::Int)];
+
+pub(super) const THEME_API: Shape = Shape {
+    name: "package_theme_api",
+    extends: None,
+    props: THEME_API_PROPS,
+};
 
 pub(super) const PACKAGE: Shape = Shape {
     name: "package",

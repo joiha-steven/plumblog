@@ -146,6 +146,7 @@ fn ship(
         before,
         pending: false,
         export: false,
+        bundle_given: false,
         plugins_on,
         jobs: crate::deploy::PluginWorker::BindOnly,
     };

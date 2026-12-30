@@ -1,1 +1,0 @@
-- The editor's preview no longer jumps while pictures load: they carry their width and height there too, as on the published page, including videos showing as videos. Old posts need no re-save: the sizes are added when a page is shown (#919).

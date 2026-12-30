@@ -687,6 +687,7 @@ fast_path_unseen = "Cảnh báo (deploy.fast_path_unseen): blog trả lời, nh�
 analytics_beacon = "Cảnh báo (deploy.analytics_beacon): Cloudflare chèn mã Web Analytics của họ vào các trang của bạn. plumblog chặn mã này, nên nó không đếm được gì và mỗi trang ghi một lỗi trong console. Để tắt, hãy thêm một Configuration Rule trên Cloudflare cho tên miền này với \"Disable Real User Monitoring (RUM)\", hoặc tắt Web Analytics cho cả tên miền gốc. Thống kê riêng của plumblog: blog guide analytics."
 analytics_beacon_anonymity = "Cảnh báo (deploy.analytics_beacon_anonymity): chế độ ẩn danh đang bật, mà mã đó dùng để gửi lượt đọc của độc giả cho Cloudflare. Hiện nó đang bị chặn, nhưng bạn vẫn nên tắt đi."
 analytics_beacon_mode_unread = "Lưu ý (deploy.analytics_beacon_mode_unread): không kiểm tra được chế độ ẩn danh có đang bật hay không ({error}). Nếu đang bật thì mã đó dùng để gửi lượt đọc của độc giả cho Cloudflare."
+bot_script = "Cảnh báo (deploy.bot_script): tính năng chống bot của Cloudflare (JavaScript detections, một phần của Bot Fight Mode) thêm một script vào các trang của bạn. plumblog chặn script này, nên mỗi trang ghi một lỗi trong console và Cloudflare không nhận được tín hiệu JavaScript. Để tắt, vào Security > Bots trong bảng điều khiển Cloudflare và tắt JavaScript detections, hoặc thêm một Configuration Rule cho tên miền này. Lệnh deploy không đổi cài đặt nào của zone."
 tag_doc_missing = "theme.json không nằm trong các tệp phiên bản này tải lên"
 tag_doc_changed = "theme.json đã đổi sau khi được liệt kê để tải lên"
 log_failed = "Lưu ý: không ghi được lần đưa lên này vào nhật ký hệ thống của blog: {error}"
@@ -1142,6 +1143,8 @@ stats_left = "Để nguyên: token \"{name}\" không phải token thống kê m�
 stats_kept = "Cảnh báo: chưa thu hồi được token thống kê cũ ({reason}). Tạm thời nó vẫn ở trong Worker; lần `blog deploy` sau sẽ thử lại."
 updater_left = "Token cập nhật cũ {secret} mà bản `blog` cũ đã tạo sẽ tự được gỡ trong vài phút."
 updater_by_hand = "Token cập nhật cũ {secret} mà bản `blog` cũ đã tạo vẫn còn: token này không đọc hay thu hồi được token, nên không thể tự gỡ nó. Hãy thêm quyền {permission} cho token này rồi chạy lại `blog deploy`, Worker sẽ gỡ nó trong vài phút, hoặc tự thu hồi \"{name}\" ở trang token của tài khoản Cloudflare."
+updater_unchecked = "Token cập nhật cũ {secret} mà bản `blog` cũ đã tạo tạm thời vẫn còn: `blog` không kiểm tra được token này có quyền thu hồi token hay không ({why}). Nếu token có quyền {permission}, Worker sẽ gỡ nó trong vài phút; nếu sau đó vẫn còn, hãy tự thu hồi \"{name}\" trên trang token của tài khoản Cloudflare."
+unread = "token này không đọc được quyền của chính nó"
 unmarked = "Cảnh báo: token chưa được lưu vào Worker: trang này có từ trước khi `blog deploy` đánh dấu Worker của nó. Lần deploy này thêm dấu, và lần `blog deploy` sau sẽ lưu token."
 stats_unconfirmed = "Cloudflare không xác nhận được token này đọc được thống kê, nên chưa đổi gì và cách cài cũ vẫn được giữ. Vài phút nữa hãy chạy lại lệnh."
 
@@ -1373,6 +1376,7 @@ restore_media_incomplete = "Khôi phục ảnh chưa xong: {conflict} tệp xung
 restore_media_missing_incomplete = "Khôi phục ảnh chưa xong: {missing} tệp cơ sở dữ liệu ghi tên không có trong bản sao lưu ({list}), {conflict} tệp xung đột với một tệp khác trên R2 và {failed} tệp lỗi ({retry} tệp trong đó do lỗi từ Cloudflare). Các dòng phía trên ghi rõ từng tệp. Chạy lại blog restore --media --yes chỉ thử lại các tệp lỗi do Cloudflare. Phần còn lại cần chủ blog: tệp không có trong bản sao lưu có thể có trong một bản cũ hơn (--from <thư_mục>); tệp xung đột, hoặc tệp tải lên mà đọc lại không khớp, là một tệp trên R2 (bucket {bucket}) khác với bản sao lưu: hãy xoá nó trong trang quản trị Cloudflare rồi chạy lại, hoặc giữ nguyên; bản sao lưu bị hỏng hay dòng media sai thì vẫn lỗi cho tới khi được sửa."
 restore_reset_failed = "Huỷ thông tin đăng nhập bị lỗi ({detail}); không có gì khác thay đổi. Hãy chạy lại `{command}`."
 smoke_rolled_back = "Phiên bản mới {version} không qua được kiểm tra: {seen}. Đã tự quay lại: phiên bản {previous} lại chạy trang. Các bản cập nhật cơ sở dữ liệu vẫn giữ nguyên; chúng chạy được với phiên bản trước. Lần đưa lên này được ghi trong {path}."
+smoke_rolled_back_theme_newer = "Phiên bản mới {version} không qua kiểm tra nhanh: {seen}. Giao diện của blog này cần bản cài mới hơn bản bạn vừa triển khai, nên nó đã tự quay lại: phiên bản {previous} lại phục vụ blog. Hãy triển khai bằng đúng phiên bản `blog` này (không dùng `--bundle` của bản cũ), hoặc thêm `--theme-default` để bỏ giao diện đó. Các bước chuyển đổi cơ sở dữ liệu vẫn giữ nguyên. Lần triển khai được ghi trong {path}."
 smoke_rollback_failed = "Phiên bản mới {version} không qua được kiểm tra: {seen}. Quay lại phiên bản {previous} cũng bị lỗi: {error} Có thể phiên bản mới vẫn đang chạy trang. Hãy chạy `blog rollback --to {previous}`."
 smoke_no_previous = "Phiên bản mới {version} không qua được kiểm tra: {seen}. Trước đó không có phiên bản nào để quay lại, nên nó vẫn đang chạy trang."
 rollback_smoke_failed = "Phiên bản {version} không qua được kiểm tra: {seen}. Quay lại phiên bản {previous}, bản chạy trước khi quay lại, cũng bị lỗi: {error} Hãy chạy `blog rollback --to {previous}`."
@@ -1495,6 +1499,8 @@ filter_unsafe = "{path}: không được dùng bộ lọc {filter}; nội dung c
 path_outside = 'plugin.toml: "{path}" phải là đường dẫn nằm trong thư mục.'
 asset_not_in_assets = 'plugin.toml: "{path}" phải nằm trong assets/.'
 detail = "{detail}"
+server_unreadable = "plugin.toml [server]: \"{key}\" bị thiếu hoặc có giá trị sai kiểu."
+server_not_table = "plugin.toml [server]: \"server\" phải là một bảng."
 server_entry = "plugin.toml [server]: entry \"{entry}\" phải là đường dẫn .mjs chữ thường nằm trong server/."
 server_api_range = "plugin.toml [server]: api min {min} và max {max} phải từ 1 trở lên, min không lớn hơn max."
 server_api_unsupported = "plugin.toml [server]: phần này chạy với server API {min} đến {max}; blog này hỗ trợ {low} đến {high}."
@@ -1826,10 +1832,10 @@ warn = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và cài đặt của nó
 warn_data = "Gỡ {id} sẽ xoá plugin, mọi phiên bản và mọi dữ liệu nó đã lưu. Không hoàn tác được."
 done = "Đã gỡ {id}."
 err_on = "{name} đang bật nên không gỡ được. Tắt trước: blog plugin off {name}"
+err_busy = "{name} đang được gỡ bởi một yêu cầu khác. Hãy thử lại sau một phút."
 err_bundled = "{name} đi kèm blog nên không gỡ được. Tắt bằng: blog plugin off {name}"
 err_missing = "Không có plugin đã cài nào tên {name}. Xem `blog plugin installed`."
 err_many = "Có nhiều plugin đã cài cùng tên {name}: {ids}. Hãy ghi tác-giả/tên."
-part_left = "Đã gỡ {id}, nhưng mã chạy nền của nó vẫn còn trên Cloudflare: {why} Chạy `blog deploy` để gỡ."
 
 [cli.theme.remove]
 about = "Gỡ một phiên bản giao diện đã cài và không dùng"
@@ -2512,7 +2518,7 @@ update_held_token = "Đã có bản {version}. Phần chạy nền cần bạn b
 adds_read = "Đọc {what}"
 auto_label = "Tự cập nhật bản vá"
 auto_hint = "Tự cài các bản sửa nhỏ (chỉ số cuối đổi, ví dụ 1.2.3 lên 1.2.4) mỗi ngày một lần, khi chúng đến từ cùng tác giả và không thêm trang bên ngoài hay quyền mới nào. Bản cập nhật lớn hơn vẫn chờ bạn bấm. Nếu trang không hiển thị được nữa, bản cũ sẽ quay lại. Mọi bước đều có trong nhật ký hệ thống."
-auto_hint_background = "Bản cập nhật chờ bạn bấm: tiện ích này có chạy nền."
+auto_hint_background = "Bản sửa nhỏ tự cài bằng token Cloudflare của blog. Chưa lưu token thì chúng chờ bạn bấm: tiện ích này có chạy nền."
 auto_on_toast = "{id} sẽ tự cài các bản sửa nhỏ."
 auto_off_toast = "{id} chỉ cập nhật khi bạn bấm."
 auto_err = "Không lưu được. Kiểm tra kết nối rồi thử lại."
@@ -2932,6 +2938,7 @@ link_to = "Liên kết tới"
 link_apply = "Thêm liên kết"
 link_text = "liên kết"
 picture_no_alt = "Chưa có mô tả: hãy nói ảnh này có gì"
+album_no_alt = { other = "{count}/{total} ảnh chưa có mô tả" }
 table_column = "Cột {n}"
 focus = "Chế độ tập trung"
 focus_on = "Chế độ tập trung: bấm Esc để thoát"
@@ -2975,6 +2982,10 @@ alt_label = "Mô tả ảnh này"
 alt_hint = "Nói ảnh có gì, cho người không xem được ảnh và cho máy tìm kiếm."
 alt_save = "Lưu mô tả"
 alt_skip = "Để sau"
+sending_album = "Đang tải ảnh {n}/{total} của album…"
+album_failed = { other = "{count}/{total} ảnh chưa tải lên được: {names}." }
+album_kept = "Các ảnh còn lại đã vào bài thành một album."
+album_unchanged = "Bài viết không đổi."
 
 [admin.editor.pic]
 title = "Thêm từ Media"
@@ -2983,6 +2994,7 @@ library = "Từ Media"
 empty = "Media chưa có ảnh nào."
 empty_all = "Media đang trống."
 item_label = "{name} ({type})"
+album_hint = "Chọn nhiều ảnh cùng lúc để làm album. Muốn tách thì để một dòng trống giữa hai ảnh."
 
 [admin.editor.conflict]
 server_title = "Bài này đã đổi từ khi bạn bắt đầu bản nháp trên máy này."

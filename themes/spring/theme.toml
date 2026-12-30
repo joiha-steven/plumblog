@@ -9,7 +9,7 @@ font_license = "Inter: SIL Open Font License 1.1, see assets/fonts/license-inter
 # Motion tokens (--dur-1, --dur-2, --ease, --state, --lift, --sink, --zoom), @keyframes rise, the page
 # cross-fade and reduced motion come from the core sheet; `text` sets how post text reads;
 # `layout` places the column and lets wide figures, tables and code use the room beside it.
-core_css = ["motion", "text", "layout", "comments"]
+core_css = ["motion", "text", "layout", "gallery", "comments"]
 
 # Plugin slots the templates fill with slot(); a plugin partial for any other slot is not shown.
 slots = ["head", "body_start", "body_end", "before_post", "after_post", "footer"]
@@ -108,6 +108,20 @@ step = 1
 default = 608
 css = "styles/width.css"
 sizes = "(min-width: calc({value}px + 4rem)) {value}px, calc(100vw - 2rem)"
+
+[options.logo_height]
+type = "number"
+group = "look"
+label = "options.logo_height"
+help = "options.logo_height_help"
+# The header logo's height in px. 0 keeps each style's own (writer 2rem, book 3.5rem, magazine a
+# clamp); any other value ships styles/logo.css, which also stops a phone at 3.5rem. Nothing is
+# shipped, and no cap moves, while it stays 0.
+min = 0
+max = 160
+step = 1
+default = 0
+css = "styles/logo.css"
 
 [options.accent]
 type = "color"

@@ -325,6 +325,7 @@ pub const SHAPES: &[Shape] = &[
     backup::ERROR,
     packages::PACKAGE,
     packages::UPDATE,
+    packages::THEME_API,
     packages::LIST,
     packages::UPDATED,
     packages::REVERTED,

@@ -1,0 +1,2 @@
+# why: the [server] table's problem keeps the reader's own words for the Worker log; measured 1916344 by CI on a merge with main 09dcfd23d7
+wasm-gzip 80

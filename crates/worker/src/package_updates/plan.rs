@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use plumblog_model::package::Version;
 use plumblog_model::package_index::{Offer, Skip};
 use plumblog_model::package_store::PackageKind;
-use plumblog_render::{API, THEME_API};
+use plumblog_render::{API, THEME_API, THEME_API_POOL};
 use serde_json::{Map, Value, json};
 
 use super::fetch::reason_code;
@@ -47,6 +47,16 @@ pub const fn api(kind: PackageKind) -> u32 {
     match kind {
         PackageKind::Theme => THEME_API,
         PackageKind::Plugin => API,
+    }
+}
+
+/// Every api an offer's range may hold for it to be read here: a theme's document shape is
+/// either `THEME_API` or the pooled `THEME_API_POOL`.
+#[must_use]
+pub const fn apis(kind: PackageKind) -> &'static [u32] {
+    match kind {
+        PackageKind::Theme => &[THEME_API, THEME_API_POOL],
+        PackageKind::Plugin => &[API],
     }
 }
 
@@ -265,6 +275,8 @@ mod tests {
         assert_eq!(theme.key(), "a/one", "themes keep their bare id key");
         assert_eq!(api(PackageKind::Plugin), API);
         assert_eq!(api(PackageKind::Theme), THEME_API);
+        assert_eq!(apis(PackageKind::Theme), [THEME_API, THEME_API_POOL]);
+        assert_eq!(apis(PackageKind::Plugin), [API]);
     }
 
     fn document(manifest: &str) -> String {

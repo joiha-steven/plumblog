@@ -3,6 +3,7 @@
 //! (decision 2026-12-13-plugin-worker). Also the facts the Plugins screen shows about a part.
 
 use plumblog_model::package_auto;
+use plumblog_model::package_store::PackageRef;
 use plumblog_model::plan::Plan;
 use plumblog_model::plugin_server::{PluginPlan, ServerManifest};
 use plumblog_model::{Error, ErrorCode, Result};
@@ -17,21 +18,28 @@ use super::Input;
 use super::packages::{module, set};
 use super::plugin_deploy::{Readiness, Remembered, can_deploy, deploy_jobs, lease_busy};
 use crate::api::{Ctx, Principal};
+use crate::cf_token;
 use crate::lazy_js;
 use crate::theme_runtime::{self as rt, ActiveTheme};
 
 /// Rebuilds the jobs Worker after `name` changed, and says in the log what went into it. It
 /// writes to Cloudflare, so it keeps the deploy route's rules (decision
 /// 2026-12-13-admin-switch-gates-sessions): a session needs the admin's update switch, and only a
-/// session may use the remembered token.
+/// session may use the remembered token. `carry`: as [`deploy_jobs`] has it.
 ///
 /// # Errors
 /// `update.admin_disabled`, or the deploy's `update.*` code.
-async fn deploy(ctx: &Ctx, p: &Principal, name: &str, token: Option<&str>) -> Result<()> {
+pub(super) async fn deploy(
+    ctx: &Ctx,
+    p: &Principal,
+    name: &str,
+    token: Option<&str>,
+    carry: Option<&PackageRef>,
+) -> Result<()> {
     if matches!(p, Principal::Session { .. }) && !super::update::admin_updates_on(ctx).await? {
         return Err(super::update::admin_disabled());
     }
-    let done = deploy_jobs(&ctx.env, token, Remembered::for_principal(p)).await?;
+    let done = deploy_jobs(&ctx.env, token, Remembered::for_principal(p), carry).await?;
     let parts: Vec<String> = done
         .parts
         .iter()
@@ -133,7 +141,7 @@ pub(super) async fn apply(
     if now.is_some_and(|r| r.paid) && ctx.plan().await == Plan::Free {
         return Err(plan_refusal(name));
     }
-    deploy(ctx, p, name, token).await
+    deploy(ctx, p, name, token, None).await
 }
 
 /// Refuses switching `name` on (`update.run_busy`, nothing written) while another deploy holds
@@ -158,20 +166,20 @@ pub(super) async fn refuse_if_busy(ctx: &Ctx, name: &str, was: &Before) -> Resul
 
 /// Whether the scheduled run must leave the update of plugin package `id` to `version` for the
 /// owner's click, before it downloads anything: its background part is switched on, so the update
-/// redeploys the plugin Worker, and the run has no Cloudflare token of its own
-/// (`Remembered::for_principal`); or a run already failed that redeploy (`held_token`). A plugin
-/// that is off redeploys nothing, so an earlier mark does not hold it.
+/// redeploys the plugin Worker, and no Cloudflare token is stored to do that with; or a run already
+/// tried that redeploy and it failed (`held_token`: a token without a needed permission, say). A
+/// plugin that is off redeploys nothing, so an earlier mark does not hold it.
 ///
 /// # Errors
 /// A failed read of the theme or the plugin list.
 pub(super) async fn needs_click(ctx: &Ctx, id: &str, version: &str) -> Result<bool> {
-    if Remembered::for_principal(&Principal::Auto) == Remembered::Allowed {
-        return Ok(false);
-    }
     let name = id.split_once('/').map_or(id, |(_, n)| n);
     let now = before(ctx, name).await?;
-    if now.running.is_some() || !now.on {
-        return Ok(now.on);
+    if !now.on {
+        return Ok(false);
+    }
+    if now.running.is_some() && cf_token::remembered(&ctx.env).is_none() {
+        return Ok(true);
     }
     let held = ctx.store.get_setting(package_auto::HELD_SETTING).await?;
     Ok(package_auto::held_token(held.as_deref(), id, version))

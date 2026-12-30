@@ -48,8 +48,9 @@ fn a_one_worker_blog_gets_the_plugin_worker_first_then_a_version_that_binds_it()
     assert_eq!(
         writes(&fake, skip),
         [
-            // The marker of `embeds`, on by default (migration 0051).
+            // The markers of `embeds` and `lightbox`, on by default (migrations 0051, 0055).
             "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/plugins/on/embeds".to_string(),
+            "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/plugins/on/lightbox".to_string(),
             format!("POST {D1}"),
             format!("PUT {PLUGIN_WORKER_PATH}"),
             format!("POST {PLUGIN_WORKER_PATH}/subdomain"),

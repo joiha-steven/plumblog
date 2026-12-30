@@ -287,7 +287,7 @@ fn a_partial_answer_names_what_was_done() {
 /// Only an admin session may fall back to the remembered Cloudflare token; an API token (the
 /// `blog` CLI, or a leaked one) must paste its own.
 #[test]
-fn only_a_session_may_use_the_remembered_token() {
+fn only_a_session_or_the_scheduled_run_may_use_the_remembered_token() {
     use plumblog_model::{Role, TokenScope, UserId};
     let user = plumblog_store::User {
         id: UserId(1),
@@ -314,9 +314,13 @@ fn only_a_session_may_use_the_remembered_token() {
     };
     assert_eq!(Remembered::for_principal(&session), Remembered::Allowed);
     assert_eq!(Remembered::for_principal(&token), Remembered::Refused);
-    for p in [Principal::Auto, Principal::Anonymous { stale_hash: None }] {
-        assert_eq!(Remembered::for_principal(&p), Remembered::Refused);
-    }
+    // The scheduled run has no token of its own: it redeploys with the stored one (#892).
+    assert_eq!(
+        Remembered::for_principal(&Principal::Auto),
+        Remembered::Allowed
+    );
+    let anonymous = Principal::Anonymous { stale_hash: None };
+    assert_eq!(Remembered::for_principal(&anonymous), Remembered::Refused);
 }
 
 /// An installed plugin that does not load is left out by name with `plugin.load_failed`, so

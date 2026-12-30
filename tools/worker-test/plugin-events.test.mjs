@@ -485,7 +485,7 @@ test("uninstall by name: refused for a plugin still here (installed or bundled),
 });
 
 // version-moves: PackagePluginRemove
-test("a plugin's old version goes any time; the active last goes only by the one-call removal, after uninstall; no answer deletes nothing", async () => {
+test("a plugin's old version goes any time; the active last goes only by the one-call removal, after uninstall", async () => {
   await configure();
   await allOff();
   await switchOn(serverPlugin("gone", { events: ["hourly"], permissions: [] }));
@@ -515,12 +515,7 @@ test("a plugin's old version goes any time; the active last goes only by the one
   assert.equal(rows(), 2, "a refused delete keeps the plugin's data");
   assert.deepEqual((await events(1, 1_000)).events, [], "no uninstall for an older version or a refused delete");
   const wholePath = "/api/v1/packages/plugins/test/gone";
-  await configure({ mode: "throw" });
-  const silent = await call("DELETE", wholePath);
-  assert.equal(silent.status, 503, "no answer");
-  assert.equal(silent.json.error, "plugin.uninstall_unanswered");
-  assert.equal(w.query("SELECT count(*) n FROM packages WHERE id = 'test/gone'")[0].n, 1, "nothing deleted");
-  await seen();
+  // No answer to uninstall no longer stops the one-call removal: plugin-remove-uninstall.test.mjs.
   // Switched on again in another tab while uninstall runs: data gone, the version stays, said so.
   await configure({ onUninstall: "UPDATE plugins SET enabled = 1 WHERE id = 'gone'" });
   const raced = await call("DELETE", wholePath);
@@ -558,19 +553,13 @@ test("removing a plugin in one call: owner only, refused while on; older version
   assert.match(on.text, /package\.in_use/);
   assert.equal(count(), 2, "nothing deleted while on");
   assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false, ...CF })).status, 204);
-  await configure({ mode: "throw" });
-  const silent = await call("DELETE", path);
-  assert.equal(silent.status, 503, "no answer to uninstall");
-  assert.equal(silent.json.error, "plugin.uninstall_unanswered", "not in_use: the same call again retries");
-  assert.equal(count(), 1, "the older version went, the last one stays");
-  await seen();
   // Switched on again in another tab while uninstall runs: the data is gone, the last version
   // stays, and the answer says so instead of a bare in_use.
   await configure({ onUninstall: "UPDATE plugins SET enabled = 1 WHERE id = 'whole'" });
   const raced = await call("DELETE", path);
   assert.equal(raced.status, 409, raced.text);
   assert.equal(raced.json.error, "plugin.removal_interrupted");
-  assert.equal(count(), 1, "the last version stays while on");
+  assert.equal(count(), 1, "the older version went, the last one stays while on");
   assert.equal(rows("plugin_results", "whole") + rows("plugin_dispatch", "whole"), 0, "its data went with the uninstall");
   assert.equal((await call("PUT", "/api/v1/plugins/whole", { enabled: false, ...CF })).status, 204);
   await seen();

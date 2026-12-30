@@ -1,7 +1,7 @@
 //! Account API tokens: permission groups, list, get one and delete (the narrow tokens `blog`
 //! minted before the one token; tests put them in `State::made`).
 
-use super::{Recorded, State, err, ok, paged};
+use super::{Owner, Recorded, State, Token, err, ok, paged};
 use serde_json::{Value, json};
 
 /// `(group id, group name, dashboard label)`.
@@ -19,6 +19,55 @@ const GROUPS: &[(&str, &str, &str)] = &[
     ("g-d1", "D1 Write", "Account | D1 | Edit"),
 ];
 
+/// The id `verify` answers for the calling token.
+const OWN: &str = "t1";
+
+/// Cloudflare's "Account API Tokens Write" and "Read" groups (the real ids).
+const WRITE: &str = "5bc3f8b21c554832afc660159ab75fa4";
+const READ: &str = "eb56a6953c034b9d97dd838155666f06";
+
+/// The calling token as Cloudflare answers for it, on the account `acc1`.
+fn own(token: &Token) -> Value {
+    let group = |label: &str, id: &str, name: &str| {
+        token
+            .permissions
+            .contains(&label)
+            .then(|| json!({"id": id, "name": name}))
+    };
+    let groups: Vec<Value> = [
+        group(
+            "Account | Account API Tokens | Edit",
+            WRITE,
+            "Account API Tokens Write",
+        ),
+        group(
+            "Account | Account API Tokens | Read",
+            READ,
+            "Account API Tokens Read",
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    json!({"id": OWN, "status": "active", "policies": [{
+        "effect": "allow",
+        "resources": {"com.cloudflare.api.account.acc1": "*"},
+        "permission_groups": groups,
+    }]})
+}
+
+/// `/user/tokens/{id}`: a user token reads itself only with the user-level permission.
+pub(super) fn user_get(id: &str, token: &Token) -> (u16, Value) {
+    if token.owner != Owner::User || !token.permissions.contains(&"User | API Tokens | Read") {
+        return err(403, 9109, "Unauthorized to access requested resource");
+    }
+    if id == OWN {
+        ok(&own(token))
+    } else {
+        err(404, 1003, "token not found")
+    }
+}
+
 /// A token minted before the one token.
 #[derive(Clone, Debug)]
 pub struct Made {
@@ -27,13 +76,11 @@ pub struct Made {
     pub value: String,
 }
 
-pub(super) fn route(
-    st: &mut State,
-    req: &Recorded,
-    segs: &[&str],
-    need: &dyn Fn(&str) -> bool,
-) -> (u16, Value) {
-    if !need("Account | Account API Tokens | Edit") {
+pub(super) fn route(st: &mut State, req: &Recorded, segs: &[&str], token: &Token) -> (u16, Value) {
+    let has = |label: &str| token.permissions.contains(&label);
+    let may = has("Account | Account API Tokens | Edit")
+        || req.method == "GET" && has("Account | Account API Tokens | Read");
+    if !may {
         return err(403, 9109, "Unauthorized to access requested resource");
     }
     match (req.method.as_str(), segs) {
@@ -54,6 +101,8 @@ pub(super) fn route(
         }
         ("GET", ["accounts", _, "tokens", id]) => match st.made.iter().find(|t| t.id == *id) {
             Some(t) => ok(&json!({"id": t.id, "name": t.name, "status": "active"})),
+            // An account reads its own tokens; a user token is not one of them.
+            None if *id == OWN && matches!(token.owner, Owner::Account(_)) => ok(&own(token)),
             None => err(404, 1003, "token not found"),
         },
         ("DELETE", ["accounts", _, "tokens", id]) => {

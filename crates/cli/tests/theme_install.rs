@@ -84,7 +84,16 @@ impl Fake {
         Self { base, calls, peak }
     }
 
+    /// The steps of an install: the read of the packages list that precedes a pooled document
+    /// is left out (`listed` has it).
     fn calls(&self) -> Vec<Call> {
+        self.listed_calls()
+            .into_iter()
+            .filter(|c| !(c.method == "GET" && c.path == "/api/v1/packages"))
+            .collect()
+    }
+
+    fn listed_calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
     }
 
@@ -182,7 +191,7 @@ fn happy() -> Answer {
         _ => (
             200,
             format!(
-                r#"{{"packages":[{ROW},{}]}}"#,
+                r#"{{"theme_api":{{"min":2,"max":3}},"packages":[{ROW},{}]}}"#,
                 ROW.replace("1.0.0", "1.1.0").replace("installed", "active")
             ),
         ),
@@ -610,7 +619,10 @@ fn zip_answer(signed: bool) -> Answer {
                 &format!("\"installed_at\":1,\"signed\":{signed}"),
             ),
         ),
-        _ => (200, r#"{"packages":[]}"#.to_string()),
+        _ => (
+            200,
+            r#"{"theme_api":{"min":2,"max":3},"packages":[]}"#.to_string(),
+        ),
     })
 }
 
@@ -1002,4 +1014,40 @@ mod plugins {
             "{out}"
         );
     }
+}
+
+/// A site from before the pooled document shape: its list names no `theme_api`.
+#[test]
+fn a_site_that_reads_no_pooled_shape_is_told_to_update_and_gets_nothing() {
+    let f = Fake::start(Box::new(|_, c| match c.method.as_str() {
+        "GET" => (200, r#"{"packages":[]}"#.to_string()),
+        _ => (400, r#"{"error":"package.invalid"}"#.to_string()),
+    }));
+    let (t, dir) = setup(&f.base);
+    let (r, _) = install(&t.0, &env(&f.base), &dir, false);
+    let said = r.unwrap_err().message;
+    assert!(said.contains("blog deploy"), "{said}");
+    assert!(
+        f.calls().iter().all(|c| c.method == "GET"),
+        "{:?}",
+        f.calls()
+    );
+}
+
+/// A site that does read it and refuses for another reason: the real message, not "update".
+#[test]
+fn a_current_site_refusing_with_no_field_is_not_called_old() {
+    let f = Fake::start(Box::new(|_, c| match c.method.as_str() {
+        "GET" => (
+            200,
+            r#"{"theme_api":{"min":2,"max":3},"packages":[]}"#.to_string(),
+        ),
+        "PUT" => (204, String::new()),
+        _ => (400, r#"{"error":"package.invalid"}"#.to_string()),
+    }));
+    let (t, dir) = setup(&f.base);
+    let (r, _) = install(&t.0, &env(&f.base), &dir, false);
+    let said = r.unwrap_err().message;
+    assert!(said.contains("refused the theme"), "{said}");
+    assert!(!said.contains("blog deploy"), "{said}");
 }

@@ -59,3 +59,23 @@ fn code_and_display_math_are_untouched() {
     assert!(html("Run `echo 5$x$` now.").contains("echo 5$x$"));
     assert!(html("Area 2$$x^2$$").contains("<math"));
 }
+
+/// Pandoc's rule: a closing `$` right before a digit does not close a formula.
+#[test]
+fn a_price_range_is_text() {
+    for src in [
+        "kho\u{1ea3}ng $800-$1000.",
+        "m\u{1ee9}c gi\u{e1}: $2000-$9000.",
+    ] {
+        let out = html(src);
+        assert!(!out.contains("<math"), "{src:?} became math: {out}");
+    }
+    assert!(html("range $800-$1000.").contains("$800-$1000"));
+}
+
+#[test]
+fn a_closer_before_a_digit_leaves_other_formulas_alone() {
+    for src in ["$x$", "$2x$", "$a+b$ and $c$", "$x$ then 5 apples"] {
+        assert!(html(src).contains("<math"), "{src:?}");
+    }
+}

@@ -91,7 +91,7 @@ after(async () => {
 });
 
 test("a newer offer is cached as the update; older, equal and out-of-range ones are logged and left out", async () => {
-  s.pub.routes["/paper/index.json"] = json(index(offer("0.9.0"), offer("1.0.0"), offer("1.1.0"), offer("1.2.0", { api: { min: 3, max: 4 } }), { version: 5 }));
+  s.pub.routes["/paper/index.json"] = json(index(offer("0.9.0"), offer("1.0.0"), offer("1.1.0"), offer("1.2.0", { api: { min: 4, max: 5 } }), { version: 5 }));
   await s.check(0);
   assert.deepEqual(s.entry(), {
     from: "1.0.0",

@@ -700,6 +700,7 @@ fast_path_unseen = "警告（deploy.fast_path_unseen）：サイトは応答し�
 analytics_beacon = "警告 (deploy.analytics_beacon): Cloudflare がページに Web Analytics のスクリプトを追加しています。plumblog はこれをブロックするため何も計測されず、各ページでコンソールエラーが出ます。停止するには、このホスト名に対して「Disable Real User Monitoring (RUM)」を指定した Cloudflare の Configuration Rule を追加するか、ドメイン全体の Web Analytics を無効にしてください。plumblog 独自の統計: blog guide analytics"
 analytics_beacon_anonymity = "警告 (deploy.analytics_beacon_anonymity): 匿名モードがオンですが、このスクリプトは読者のアクセスを Cloudflare に送るためのものです。現在はブロックされていますが、停止してください。"
 analytics_beacon_mode_unread = "注意 (deploy.analytics_beacon_mode_unread): 匿名モードがオンかどうか確認できませんでした（{error}）。オンの場合、このスクリプトは読者のアクセスを Cloudflare に送るためのものです。"
+bot_script = "警告 (deploy.bot_script): Cloudflare のボット検出（Bot Fight Mode の一部である JavaScript detections）がページにスクリプトを追加しています。plumblog はこれをブロックするため、各ページでコンソールエラーが出て、Cloudflare は JavaScript のシグナルを得られません。停止するには、Cloudflare ダッシュボードの Security > Bots で JavaScript detections をオフにするか、このホスト名に Configuration Rule を追加してください。デプロイはゾーンの設定を一切変更しません。"
 tag_doc_missing = "theme.jsonは、このバージョンがアップロードするファイルに含まれていません"
 tag_doc_changed = "theme.jsonは、アップロード対象に挙げられた後で変更されました"
 log_failed = "注：デプロイをサイトのシステムログに書き込めませんでした：{error}"
@@ -1158,6 +1159,8 @@ stats_left = "そのままにしました: トークン「{name}」は、`blog` 
 stats_kept = "警告: 古い統計用トークンを失効させられませんでした ({reason})。いまは Worker に残しています。次の `blog deploy` でもう一度試します。"
 updater_left = "古い `blog` が作成した古い更新用トークン {secret} は、数分以内に自動で削除されます。"
 updater_by_hand = "古い `blog` が作成した古い更新用トークン {secret} は残ります。このトークンはトークンの読み取りも取り消しもできないため、自動では削除できません。このトークンに権限 {permission} を追加して `blog deploy` をもう一度実行すると、数分以内に Worker が削除します。または Cloudflare アカウントのトークンページで \"{name}\" を自分で取り消してください。"
+updater_unchecked = "古い `blog` が作成した古い更新用トークン {secret} は今のところ残ります。このトークンがトークンを取り消せるか `blog` では確認できませんでした（{why}）。{permission} の権限があれば、Worker が数分以内に削除します。あとでも残っていたら、Cloudflare アカウントのトークンのページで \"{name}\" を自分で取り消してください。"
+unread = "自分の権限を読み取れません"
 unmarked = "警告: トークンはまだ Worker に保存されていません。このサイトは `blog deploy` が Worker に目印を付ける前のものです。今回のデプロイで目印が付き、次の `blog deploy` でトークンが保存されます。"
 stats_unconfirmed = "このトークンで統計を読めることを Cloudflare で確認できなかったため、何も変更せず以前の設定のままにしました。数分後にもう一度コマンドを実行してください。"
 
@@ -1391,6 +1394,7 @@ restore_media_incomplete = "メディアの復元が完了していません。R
 restore_media_missing_incomplete = "メディアの復元が完了していません。データベースに記載のあるファイルのうち{missing}件（{list}）がバックアップになく、R2にある別のファイルと競合するものが{conflict}件、失敗が{failed}件です（うち{retry}件はCloudflareのエラー）。どのファイルかは上の行に表示されています。blog restore --media --yesをもう一度実行すると、Cloudflareのエラーだけをやり直します。それ以外はオーナーの対応が必要です。バックアップにないファイルは、より古いバックアップにあるかもしれません（--from <dir>）。競合、または読み戻しが一致しなかったアップロードは、R2（バケット{bucket}）にあるオブジェクトがバックアップと異なる状態です。Cloudflareのダッシュボードで削除してからもう一度実行するか、そのまま残してください。バックアップのコピーが破損している場合や、メディアの行が不正な場合は、直すまで失敗のままです。"
 restore_reset_failed = "認証情報のリセットに失敗しました（{detail}）。ほかは変更していません。`{command}`をもう一度実行してください。"
 smoke_rolled_back = "新しいバージョン{version}は動作確認に失敗しました：{seen}。自動でロールバックされ、バージョン{previous}が再びサイトを処理しています。データベースのマイグレーションは適用されたままですが、前のバージョンでも動作します。デプロイは{path}に記録されています。"
+smoke_rolled_back_theme_newer = "新しいバージョン {version} はスモークチェックに失敗しました: {seen}。このサイトのテーマは、今回デプロイしたバンドルより新しいバンドルが必要なため、自動でロールバックしました。バージョン {previous} が再びサイトを提供しています。この版の `blog` で(古いリリースの `--bundle` を使わずに)デプロイするか、`--theme-default` を付けてテーマを外してください。データベースのマイグレーションは適用されたままです。デプロイは {path} に記録されています。"
 smoke_rollback_failed = "新しいバージョン{version}は動作確認に失敗しました：{seen}。バージョン{previous}に戻すことにも失敗しました：{error}新しいバージョンが、まだサイトを処理している可能性があります。`blog rollback --to {previous}`を実行してください。"
 smoke_no_previous = "新しいバージョン{version}は動作確認に失敗しました：{seen}。戻せる以前のバージョンがないため、そのままサイトを処理しています。"
 rollback_smoke_failed = "バージョン{version}は動作確認に失敗しました：{seen}。ロールバック前に稼働していたバージョン{previous}に戻すことにも失敗しました：{error} `blog rollback --to {previous}`を実行してください。"
@@ -1514,6 +1518,8 @@ filter_unsafe = "{path}：{filter} フィルターは使えません。partial �
 path_outside = 'plugin.toml："{path}" はフォルダ内のパスにしてください。'
 asset_not_in_assets = 'plugin.toml："{path}" は assets/ の中に置いてください。'
 detail = "{detail}"
+server_unreadable = "plugin.toml [server]：\"{key}\" がないか、値の種類が違います。"
+server_not_table = "plugin.toml [server]：\"server\" はテーブルにしてください。"
 server_entry = "plugin.toml [server]：entry \"{entry}\" は server/ 内の小文字の .mjs パスにしてください。"
 server_api_range = "plugin.toml [server]：api の min {min} と max {max} は 1 以上で、min は max 以下にしてください。"
 server_api_unsupported = "plugin.toml [server]：サーバー API {min}〜{max} 向けですが、このブログは {low}〜{high} に対応しています。"
@@ -1845,10 +1851,10 @@ warn = "{id} を削除すると、プラグイン、すべてのバージョン�
 warn_data = "{id} を削除すると、プラグイン、すべてのバージョン、保存したデータがすべて消えます。元に戻せません。"
 done = "{id} を削除しました。"
 err_on = "{name} はオンのため削除できません。先にオフにしてください: blog plugin off {name}"
+err_busy = "{name} は別のリクエストで削除中です。1 分ほどしてからもう一度お試しください。"
 err_bundled = "{name} はブログに付属しているため削除できません。オフにするには: blog plugin off {name}"
 err_missing = "{name} という名前のインストール済みプラグインはありません。`blog plugin installed` を参照してください。"
 err_many = "{name} という名前のインストール済みプラグインが複数あります: {ids}。作者/名前を指定してください。"
-part_left = "{id} は削除しましたが、バックグラウンドのコードは Cloudflare に残っています: {why} `blog deploy` を実行すると削除されます。"
 
 [cli.theme.remove]
 about = "使用していないインストール済みテーマのバージョンを削除する"
@@ -2546,7 +2552,7 @@ update_held_token = "{version} への更新の準備ができました。バッ�
 adds_read = "読み取り: {what}"
 auto_label = "パッチ版を自動で更新する"
 auto_hint = "同じ作者の小さな修正（1.2.3 から 1.2.4 のように最後の数字だけが上がるもの）を、新しい外部サイトや権限を追加しない場合に限り、1日1回自動でインストールします。それ以上の更新は、あなたの操作を待ちます。サイトが表示できなくなったら、前のバージョンに戻ります。すべての手順はシステムログに残ります。"
-auto_hint_background = "このプラグインはバックグラウンドで動くため、更新はクリックするまで待ちます。"
+auto_hint_background = "小さな修正は、ブログのCloudflareトークンで自動的にインストールされます。トークンが保存されていなければ、このプラグインはバックグラウンドで動くため、クリックするまで待ちます。"
 auto_on_toast = "{id} は小さな修正を自動でインストールします。"
 auto_off_toast = "{id} は操作したときだけ更新されます。"
 auto_err = "保存できませんでした。接続を確認して、もう一度お試しください。"
@@ -2968,6 +2974,7 @@ link_to = "リンク先"
 link_apply = "リンクを追加"
 link_text = "リンク"
 picture_no_alt = "説明がありません。画像の内容を書いてください"
+album_no_alt = { other = "{total}枚中{count}枚の画像に説明がありません" }
 table_column = "列{n}"
 focus = "集中モード"
 focus_on = "集中モード：Escで終了"
@@ -3011,6 +3018,10 @@ alt_label = "この画像の説明"
 alt_hint = "画像の内容を書いてください。目の見えない人や検索エンジンに伝わります。"
 alt_save = "説明を保存"
 alt_skip = "あとで"
+sending_album = "アルバムの画像をアップロード中（{n}/{total}）…"
+album_failed = { other = "{total}枚中{count}枚の画像をアップロードできませんでした：{names}。" }
+album_kept = "残りの画像はアルバムとして本文に入っています。"
+album_unchanged = "本文は変わっていません。"
 
 [admin.editor.pic]
 title = "ライブラリから追加"
@@ -3019,6 +3030,7 @@ library = "ライブラリから"
 empty = "ライブラリに画像はまだありません。"
 empty_all = "ライブラリは空です。"
 item_label = "{name}（{type}）"
+album_hint = "複数の画像を一度に選ぶとアルバムになります。画像の間に空行を入れると分かれます。"
 
 [admin.editor.conflict]
 server_title = "この端末の下書きを作成したあとに、投稿が変更されました。"

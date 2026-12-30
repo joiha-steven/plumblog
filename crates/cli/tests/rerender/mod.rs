@@ -225,6 +225,29 @@ fn a_media_change_is_left_alone() {
     assert_eq!(row(&fake, 1), before);
 }
 
+/// Pictures on consecutive lines used to be stored as one figure each; a re-render makes them
+/// the gallery, with the same media set, so the run writes it instead of leaving it alone.
+#[test]
+fn consecutive_pictures_become_a_gallery() {
+    let (fake, _dir) = set_up();
+    let md = "![a](/media/5/a.jpg)\n![b](/media/6/b.jpg)\n";
+    post(&fake, 1, md, &Stored::Fresh, Some(true));
+    let old =
+        "<p><img src=\"/media/5/a.jpg\" alt=\"a\">\n<img src=\"/media/6/b.jpg\" alt=\"b\"></p>\n";
+    fake.exec(
+        DB,
+        &format!("UPDATE posts SET html = {} WHERE id = 1;", q(old)),
+    );
+    let (total, _) = run(&fake, false);
+    assert!(total.media_changed.is_empty(), "{:?}", total.media_changed);
+    assert_eq!((total.changed, total.written), (1, 1));
+    let html = row(&fake, 1)["html"].as_str().unwrap().to_owned();
+    assert!(
+        html.starts_with("<ul class=\"gallery\">") && html.matches("<li>").count() == 2,
+        "{html}"
+    );
+}
+
 /// An edit between the read and the write wins: the compare-and-set on the version skips it.
 #[test]
 fn an_edit_made_meanwhile_wins() {

@@ -2,6 +2,7 @@
 //! theme contract, raw HTML is dropped and URLs are filtered in one place.
 
 mod code;
+mod gallery;
 mod image;
 mod lines;
 
@@ -248,6 +249,10 @@ impl Writer {
             Tag::Paragraph => {
                 if let Some((embed, last)) = embed_paragraph(events, i) {
                     self.embed(&embed);
+                    return last;
+                }
+                if let Some((pics, last)) = gallery::group(events, i) {
+                    self.gallery(&pics);
                     return last;
                 }
                 self.figure = image_paragraph(events, i);

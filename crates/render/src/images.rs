@@ -31,6 +31,11 @@ pub struct ImageVariant {
 /// What `sizes` says when a theme sets no `image_sizes`: the image may fill the screen.
 pub(crate) const DEFAULT_SIZES: &str = "100vw";
 
+/// `sizes` of a picture in a gallery grid (`core-css/gallery.css`: 2 columns, 3 from 32rem; the
+/// Spring column is 38rem from 42rem). A tile is a third of the room at most, so the browser must
+/// not fetch the full-column variant 17 times. Keep the 32rem hinge the same as the sheet's.
+const GALLERY_SIZES: &str = "(min-width: 42rem) 13rem, (min-width: 32rem) 33vw, 50vw";
+
 /// What the Markdown renderer ends every image tag with.
 const TAIL: &str = " loading=\"lazy\" decoding=\"async\">";
 const PREFIX: &str = "<img src=\"/media/";
@@ -78,8 +83,17 @@ pub fn sized<'a>(
     }
     let mut out = String::with_capacity(html.len() + 256);
     let (mut rest, mut first) = (html, !cover);
+    let mut in_gallery = false;
     while let Some(at) = rest.find("<img") {
         let (before, tag_on) = rest.split_at(at);
+        // The renderer opens a gallery with `<ul class="gallery">` and closes it with `</ul>`;
+        // forward searches only, a gallery holds at least two pictures.
+        if before.contains("</ul>") {
+            in_gallery = false;
+        }
+        if before.contains("<ul class=\"gallery\">") {
+            in_gallery = true;
+        }
         let Some(end) = tag_on.find('>') else { break };
         // Only the first image can be eager, and only near the top of the body.
         if first && text_len(&html[..html.len() - rest.len() + at]) > FIRST_SCREEN_TEXT {
@@ -87,7 +101,12 @@ pub fn sized<'a>(
         }
         out.push_str(before);
         let (tag, after) = tag_on.split_at(end + 1);
-        match rewrite(tag, media, sizes, first) {
+        match rewrite(
+            tag,
+            media,
+            if in_gallery { GALLERY_SIZES } else { sizes },
+            first,
+        ) {
             Some(new) => {
                 // A video is never the first-screen image: the slot stays for a picture after it.
                 let is_video = new.starts_with("<video");
@@ -341,6 +360,26 @@ mod tests {
     fn old_eight_hex_names_work() {
         let m = one(vec![variant("a1b2c3d4.avif", "image/avif", 480)]);
         assert!(sized(IMG, &m, "100vw", false).contains("/media/7/a1b2c3d4.avif 480w"));
+    }
+
+    #[test]
+    fn a_gallery_tile_gets_the_small_sizes_and_the_picture_after_it_does_not() {
+        let html = format!(
+            "<ul class=\"gallery\">\n<li><a href=\"/media/7/cat.jpg\">{IMG}</a></li>\n</ul>\n<p>{IMG}</p>"
+        );
+        let out = sized(
+            &html,
+            &one(vec![variant("cat-600.webp", "image/webp", 600)]),
+            "100vw",
+            true,
+        );
+        assert_eq!(
+            out.matches("sizes=\"(min-width: 42rem) 13rem, (min-width: 32rem) 33vw, 50vw\"")
+                .count(),
+            1,
+            "{out}"
+        );
+        assert_eq!(out.matches("sizes=\"100vw\"").count(), 1, "{out}");
     }
 
     #[test]

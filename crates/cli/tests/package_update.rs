@@ -179,7 +179,7 @@ fn theme_zip(t: &Temp, signed: bool) -> PathBuf {
 /// The list the site answers: the theme `id` at `from` (status `status`) with an update.
 fn listed(id: &str, from: &str, status: &str, update: &str) -> Vec<u8> {
     format!(
-        r#"{{"packages":[{{"kind":"theme","id":"{id}","version":"{from}","hash":"h","status":"{status}","installed_at":1{update}}}]}}"#
+        r#"{{"theme_api":{{"min":2,"max":3}},"packages":[{{"kind":"theme","id":"{id}","version":"{from}","hash":"h","status":"{status}","installed_at":1{update}}}]}}"#
     )
     .into_bytes()
 }
@@ -292,6 +292,8 @@ fn a_signed_update_is_downloaded_checked_installed_and_switched_on() {
         [
             "GET /api/v1/packages",
             "GET /dl/update.zip",
+            // The pooled document's shape is checked with the site before the zip is sent.
+            "GET /api/v1/packages",
             "POST /api/v1/packages/zip",
             "PUT /api/v1/packages/themes/active"
         ]

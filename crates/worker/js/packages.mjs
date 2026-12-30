@@ -10,6 +10,8 @@
 export const API = 1;
 // crates/render/src/pushed.rs THEME_API: the theme document shape.
 export const THEME_API = 2;
+// crates/render/src/pushed.rs THEME_API_POOL: the shape of a document with shared font rules.
+export const THEME_API_POOL = 3;
 // crates/render/src/pushed.rs MAX_DOCUMENT: the largest document the reader parses.
 export const MAX_DOCUMENT = 262144;
 // crates/model/src/package_store.rs MAX_THEME_UPLOAD: the document plus its `id`.
