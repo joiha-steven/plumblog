@@ -29,7 +29,7 @@ variable, never in a file in git. `blog token list` shows tokens; `blog token re
 
 - Create: `POST /api/v1/posts` with `slug`, `title`, `markdown` (`lang`: default and, while `multilang` is off, only the main language, see `blog guide translate`); `status` is `draft`
   (default), `scheduled` (needs a future `published_at`) or `published` (`published_at`
-  defaults to now; a past time is allowed). `kind`: `post` (default) or `page`. Add a new
+  defaults to now; a past time is allowed). `kind`: `post` (default) or `page`; changing it later changes every translation too. Add a new
   `client_id` (a UUID) per post to retry a create with no answer: it returns the same post.
   Never reuse a `client_id` for another post: a repeated one returns the existing post whatever the body.
 - Slug: lowercase letters or digits of any script joined by single `-` (NFKC), 1-100 chars (tags, series, authors 64).

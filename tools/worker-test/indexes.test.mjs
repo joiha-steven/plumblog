@@ -331,14 +331,16 @@ test("a translation takes the kind of what it translates", async () => {
   assert.equal(made.status, 201, made.raw);
   assert.equal(made.json.kind, "page");
   assert.equal((await text("/vi/trang")).status, 200);
-  assert.ok(!(await text("/vi")).body.includes('href="/vi/trang"'), "a page is in no list");
+  assert.ok(!(await text("/vi/")).body.includes('href="/vi/trang"'), "a page is in no list");
   assert.ok(!(await text("/vi/feed.xml")).body.includes("/vi/trang"), "nor in the feed");
 
   const post = await api("POST", "/posts", { ...copy, translation_of: await id("post", "e1"), slug: "e-mot" });
   assert.equal(post.json.kind, "post", post.raw);
 
-  // A member wrongly made a post must not spread it: the group's first row decides.
-  assert.equal((await api("PATCH", `/posts/${made.json.id}`, { kind: "post", expected_version: made.json.version })).status, 200);
+  // A group left mixed by a version before #911 (the API can no longer make one, so it is written
+  // here): the member wrongly made a post must not spread it, the group's first row decides.
+  worker.exec(`UPDATE posts SET kind = 'post' WHERE id = ${made.json.id}`);
+  assert.equal((await api("GET", `/posts/${page}`)).json.kind, "page", "the first row is still a page");
   const third = await api("POST", "/posts", { ...copy, lang: "fr", slug: "page-fr", translation_of: made.json.id });
   assert.equal(third.json.kind, "page", third.raw);
 
