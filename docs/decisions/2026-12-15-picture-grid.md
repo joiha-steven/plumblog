@@ -22,4 +22,4 @@ A blog moving from another site has groups of up to 17 pictures that must not st
 - **Editor preview and `blog posts rerender`** follow with no change: the preview is a page the Worker
   renders, and rerender uses the same `stored` renderer; a post's media set is unchanged.
 - **What it changes.** A paragraph of only images, one per line, rendered inline before. Measured with
-  the real renderer: manhhung.me's 2026-12-14 export 0 posts, the demo backup 1 (a trashed post).
+  the real renderer: a real blog's 2026-12-14 export 0 posts, the demo backup 1 (a trashed post).
