@@ -171,7 +171,9 @@ test("the home page opens on pictures: the three styles first, no card without o
   const cards = html.slice(html.indexOf('<ol class="posts cards grid-large">'), html.indexOf("</main>")).split("<li>").slice(1);
   assert.ok(cards.length >= 9, `${cards.length} cards`);
   assert.match(cards[0], /href="\/one-blog-three-styles"/);
-  assert.match(cards[0], /three-styles-960-/);
+  // The importer makes the 480 and 960 px sizes only where cwebp is installed, which CI's runner is not.
+  const sizes = spawnSync("cwebp", ["-version"]).status === 0;
+  assert.match(cards[0], sizes ? /three-styles-960-/ : /three-styles\.webp/);
   for (const c of cards) assert.ok(!c.includes("is-empty"), `a card has no picture: ${c.slice(0, 200)}`);
   // The first picture is the largest paint: it must not wait. Those past the first row do.
   assert.match(cards[0], /loading="eager" fetchpriority="high"/);
