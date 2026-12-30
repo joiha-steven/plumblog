@@ -15,8 +15,9 @@ use plumblog_i18n::{Key, key};
 use plumblog_model::package::check_update_url;
 use plumblog_model::package_store::PackageKind;
 use serde_json::{Value, json};
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -407,6 +408,11 @@ fn checked(text: &Text, offer: &Offer, bytes: Vec<u8>) -> Result<Vec<u8>> {
     ))
 }
 
+/// Sets apart two folders asked for in one process at the same clock value (#896).
+static NEXT: AtomicU64 = AtomicU64::new(0);
+/// Taken names skipped before giving up.
+const MAX_SKIPPED: usize = 100;
+
 /// A folder of its own for the download, gone when dropped.
 struct TempDir(PathBuf);
 
@@ -415,9 +421,7 @@ impl TempDir {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let dir =
-            std::env::temp_dir().join(format!("plumblog-update-{}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&dir).map_err(|e| {
+        Self::in_folder(&std::env::temp_dir(), nanos).map_err(|(dir, e)| {
             let a = [
                 ("path", dir.display().to_string()),
                 ("reason", e.to_string()),
@@ -428,13 +432,84 @@ impl TempDir {
                 key!("cli.theme.pack.err_read"),
                 &a,
             )
-        })?;
-        Ok(Self(dir))
+        })
+    }
+
+    /// A new folder under `root`. One that exists belongs to someone else: its name is skipped,
+    /// never used, so dropping this one cannot delete theirs.
+    fn in_folder(root: &Path, stamp: u128) -> std::result::Result<Self, (PathBuf, std::io::Error)> {
+        std::fs::create_dir_all(root).map_err(|e| (root.to_path_buf(), e))?;
+        let pid = std::process::id();
+        let mut skipped = 0;
+        loop {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = root.join(format!("plumblog-update-{pid}-{stamp}-{n}"));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                Err(e) if e.kind() == ErrorKind::AlreadyExists && skipped < MAX_SKIPPED => {
+                    skipped += 1;
+                }
+                Err(e) => return Err((dir, e)),
+            }
+        }
     }
 }
 
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TempDir;
+    use std::path::PathBuf;
+
+    fn root(name: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("plumblog-tmp-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn two_folders_from_one_clock_value_are_apart() {
+        let root = root("twice");
+        let first = TempDir::in_folder(&root, 7).unwrap();
+        let second = TempDir::in_folder(&root, 7).unwrap();
+        assert_ne!(first.0, second.0);
+        std::fs::write(second.0.join("update.zip"), b"second").unwrap();
+        drop(first);
+        assert!(second.0.join("update.zip").exists());
+        drop(second);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_exists_is_neither_used_nor_deleted() {
+        let root = root("foreign");
+        let pid = std::process::id();
+        // Every name the next calls could take, and the one without a counter.
+        let mut taken = vec![root.join(format!("plumblog-update-{pid}-7"))];
+        taken.extend((0..20).map(|n| root.join(format!("plumblog-update-{pid}-7-{n}"))));
+        for dir in &taken {
+            std::fs::create_dir(dir).unwrap();
+            std::fs::write(dir.join("keep"), b"theirs").unwrap();
+        }
+        let ours = TempDir::in_folder(&root, 7).unwrap();
+        assert!(!taken.contains(&ours.0));
+        drop(ours);
+        assert!(taken.iter().all(|d| d.join("keep").exists()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_made_is_an_error() {
+        let root = root("blocked");
+        let file = root.join("not-a-folder");
+        std::fs::write(&file, b"").unwrap();
+        assert!(TempDir::in_folder(&file, 7).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

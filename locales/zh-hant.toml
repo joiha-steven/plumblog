@@ -3771,6 +3771,7 @@ copied = "這是 {name} 文章的副本。請翻譯標題和內容，然後發�
 copied_open = "開啟原文"
 exists_err = "該語言已有一個版本。"
 exists_open = "開啟"
+kind_err = "這篇內容剛剛在文章和頁面之間切換過，請再試一次。"
 slug_err = "這個網址已被使用。"
 failed = "無法新增翻譯，請再試一次。"
 offline = "你目前離線。恢復連線後即可新增翻譯。"

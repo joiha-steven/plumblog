@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# README.md names the release in two sentences; both must match the newest release section of
+# CHANGELOG.md (issue #956). Unreleased work lives in changes/, so the version only moves in a
+# release PR. Cargo.toml is not the source: it may be bumped before the release is written.
+# Usage: scripts/check-readme-version [readme [changelog]]
+set -euo pipefail
+readme="${1:-README.md}"
+log="${2:-CHANGELOG.md}"
+
+want=$(awk '/^## [0-9]+\.[0-9]+\.[0-9]+( Alpha)?$/ { print $2; exit }' "$log")
+[ -n "$want" ] || { echo "$log: no \"## X.Y.Z\" release section" >&2; exit 1; }
+
+errs=0
+# sentence BEFORE AFTER: the README sentence is BEFORE, a version, AFTER.
+sentence() {
+  local found=false line n got
+  while IFS= read -r line; do
+    found=true
+    n="${line%%:*}"
+    got="${line#*"$1"}"
+    got="${got%"$2"}"
+    [ "$got" = "$want" ] || { echo "$readme:$n: says $got, expected $want: \"$1$want$2\"" >&2; errs=1; }
+  done < <(grep -noE "$1[0-9]+\.[0-9]+\.[0-9]+${2//./\\.}" "$readme")
+  $found || { echo "$readme: no line says \"$1$want$2\"" >&2; errs=1; }
+}
+sentence 'This page describes ' ', the newest release.'
+sentence "The \`deploy\` branch it copies is built from " '.'
+exit "$errs"

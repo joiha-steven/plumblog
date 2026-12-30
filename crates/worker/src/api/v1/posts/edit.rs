@@ -1,10 +1,11 @@
 //! Updating a post: the derived body, published date, goal-only saves and conflicts.
 
 use super::{
-    Ctx, Error, ErrorCode, Input, MediaId, NewRevision, Out, Permission, Post, PostId, PostStatus,
-    PostStore, Principal, Reply, Result, SavePost, SeriesId, SlugProbe, answer, answer_again,
-    common, goes_live, kind, lang_rule, log, not_reserved, not_router_owned, object, post_body,
-    published_at, refuse_slug_clash, render, save, slug, status, update_lang,
+    Ctx, Error, ErrorCode, Input, MediaId, NewRevision, Out, Permission, Post, PostId, PostKind,
+    PostStatus, PostStore, Principal, Reply, Result, SavePost, SeriesId, SlugProbe, answer,
+    answer_again, answer_with, common, goes_live, kind, lang_rule, log_moved, not_reserved,
+    not_router_owned, object, post_body, published_at, refuse_slug_clash, render, save, slug,
+    status, update_lang,
 };
 
 /// The derived body of an updated post.
@@ -135,6 +136,7 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let at = update_published_at(input, &old, status, new_status.is_some(), ctx.now)?;
     not_reserved_if_moved(ctx, input, &old).await?;
     let post_kind = kind(input)?.unwrap_or(old.kind);
+    let moved = kind_followers(ctx, &old, post_kind).await?;
     let post_slug = input.str("slug").unwrap_or(&old.slug).to_owned();
     let post_lang = update_lang(ctx, input, &old, status, post_kind, &post_slug).await?;
     let new_markdown = input.str("markdown");
@@ -196,36 +198,73 @@ pub async fn update(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     match save(ctx, save_post, Some(&old)).await {
         // Stale but equal: this same update landed before and its answer was lost (or another
         // save of the same content won meanwhile); the store wrote nothing, so nothing to log.
-        Ok(s) if !s.wrote => {
-            worker::console_log!(
-                "[{}] PATCH post {}: version {expected} is stale, but the stored post already \
-                 holds this update",
-                ctx.request_id.as_str(),
-                id.0
-            );
-            let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
-            return Ok(answer_again(ctx, 200, (&post, &names), &warnings).await);
-        }
+        Ok(s) if !s.wrote => return replayed(ctx, id, expected, &warnings).await,
         Ok(_) => {}
         Err(e) if e.code == ErrorCode::Conflict => return conflict(ctx, id, expected, e).await,
         Err(e) => return Err(e),
     }
     let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
-    log_update(ctx, p, old.status, &post).await;
-    answer(ctx, p, 200, (&post, &names), &warnings).await
+    log_update(ctx, p, old.status, &post, moved.as_deref().unwrap_or(&[])).await;
+    answer_with(
+        ctx,
+        p,
+        200,
+        (&post, &names),
+        &warnings,
+        moved.map(|m| m.len()),
+    )
+    .await
+}
+
+/// The answer to an update the store already holds (its first answer was lost): nothing was
+/// written, so nothing is logged.
+async fn replayed(ctx: &Ctx, id: PostId, expected: i64, warnings: &[&str]) -> Result<Reply> {
+    worker::console_log!(
+        "[{}] PATCH post {}: version {expected} is stale, but the stored post already holds \
+         this update",
+        ctx.request_id.as_str(),
+        id.0
+    );
+    let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
+    Ok(answer_again(ctx, 200, (&post, &names), warnings).await)
+}
+
+/// The other versions of the group that a change to `kind` takes along (#911): `None`
+/// when the kind stays. The store changes them in the same write as the post. No extra permission:
+/// writers already hold `post.edit_any` and `post.publish`, the only roles there are.
+async fn kind_followers(ctx: &Ctx, old: &Post, kind: PostKind) -> Result<Option<Vec<PostId>>> {
+    if kind == old.kind {
+        return Ok(None);
+    }
+    let others = ctx
+        .store
+        .list_translations(old.translation_group)
+        .await?
+        .into_iter()
+        .filter(|t| t.id != old.id && t.kind != kind)
+        .map(|t| t.id)
+        .collect();
+    Ok(Some(others))
 }
 
 /// The editor's autosave of a draft arrives every few seconds; a log row each (5 D1 rows) would
 /// drown the log and spend the Free plan's writes. So a browser session saving its own post,
 /// draft to draft, is not logged. Everything else is: going live, edits to a live post,
 /// unpublishing, and any save through an API token or MCP or by another user, so an agent
-/// changing someone's draft leaves a trace (issue #251).
-pub(super) async fn log_update(ctx: &Ctx, p: &Principal, was: PostStatus, post: &Post) {
+/// changing someone's draft leaves a trace (issue #251), and a kind change that took
+/// translations along (`moved`): those are other posts, maybe live ones.
+pub(super) async fn log_update(
+    ctx: &Ctx,
+    p: &Principal,
+    was: PostStatus,
+    post: &Post,
+    moved: &[PostId],
+) {
     let own_session_draft = matches!(p, Principal::Session { user, .. } if user.id == post.author_id)
         && was == PostStatus::Draft
         && post.status == PostStatus::Draft;
-    if !own_session_draft {
-        log(ctx, p, "post.update", post).await;
+    if !own_session_draft || !moved.is_empty() {
+        log_moved(ctx, p, "post.update", post, moved).await;
     }
 }
 
@@ -255,7 +294,7 @@ pub(super) async fn set_goal(
     }
     let (post, names) = ctx.store.get_post_with_tag_names(id).await?;
     // A goal change keeps the status: the post was what it is now.
-    log_update(ctx, p, post.status, &post).await;
+    log_update(ctx, p, post.status, &post, &[]).await;
     answer(ctx, p, 200, (&post, &names), warnings).await
 }
 

@@ -3773,6 +3773,7 @@ copied = "A copy of the {name} post. Translate the title and the text, then publ
 copied_open = "Open the original"
 exists_err = "That language already has a version."
 exists_open = "Open it"
+kind_err = "This post was just switched between post and page. Try again."
 slug_err = "That address is already used."
 failed = "Could not add the translation. Try again."
 offline = "You are offline. Translations can be added when you are back online."
