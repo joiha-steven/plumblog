@@ -6,8 +6,8 @@ description: Make a disposable plumblog site on Cloudflare for a drill (theme pu
 # Throwaway site on Cloudflare
 
 Used for theme-push, restore and interrupted-deploy drills. It creates billable resources on
-the owner's account: get the owner's OK first (a PM-relayed approval counts). Never point anything at the demo (`plumblog-test`,
-demo-plumblog.stevensdesk.com), not even a read; it is someone else's measurement target.
+the owner's account; `plumblog-drill-*` sites have a standing OK, so do not ask; always remove them after.
+Never touch or read the demo (`plumblog-test`, demo-plumblog.stevensdesk.com): others measure on it.
 
 ## 1. Build what you deploy
 

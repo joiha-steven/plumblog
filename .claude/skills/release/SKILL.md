@@ -12,14 +12,7 @@ What a release contains and why: `docs/architecture/release.md`. The workflow is
 Two steps are never yours to decide: pushing the tag (4) and publishing (7). Ask the owner, by
 the PM, and quote the answer. A pushed tag or a published release is public at once.
 
-## 0. Once, before the first release (the owner)
-
-- `release/minisign.pub` holds `PLACEHOLDER` until the signing key exists, and the workflow refuses
-  a tag push until then: `grep -qx PLACEHOLDER release/minisign.pub && echo "no key yet"`.
-- The owner makes the `release` environment, then the key, in that order: `docs/architecture/release.md`,
-  "Making the signing key". Check the environment exists:
-  `gh api repos/joiha-steven/plumblog/environments -q '.environments[].name'` prints `release`.
-- The secret never passes through a session: the owner pastes it into GitHub.
+The signing secret never passes through a session.
 
 ## 1. Dry run on main
 
@@ -29,8 +22,8 @@ gh run list --workflow release.yml -L 1            # note the run id
 gh run view <id> --json status,conclusion,jobs -q '.jobs[]|.name+" "+.conclusion'
 ```
 
-Wait for the notification, never poll in a loop. `verify`, `check`, `bundle` and the five `cli`
-jobs must be green (`release` is skipped on a dry run). The full run took 16 minutes on 2026-12-05.
+Wait for the notification, never poll in a loop. `verify`, `check`, `bundle`, `files` and the five
+`cli` jobs must be green (`release` is skipped on a dry run). The full run took 16 minutes on 2026-12-05.
 A failure is fixed through a normal PR (skill `land-pr`) and the dry run repeated.
 
 ## 2. Release PR
@@ -90,8 +83,8 @@ Replace the generated notes with the CHANGELOG section:
 
 ```sh
 git fetch -q origin tag vX.Y.Z    # the notes come from the tagged commit, not your checkout
-git show vX.Y.Z:CHANGELOG.md | awk -v h="## X.Y.Z" 'index($0,h)==1{on=1;next} on&&/^## /{exit} on' > notes.md
-gh release edit vX.Y.Z --notes-file notes.md && rm notes.md
+git show vX.Y.Z:CHANGELOG.md | sed -n '/^## X\.Y\.Z/,/^## /{/^## /!p;}' > notes.md
+test -s notes.md && gh release edit vX.Y.Z --notes-file notes.md && rm notes.md
 ```
 
 ## 7. Publish (owner's OK)

@@ -32,8 +32,8 @@ Newest = by `<lastmod>` in `/sitemap.xml`. This sets `$PAGES` (one path per line
 
 ```bash
 B=https://demo-plumblog.stevensdesk.com
-new=$(curl -s $B/sitemap.xml | grep -o '<loc>[^<]*</loc><lastmod>[^<]*' | awk -F'[<>]' '{print $7, $3}' \
-  | sort -r | awk '{print $2}' | sed "s|^$B||" | grep -v '^/$')
+new=$(curl -s $B/sitemap.xml | grep -o '<loc>[^<]*</loc><lastmod>[^<]*' | sed -E 's|<loc>([^<]*)</loc><lastmod>(.*)|\2 \1|' \
+  | sort -r | sed 's|^[^ ]* ||' | sed "s|^$B||" | grep -v '^/$')
 long=; most=0; code=
 for p in $new; do h=$(curl -s "$B$p"); n=$(grep -o '<img' <<<"$h" | wc -l)
   [ "$n" -gt "$most" ] && most=$n && long=$p; [ -z "$code" ] && grep -q '<pre' <<<"$h" && code=$p; done
