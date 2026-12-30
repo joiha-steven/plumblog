@@ -3765,6 +3765,7 @@ copied = "这是{name}版文章的副本。请翻译标题和正文，然后发�
 copied_open = "打开原文"
 exists_err = "该语言已有一个版本。"
 exists_open = "打开它"
+kind_err = "这篇内容刚刚在文章和页面之间切换过，请重试。"
 slug_err = "这个地址已被使用。"
 failed = "无法添加翻译，请重试。"
 offline = "你已离线。恢复网络后才能添加翻译。"

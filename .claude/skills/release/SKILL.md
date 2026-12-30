@@ -46,6 +46,8 @@ On a fresh branch off main (skill `land-pr`):
     no dashes or semicolons, no AI tells (skill list in `CHANGELOG.md`'s header). Read it aloud.
   - `scripts/check-changelog` must pass. It checks the groups and the punctuation, not the voice:
     that is the PM's read before approving the release PR.
+- `README.md`, same PR: set X.Y.Z in "This page describes" and "`deploy` branch ... is built from"
+  (`scripts/check-readme-version` fails until both match).
 - Land it. The tag must point at a commit on main that has this version, or `verify` fails.
 
 ## 3. Dry run again on the merged main (step 1)

@@ -92,6 +92,15 @@ test("a language that already has a version answers with a link to it", async ()
   assert.equal(err.querySelector("a").getAttribute("href"), "/admin/posts/5");
 });
 
+test("a group that just changed between post and page says to try again, not that the language exists", async () => {
+  const { box } = await panel({ create: async () => ({ ok: false, error: { code: "store.conflict", status: 409, field: "translation_of" } }) });
+  box.querySelector(".lang-adds button[lang=en]").click();
+  await wait();
+  const err = box.querySelector("#pf-tr-err");
+  assert.ok(err.textContent.includes("admin.langs.kind_err"), err.textContent);
+  assert.equal(err.querySelector("a"), null);
+});
+
 test("offline: the add buttons are disabled and the hint says why", async () => {
   const { box } = await panel({ offline: true });
   assert.ok([...box.querySelectorAll(".lang-adds button")].every((b) => b.disabled));

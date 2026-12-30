@@ -49,6 +49,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # Fails here in a minute rather than after the builds.
+      - run: scripts/check-readme-version
       - id: v
         env:
           EVENT: ${{ github.event_name }}
