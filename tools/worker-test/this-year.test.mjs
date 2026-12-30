@@ -99,7 +99,8 @@ describe("turning date_hide_year on before any daily run", () => {
     const year = String(new Date(T).getUTCFullYear());
     const stored = () => w.query("SELECT value_json v FROM settings WHERE key = 'this_year'")[0]?.v;
     // As if the cron stopped in 2020: the year 2020 is past Dec 29 12:00 UTC of 2020.
-    d1Exec(w.state, "UPDATE settings SET value_json = '2020' WHERE key = 'this_year'");
+    // An upsert: near New Year the option save above stored no year, so there may be no row to change.
+    d1Exec(w.state, `INSERT INTO settings (key, value_json, updated_at) VALUES ('this_year', '2020', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json`);
     const v = contentVersion(w);
     const shown = await dates();
     assert.equal(stored(), "null", "the request cleared it");
