@@ -27,7 +27,8 @@ deletion and direct pushes are blocked. The main session merges.
   `check: waiting for another scripts/check (pid N)` is normal; a dead holder is taken over by
   itself (`taking over a stale lock`).
 - A local check fails on code your branch does not have: worktrees share one Cargo target dir, and
-  Cargo reused another branch's build. `touch` a source file of the crate it names, then rerun (#872).
+  Cargo reused another branch's build. `touch` a source file of the crate that defines the unknown
+  item, often a dependency of the crate that failed (`plumblog-model`, not the Worker), then rerun (#872).
 
 ## 3. After `gh pr create`
 

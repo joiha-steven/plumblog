@@ -22,7 +22,7 @@ const SCREENS = [
   ["General", "/admin/settings", "#set-site_title", null, true],
   ["People", "/admin/settings/users", ".usr", ADD, true],
   ["Redirects", "/admin/settings/redirects", ".rd-path", ADD, true],
-  ["Webhooks", "/admin/settings/webhooks", "#wh-h", ADD, false],
+  ["Webhooks", "/admin/settings/webhooks", ".wh-list", ADD, false],
   ["Update", "/admin/settings/update", "#upd-remember", null, false],
   ["System log", "/admin/settings/log", ".log-item", null, false],
   ["Appearance", "/admin/settings/appearance", "#th-p-installed .pk-list", null, false],
