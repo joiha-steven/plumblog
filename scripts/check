@@ -139,6 +139,8 @@ scripts/check-admin-css-test || fail "admin CSS check tests (above)"
 step "release notes format"
 scripts/changelog-test || fail "changelog script tests (above)"
 scripts/check-changelog || fail "CHANGELOG.md or changes/ format (above; groups and rules at its top)"
+scripts/check-readme-version-test || fail "README version check tests (above)"
+scripts/check-readme-version || fail "README.md does not name the newest release in CHANGELOG.md (above)"
 
 step "size budget files"
 scripts/budget-test || fail "budget helper tests (above)"
