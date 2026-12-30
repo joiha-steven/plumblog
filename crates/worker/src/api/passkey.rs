@@ -35,7 +35,8 @@ pub const ASSERTION_FIELDS: &[&str] = &[
     "signature",
     "user_handle",
 ];
-/// Re-authentication before adding or removing a passkey or creating an API token:
+/// Re-authentication before adding or removing a passkey, creating an API token, handling the
+/// update token or changing who has an account (`v1/users.rs`):
 /// `current_password`, or an assertion by one of the user's own passkeys under the `reauth_`
 /// prefix (registration already uses `client_data_json`).
 pub(super) const REAUTH_FIELDS: &[&str] = &[
@@ -207,8 +208,8 @@ pub async fn register_options(ctx: &Ctx, p: &Principal, body: &[u8]) -> Result<R
     ))
 }
 
-/// Adding or removing a passkey, and creating an API token, need the current password or an
-/// assertion by one of the user's own passkeys, rate limited and counted like sign-in.
+/// What [`REAUTH_FIELDS`] guards needs the current password or an assertion by one of the
+/// user's own passkeys, rate limited and counted like sign-in.
 ///
 /// # Errors
 ///

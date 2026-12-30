@@ -6,6 +6,11 @@
 //! entries carry ids and roles only, never an invite code. A role change or disable that
 //! would not change anything answers 204 and neither writes nor logs. An owner who disables
 //! or deletes themself gets the sign-out cookie with the answer, since their session is gone.
+//!
+//! Every write that adds an account or changes one's access asks for fresh re-authentication
+//! (decision 2026-12-31-account-changes-ask), last before the write: a bad field, a missing
+//! user and a change to nothing are answered without spending a proof. Revoking an invite only
+//! takes access away and asks nothing.
 
 use plumblog_auth::{Crypto, base64url, session};
 use plumblog_model::api::{INVITE_LIST_MAX, INVITE_MAX_TTL_MS, INVITE_TTL_MS};
@@ -16,7 +21,7 @@ use plumblog_syslog::EventKind;
 use super::export::user_json;
 use super::{Input, invalid};
 use crate::api::body::{Out, object};
-use crate::api::{Ctx, Principal, Reply};
+use crate::api::{Ctx, Principal, Reply, passkey};
 
 /// Random bytes in an invite code: as many as a session or API token.
 const INVITE_CODE_BYTES: usize = 32;
@@ -28,6 +33,11 @@ fn admin(p: &Principal) -> Result<Admin> {
         id: p.session_user()?.id,
         proof: p.session_proof()?,
     })
+}
+
+/// Fresh proof that the person at the keyboard is the signed-in owner.
+async fn confirm(ctx: &Ctx, p: &Principal, input: &Input, how: &str) -> Result<()> {
+    passkey::reauthenticate(ctx, p.session_user()?, &input.proof(), how).await
 }
 
 fn role(input: &Input) -> Result<Role> {
@@ -66,6 +76,7 @@ pub async fn set_role(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> 
     if from == role {
         return Ok(Reply::empty());
     }
+    confirm(ctx, p, input, "role change").await?;
     ctx.store.set_role(&admin(p)?, id, role, ctx.now).await?;
     log(
         ctx,
@@ -88,11 +99,12 @@ pub async fn set_disabled(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
     if ctx.store.get_user(id).await?.disabled_at.is_some() == disabled {
         return Ok(Reply::empty());
     }
+    let action = if disabled { "disable" } else { "enable" };
+    confirm(ctx, p, input, action).await?;
     let by = admin(p)?;
     ctx.store
         .set_disabled(&by, id, disabled.then_some(ctx.now), ctx.now)
         .await?;
-    let action = if disabled { "disable" } else { "enable" };
     log(ctx, p, &format!("user {}", id.0), action, &[]).await;
     let reply = Reply::json(200, user_json(&ctx.store.get_user(id).await?));
     Ok(if disabled && by.id == id {
@@ -107,6 +119,8 @@ pub async fn set_disabled(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Rep
 /// them. Logged only after the delete succeeded.
 pub async fn delete(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let id = UserId(input.id());
+    ctx.store.get_user(id).await?;
+    confirm(ctx, p, input, "user delete").await?;
     let by = admin(p)?;
     ctx.store.delete_user(&by, id, ctx.now).await?;
     let mut e = p
@@ -164,6 +178,7 @@ pub async fn invite_create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Re
     let user = p.session_user()?;
     let role = role(input)?;
     let expires_at = invite_expiry(input, ctx.now)?;
+    confirm(ctx, p, input, "invite create").await?;
     let mut bytes = [0u8; INVITE_CODE_BYTES];
     ctx.crypto.random_bytes(&mut bytes)?;
     let code = base64url::encode(&bytes);

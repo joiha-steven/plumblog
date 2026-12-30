@@ -129,8 +129,8 @@ Decision `2026-12-07-theme-plugin-packages` (issue #456). Goal: install from a z
   use --off <id> | installed` mirror the theme commands (`crates/cli/src/theme/plugin.rs`, sharing `send_zip`).
 - Plugin packages, reader side (decision `2026-12-08-plugin-packages-slot`, migration 0037): `site.plugin_packages` lists the active installed plugins (`<ref>,<ref>`, sorted, NULL for none), written only with `content_version + 1`, so the page cache needs no tag for it. The Worker's one slot (`theme_package.rs`, `plugin_package.rs`) is keyed by the pair (`theme_package`, `plugin_packages`), read
   in the same site row: one compare per request, one R2 read per document on a new pair, at most 16 plugins. They load beside the bundled ones (Plugins API included); a broken one (bad doc, hash, api range, `requires`, a bundled or repeated name) is skipped and logged once as `plugin.package_invalid`, and a plugin whose read failed leaves pages uncached until it loads.
-- Before the file dialog opens, Upload asks a question (`admin.packages.trust_q`, `trust_hint`): the
-  package runs with the owner's power, and "signed" only means the same author as the previous
+- Before the file dialog opens, Upload asks (`admin.packages.trust_q`, `trust_hint`): the
+  package's scripts run with the owner's session, and "signed" only means the same author as the previous
   version (`tools/admin-test/packages-ui.test.mjs`). No script policy on reader pages, and why:
   decision `2026-12-10-reader-script-policy`.
 - Admin (`web/admin/src/packages/index.ts`, a lazy chunk under the theme list in Appearance, owner only: a 403 on `GET /api/v1/packages` draws nothing): one row per installed version with one action (Use; Roll back on `previous`, one click; Stop using on the active one, asked first, `{"default": true}`); switching to an unsigned version asks first. Upload sends the picked zip to `POST

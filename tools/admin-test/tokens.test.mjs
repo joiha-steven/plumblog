@@ -422,6 +422,10 @@ test("a network blip on the account page keeps the secret: only the banner follo
   assert.equal(redrawn, 0);
   assert.equal(main.querySelector(".banner"), null);
   assert.equal($(el, "input[readonly]").value, "plb_SECRETSECRETSECRET");
+  // Settings > People holds a half-filled question and a link shown once: the same.
+  m.followNetwork(main, "people", true, () => redrawn++);
+  m.followNetwork(main, "people", false, () => redrawn++);
+  assert.equal(redrawn, 0);
   // Any other screen still redraws.
   m.followNetwork(main, "posts", true, () => redrawn++);
   assert.equal(redrawn, 1);

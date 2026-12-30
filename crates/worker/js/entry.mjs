@@ -83,6 +83,9 @@ function secure(res, url, env, req) {
   const scriptSrc = res.headers.get(SCRIPT_SRC);
   if (csp === null) add.push(["content-security-policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" + (scriptSrc ? `; ${scriptSrc}` : "")]);
   if (url.protocol === "https:" && !res.headers.has("strict-transport-security")) add.push(["strict-transport-security", HSTS]);
+  // An admin page shares no window group with any page that does not send this header, the blog's own
+  // reader pages included: that is the point, so a reader page must never send it.
+  if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) add.push(["cross-origin-opener-policy", "same-origin"]);
   // The version serving this answer, set over any other value: never stored with a cached copy
   // (`put` runs before this), so a cache or R2 hit names who sent it, not who rendered it.
   // The editor's preview frame (opaque origin, `Origin: null`) reads public search answers (#635); outgoing copy only.
