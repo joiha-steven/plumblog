@@ -59,6 +59,8 @@ Reader pages get a `script-src` built from the markup the theme, plugins and cor
 | `__Host-` session cookie, HttpOnly, Secure, SameSite=Strict, stored hashed | `crates/auth/src/session.rs` | `tools/worker-test/auth.test.mjs` "login: ok sets an exact cookie..." |
 | Origin check on every write with a cookie | `crates/worker/src/api/mod.rs` (`check_origin`) | `tools/worker-test/auth.test.mjs` "CSRF: POST without or with a foreign Origin is 403..." |
 | Admin CSP with a nonce, no inline script | `crates/worker/src/admin.rs` (`csp`) | `tools/worker-test/custom-code.test.mjs` |
+| Adding an account or changing one's role or access needs the password or a passkey again | `crates/worker/src/api/v1/users.rs` (`confirm`) | `tools/worker-test/users-reauth.test.mjs` |
+| Admin pages share no window group with any page that lacks the header, the blog's own reader pages included (so those never send it) | `crates/worker/js/entry.mjs` (`secure`) | `tools/worker-test/admin.test.mjs` "every admin page is in its own window group..." |
 | Roles and permissions per route | `crates/model/src/lib.rs`, `crates/worker/src/api/v1/mod.rs` (`access`) | `tools/worker-test/packages.test.mjs` "only the owner manages packages...", `tools/worker-test/anonymity.test.mjs` "a writer session cannot..." |
 
 ### API tokens
@@ -138,7 +140,7 @@ Pictures over 20 MiB are scrubbed in the browser and the Worker trusts the flag 
 | The plugin Worker down or silent never blocks a page or a save | `crates/worker/src/plugin_events/rpc.rs` (15 s timeout, after the answer) | `tools/worker-test/plugin-events.test.mjs` "the plugin Worker down or silent..." |
 
 An installed theme or plugin is trusted code: its scripts run on reader pages with the site's
-origin, and so with the owner's power while they are signed in (it can edit or delete posts or invite accounts). The owner decides what to install; plumblog checks the package, not its intent. A signature only shows the same author as the previous version. The admin says so before the upload dialog opens. Pushed
+origin, and so with most of the owner's power while they are signed in (it can edit or delete posts and change settings). Changing who has an account, or their role, needs the password or a passkey as well, so the session alone is not enough. That does not make a package safe: code on the site's origin can imitate the admin's own prompts, and only an admin on a separate hostname would rule that out, which is not planned now (`docs/decisions/2026-12-31-account-changes-ask.md`). The owner decides what to install; plumblog checks the package, not its intent. A signature only shows the same author as the previous version. The admin says so before the upload dialog opens. Pushed
 themes' static files under `/_theme/` are served by Cloudflare with the `_headers` rules, which
 include the sandbox. A theme's own scripts, loaded by its pages, still run: the sandbox only
 changes a file opened on its own.

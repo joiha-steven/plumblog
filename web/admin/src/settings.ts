@@ -38,9 +38,7 @@ const ENTRIES: readonly Entry[] = [
 
 export interface SettingsOptions {
   role: Role;
-  /** The signed-in user, marked "you" in People. */
-  userId: number;
-  /** The same user: the update token's proof is stretched with their login. */
+  /** The signed-in user: marked "you" in People, and their login stretches the password of a proof. */
   me: Me;
   /** Read at each use: a page that goes offline keeps its values but cannot save. */
   offline: () => boolean;

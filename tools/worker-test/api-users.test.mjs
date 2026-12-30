@@ -9,6 +9,7 @@ import { after, before, describe, test } from "node:test";
 import * as gen from "../../web/admin/src/api/model.gen.ts";
 import { checkShape } from "../shape-check.mjs";
 import { startWorkers } from "./harness.mjs";
+import { PASSWORD_HASH, withUserProof } from "./owner-proof.mjs";
 
 const { SHAPES, ...rest } = gen;
 const lists = Object.fromEntries(Object.entries(rest).filter(([, v]) => Array.isArray(v)));
@@ -34,7 +35,7 @@ const as = {
 
 const users = (rows) =>
   `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES ${rows
-    .map(([id, login, role]) => `(${id}, '${login}', '${login}', '${login}', '${role}', NULL, NULL, ${T}, ${T})`)
+    .map(([id, login, role]) => `(${id}, '${login}', '${login}', '${login}', '${role}', ${role === "owner" ? PASSWORD_HASH : "NULL"}, NULL, ${T}, ${T})`)
     .join(", ")};`;
 const sessions = (rows) =>
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ${rows
@@ -111,7 +112,9 @@ after(async () => {
   await Promise.all([w?.stop(), race?.stop(), trio?.stop()]);
 });
 
-async function api(worker, method, path, { as: who = {}, body } = {}) {
+/** Sends what the admin sends: the proof included where a write asks for it (users-reauth.test.mjs covers its absence). */
+async function api(worker, method, path, { as: who = {}, body: own } = {}) {
+  const body = withUserProof(method, path, own);
   const headers = { origin: worker.url, ...who };
   if (body !== undefined) headers["content-type"] = "application/json";
   const res = await fetch(worker.url + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -305,7 +308,7 @@ describe("roles, disabling, deleting", () => {
 
   test("an owner deleting themself (another owner remains) is logged, the actor id in a field", async () => {
     const secret = rnd();
-    w.exec(`INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) VALUES (40, 'zed', 'zed', 'zed', 'owner', ${T}, ${T});
+    w.exec(`INSERT INTO users (id, login, slug, display_name, role, password_hash, created_at, updated_at) VALUES (40, 'zed', 'zed', 'zed', 'owner', ${PASSWORD_HASH}, ${T}, ${T});
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(secret)}', 40, ${T}, ${T + DAY});`);
     const zed = { cookie: `${COOKIE}=${secret}` };
     const del = await api(w, "DELETE", "/api/v1/users/40", { as: zed });
@@ -492,8 +495,8 @@ describe("owner tokens, reset codes, no-ops and self-removal", () => {
     const clear = (await api(w, "POST", "/api/auth/logout")).setCookie;
     assert.match(clear, /^__Host-plumblog_session=;/, clear);
     const [s1, s2] = [rnd(), rnd()];
-    w.exec(`INSERT INTO users (id, login, slug, display_name, role, created_at, updated_at) VALUES
-        (51, 'sid', 'sid', 'sid', 'owner', ${T}, ${T}), (52, 'sue', 'sue', 'sue', 'owner', ${T}, ${T});
+    w.exec(`INSERT INTO users (id, login, slug, display_name, role, password_hash, created_at, updated_at) VALUES
+        (51, 'sid', 'sid', 'sid', 'owner', ${PASSWORD_HASH}, ${T}, ${T}), (52, 'sue', 'sue', 'sue', 'owner', ${PASSWORD_HASH}, ${T}, ${T});
       ${sessions([[s1, 51], [s2, 52]])}`);
     const other = await api(w, "PUT", "/api/v1/users/4/disabled", { as: as.olga, body: { disabled: true } });
     assert.equal(other.status, 200, other.text);

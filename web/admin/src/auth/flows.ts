@@ -38,10 +38,10 @@ export interface NewAccount {
   password: string;
 }
 
-/** Proof of identity before adding or removing a passkey or creating an API token: the password, or another passkey. */
+/** Proof of identity before an action that asks for it (reauth.ts): the password, or a passkey. */
 export type Reauth = { password: string; login: string } | "passkey";
 
-type Body = Record<string, string | boolean>;
+type Body = Record<string, string | boolean | number>;
 
 const failed = <T>(error: ApiError): Result<T> => ({ ok: false, error });
 const ok = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -274,7 +274,7 @@ export function createToken<T>(api: Api, fields: Body, how: Reauth, token?: stri
 }
 
 /** Any other call that needs the proof in its body, as adding a passkey does (the update token's save, forget and view). */
-export function withProof<T>(api: Api, method: "PUT" | "POST", path: string, fields: Body, how: Reauth): Promise<Result<T>> {
+export function withProof<T>(api: Api, method: "PUT" | "POST" | "DELETE", path: string, fields: Body, how: Reauth): Promise<Result<T>> {
   return guard(`${method} ${path}`, async () => {
     const proof = await reauthFields(api, how);
     if (!proof.ok) return failed(proof.error);

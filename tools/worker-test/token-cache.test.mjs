@@ -88,7 +88,7 @@ describe("token negative cache", () => {
   test("a disabled user's token is never cached: it works right after re-enabling", async () => {
     assert.deepEqual(await probe(SEEDED.legacy), { status: 401, d1: 1 });
     assert.deepEqual(await probe(SEEDED.legacy), { status: 401, d1: 1 });
-    const r = await call("PUT", "/api/v1/users/3/disabled", { cookie: OWNER, body: { disabled: false } });
+    const r = await call("PUT", "/api/v1/users/3/disabled", { cookie: OWNER, body: { disabled: false, current_password: PW.olga } });
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(await probe(SEEDED.legacy), { status: 200, d1: 1 });
   });
@@ -108,10 +108,10 @@ describe("token negative cache", () => {
     w.exec(`INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at)
       VALUES (2, 'will', ${sq(sha256hex(willSecret))}, 'writer', ${T}, NULL, NULL);`);
     assert.deepEqual(await probe(willSecret), { status: 200, d1: 1 });
-    let r = await call("PUT", "/api/v1/users/2/disabled", { cookie: OWNER, body: { disabled: true } });
+    let r = await call("PUT", "/api/v1/users/2/disabled", { cookie: OWNER, body: { disabled: true, current_password: PW.olga } });
     assert.equal(r.status, 200, r.text);
     assert.deepEqual(await probe(willSecret), { status: 401, d1: 1 });
-    r = await call("PUT", "/api/v1/users/2/disabled", { cookie: OWNER, body: { disabled: false } });
+    r = await call("PUT", "/api/v1/users/2/disabled", { cookie: OWNER, body: { disabled: false, current_password: PW.olga } });
     assert.equal(r.status, 200, r.text);
     assert.equal((await probe(willSecret)).status, 401);
     // Disabling ended Will's sessions; he signs in again and makes a token.

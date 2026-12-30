@@ -8,6 +8,7 @@ import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 
 import { seedSample, startWorker, startWorkers } from "./harness.mjs";
+import { PASSWORD, PASSWORD_HASH } from "./owner-proof.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -50,7 +51,7 @@ async function seed(w, withFlag) {
       ('billing_api_key', ${sq(JSON.stringify(CANARY.setting))}, ${T})
       ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;
     INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
-      (201, 'dm-owner', 'dm-owner', 'Owner', 'owner', NULL, NULL, ${T}, ${T}),
+      (201, 'dm-owner', 'dm-owner', 'Owner', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T}),
       (202, 'demo', 'demo', 'Demo', 'writer', ${sq(serverHash(stretched))}, NULL, ${T}, ${T}),
       (203, 'wendy', 'wendy', 'Wendy', 'writer', ${sq(serverHash(await stretch("wendy", "wendy pass")))}, NULL, ${T}, ${T});
     INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
@@ -300,7 +301,7 @@ describe("the name demo is reserved", () => {
     assert.equal(r.json.field, "role");
     assert.equal(on.query("SELECT role FROM users WHERE id = 202")[0].role, "writer");
     // Anyone else can still be promoted by an owner.
-    const other = await call(on, "PUT", "/api/v1/users/203/role", { as: "owner", body: { role: "owner" } });
+    const other = await call(on, "PUT", "/api/v1/users/203/role", { as: "owner", body: { role: "owner", current_password: PASSWORD } });
     assert.equal(other.status, 200, other.text);
   });
 

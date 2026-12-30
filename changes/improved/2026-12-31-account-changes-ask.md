@@ -1,0 +1,1 @@
+- Inviting someone, changing their role, and disabling, enabling or deleting them now ask for your password or a passkey first. If a People page was open during the update, reload it. The question before you upload a theme or plugin now says more exactly what its scripts can do.
