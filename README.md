@@ -18,14 +18,14 @@ plumblog runs your whole blog on Cloudflare, in your own account. There's no oth
 
 **[Install](#install)** needs one Cloudflare token and a terminal. [The step-by-step guide](docs/install.md) walks through it.
 
-**Website:** https://plumblog.stevensdesk.com. **Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in German, Spanish, French, Japanese, Portuguese, Vietnamese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups. This page describes 0.1.3, the newest release.
+**Website:** https://plumblog.stevensdesk.com. **Live demo:** https://demo-plumblog.stevensdesk.com, a made-up workshop blog in English with some posts in German, Spanish, French, Japanese, Portuguese, Vietnamese and Chinese. plumblog is still an alpha, so expect rough edges and keep backups. This page describes 0.1.4, the newest release.
 
 ## All on Cloudflare
 
 - **Workers** serve every page, the admin and the API from the Cloudflare data center closest to each reader. **D1**, Cloudflare's database, holds your posts, settings and accounts. **R2** holds your images and pages rendered ahead of time.
 - **Cron Triggers** wake the blog every 10 minutes to publish scheduled posts and send webhooks. **Turnstile** stops bots on comments, and on sign-in after a few wrong passwords. **Your own domain** gets free HTTPS if its DNS is on Cloudflare; without one, you get a `workers.dev` address. `blog setup` also makes a second Worker, named after your blog with `-jobs` on the end, and a small database for the background parts of plugins. It has no address of its own, and only your blog can call it.
 
-You don't rent a machine or patch PHP and an operating system, and nobody backs up a database box by hand. The free plan allows 100,000 Worker requests a day (every page view and every image counts), 5 GB of database and 10 GB of images. If you outgrow it, Workers Paid starts at $5 a month; pick Paid in Settings and plumblog raises its own caps to match (400,000 rows a day per token, 20 GB of uploads). plumblog keeps your writes inside the plan's daily limit: API tokens and other writers can save about 25,000 rows a day (one post save is about 40), so a big import takes a few days. Your own signed-in session has no daily cap, uploads stop at about 2 GB a day for the whole site, and you can change both caps in Settings. Details: [guides/site.md](guides/site.md#settings) and issue [#197](https://github.com/joiha-steven/plumblog/issues/197).
+You don't rent a machine or patch PHP and an operating system, and nobody backs up a database box by hand. The free plan allows 100,000 Worker requests a day (every page view and every image counts), 5 GB of database and 10 GB of images. If you outgrow it, Workers Paid starts at $5 a month; pick Paid in Settings and plumblog raises its own caps to match (400,000 rows a day per token, 20 GB of uploads). plumblog keeps your writes inside the plan's daily limit: API tokens and other writers can save about 25,000 rows a day (one post save is about 40), so a big import takes a few days. Your own signed-in session has no daily cap, uploads stop at about 2 GB a day for the whole site, and you can change both caps in Settings. Details: [guides/site.md](guides/site.md#settings) and issue [#197](https://github.com/joiha-steven/plumblog/issues/197). Small test blogs ran on a real Free account on December 30, 2026. Upgrading from 0.1.1, restoring a backup to a new blog, a one-click update and scheduled posts with webhooks all worked ([#651](https://github.com/joiha-steven/plumblog/issues/651)). The free plan allows 10 ms of processor time per request, and a page that had to be rendered first took up to 141 ms. Cloudflare cut off none of the 436 requests in that test. In an earlier test it did cut off some uploads of 17 to 19 MB, and it doesn't say how far over the limit a request may go.
 
 <picture><source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset=".github/readme/runtime-narrow-dark.svg"><source media="(max-width: 600px)" srcset=".github/readme/runtime-narrow-light.svg"><source media="(prefers-color-scheme: dark)" srcset=".github/readme/runtime-dark.svg"><img src=".github/readme/runtime-light.svg" alt="How plumblog runs. Readers, the admin and an AI agent talk to one Worker on your Cloudflare account. The Worker keeps posts in D1, images in R2 and visit events in Analytics Engine. The blog command on your computer deploys and backs up through the Cloudflare API." width="100%"></picture>
 
@@ -69,7 +69,6 @@ You don't rent a machine or patch PHP and an operating system, and nobody backs 
 - **The Deploy to Cloudflare button and one-click update on a button-made blog are untested.** Nobody has run them end to end. `blog setup` is the tested way; if an update from the admin fails, run `blog update` and then `blog deploy`.
 - **Reply mail to readers needs the Workers Paid plan** and a sending domain you set up by hand. Without them comments work, and readers just aren't mailed.
 - **Book and Magazine are new,** and few real blogs have used them. If one looks wrong on your posts, switch back to Writer and open an issue.
-- **A plugin's own cleanup step doesn't run when you remove it** ([#926](https://github.com/joiha-steven/plumblog/issues/926)). The blog deletes the plugin's tables and results, but anything the plugin made elsewhere stays.
 
 ## Made for reading
 
@@ -94,7 +93,7 @@ Underneath, motion and type each live in one place instead of in every theme. Mo
 
 All you need is a Cloudflare account, and the free plan is enough. There are two ways in.
 
-**With the button,** no terminal needed. **Nobody has run it end to end yet,** so the `blog` command below is the safer way. The `deploy` branch it copies is built from 0.1.3.
+**With the button,** no terminal needed. **Nobody has run it end to end yet,** so the `blog` command below is the safer way. The `deploy` branch it copies is built from 0.1.4.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/joiha-steven/plumblog/tree/deploy)
 
