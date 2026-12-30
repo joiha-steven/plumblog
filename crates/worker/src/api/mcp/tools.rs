@@ -340,7 +340,10 @@ mod tests {
             r#"{"name":"post_update","description":"PATCH /api/v1/posts/{id}; needs post.write; may need post.publish, post.edit_any. Without `lang` the post keeps its language."#
         ));
         assert!(all.contains(
-            "refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`. `markdown` holds at most 163,840 bytes"
+            "refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`. Changing `kind` changes the whole translation group in the same write"
+        ));
+        assert!(all.contains(
+            "the answer says how many as `translations_changed`. `markdown` holds at most 163,840 bytes"
         ));
         assert!(all.contains(
             r#"a request over that is 413 `api.body_too_large` unread.","inputSchema":{"type":"object","properties":{"id":{"type":"integer"},"expected_version":{"type":"integer"},"#

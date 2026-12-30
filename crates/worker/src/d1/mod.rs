@@ -67,7 +67,7 @@ use plumblog_store::{
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, D1PreparedStatement, D1Result};
 
-pub(crate) use lang_guard::{DayUsage, LangCounters, SlugProbe, slug_clash_error};
+pub(crate) use lang_guard::{ANY_KIND, DayUsage, LangCounters, SlugProbe, slug_clash_error};
 pub(crate) use package_heads::ThemeRow;
 pub(crate) use posts::DuePost;
 pub(crate) use row::Row;
