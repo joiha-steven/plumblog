@@ -15,14 +15,15 @@ if (!base) {
 }
 
 const ADD = "button.btn.primary[aria-expanded]";
-/** Screen, path, what must be on it before it is measured, a button that opens its form (or null), and whether
+/** Screen, path, what must be on it before it is measured (something its data draws, never a heading that is there
+ * while it loads: Update's switches went unmeasured, #879), a button that opens its form (or null), and whether
  * it has fields that pair (a screen of lists and full-width fields has none). */
 const SCREENS = [
   ["General", "/admin/settings", "#set-site_title", null, true],
   ["People", "/admin/settings/users", ".usr", ADD, true],
   ["Redirects", "/admin/settings/redirects", ".rd-path", ADD, true],
   ["Webhooks", "/admin/settings/webhooks", "#wh-h", ADD, false],
-  ["Update", "/admin/settings/update", "#upd-h", null, false],
+  ["Update", "/admin/settings/update", "#upd-remember", null, false],
   ["System log", "/admin/settings/log", ".log-item", null, false],
   ["Appearance", "/admin/settings/appearance", "#th-p-installed .pk-list", null, false],
   ["Appearance options", "/admin/settings/appearance?tab=options", "#app-excerpt_words", null, true],
@@ -43,14 +44,20 @@ const check = (ok, what) => {
 const near = (a, b) => Math.abs(a - b) < 1.5;
 /** Waits for `step` (a goto or a selector) at most 10 s; a miss is a FAIL named `what`, never a thrown timeout that skips the rest. */
 const ready = async (step, what) => {
-  const ok = await step().then(
-    () => true,
-    () => false,
+  const why = await step().then(
+    () => null,
+    // The first lines name the call that gave up and what it waited for.
+    (e) => e.message.split("\n").slice(0, 3).map((l) => l.trim()).join(" "),
   );
-  if (!ok) check(false, `${what}: not ready (timed out)`);
-  return ok;
+  if (why !== null) check(false, `${what}: not ready (${why})`);
+  return why === null;
 };
 const WAIT = { timeout: 10_000 };
+/** `sel` is there, nothing on the page is still loading and its fonts are in: only then is its layout the final one. */
+const drawn = async (page, sel) => {
+  await page.waitForSelector(sel, WAIT);
+  await page.waitForFunction(() => !document.querySelector('main [aria-busy="true"]') && document.fonts.status === "loaded", null, WAIT);
+};
 
 /** Every `.cols` box on the page (a section, or a form panel in one): its content box, gaps, each child's box, and its help text's widths. */
 const measure = () =>
@@ -136,9 +143,9 @@ async function screens(browser) {
       const page = await browser.newPage({ viewport: { width: w, height: 900 } });
       const at = `${name} at ${w} px`;
       try {
-        if (!(await ready(() => page.goto(base + path, WAIT).then(() => page.waitForSelector(sel, WAIT)), at))) continue;
+        if (!(await ready(() => page.goto(base + path, WAIT).then(() => drawn(page, sel)), at))) continue;
         if (open) {
-          if (!(await ready(() => page.click(open, WAIT).then(() => page.waitForSelector("form", WAIT)), `${at}, its form`))) continue;
+          if (!(await ready(() => page.click(open, WAIT).then(() => drawn(page, "form")), `${at}, its form`))) continue;
         }
         rules(at, w, await page.evaluate(measure), pairs);
       } finally {
@@ -174,7 +181,7 @@ async function pairsAt(browser, w) {
   const page = await browser.newPage({ viewport: { width: w, height: 900 } });
   try {
     const at = `General at ${w} px`;
-    if (!(await ready(() => page.goto(base + "/admin/settings", WAIT).then(() => page.waitForSelector("#set-upload_daily_bytes", WAIT)), at))) return;
+    if (!(await ready(() => page.goto(base + "/admin/settings", WAIT).then(() => drawn(page, "#set-upload_daily_bytes")), at))) return;
     rules(at, w, await page.evaluate(measure));
     const paired = await page.evaluate(() => {
       const f = document.querySelector("#set-upload_daily_bytes");
@@ -258,7 +265,7 @@ async function longLabels(browser) {
     const page = await ctx.newPage();
     const at = `Appearance options at ${w} px, es`;
     try {
-      if (!(await ready(() => page.goto(base + "/admin/settings/appearance?tab=options", WAIT).then(() => page.waitForSelector("#app-excerpt_words", WAIT)), at))) continue;
+      if (!(await ready(() => page.goto(base + "/admin/settings/appearance?tab=options", WAIT).then(() => drawn(page, "#app-excerpt_words")), at))) continue;
       rules(at, w, await page.evaluate(measure), true);
       // A theme may name a choice at length: a 60-character label, wider than a phone's track, wraps inside its key.
       const found = await page.evaluate(() => {
