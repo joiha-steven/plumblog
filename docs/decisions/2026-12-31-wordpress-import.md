@@ -59,6 +59,35 @@ hundreds of MB) read?
 - Unclosed CDATA that nothing closes before the end of the file ends the read as `truncated`.
 - A status is handed over as written, damage included: only known ones may ever be made public.
 
+**A body to Markdown (`html.ts`): the post reads the same, and what cannot is an issue.**
+- It goes through the paste converter (`editor/paste-md.ts`) with rules passed in; paste passes none
+  and is unchanged. The result is only syntax `crates/markdown` reads, and a test renders it there.
+- Text outside every `<!-- wp:x -->` block (all of it when there are none; `wp:freeform` counts as
+  outside) is the classic editor's: a blank line is a paragraph, a newline a break. Text in a block
+  is plain HTML. So a mixed body gets each part's own rule. A block comment without its partner
+  counts for nothing: one never closed must not take the breaks from the rest of the post.
+- The highest heading becomes `##`, whatever its level, and the others keep their distance to it.
+- Shortcodes are read before parsing, since `[code]` holds raw `<`. An unknown one counts only with a
+  closing tag or a `name=value`, else it is text; it keeps its content and is reported. `[[x]]` is
+  `[x]` only for the names WordPress registers itself, else it is somebody's wiki link or C++.
+- `[gallery]` never guesses: another post's `id`, or an `exclude` that cannot be matched to a picture,
+  shows none and is reported, so a picture held back does not become public.
+- Styles are placed knowing the whole paragraph and checked against the renderer's own pairing
+  rules. One that would be misread (`==` inside a word) goes and is reported; the text never does.
+  A style on or around blocks goes onto each line in them: `<del><p>` must not turn into a claim.
+- A link around a picture goes in silence only when it opens that picture: `rel="attachment"`, an
+  attachment page of the old site, the same file in any size. Any other stays, or is reported.
+- A cover's background is its picture and is kept; behind other blocks it is decoration, reported.
+- The renderer's players take no start time and no key of an unlisted Vimeo video: reported.
+- A caption is the picture's title. In a list it is a paragraph, because the renderer draws no
+  caption in a tight list. A captioned picture cannot also be a link: the link is reported.
+- Lost without an issue, because nearly every post has some: colours, font sizes, alignment, the
+  `title` of a link or picture, a closed `<details>` (its text shows), a `<th>` inside a table body.
+  The import screen says so once.
+- Issues are codes with a count and a sample, no sentences: the screen that shows them has the words.
+- More than 5,000 elements open at once: the tags go, the text stays, reported. Browsers cap a
+  tree's depth, but the time to parse such a body grows with the square of it.
+
 **Also decided.**
 - Pictures come from the owner's own copy of the uploads folder. No server-side picture fetch for
   now: the Worker would have to fetch addresses taken from a file.
