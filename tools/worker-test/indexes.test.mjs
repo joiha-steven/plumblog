@@ -331,7 +331,7 @@ test("a translation takes the kind of what it translates", async () => {
   assert.equal(made.status, 201, made.raw);
   assert.equal(made.json.kind, "page");
   assert.equal((await text("/vi/trang")).status, 200);
-  assert.ok(!(await text("/vi")).body.includes('href="/vi/trang"'), "a page is in no list");
+  assert.ok(!(await text("/vi/")).body.includes('href="/vi/trang"'), "a page is in no list");
   assert.ok(!(await text("/vi/feed.xml")).body.includes("/vi/trang"), "nor in the feed");
 
   const post = await api("POST", "/posts", { ...copy, translation_of: await id("post", "e1"), slug: "e-mot" });

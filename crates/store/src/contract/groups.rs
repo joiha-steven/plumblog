@@ -363,6 +363,17 @@ pub async fn a_kind_change_takes_the_whole_group<S: Store>(db: &S) -> Check {
             kind == PostKind::Post
         )?;
     }
+    // Edited on its draft: readers see the published version move, so the cache key does too.
+    for kind in [PostKind::Page, PostKind::Post] {
+        let mut p = post(alice, "vi", "chuyen", PostStatus::Draft);
+        p.kind = kind;
+        save(db, update(db, ids[1], p).await?).await?;
+        for w in &mut want {
+            *w = (kind, w.1, w.2 + 1);
+        }
+        cached += 1;
+        super::kit::version_is(db, "a kind change made on the draft", cached).await?;
+    }
     let mut p = post(alice, "en", "alone", PostStatus::Published);
     p.kind = PostKind::Page;
     save(db, update(db, alone, p).await?).await?;

@@ -9,6 +9,7 @@ const T = Date.now();
 const DAY = 86_400_000;
 const token = () => `plb_${randomBytes(32).toString("base64url")}`;
 const OWNER = token();
+const SESSION = randomBytes(32).toString("base64url");
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 let worker;
@@ -18,6 +19,7 @@ before(async () => {
         (1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T});
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
         (1, 1, 'boss', '${sha(OWNER)}', 'owner', ${T}, NULL, NULL);
+      INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + 29 * DAY});
       INSERT INTO settings (key, value_json, updated_at) VALUES ('origin', '"https://blog.test"', ${T}), ('site_languages', '["en","vi","fr","de","ja"]', ${T});
       INSERT INTO settings (key, value_json, updated_at) VALUES ('multilang', '"by_lang"', ${T}) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json;`,
   });
@@ -29,7 +31,7 @@ after(async () => {
 async function api(method, path, body, as = OWNER) {
   const res = await fetch(`${worker.url}/api/v1${path}`, {
     method,
-    headers: { authorization: `Bearer ${as}`, origin: worker.url, "content-type": "application/json" },
+    headers: { ...(as === SESSION ? { cookie: `__Host-plumblog_session=${SESSION}` } : { authorization: `Bearer ${as}` }), origin: as === SESSION ? "https://blog.test" : worker.url, "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const raw = await res.text();
@@ -160,4 +162,58 @@ test("with multilingual off, translations sharing a slug change kind together", 
   const r = await patch(en.id, { kind: "page" });
   assert.equal(r.status, 200, r.raw);
   assert.deepEqual(await kinds([en.id, vi.id]), ["page", "page"]);
+});
+
+// Groups left mixed by a version before #911: the API can no longer make one, so it is written here.
+const setKind = (id, kind) => worker.exec(`UPDATE posts SET kind = '${kind}' WHERE id = ${id}`);
+
+test("with multilingual off, a mixed group sharing a slug can be made one kind again", async () => {
+  assert.ok((await api("PUT", "/settings/multilang", { value: "by_lang" })).status < 300);
+  const en = await create({ slug: "contact", title: "Contact" });
+  const vi = await create({ slug: "contact", title: "Lien he", lang: "vi", translation_of: en.id, status: "draft" });
+  setKind(en.id, "page");
+  assert.ok((await api("PUT", "/settings/multilang", { value: "off" })).status < 300);
+  try {
+    const r = await patch(vi.id, { kind: "page", status: "published", published_at: T - DAY });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.json.translations_changed, 0, "the other one was a page already");
+    assert.deepEqual(await kinds([en.id, vi.id]), ["page", "page"]);
+  } finally {
+    assert.ok((await api("PUT", "/settings/multilang", { value: "by_lang" })).status < 300);
+  }
+});
+
+test("a kind change that moved translations is logged with their ids, the session's own draft too", async () => {
+  const lines = () => worker.query("SELECT detail FROM system_log WHERE kind = 'content.changed' ORDER BY id").map((r) => r.detail);
+  const en = await create({ slug: "logged", title: "Logged", status: "draft" }, SESSION);
+  const vi = await create({ slug: "nhat-ky", title: "Nhat ky", lang: "vi", translation_of: en.id }, SESSION);
+  const before = lines().length;
+  assert.equal((await patch(en.id, { title: "Autosaved" }, SESSION)).status, 200);
+  assert.equal(lines().length, before, "an autosave of the session's own draft is not logged");
+  assert.equal((await patch(en.id, { kind: "page" }, SESSION)).status, 200);
+  const added = lines().slice(before);
+  assert.equal(added.length, 1, added.join("\n"));
+  assert.ok(added[0].includes("action\tpost.update") && added[0].includes(`translations\t${vi.id}`) && added[0].includes("kind\tpage"), added[0]);
+});
+
+test("a create that keeps losing to a kind change says so, not that the language exists", async () => {
+  const en = await create({ slug: "loser", title: "Loser" });
+  const vi = await create({ slug: "thua", title: "Thua", lang: "vi", translation_of: en.id });
+  // Stands in for a group that changes on every try: its first row says page, no member is one.
+  worker.exec(`UPDATE posts SET kind = 'page', translation_group = ${vi.id} WHERE id = ${en.id}`);
+  const r = await api("POST", "/posts", { slug: "perdant", title: "Perdant", markdown: "x", lang: "fr", translation_of: vi.id });
+  assert.equal(r.status, 409, r.raw);
+  assert.deepEqual(r.json, { error: "store.conflict", field: "translation_of" });
+});
+
+test("a mixed group whose first post is gone still takes a translation of the member named", async () => {
+  const en = await create({ slug: "gone", title: "Gone" });
+  const vi = await create({ slug: "mat", title: "Mat", lang: "vi", translation_of: en.id });
+  const fr = await create({ slug: "parti", title: "Parti", lang: "fr", translation_of: en.id });
+  setKind(vi.id, "page");
+  assert.equal((await api("POST", `/posts/${en.id}/trash`)).status, 200);
+  assert.ok((await api("DELETE", `/posts/${en.id}`)).status < 300);
+  const de = await api("POST", "/posts", { slug: "weg", title: "Weg", markdown: "x", lang: "de", translation_of: fr.id });
+  assert.equal(de.status, 201, de.raw);
+  assert.equal(de.json.kind, "post");
 });

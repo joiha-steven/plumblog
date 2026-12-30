@@ -193,36 +193,39 @@ impl State {
         Ok(Saved { id, wrote: true })
     }
 
-    /// A new post's group must exist and hold its kind, as D1's insert guard: a group holds one
-    /// kind, so a stale one is a retryable conflict.
+    /// A new post's group must exist and hold its kind, as D1's insert guard: any member may have
+    /// it (a version before #911 could leave a group mixed); a stale one is a retryable conflict.
     fn group_accepts(&self, input: &SavePost) -> Result<()> {
         let Some(g) = input.translation_group else {
             return Ok(());
         };
-        let mut members = self.posts.values().filter(|p| p.translation_group == g);
-        let Some(first) = members.next() else {
+        let members = || self.posts.values().filter(|p| p.translation_group == g);
+        if members().next().is_none() {
             return Err(invalid(format!("translation group {} does not exist", g.0)));
-        };
-        if first.kind == input.kind {
+        }
+        if members().any(|p| p.kind == input.kind) {
             return Ok(());
         }
-        Err(conflict(format!(
-            "translation group {} changed kind; retry",
-            g.0
-        )))
+        Err(conflict(format!("translation group {} changed kind; retry", g.0)).at("translation_of"))
     }
 
-    /// The kind belongs to the whole translation group (#911), as D1's one batch does it.
+    /// The kind belongs to the whole translation group (#911), as D1's one batch does it. A
+    /// published version that moved is a change readers see, whatever post was edited.
     fn group_takes_kind(&mut self, post: &Post, old: Option<&Post>) {
         let Some(old) = old.filter(|o| o.kind != post.kind) else {
             return;
         };
+        let mut seen = false;
         for other in self.posts.values_mut().filter(|p| {
             p.translation_group == old.translation_group && p.id != post.id && p.kind != post.kind
         }) {
             other.kind = post.kind;
             other.updated_at = post.updated_at;
             other.version += 1;
+            seen |= other.status == PostStatus::Published;
+        }
+        if seen {
+            self.bump();
         }
     }
 

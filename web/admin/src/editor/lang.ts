@@ -256,6 +256,7 @@ async function add(host: LangHost, s: State, to: string, redraw: () => void): Pr
   if (!r.ok) {
     const e = r.error as { code: string; field?: string; post_id?: number };
     if (e.code === "store.conflict" && e.field === "lang") return stop(t("admin.langs.exists_err"), e.post_id ?? 0);
+    if (e.code === "store.conflict" && e.field === "translation_of") return stop(t("admin.langs.kind_err"));
     return stop(e.code === "store.conflict" ? t("admin.langs.slug_err") : e.code === "network" ? t("admin.langs.offline") : t("admin.langs.failed"));
   }
   try {

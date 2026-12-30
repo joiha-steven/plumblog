@@ -9,8 +9,8 @@ use super::redirects::{live_paths_sql, put_redirect_stmts, site_lang};
 use super::tag_order::{ids_json, save_tags_sql};
 use super::webhooks::{PostDelivery, queue_stmt};
 use super::{
-    D1Store, Failure, GUARD_RETRIES, SlugProbe, Stmt, bound, changed_concurrently, flag, guard,
-    int, invalid, opt_int, storage, text,
+    ANY_KIND, D1Store, Failure, GUARD_RETRIES, SlugProbe, Stmt, bound, changed_concurrently, flag,
+    guard, int, invalid, opt_int, storage, text,
 };
 
 /// The `Conflict` of a save from a version that is no longer stored.
@@ -168,10 +168,10 @@ impl D1Store {
                 Err(Failure::Guard) => {
                     // A version race re-reads and ends in `Conflict`; a slug taken meanwhile
                     // would fire again every time, so it is told apart here.
-                    // The write rolled back, so the group still holds the old kind.
+                    // The write rolled back, so the group still holds its old kinds.
                     if let Some(probe) = slug_probe_if_moved(&input, id, &old)
                         .map(|p| SlugProbe {
-                            kind: &old.kind,
+                            kind: if p.kind == old.kind { p.kind } else { ANY_KIND },
                             ..p
                         })
                         .filter(|_| one_address)
@@ -300,7 +300,9 @@ impl D1Store {
             return changed_concurrently("save_post");
         }
         match self.list_translations(PostId(group)).await {
-            Ok(rows) if !rows.is_empty() => changed_concurrently("save_post"),
+            // Named, so the API can read the group again and a client can tell it from a taken
+            // language.
+            Ok(rows) if !rows.is_empty() => changed_concurrently("save_post").at("translation_of"),
             _ => invalid(format!("translation group {group} does not exist")),
         }
     }

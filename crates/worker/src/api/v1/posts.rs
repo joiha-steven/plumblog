@@ -18,7 +18,7 @@ use super::{Input, Nullable, Principal, invalid};
 use super::{media, post_body};
 use crate::api::body::{Out, json_string, object, quote};
 use crate::api::{Ctx, Reply};
-use crate::d1::{PostDelivery, SlugProbe, slug_clash_error};
+use crate::d1::{ANY_KIND, PostDelivery, SlugProbe, slug_clash_error};
 use crate::pages::reader_db::{MULTILANG_KEY, SITE_LANG_KEY, parse_settings};
 use crate::pages::routes::RESERVED;
 use crate::webhooks;
@@ -307,14 +307,24 @@ async fn missing_ref(
 }
 
 async fn log(ctx: &Ctx, p: &Principal, action: &str, post: &Post) {
-    ctx.syslog(
-        p.event(ctx, EventKind::ContentChanged)
-            .subject(&post.title)
-            .field("action", action)
-            .field("post", &post.id.0.to_string())
-            .field("status", post.status.as_str()),
-    )
-    .await;
+    log_moved(ctx, p, action, post, &[]).await;
+}
+
+/// [`log`], with the translations (`moved`) a kind change took along (#911).
+async fn log_moved(ctx: &Ctx, p: &Principal, action: &str, post: &Post, moved: &[PostId]) {
+    let mut e = p
+        .event(ctx, EventKind::ContentChanged)
+        .subject(&post.title)
+        .field("action", action)
+        .field("post", &post.id.0.to_string())
+        .field("status", post.status.as_str());
+    if !moved.is_empty() {
+        let ids: Vec<String> = moved.iter().map(|id| id.0.to_string()).collect();
+        e = e
+            .field("kind", post.kind.as_str())
+            .field("translations", &ids.join(","));
+    }
+    ctx.syslog(e).await;
 }
 
 /// A new post's language ([`LangRule::for_create`]) once its address passes: not reserved,
@@ -368,11 +378,15 @@ async fn update_lang(
         // language, where `not_reserved` already refuses these). Every live one, not only its
         // group's listed one: a sibling taken down later makes it the listed one.
         not_router_owned(slug)?;
-        // As stored: a kind change takes the whole group along, so its versions are no clash.
+        // A kind change takes the whole group along, so none of its versions is a clash.
         let probe = SlugProbe {
             id: old.id.0,
             group: old.translation_group.0,
-            kind: old.kind.as_str(),
+            kind: if kind == old.kind {
+                kind.as_str()
+            } else {
+                ANY_KIND
+            },
             slug,
         };
         refuse_slug_clash(ctx, probe).await?;
@@ -418,48 +432,56 @@ pub async fn create(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     let excerpt = written.unwrap_or_else(|| r.excerpt.clone());
     let post_slug = input.str("slug").unwrap_or_default();
     let post_lang = create_lang(ctx, input, status, post_kind, translation_group).await?;
-    let saved = save(
-        ctx,
-        SavePost {
-            id: None,
-            expected_version: None,
-            translation_group,
-            kind: post_kind,
-            lang: post_lang.clone(),
-            slug: post_slug.to_owned(),
-            status,
-            published_at: at,
-            author_id: user.id,
-            title: c.title.unwrap_or_default(),
-            markdown,
-            toc_json: post_body::toc_json(&r.toc),
-            excerpt,
-            excerpt_auto,
-            word_count: post_body::word_count(&text),
-            reading_minutes: i64::from(r.reading_minutes),
-            pinned: input.bool("pinned").unwrap_or(false),
-            comments_enabled: input.bool("comments_enabled").unwrap_or(false),
-            cover_media_id: c.cover.or(None).map(MediaId),
-            series_id: c.series.or(None).map(SeriesId),
-            series_position: c.series_position.or(None),
-            word_goal: c.word_goal.or(None),
-            tag_ids: c.tags.unwrap_or_default(),
-            media_ids: post_body::media_ids(&r.html)
-                .into_iter()
-                .map(MediaId)
-                .collect(),
-            search_text: text,
-            html: r.html.clone(),
-            revision: Some(NewRevision {
-                author_id: Some(user.id),
-                created_at: ctx.now,
-            }),
-            client_id: client_id.map(str::to_owned),
-            now: ctx.now,
-        },
-        None,
-    )
-    .await?;
+    let new = SavePost {
+        id: None,
+        expected_version: None,
+        translation_group,
+        kind: post_kind,
+        lang: post_lang.clone(),
+        slug: post_slug.to_owned(),
+        status,
+        published_at: at,
+        author_id: user.id,
+        title: c.title.unwrap_or_default(),
+        markdown,
+        toc_json: post_body::toc_json(&r.toc),
+        excerpt,
+        excerpt_auto,
+        word_count: post_body::word_count(&text),
+        reading_minutes: i64::from(r.reading_minutes),
+        pinned: input.bool("pinned").unwrap_or(false),
+        comments_enabled: input.bool("comments_enabled").unwrap_or(false),
+        cover_media_id: c.cover.or(None).map(MediaId),
+        series_id: c.series.or(None).map(SeriesId),
+        series_position: c.series_position.or(None),
+        word_goal: c.word_goal.or(None),
+        tag_ids: c.tags.unwrap_or_default(),
+        media_ids: post_body::media_ids(&r.html)
+            .into_iter()
+            .map(MediaId)
+            .collect(),
+        search_text: text,
+        html: r.html.clone(),
+        revision: Some(NewRevision {
+            author_id: Some(user.id),
+            created_at: ctx.now,
+        }),
+        client_id: client_id.map(str::to_owned),
+        now: ctx.now,
+    };
+    let saved = match save(ctx, new.clone(), None).await {
+        // The group changed kind after it was read above (#911): read again, once.
+        Err(e) if e.code == ErrorCode::Conflict && e.field.as_deref() == Some("translation_of") => {
+            let (kind, translation_group) = kind_and_group(ctx, input).await?;
+            let again = SavePost {
+                kind,
+                translation_group,
+                ..new
+            };
+            save(ctx, again, None).await?
+        }
+        r => r?,
+    };
     // Not inserted by this request: it lost a race to a create with the same client id, and
     // the store returned the winner.
     if !saved.wrote {

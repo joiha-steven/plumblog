@@ -3765,6 +3765,7 @@ copied = "Una copia de la entrada en {name}. Traduce el título y el texto, y lu
 copied_open = "Abrir el original"
 exists_err = "Ese idioma ya tiene una versión."
 exists_open = "Abrirla"
+kind_err = "Esta entrada acaba de cambiar entre entrada y página. Inténtalo de nuevo."
 slug_err = "Esa dirección ya está en uso."
 failed = "No se pudo añadir la traducción. Inténtalo de nuevo."
 offline = "Sin conexión. Podrás añadir traducciones cuando vuelvas a estar en línea."
