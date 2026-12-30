@@ -1,0 +1,8 @@
+# why: five account routes ask for fresh proof, with their fields and texts; measured 1931884 by CI on a merge with main 95ed7bfed (1931264 before)
+wasm-gzip 623
+# why: same as above; measured 4964633 by CI on a merge with main 95ed7bfed (4962473 before)
+wasm-raw 2163
+# why: Cross-Origin-Opener-Policy on admin pages; measured 6324 by CI on a merge with main 95ed7bfed (6293 before)
+entry 34
+# why: the generated API reference names the proof fields of these routes; measured 49943 by CI on a merge with main 95ed7bfed (49863 before)
+guides-js 83
