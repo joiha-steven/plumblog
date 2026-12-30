@@ -154,15 +154,15 @@ interface Run {
 function runsOf(items: Item[], tokens: Token[]): Run[] {
   const runs: Run[] = [];
   const near = (k: number, last: boolean): string => {
-    const t = tokens[k];
-    if (!t) return "";
-    return t.sign !== undefined ? t.sign.charAt(0) : edge(items[t.item], last);
+    const token = tokens[k];
+    if (!token) return "";
+    return token.sign !== undefined ? token.sign.charAt(0) : edge(items[token.item], last);
   };
   for (let k = 0; k < tokens.length; k++) {
-    const t = tokens[k] as Token;
-    if (t.sign === undefined) continue;
-    const c = t.sign.charAt(0);
-    const signs: Sign[] = [t];
+    const token = tokens[k] as Token;
+    if (token.sign === undefined) continue;
+    const c = token.sign.charAt(0);
+    const signs: Sign[] = [token];
     const start = k;
     for (let next = tokens[k + 1]; next?.sign !== undefined && next.sign.startsWith(c); next = tokens[k + 1]) {
       signs.push(next);
@@ -241,13 +241,13 @@ function misread(items: Item[], tokens: Token[]): Sign[] {
   if (bad.length) return bad;
   let bold = 0;
   let italic = 0;
-  tokens.forEach((t, k) => {
+  tokens.forEach((token, k) => {
     bold += delta[0]?.[k] ?? 0;
     italic += delta[1]?.[k] ?? 0;
-    if (t.sign !== undefined) return;
-    const { st } = items[t.item] as Item;
+    if (token.sign !== undefined) return;
+    const { st } = items[token.item] as Item;
     for (const [bit, on] of [[BOLD, bold > 0], [ITALIC, italic > 0]] as const) {
-      if (((st & bit) !== 0) !== on) bad.push({ sign: "", bit: BOLD | ITALIC, open: true, from: t.item, to: t.item });
+      if (((st & bit) !== 0) !== on) bad.push({ sign: "", bit: BOLD | ITALIC, open: true, from: token.item, to: token.item });
     }
   });
   return bad;

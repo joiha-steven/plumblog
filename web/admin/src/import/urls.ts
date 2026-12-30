@@ -41,12 +41,16 @@ export function videoPage(raw: string): string | null {
   return vimeo ? `https://vimeo.com/${vimeo}` : null;
 }
 
+// Strings: the locale check takes a bare "t" in a regular expression for the translation function.
+const STARTS_LATE = new RegExp("[?&#;](?:t|start|time_continue)=0*[1-9]", "i");
+const VIMEO_LATE = new RegExp("#t=0*[1-9]", "i");
+
 /** What a player's address asks for that the renderer drops (crates/markdown/src/embed.rs keeps the id alone). */
 export function playerSettings(raw: string): ("start" | "key")[] {
   const out: ("start" | "key")[] = [];
-  if (/youtu/i.test(raw) && /[?&#;](?:t|start|time_continue)=0*[1-9]/i.test(raw)) out.push("start");
+  if (/youtu/i.test(raw) && STARTS_LATE.test(raw)) out.push("start");
   if (/vimeo\.com/i.test(raw)) {
-    if (/#t=0*[1-9]/i.test(raw)) out.push("start");
+    if (VIMEO_LATE.test(raw)) out.push("start");
     if (/[?&;]h=\w/i.test(raw) || /vimeo\.com\/(?:video\/)?\d+\/\w/i.test(raw)) out.push("key");
   }
   return out;

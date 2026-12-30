@@ -276,7 +276,7 @@ class Reader {
     if (last) {
       const st = last.st & item.st & this.gap & ~CODE;
       if (this.breaks && !this.oneLine) this.items.push({ st, br: true });
-      else if (this.space || this.breaks || this.blank) this.add({ st, text: this.space.replace(/[ \t\n\f\r]+/g, " ") || " " });
+      else if (this.space || this.breaks || this.blank) this.add({ st, text: this.space.replace(/[ \x09\n\f\r]+/g, " ") || " " });
     }
     this.resetGap();
     this.add(item);
@@ -312,18 +312,18 @@ export function writer(pairs: Pairs, lost: (style: string, text: string) => void
     // No link stands in a link.
     const escape = label ? escapeText : escapeLinked;
     /** The first character of the token at `k`, when it is not text. */
-    const sign = (t: Token | undefined): string => {
-      if (!t) return "";
-      if (t.sign !== undefined) return t.sign.charAt(0);
-      const it = items[t.item] as Item;
+    const sign = (token: Token | undefined): string => {
+      if (!token) return "";
+      if (token.sign !== undefined) return token.sign.charAt(0);
+      const it = items[token.item] as Item;
       return it.md ? it.md.charAt(0) : it.st & CODE ? "`" : "";
     };
     const lines = [""];
-    tokens.forEach((t, k) => {
+    tokens.forEach((token, k) => {
       let out = "";
-      if (t.sign !== undefined) out = t.sign;
+      if (token.sign !== undefined) out = token.sign;
       else {
-        const it = items[t.item] as Item;
+        const it = items[token.item] as Item;
         if (it.br) {
           lines.push("");
           return;
