@@ -454,19 +454,15 @@ fn a_sync_that_cannot_start_says_so_in_one_line() {
 }
 
 #[test]
-fn a_site_from_before_the_marker_is_told_the_next_deploy_stores_the_token() {
+fn a_site_with_no_marker_is_told_that_a_deploy_stores_the_token() {
     let (fake, dir) = set_up(ALL);
-    {
-        let mut st = fake.state();
-        for v in &mut st.versions {
-            if let Some(b) = v.metadata["bindings"].as_array_mut() {
-                b.retain(|b| b["name"] != "PLUMBLOG_SITE_ID");
-            }
-        }
-    }
+    crate::unmark(&fake);
     let out = sync(&fake, &dir);
     assert_eq!(secret(&fake, ONE), None, "{out}");
-    assert!(out.contains("next `blog deploy` stores the token"), "{out}");
+    assert!(
+        out.contains("Run `blog deploy`: it adds the mark, then stores the token"),
+        "{out}"
+    );
 }
 
 #[test]

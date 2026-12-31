@@ -1,0 +1,4 @@
+# why: the setup guide says how to take over a blog made with the Deploy button (#961); measured 50058 by CI on a merge with main c96b13e9a (49943 before)
+guides-js 118
+# why: same texts, embedded; measured 1931887 by CI on a merge with main c96b13e9a (1931884 before)
+wasm-gzip 6

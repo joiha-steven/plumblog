@@ -2,7 +2,9 @@
 //! make before their first write (docs/decisions/2026-12-31-adopt-a-button-blog.md). Found by
 //! name alone, a renamed database would be missed and an empty one put in its place.
 
-use super::resources::{Existing, ours, script_foreign, str_of};
+use super::live::{Live, live};
+use super::resources::{Existing, str_of};
+use super::whose::{Whose, refused, whose};
 use super::{
     ApiError, Call, Client, Code, D1State, Endpoint, Failure, MARKER_BINDING, NamedD1, R2State,
     Run, SCRIPT_NOT_FOUND, WEBHOOK_KEY, printable,
@@ -72,25 +74,23 @@ fn by_id(
     }
 }
 
-/// The database and bucket a deployed blog uses, for every command but setup. A binding other
-/// than the record is followed only when the Worker is this folder's. Reads only. The database
-/// is `None` unless `needs_db`.
+/// The database and bucket a deployed blog uses, for every command but setup. Refuses a
+/// Worker that is not this folder's ([`whose`]). Reads only. The database is `None` unless
+/// `needs_db`.
 pub(crate) fn live_stores(
     run: &Run,
     worker: &str,
     needs_db: bool,
 ) -> Result<(Option<D1State>, String), Failure> {
-    let settings = settings(run, worker)?;
-    let bindings = bindings(&settings);
-    let (db, bucket) = (d1_binding(bindings), bucket_binding(bindings));
-    let st = &run.state;
-    let differs =
-        |bound: Option<&String>, saved: Option<&String>| bound.is_some_and(|b| Some(b) != saved);
-    let other = differs(db.as_ref(), st.d1.as_ref().map(|d| &d.id))
-        || differs(bucket.as_ref(), st.r2.as_ref().map(|r| &r.bucket));
-    let recorded = st.placeholder_version.is_some() || !st.deploys.is_empty();
-    if other && !ours(run, marker_binding(bindings).as_deref(), recorded) {
-        return Err(script_foreign(run, worker));
+    let (mut db, mut bucket) = (None, None);
+    // No Worker at all: the record is what is left of the blog.
+    if let Some(now) = live(run, worker)? {
+        let found = whose(run, worker, &now)?;
+        if found != Whose::Blog {
+            return Err(refused(run, worker, found));
+        }
+        db = d1_binding(&now.bindings);
+        bucket = bucket_binding(&now.bindings);
     }
     let bucket = known_bucket(run, worker, bucket)?.unwrap_or_default();
     if !needs_db {
@@ -102,7 +102,7 @@ pub(crate) fn live_stores(
 /// Corrects this folder's record of the blog's database and bucket, saying so.
 pub(crate) fn correct(run: &mut Run, d1: &D1State, bucket: &str) -> Result<(), Failure> {
     if let Some(old) = run.state.d1.clone().filter(|d| d.id != d1.id) {
-        run.update(|s| s.d1 = Some(d1.clone()))?;
+        run.update(|s| s.set_d1(d1.clone()))?;
         corrected(run, "d1", &old.id, &d1.id);
     }
     if let Some(old) = run.state.r2.clone().filter(|r| r.bucket != bucket) {
@@ -146,21 +146,25 @@ pub(crate) fn settle_jobs(run: &mut Run, names: &Names) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The settings of the plugin Worker, `null` when there is none. `<name>-jobs` proves nothing
+/// The live plugin Worker, `None` when there is none. `<name>-jobs` proves nothing
 /// (setup would switch that Worker's address off, and the blog send its plugins there): it is
 /// this blog's by its tag, by the live blog's binding to it, or, for a setup that stopped
 /// before there was a blog Worker, by being bound to the database this folder recorded first.
 /// Another blog's tag outweighs the last two. Reads only.
-pub(super) fn plugin_worker(run: &Run, names: &Names) -> Result<Value, Failure> {
-    let found = settings(run, &names.jobs_worker)?;
-    if found.is_null() || tagged(&found, names) {
-        return Ok(found);
+pub(super) fn plugin_worker(run: &Run, names: &Names) -> Result<Option<Live>, Failure> {
+    let Some(found) = live(run, &names.jobs_worker)? else {
+        return Ok(None);
+    };
+    // Tags are the script's, not a version's.
+    let settings = settings(run, &names.jobs_worker)?;
+    if tagged(&settings, names) {
+        return Ok(Some(found));
     }
-    let others = tags(&found).any(|t| t.starts_with(TAG_PREFIX));
-    let db = d1_binding(bindings(&found));
+    let others = tags(&settings).any(|t| t.starts_with(TAG_PREFIX));
+    let db = d1_binding(&found.bindings);
     let recorded = db.is_some() && db.as_ref() == run.state.jobs_d1.as_ref().map(|d| &d.id);
-    if !others && (recorded || serves(&settings(run, &names.worker)?, names)) {
-        return Ok(found);
+    if !others && (recorded || serves(live(run, &names.worker)?.as_ref(), names)) {
+        return Ok(Some(found));
     }
     Err(Failure::new(
         Code::JobsTaken,
@@ -173,16 +177,10 @@ pub(super) fn plugin_worker(run: &Run, names: &Names) -> Result<Value, Failure> 
     ))
 }
 
-/// Whether the blog Worker with these settings sends its plugins to `<name>-jobs`.
-fn serves(blog: &Value, names: &Names) -> bool {
-    binding(bindings(blog), "service", PLUGIN_WORKER_BINDING)
+/// Whether the live blog Worker sends its plugins to `<name>-jobs`.
+pub(super) fn serves(blog: Option<&Live>, names: &Names) -> bool {
+    blog.and_then(|b| binding(&b.bindings, "service", PLUGIN_WORKER_BINDING))
         .is_some_and(|b| str_of(b, "service") == Some(names.jobs_worker.as_str()))
-}
-
-fn bindings(settings: &Value) -> &[Value] {
-    settings["bindings"]
-        .as_array()
-        .map_or(&[][..], Vec::as_slice)
 }
 
 fn tags(settings: &Value) -> impl Iterator<Item = &str> {
@@ -192,13 +190,14 @@ fn tags(settings: &Value) -> impl Iterator<Item = &str> {
 
 /// The plugin Worker's D1, found as the blog's is.
 fn known_jobs(run: &Run, names: &Names) -> Result<Option<D1State>, Failure> {
-    let bound = d1_binding(bindings(&plugin_worker(run, names)?));
+    let bound = plugin_worker(run, names)?.and_then(|w| d1_binding(&w.bindings));
     let id = bound.or_else(|| run.state.jobs_d1.as_ref().map(|d| d.id.clone()));
     let k = key!("cli.error.jobs_database_missing");
     by_id(run, k, &names.worker, id)
 }
 
-/// `null` when there is no Worker of that name.
+/// For the tags only: its bindings are those of the last upload ([`super::live`]). `null` when
+/// there is no Worker of that name.
 fn settings(run: &Run, worker: &str) -> Result<Value, Failure> {
     let call = Call::new(Endpoint::ScriptSettingsGet).param("script_name", worker.to_string());
     match run.client.call(&call) {

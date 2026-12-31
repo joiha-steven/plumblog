@@ -53,8 +53,22 @@ fn fail(run: &Run, code: Code, k: Key, args: &[(&str, String)]) -> Failure {
 /// carries the site id `blog setup` recorded. Anything else is someone else's site. `blog
 /// token` makes the same check.
 pub(crate) fn check_ours(run: &Run, worker: &str, db: &Database) -> Result<(), Failure> {
-    let bindings = setup::script_bindings(run.client, worker).map_err(|e| run.api(&e))?;
-    let marker = bindings
+    let foreign = || {
+        fail(
+            run,
+            Code::AdminResetForeign,
+            key!("cli.error.admin_reset_foreign"),
+            &[
+                ("worker", worker.to_string()),
+                ("binding", MARKER_BINDING.to_string()),
+            ],
+        )
+    };
+    let Some(live) = setup::live(run, worker)? else {
+        return Err(foreign());
+    };
+    let marker = live
+        .bindings
         .iter()
         .find(|b| {
             b.get("type").and_then(Value::as_str) == Some("plain_text")
@@ -64,12 +78,18 @@ pub(crate) fn check_ours(run: &Run, worker: &str, db: &Database) -> Result<(), F
         .map(str::to_string);
     let marker_ok = marker.is_some() && marker == run.state.script_marker;
     if marker.is_none() {
-        // An older setup, or a rollback to a version from before the marker: `blog setup`
-        // records one in state, and only `blog deploy` puts it on the Worker.
+        // An older setup, a rollback to a version from before the marker, or a deploy by the
+        // button's GitHub copy. `blog deploy` puts the marker on the Worker; a folder with no
+        // site id yet needs `blog setup` first.
+        let k = if run.state.site_id.is_some() {
+            key!("cli.error.admin_reset_marker_lost")
+        } else {
+            key!("cli.error.admin_reset_unmarked")
+        };
         return Err(fail(
             run,
             Code::AdminResetUnmarked,
-            key!("cli.error.admin_reset_unmarked"),
+            k,
             &[
                 ("worker", worker.to_string()),
                 ("binding", MARKER_BINDING.to_string()),
@@ -86,15 +106,7 @@ pub(crate) fn check_ours(run: &Run, worker: &str, db: &Database) -> Result<(), F
     if marker_ok && id_ok {
         return Ok(());
     }
-    Err(fail(
-        run,
-        Code::AdminResetForeign,
-        key!("cli.error.admin_reset_foreign"),
-        &[
-            ("worker", worker.to_string()),
-            ("binding", MARKER_BINDING.to_string()),
-        ],
-    ))
+    Err(foreign())
 }
 
 pub(crate) fn owners(run: &Run, db: &Database) -> Result<Vec<Owner>, Failure> {

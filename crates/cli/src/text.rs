@@ -133,6 +133,7 @@ codes! {
     VerifyVersionMismatch => "verify.version_mismatch",
     VerifyPackInvalid => "verify.pack_invalid",
     ScriptForeign => "setup.script_foreign",
+    VersionsDisagree => "setup.versions_disagree",
     AdoptUnconfirmed => "setup.adopt_unconfirmed",
     AdoptNotFound => "setup.adopt_not_found",
     AdoptBinding => "setup.adopt_binding",

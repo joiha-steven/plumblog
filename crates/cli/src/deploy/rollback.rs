@@ -183,7 +183,7 @@ fn data_gone(run: &Run, target: &str, id: &str) -> Failure {
 }
 
 /// A version's bindings (`result.resources.bindings`).
-pub(super) fn version_bindings(
+pub(crate) fn version_bindings(
     client: &Client,
     worker: &str,
     version: &str,

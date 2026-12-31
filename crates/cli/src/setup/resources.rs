@@ -1,8 +1,10 @@
 use super::known::{Known, bucket_binding, d1_binding, marker_binding};
+use super::live::live;
+use super::whose::{Whose, refused, whose};
 use super::{
     ApiError, ApiToken, Call, Client, Code, D1State, Database, Endpoint, Failure, MARKER_BINDING,
     NamedBucket, NamedD1, ORIGIN_KEY, Options, PLACEHOLDER_JS, R2State, Run, SCRIPT_NOT_FOUND,
-    SecretName, Store, d1, migrations, new_marker, normalize_domain, printable, region,
+    SecretName, SiteState, Store, d1, migrations, new_marker, normalize_domain, printable, region,
 };
 use plumblog_i18n::key;
 use serde_json::{Value, json};
@@ -81,7 +83,7 @@ pub(super) fn database(
         },
     )?;
     run.update(|s| {
-        s.d1 = Some(D1State {
+        s.set_d1(D1State {
             name: name.clone(),
             id: db.clone(),
         });
@@ -249,58 +251,48 @@ pub(super) fn bucket(
 pub(crate) struct Existing {
     secrets: Vec<String>,
     marker: Option<String>,
-    /// False: no marker and no record here, so not ours unless [`super::adopt`] says so.
+    /// False: nothing proves it is this folder's, so not ours unless [`super::adopt`] says so.
     pub(super) ours: bool,
     pub(super) db_id: Option<String>,
     pub(super) bucket: Option<String>,
 }
 
 impl Existing {
+    /// The marker found, recorded with the database, not after it: a run that stops in between would
+    /// leave a record that no longer knows its own Worker.
+    pub(super) fn remember(found: Option<&Self>, s: &mut SiteState) {
+        if let Some(m) = found.and_then(|e| e.marker.as_ref()) {
+            s.script_marker = Some(m.clone());
+        }
+    }
+
     /// Serves the blog's code but carries no marker: only `blog deploy` can add one.
     pub(super) fn unmarked(&self) -> bool {
         self.marker.is_none() && self.db_id.is_some()
     }
 }
 
-/// Whether the Worker is this folder's: its marker is the recorded one, or this folder lost or
-/// never had one (made by `blog` for a site of this name). Without a marker, `by_record`.
-pub(super) fn ours(run: &Run, marker: Option<&str>, by_record: bool) -> bool {
-    match (marker, run.state.script_marker.as_deref()) {
-        (Some(m), Some(mine)) => m == mine,
-        (Some(_), None) => true,
-        (None, _) => by_record,
-    }
-}
-
-/// Refuses a script of that name with another site's marker. One with no marker is ours when
-/// this folder recorded a placeholder or deploy of it (`recorded`), or recorded the very
-/// database it is bound to (taken over by an earlier run that then stopped). Reads only.
-pub(super) fn existing_script(
-    run: &Run,
-    name: &str,
-    recorded: bool,
-) -> Result<Option<Existing>, Failure> {
+/// The script of that name, if any. Refuses another blog's, and one that took the name of the
+/// blog this folder recorded; any other unknown one is for [`super::adopt`]. Reads only.
+pub(super) fn existing_script(run: &Run, name: &str) -> Result<Option<Existing>, Failure> {
     let client = run.client;
     let Some(secrets) = script_secrets(client, name).map_err(|e| run.api(&e))? else {
         return Ok(None);
     };
-    let bindings = script_bindings(client, name).map_err(|e| run.api(&e))?;
-    let marker = marker_binding(&bindings);
-    let db_id = d1_binding(&bindings);
-    let bucket = bucket_binding(&bindings);
-    let same_name = run.state.worker.as_deref() == Some(name);
-    let taken_over =
-        same_name && db_id.is_some() && run.state.d1.as_ref().map(|d| &d.id) == db_id.as_ref();
-    let ours = ours(run, marker.as_deref(), recorded || taken_over);
-    if !ours && marker.is_some() {
-        return Err(script_foreign(run, name));
+    let Some(now) = live(run, name)? else {
+        return Ok(None);
+    };
+    let found = whose(run, name, &now)?;
+    let had_one = run.state.worker.as_deref() == Some(name) && run.state.d1.is_some();
+    if found == Whose::OtherBlog || (found == Whose::Taken && had_one) {
+        return Err(refused(run, name, found));
     }
     Ok(Some(Existing {
         secrets,
-        marker,
-        ours,
-        db_id,
-        bucket,
+        marker: marker_binding(&now.bindings),
+        ours: found == Whose::Blog,
+        db_id: d1_binding(&now.bindings),
+        bucket: bucket_binding(&now.bindings),
     }))
 }
 
@@ -449,19 +441,6 @@ pub(crate) fn script_secrets(client: &Client, name: &str) -> Result<Option<Vec<S
         Err(e) if e.has_code(SCRIPT_NOT_FOUND) => Ok(None),
         Err(e) => Err(e),
     }
-}
-
-/// Bindings of the deployed script, as wrangler 4.160.0 reads them (`getSettings`:
-/// `GET .../scripts/{name}/settings`, `result.bindings[]`; a plain-text binding carries
-/// `text`, as `convertWorkerMetadataBindingsToFlatBindings` reads it).
-/// <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/get/>
-pub(crate) fn script_bindings(client: &Client, name: &str) -> Result<Vec<Value>, ApiError> {
-    let v = client
-        .call(&Call::new(Endpoint::ScriptSettingsGet).param("script_name", name.to_string()))?;
-    Ok(v.get("bindings")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default())
 }
 
 /// First upload of the script: multipart with a `metadata` part and one ES module part.

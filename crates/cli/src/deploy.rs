@@ -34,15 +34,15 @@ mod theme;
 mod upload;
 pub(crate) use self::open::{Site, open, start, start_bucket_only};
 pub use self::rollback::rollback;
-use self::rollback::version_bindings;
+pub(crate) use self::rollback::version_bindings;
 pub(crate) use self::rollback::{CURRENT_OUTCOMES, refuse_placeholder, rollback_to};
 use self::smoke::{Injected, Seen, smoke, smoke_once, smoke_url, warn_injected};
 pub(crate) use self::stages::{Targets, at_ms, log_events, request_id, targets};
 use self::stages::{check_domain, check_not_older, cron, log_run, settle, ship, switch};
 use self::theme::carry_theme;
 pub(crate) use self::theme::{attach_theme, theme_binding, theme_unwritable};
-pub(crate) use self::upload::active_version;
 pub use self::upload::ratelimit_namespace;
+pub(crate) use self::upload::{active_version, live_versions};
 use self::upload::{deploy_version, upload_assets, upload_version};
 #[cfg(test)]
 use self::upload::{ratelimit_refused, uploaded_theme_tag};

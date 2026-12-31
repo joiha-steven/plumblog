@@ -15,7 +15,7 @@ use plumblog_cli::{backup, migrations, restore};
 use serde_json::{Value, json};
 
 /// Requests that change something on Cloudflare after the first `skip`.
-fn writes(fake: &Fake, skip: usize) -> Vec<String> {
+pub(super) fn writes(fake: &Fake, skip: usize) -> Vec<String> {
     let changes = |body: &str| {
         let b = body.to_ascii_uppercase();
         ["INSERT", "UPDATE", "DELETE", "CREATE"]
@@ -31,7 +31,7 @@ fn writes(fake: &Fake, skip: usize) -> Vec<String> {
 }
 
 /// `(DB, MEDIA)` of what serves.
-fn bound(fake: &Fake, worker: &str) -> (Value, Value) {
+pub(super) fn bound(fake: &Fake, worker: &str) -> (Value, Value) {
     let id = fake.state().scripts[worker].deployments[0].clone();
     let all = metadata(fake, &id)["bindings"].clone();
     let of = |name: &str, field: &str| {
@@ -42,7 +42,7 @@ fn bound(fake: &Fake, worker: &str) -> (Value, Value) {
 }
 
 /// A database another run made, with every migration and nothing in it.
-fn add_empty(fake: &Fake, id: &str, name: &str) {
+pub(super) fn add_empty(fake: &Fake, id: &str, name: &str) {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, \
@@ -87,7 +87,7 @@ fn stale() -> (Fake, TempDir, std::path::PathBuf) {
     (fake, dir, bundle)
 }
 
-fn context<'a>(
+pub(super) fn context<'a>(
     dir: &'a TempDir,
     migs: &'a [migrations::Migration],
     text: &'a plumblog_cli::text::Text,
@@ -312,7 +312,7 @@ fn plugin_worker_of(fake: &Fake, tags: &[&str]) {
     v.metadata["bindings"][0]["id"] = json!("db-other");
 }
 
-fn setup_again(fake: &Fake, dir: &TempDir) -> crate::setup::Ran {
+pub(super) fn setup_again(fake: &Fake, dir: &TempDir) -> crate::setup::Ran {
     let opts = SetupOptions::default();
     setup_with(fake, dir, &opts, &migrations::bundled(), &en())
 }

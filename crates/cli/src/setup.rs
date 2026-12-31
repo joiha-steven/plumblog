@@ -22,22 +22,25 @@ use std::path::Path;
 
 mod adopt;
 mod known;
+mod live;
 mod migrate;
 mod resources;
 mod settings;
 mod turnstile;
+mod whose;
 pub use self::adopt::{Confirm, adoptable_name, ask as ask_adopt, ask_stdin as ask_adopt_stdin};
 use self::known::known;
 pub(crate) use self::known::{
     bucket_binding, bucket_exists, correct, d1_binding, database_by_id, live_stores, settle_jobs,
 };
+pub(crate) use self::live::live;
 pub(crate) use self::migrate::{apply_migrations, apply_migrations_undoing_to};
 use self::resources::{
     Existing, bucket, check_existing, database, existing_script, resolve_origin, worker,
 };
 pub(crate) use self::resources::{
-    delete_secret, jobs_database, migration_error, put_secret, script_bindings, script_secrets,
-    secret_line, workers_dev_enabled, workers_subdomain,
+    delete_secret, jobs_database, migration_error, put_secret, script_secrets, secret_line,
+    workers_dev_enabled, workers_subdomain,
 };
 use self::settings::{rotate_limit_key, setup_code, write_settings};
 use self::turnstile::{turnstile, turnstile_hosts, turnstile_off};
@@ -664,13 +667,6 @@ pub fn run(
         .or_else(|| opts.name.clone())
         .or_else(|| st.worker.clone())
         .unwrap_or_else(|| DEFAULT_NAME.to_string());
-    let domain = domain.or_else(|| st.domain.clone());
-    let (removed, stored, aliases) =
-        crate::domains::plan_aliases(&st.aliases, opts, domain.as_deref(), text)?;
-    // Older setups made the script without a marker; a recorded placeholder or deploy of this
-    // very name says it is ours.
-    let recorded = st.worker.as_deref() == Some(name.as_str())
-        && (st.placeholder_version.is_some() || !st.deploys.is_empty());
 
     let client: &Client = client;
     let mut run = Run {
@@ -689,7 +685,11 @@ pub fn run(
     // 5 (looked up first). A script of that name must be ours, or taken over with a clear yes,
     // before anything is created.
     let subdomain = workers_subdomain(client).map_err(|e| run.api(&e))?;
-    let script = existing_script(&run, &name, recorded)?;
+    let script = existing_script(&run, &name)?;
+    let another = adopt::another_blog(&mut run, &name, opts.adopt.is_some(), script.as_ref())?;
+    let domain = domain.or_else(|| run.state.domain.clone());
+    let (removed, stored, aliases) =
+        crate::domains::plan_aliases(&run.state.aliases, opts, domain.as_deref(), text)?;
     let at = (domain.as_deref(), subdomain.as_deref());
     let adopted = adopt::if_unknown(&mut run, &name, opts, script.as_ref(), at)?;
     let live = script.is_some();
@@ -705,15 +705,16 @@ pub fn run(
     let had = known(&run, &names, script.as_ref())?;
     let marker = run.random(new_marker())?;
     run.update(|s| {
+        if let Some(a) = adopted {
+            a.save(s, marker, another);
+        }
         s.account_id = Some(account);
         s.worker = Some(name.clone());
         s.domain.clone_from(&domain);
         // New aliases are stored once attached, so a failed one is never kept.
         s.aliases.clone_from(&stored);
         crate::domains::apply_workers_dev(s, opts.workers_dev);
-        if let Some(a) = adopted {
-            a.save(s, marker);
-        }
+        Existing::remember(script.as_ref(), s);
     })?;
 
     // 2. D1; an existing one must be ours and keep its origin unless told otherwise.

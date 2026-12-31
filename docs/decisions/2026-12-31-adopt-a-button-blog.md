@@ -28,7 +28,27 @@ take it over without ever taking someone else's Worker, or losing anything (#961
 - **Every command, not only setup.** `deploy::open` makes the same lookup for each command that
   works on the blog, before its first write. When the Worker is bound to another database or bucket
   than the record, the binding wins, the record is corrected and the output says so. That holds only
-  for this folder's Worker (the marker rule below); another site's is `setup.script_foreign`.
+  for this folder's Worker (next rule); any other is `setup.script_foreign`, before any write.
+- **Only the live version counts** (`crates/cli/src/setup/live.rs`). `GET .../scripts/<name>/settings`
+  gives the bindings of the version uploaded last, deployed or not; an upload nobody deployed moved
+  a blog to an empty database. So bindings and marker come from the newest deployment's versions.
+  When traffic is split between versions that differ in database, bucket or marker, everything stops
+  (`setup.versions_disagree`). A script with no deployment is a malformed reply: nothing is done.
+  Tags are the script's, so they are still read from its settings.
+- **An earlier deploy to a name proves nothing** (`crates/cli/src/setup/whose.rs`). The blog's Worker
+  may be gone and another project's made under its name: following it restored that project's
+  database and wrote into its bucket. With our marker, the bindings are followed. With another
+  blog's, never, even when the database is ours. With none, the Worker must be bound to the recorded
+  database, or to one that stores the recorded `site_id`; only then is another bucket followed too.
+  A blog whose GitHub copy deployed again has lost its marker but not its database, so it keeps
+  working, and the next `blog deploy` puts the marker back. A record without a `site_id` proves
+  nothing about another database: the refusal names `blog setup --adopt <worker>`.
+- **A Worker bound to neither store** is not the blog, unless it is setup's placeholder. That one
+  carries our marker (every release uploads it so); an unmarked one counts only while the version
+  that is live is the one recorded as the placeholder. A version merely in its history proves
+  nothing: a project deployed over the name keeps the history.
+- **What was recorded about migrations goes with its database.** When the record moves to another
+  one, the failed migration and its bookmark are dropped: they would restore the wrong database.
 - **Never an empty one in place of a lost one.** When the bound or recorded database or bucket is not
   in the account, the run stops before any write (`setup.resource_missing`). Gone means Cloudflare
   said so when asked for that id or name (7404, 10006); a listing without it, or any other error,
@@ -61,8 +81,19 @@ take it over without ever taking someone else's Worker, or losing anything (#961
 - **State first.** The yes, the database, the bucket and a new marker are saved before any write to
   Cloudflare. A run that stops later is recognised by its recorded database, and the next plain
   `blog setup` finishes with no question.
+- **Another blog in the folder of a first one** (it took the name): only the flag
+  `--adopt` takes it, plain `blog setup` refuses and names both ways out. Then only the
+  account, the Worker's name and the owner's backup key stay in the record; without that key the next
+  backup would be written in the clear. Everything else is dropped in the same write as the yes:
+  stores, plugin database, domain and aliases, region, marker (it names the statistics dataset),
+  Turnstile key, site id, moved keys, migrations, backup, deploy and rollback history. The output
+  first names the database and bucket left behind. The first blog's `<worker>-jobs` has the right name
+  and tag, so there it counts only when the new blog's live version is bound to it
+  (`setup.jobs_taken`). Two blogs are one when their databases carry the same `site_id`.
 - **Setup alone does not mark the Worker:** plain-text bindings come only with a new version of the
-  code. So setup ends by asking for `blog deploy`, which adds the marker and `CF_*`.
+  code. So setup ends by asking for `blog deploy`, which adds the marker and `CF_*`. The Cloudflare token is stored
+  by that same deploy, once the marked version is live: never on a Worker that proves nothing. A
+  deploy that fails stores none.
 - **Keys keep their values, and their rows stay for a while.** Right after a key moves from
   `generated_keys` to a secret, an isolate of the older version sees no secret. Had the row gone too,
   it would make a new key, and a webhook sealed with it could never be opened. The row now goes in

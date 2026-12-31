@@ -352,6 +352,8 @@ fn anything_not_whole_or_not_plumblog_is_refused_untouched() {
             |st| {
                 let theirs = Script {
                     tags: vec!["plumblog:other".into(), "jobs".into()],
+                    versions: vec!["theirs-1".into()],
+                    deployments: vec!["theirs-1".into()],
                     ..Script::default()
                 };
                 st.scripts.insert("plumblog-jobs".into(), theirs);

@@ -239,6 +239,30 @@ pub struct SiteState {
     pub rollbacks: Vec<RollbackRecord>,
 }
 
+impl SiteState {
+    /// Records the blog's database. What was recorded about migrations belongs to the one they
+    /// ran on: its bookmark must never be aimed at another.
+    pub(crate) fn set_d1(&mut self, d1: D1State) {
+        if self.d1.as_ref().is_some_and(|old| old.id != d1.id) {
+            self.migrations = MigrationsState::default();
+        }
+        self.d1 = Some(d1);
+    }
+
+    /// What stays when the folder takes over another blog: the account, the Worker's name (the
+    /// same one) and the owner's backup key, without which the next backup would be written in
+    /// the clear. All else is the blog left behind: its stores, addresses, marker, keys and
+    /// history would be mixed into the new one.
+    pub(crate) fn for_another_blog(self) -> Self {
+        Self {
+            account_id: self.account_id,
+            worker: self.worker,
+            backup_recipient: self.backup_recipient,
+            ..Self::default()
+        }
+    }
+}
+
 /// Appends `item`, keeping the newest [`MAX_RECORDS`].
 pub fn push_capped<T>(list: &mut Vec<T>, item: T) {
     list.push(item);

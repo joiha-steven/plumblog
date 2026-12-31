@@ -2,11 +2,13 @@
 //! marker, and this folder no record of it (docs/decisions/2026-12-31-adopt-a-button-blog.md).
 //! Everything here only reads and asks; [`super::run`] writes after it.
 
-use super::known::{bucket_exists, database_by_id, plugin_worker};
+use super::known::{bucket_exists, database_by_id, plugin_worker, serves};
+use super::live::live;
 use super::resources::{Existing, databases, script_foreign};
+use super::whose::{Whose, refused};
 use super::{
-    Code, D1State, Database, Failure, ORIGIN_KEY, Options, R2State, Run, SiteState, d1, migrations,
-    printable,
+    Code, D1State, Database, Failure, ORIGIN_KEY, Options, R2State, Run, SITE_ID_KEY, SiteState,
+    d1, migrations, printable,
 };
 use crate::names::{Names, PLUGIN_WORKER_SUFFIX};
 use crate::text::Text;
@@ -23,7 +25,7 @@ pub(crate) const MAX_ADOPTED: usize = 63 - PLUGIN_WORKER_SUFFIX.len();
 /// made by a plumblog the button could install.
 const BUTTON_MIGRATION: &str = "0035_generated_keys.sql";
 /// Tables every plumblog database has since its first migration.
-const TABLES: [&str; 4] = ["posts", "settings", "site", "users"];
+pub(super) const TABLES: [&str; 4] = ["posts", "settings", "site", "users"];
 
 /// The database, bucket and address the Worker already uses.
 pub(super) struct Adopted {
@@ -101,8 +103,11 @@ fn not_found(run: &Run, name: &str) -> Failure {
 impl Adopted {
     /// In one write, before any on Cloudflare: a run that stops after it is recognised by the
     /// next one, which then asks nothing.
-    pub(super) fn save(self, s: &mut SiteState, marker: String) {
-        s.d1 = Some(self.d1);
+    pub(super) fn save(self, s: &mut SiteState, marker: String, another: bool) {
+        if another {
+            *s = std::mem::take(s).for_another_blog();
+        }
+        s.set_d1(self.d1);
         s.r2 = Some(R2State {
             bucket: self.bucket,
         });
@@ -124,6 +129,66 @@ pub(super) fn if_unknown(
         Some(s) if !s.ours => adopt(run, name, opts, s, at).map(Some),
         _ => Ok(None),
     }
+}
+
+/// Whether taking over `script` leaves behind another blog this folder is the record of. Then
+/// `run` forgets it before anything is looked up by that record; the file changes only with the
+/// yes, in [`Adopted::save`]. Two blogs are one when their databases carry the same site id; an
+/// id that is not known proves nothing.
+pub(super) fn another_blog(
+    run: &mut Run,
+    name: &str,
+    flag: bool,
+    script: Option<&Existing>,
+) -> Result<bool, Failure> {
+    let theirs = script.filter(|s| !s.ours).and_then(|s| s.db_id.as_deref());
+    let had = run.state.d1.clone();
+    let had = had.filter(|_| run.state.worker.as_deref() == Some(name));
+    let (Some(theirs), Some(had)) = (theirs, had) else {
+        return Ok(false);
+    };
+    let mine = match &run.state.site_id {
+        Some(id) => Some(id.clone()),
+        None if database_by_id(run.client, &had.id)
+            .map_err(|e| run.api(&e))?
+            .is_some() =>
+        {
+            site_id(run, &had.id)?
+        }
+        None => None,
+    };
+    if mine.is_some() && mine == site_id(run, theirs)? {
+        return Ok(false);
+    }
+    // Plain `setup` here means the first blog, whose name was taken: it is told both ways out.
+    if !flag {
+        return Err(refused(run, name, Whose::Unproven));
+    }
+    // The first blog's plugin Worker has the very name and tag the new one's would have.
+    let names = Names::of(name);
+    if live(run, &names.jobs_worker)?.is_some() && !serves(live(run, name)?.as_ref(), &names) {
+        return Err(jobs_taken(run, name, names));
+    }
+    let bucket = run.state.r2.as_ref().map_or("-", |r| r.bucket.as_str());
+    let kept = [
+        ("database", printable(&format!("{} ({})", had.name, had.id))),
+        ("bucket", printable(bucket)),
+    ];
+    run.line(key!("cli.setup.adopt_another"), &kept);
+    run.state = std::mem::take(&mut run.state).for_another_blog();
+    Ok(true)
+}
+
+/// The site id a blog's database stores; `None` when it has none.
+fn site_id(run: &Run, database: &str) -> Result<Option<String>, Failure> {
+    let db = Database::new(run.client, database.to_string());
+    let tables = migrations::user_tables(&db).map_err(|e| run.api(&e))?;
+    if !tables.iter().any(|t| t == "settings") {
+        return Ok(None);
+    }
+    let rows = d1::settings(&db, &[SITE_ID_KEY]).map_err(|e| run.api(&e))?;
+    let raw = rows.into_iter().next().map(|(_, v)| v);
+    Ok(raw.and_then(|v| serde_json::from_str(&v).ok()))
 }
 
 /// Proves that the unmarked Worker `name` is a whole plumblog blog, shows it, and asks. The
@@ -258,7 +323,7 @@ fn address(
 /// Before the question what [`super::known::known`] would refuse after it. Without a plugin Worker, a database of that name must be empty.
 fn check_jobs(run: &Run, name: &str) -> Result<(), Failure> {
     let names = Names::of(name);
-    let free = if !plugin_worker(run, &names)?.is_null() {
+    let free = if plugin_worker(run, &names)?.is_some() {
         true
     } else if let Some(d) = databases(run.client)
         .map_err(|e| run.api(&e))?
@@ -274,10 +339,14 @@ fn check_jobs(run: &Run, name: &str) -> Result<(), Failure> {
     if free {
         return Ok(());
     }
-    Err(Failure::new(
+    Err(jobs_taken(run, name, names))
+}
+
+fn jobs_taken(run: &Run, name: &str, names: Names) -> Failure {
+    Failure::new(
         Code::JobsTaken,
         run.cx.text,
         key!("cli.error.adopt_jobs_taken"),
         &[("name", name.to_string()), ("jobs", names.jobs_worker)],
-    ))
+    )
 }

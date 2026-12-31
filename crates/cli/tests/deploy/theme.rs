@@ -1012,3 +1012,26 @@ fn push_refuses_a_plugin_worker_that_is_not_the_blogs() {
     assert_eq!(code(&r), Code::JobsTaken);
     assert_ne!(active(&fake), V2);
 }
+
+/// Another project's Worker under the blog's name: a push would replace its code.
+#[test]
+fn push_and_theme_rollback_refuse_another_projects_worker() {
+    for bindings in [
+        serde_json::json!([]),
+        serde_json::json!([{"type": "r2_bucket", "name": "MEDIA", "bucket_name": "shop-files"}]),
+        serde_json::json!([{"type": "plain_text", "name": "PLUMBLOG_SITE_ID", "text": "theirs"}]),
+    ] {
+        let (fake, dir, bundle) = set_up(&migrations::bundled());
+        let theme = paper(&dir);
+        ok(&run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme))));
+        fake.state().r2.push("shop-files".into());
+        super::foreign::other_project(&fake, &bindings);
+        let skip = fake.requests().len();
+        for cmd in [Cmd::Push(Some(&theme)), Cmd::Rollback(None)] {
+            let r = run(&fake, &dir, &bundle, 2, cmd);
+            assert_eq!(code(&r), Code::ScriptForeign, "{bindings}");
+        }
+        let sent = requests_since(&fake, skip);
+        assert!(sent.iter().all(|r| r.starts_with("GET ")), "{sent:?}");
+    }
+}
