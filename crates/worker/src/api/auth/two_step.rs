@@ -12,6 +12,7 @@ use super::two_step_lock;
 use crate::api::body::{Fields, Out, json_string, object};
 use crate::api::limit::{self, Keys};
 use crate::api::{Ctx, Principal, Reply};
+use crate::pages::reader_db::SITE_TITLE_KEY;
 
 pub const SETUP: &str = "/api/auth/two-step/setup";
 pub const ENABLE: &str = "/api/auth/two-step/enable";
@@ -95,7 +96,7 @@ fn codes_json(codes: &[String]) -> String {
 async fn issuer(ctx: &Ctx) -> Result<String> {
     let title = ctx
         .store
-        .get_setting("title")
+        .get_setting(SITE_TITLE_KEY)
         .await?
         .and_then(|v| json_string(&v));
     if let Some(t) = title.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) {

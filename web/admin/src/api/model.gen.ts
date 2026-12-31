@@ -65,6 +65,7 @@ export const ERROR_CODES = [
   "settings.languages_over_save",
   "settings.multilang_invalid",
   "settings.anonymity_on",
+  "settings.setup_only",
   "settings.paid_plan_required",
   "settings.multilang_slug_clash",
   "post.multilang_off",

@@ -6,7 +6,7 @@ import { helpProblems } from "./help-check.mjs";
 import { mkdtempSync, readFileSync, readdirSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { build } from "esbuild";
 import { Window } from "happy-dom";
 
@@ -60,6 +60,8 @@ const out = await build({
   format: "esm",
   logLevel: "silent",
   nodePaths: [new URL("tools/node_modules", root).pathname],
+  // The real stretch is 600k PBKDF2 rounds; a constant keeps these tests fast (stretch.ts has its own tests).
+  plugins: [{ name: "stretch", setup: (b) => b.onLoad({ filter: /auth\/stretch\.ts$/ }, () => ({ contents: 'export const ITERATIONS = 600000; export const stretch = async (_s, login, pw) => "stretched:" + login + ":" + pw.length;', loader: "ts" })) }],
 });
 const m = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
 await m.loadExtra(); // the part that places an inline question, as after the first paint
@@ -112,6 +114,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
     call: async (method, path, body, once) => {
       // Settings redraws stale PNG icons (settings-icons.ts, tested in the browser): all current here.
       if (path === "/api/v1/site/icons") return typeof icons === "function" ? icons() : icons;
+      if (path === "/api/auth/params") return { ok: true, value: { site_id: "S", stretch_iterations: 600000, turnstile_site_key: null } };
       // The one list of zones the Worker accepts.
       if (path.startsWith("/api/v1/timezones")) {
         zoneReads.push(path);
@@ -145,7 +148,7 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
   document.body.append(box);
   // `early`: what main.ts does at boot for /admin/settings/comments, before the screen mounts.
   if (early) mod.startEarly(api, ["/api/v1/settings", "/api/v1/comments/setup"]);
-  mod.mountSettings(box, api, { role, offline: () => offline, section, head: document.createElement("div") });
+  mod.mountSettings(box, api, { role, me: { id: 1, login: "lan" }, offline: () => offline, section, head: document.createElement("div") });
   await tick();
   await tick();
   // Today's use is read once the form's largest paint is reported (the stub above reports it at once).
@@ -156,7 +159,8 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
     el.value = v;
     el.dispatchEvent(new win.Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
   };
-  const save = () => $("button[type=submit]");
+  // An open question may hold a submit button of its own.
+  const save = () => [...box.querySelectorAll("button[type=submit]")].find((b) => !b.closest(".confirm"));
   const submit = async () => {
     $("form").dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
     await tick();
@@ -164,6 +168,13 @@ async function mount({ clean = 0, mod = m, settings = STORED, reread = null, off
   };
   return { box, $, go: (v) => { offline = v; win.dispatchEvent(new win.Event(v ? "offline" : "online")); }, type, save, submit, calls, setupGets, zoneReads, cleanReads, onces, release, media: () => mediaCalls, drop: () => (offline = true), writes: () => calls.filter((c) => c.method !== "GET") };
 }
+
+// Every form a test drew goes, with the window listeners that hold it (each drops itself once its form is out of
+// the page): kept, the pages of this file alone filled the 1 GB heap cap of scripts/admin-test.
+afterEach(() => {
+  document.body.replaceChildren();
+  for (const type of ["online", "beforeunload"]) win.dispatchEvent(new win.Event(type));
+});
 
 test("shows the stored values, and the defaults for keys that are absent", async () => {
   const s = await mount();
@@ -1592,6 +1603,18 @@ const answer = async (i) => {
   await tick();
   await tick();
 };
+/** Flips the anonymity switch on: its question is a chunk of its own, so it comes a moment later. */
+const flipOn = async (s) => {
+  setChecked(s.$("#set-anonymity"), true);
+  for (let i = 0; i < 20 && !s.box.querySelector(".confirm.inline"); i++) await tick();
+};
+/** Answers the open question with the password. */
+const prove = async (pw = "hunter2") => {
+  popup().querySelector("input[type=password]").value = pw;
+  popup().dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  for (let i = 0; i < 8; i++) await tick();
+};
+const ANON_ON = { method: "PUT", path: "/api/v1/settings/anonymity", body: { value: true, current_password: "stretched:lan:7" } };
 /** Runs `f` with the browser reporting `zone`. */
 const inZone = async (zone, f) => {
   const orig = Intl.DateTimeFormat.prototype.resolvedOptions;
@@ -1623,14 +1646,16 @@ test("anonymity: its own Privacy block after Language, off with no stored value,
 
 test("anonymity: flipping the switch asks at once and leaves it off; Cancel leaves nothing unsaved", async () => {
   const s = await mount({ settings: ZONED });
-  setChecked(s.$("#set-anonymity"), true);
+  await flipOn(s);
   const q = popup();
   assert.ok(q, "asked without pressing Save");
+  assert.equal(q.closest("[hidden]"), null, "seen while nothing is unsaved: not inside the hidden Save bar");
+  assert.ok(q.closest("section[aria-labelledby=set-privacy]"), "beside its switch");
   assert.equal(s.$("#set-anonymity").checked, false, "still off while it asks");
   assert.equal(s.save().disabled, true, "nothing pending");
   assert.equal(s.writes().length, 0);
   assert.equal(q.querySelector(".confirm-q strong").textContent, "Turn on anonymity mode?");
-  assert.equal(q.querySelector(".confirm-q .hint").textContent, "This deletes, for good: the sign-in history, log entries older than 7 days, revoked tokens, used invites, passkey names and last-used times, and the site's time zone. Large logs finish clearing within a day. Images you already uploaded keep their hidden data. To clean one, delete it and upload it again.");
+  assert.equal(q.querySelector(".confirm-q .hint").textContent, "This deletes, for good: the sign-in history, log entries older than 7 days, revoked tokens, used invites, passkey names and last-used times, the site's time zone, the addresses for comment emails, and every reader's sign-up for reply emails. Comment and reply emails are turned off. Large logs finish clearing within a day. Images you already uploaded keep their hidden data. To clean one, delete it and upload it again.");
   assert.equal(document.querySelector(".pop"), null, "in the page");
   const [cancel, go] = q.querySelectorAll(".btn-row button");
   assert.deepEqual([cancel.textContent, go.textContent], ["Cancel", "Turn on"]);
@@ -1645,9 +1670,9 @@ test("anonymity: flipping the switch asks at once and leaves it off; Cancel leav
 
 test("anonymity: Turn on writes true alone, then shows it on with the zone emptied and locked", async () => {
   const s = await mount({ settings: ZONED });
-  setChecked(s.$("#set-anonymity"), true);
-  await answer(1);
-  assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/settings/anonymity", body: { value: true } }]);
+  await flipOn(s);
+  await prove();
+  assert.deepEqual(s.writes(), [ANON_ON]);
   assert.equal(s.$("#set-anonymity").checked, true);
   assert.equal(s.$("#set-site_timezone").value, "", "the server deleted the zone");
   assert.equal(s.$("#set-site_timezone").disabled, true);
@@ -1657,12 +1682,54 @@ test("anonymity: Turn on writes true alone, then shows it on with the zone empti
   assert.match(s.$("[role=status]").textContent, /Saved/);
 });
 
+test("anonymity: a refused proof keeps the question open with the reason, the switch off and nothing erased", async () => {
+  const cases = [["auth.invalid_credentials", 401, en["admin.account.err_wrong_password"]], ["auth.reauth_required", 403, en["admin.account.err_reauth"]], ["auth.locked", 429, en["admin.auth.err_locked"]]];
+  for (const [code, status, text] of cases) {
+    const s = await mount({ settings: ZONED, fail: { anonymity: { code, status } } });
+    await flipOn(s);
+    await prove();
+    assert.ok(popup(), `${code}: still asking`);
+    assert.equal(popup().querySelector("[role=alert]").textContent, text);
+    assert.equal(s.$("#set-anonymity").checked, false);
+    assert.equal(s.$("#set-anonymity-err").hidden, true, "said once, in the question");
+    assert.equal(s.$("#set-site_timezone").disabled, false);
+    assert.equal(s.calls.filter((c) => c.path === "/api/v1/settings" && c.method === "GET").length, 1, "a plain refusal needs no re-read");
+    await answer(0);
+    assert.equal(popup(), null);
+    assert.equal(s.$("#set-anonymity").checked, false);
+    assert.equal(s.$("#set-anonymity").disabled, false, "free to try again");
+  }
+});
+
+test("anonymity: no password typed sends nothing; typing one does not close the question; a passkey can be chosen", async () => {
+  const s = await mount({ settings: ZONED });
+  await flipOn(s);
+  await prove("");
+  assert.equal(s.writes().length, 0);
+  assert.equal(popup().querySelector("[role=alert]").textContent, en["admin.account.err_password_empty"]);
+  popup().querySelector("input[type=password]").dispatchEvent(new win.Event("input", { bubbles: true }));
+  assert.ok(popup(), "the form around it does not take this for an edit");
+  assert.equal(popup().querySelectorAll(".reauth .seg button").length, 2);
+  // This browser has no passkeys: said in the question, the switch stays off.
+  popup().querySelectorAll(".reauth .seg button")[1].click();
+  popup().dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  for (let i = 0; i < 8; i++) await tick();
+  assert.equal(s.writes().length, 0);
+  assert.notEqual(popup().querySelector("[role=alert]").textContent, "");
+  assert.equal(s.$("#set-anonymity").checked, false);
+});
+
+test("anonymity: the question names every kind of thing the switch erases", () => {
+  // One word per group the server deletes: `anonymity::sweep` and `mail_settings::forget`.
+  assert.match(en["admin.settings.anonymity_text"], /sign-in history.*log.*tokens.*invites.*passkey names.*time zone.*addresses for comment emails.*sign-up for reply emails/);
+});
+
 test("anonymity: with multilang turned off in the same form, each asks its own question and none is skipped", async () => {
   const s = await mount({ settings: BY_LANG });
   setChecked(s.$("#set-multilang"), false);
-  setChecked(s.$("#set-anonymity"), true);
+  await flipOn(s);
   assert.equal(popup().querySelector(".confirm-q strong").textContent, "Turn on anonymity mode?");
-  await answer(1);
+  await prove();
   assert.deepEqual(s.writes().map((w) => w.path), ["/api/v1/settings/anonymity"], "the switch saves alone");
   assert.equal(s.save().disabled, false, "the language change is still pending");
   await s.submit();
@@ -1675,8 +1742,8 @@ test("anonymity: with multilang turned off in the same form, each asks its own q
 test("anonymity: an unsaved zone edit is dropped when the mode goes on", async () => {
   const s = await mount();
   s.type("site_timezone", "Asia/Kolkata");
-  setChecked(s.$("#set-anonymity"), true);
-  await answer(1);
+  await flipOn(s);
+  await prove();
   assert.deepEqual(s.writes().map((w) => w.path), ["/api/v1/settings/anonymity"]);
   assert.equal(s.$("#set-site_timezone").value, "");
   assert.equal(s.save().disabled, true);
@@ -1692,6 +1759,7 @@ test("anonymity: stored on shows the switch on, the zone locked with its reason;
   setChecked(s.$("#set-anonymity"), false);
   assert.equal(s.$("#set-anonymity").checked, true, "still on while it asks");
   const q = popup();
+  assert.equal(q.closest("[hidden]"), null, "seen while nothing is unsaved");
   assert.equal(q.querySelector(".confirm-q strong").textContent, "Turn off anonymity mode?");
   assert.equal(q.querySelector(".confirm-q .hint").textContent, "What was deleted stays deleted. Sign-ins are logged again, and you can set a time zone.");
   assert.match(q.querySelectorAll(".btn-row button")[1].className, /\bprimary\b/);
@@ -1754,8 +1822,8 @@ test("anonymity: a refused zone write (409) says why once and shows the mode ano
 test("anonymity: a failed switch-on asks the server; saved there, it shows on and says the clearing finishes later", async () => {
   for (const error of [{ code: "internal", status: 500 }, { code: "network", status: 0 }]) {
     const s = await mount({ settings: ZONED, reread: { ...STORED, anonymity: true }, fail: { anonymity: error } });
-    setChecked(s.$("#set-anonymity"), true);
-    await answer(1);
+    await flipOn(s);
+    await prove();
     assert.equal(s.$("#set-anonymity").checked, true, `${error.code}: the server saved it`);
     assert.equal(s.$("#set-anonymity-err").textContent, "Anonymity mode is on, but clearing the old data didn't finish. It finishes on its own within a day.");
     assert.equal(s.$("#set-site_timezone").disabled, true);
@@ -1767,8 +1835,8 @@ test("anonymity: a failed switch-on asks the server; saved there, it shows on an
 
 test("anonymity: a failed switch-on whose re-read fails too says it cannot tell, and locks the zone until reload", async () => {
   const s = await mount({ settings: ZONED, reread: "fail", fail: { anonymity: { code: "network", status: 0 } } });
-  setChecked(s.$("#set-anonymity"), true);
-  await answer(1);
+  await flipOn(s);
+  await prove();
   assert.equal(s.$("#set-anonymity-err").textContent, "We couldn't tell whether anonymity mode turned on. Reload the page to see.");
   assert.equal(s.$("#set-site_timezone").disabled, true, "no zone write that might meet a mode that is on");
   assert.equal(s.$("#set-site_timezone").closest(".field").querySelector(".tzhint").hidden, true, "no button to set it either");
@@ -1779,7 +1847,7 @@ test("anonymity: a failed switch-on whose re-read fails too says it cannot tell,
 test("anonymity: Enter in a field while the question is open saves nothing, and its buttons wait while a save runs", async () => {
   const s = await mount({ settings: ZONED });
   s.type("site_title", "New title");
-  setChecked(s.$("#set-anonymity"), true);
+  await flipOn(s);
   await s.submit();
   assert.equal(s.writes().length, 0, "the open question blocks Save");
   assert.equal(popup().querySelector(".confirm-q strong").textContent, "Turn on anonymity mode?", "and stays open");
@@ -1788,7 +1856,7 @@ test("anonymity: Enter in a field while the question is open saves nothing, and 
   const h = await mount({ settings: ZONED, hold: true });
   h.type("site_title", "New title");
   await h.submit();
-  setChecked(h.$("#set-anonymity"), true);
+  await flipOn(h);
   const buttons = [...popup().querySelectorAll(".btn-row button")];
   assert.deepEqual(buttons.map((b) => b.disabled), [true, true], "nothing to press while saving");
   h.release();
@@ -1799,8 +1867,8 @@ test("anonymity: Enter in a field while the question is open saves nothing, and 
 
 test("anonymity: a failed switch-on the server did not save shows it off, with the error and no unsaved status", async () => {
   const s = await mount({ fail: { anonymity: { code: "internal", status: 500 } } });
-  setChecked(s.$("#set-anonymity"), true);
-  await answer(1);
+  await flipOn(s);
+  await prove();
   assert.equal(s.$("#set-anonymity").checked, false, "the server still has it off");
   assert.equal(s.$("#set-anonymity-err").hidden, false);
   assert.notEqual(s.$("#set-anonymity-err").textContent, "Anonymity mode is on, but clearing the old data didn't finish. It finishes on its own within a day.");
@@ -1970,8 +2038,8 @@ test("anonymity: nothing extra at 0 left, while off, or when the read fails or t
 
 test("anonymity: turning it on reads the count, and the hint shows", async () => {
   const s = await mount({ settings: STORED, clean: 2 });
-  setChecked(s.$("#set-anonymity"), true);
-  await answer(1);
+  await flipOn(s);
+  await prove();
   assert.equal(cleanHint(s).hidden, false);
   assert.match(cleanHint(s).textContent, /^2 images you uploaded earlier/);
 });

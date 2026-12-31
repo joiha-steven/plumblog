@@ -1,6 +1,6 @@
 /** Settings > General: what the form's parts share (values, errors, the save state). */
 
-import { type Api, type ApiError } from "./api/client";
+import { type Api, type ApiError, type Me } from "./api/client";
 import { type UploadUsage } from "./api/model.gen";
 import { h } from "./dom";
 import { helpPair, labelRow, type Help } from "./help";
@@ -50,6 +50,8 @@ export type Toggle = { box: HTMLInputElement; hint: HTMLElement; field: HTMLElem
  */
 export interface Ctx {
   api: Api;
+  /** The signed-in user: their login stretches the password of a proof. */
+  me: Me;
   /** The text helpers, handed to settings-general-more.ts: imported there, they would split into a third chunk. */
   tx: Tx;
   offline: () => boolean;
@@ -82,7 +84,7 @@ export interface Ctx {
   askAnon: () => void;
 }
 
-export function makeCtx(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, plan: PlanInfo, icons: Icons): Ctx {
+export function makeCtx(api: Api, me: Me, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, plan: PlanInfo, icons: Icons): Ctx {
   const base: Values = { ...initial };
   const cur: Values = { ...initial };
   const fields = {} as Record<Key, Field>;
@@ -90,7 +92,7 @@ export function makeCtx(api: Api, initial: Values, offline: () => boolean, img: 
   const save = h("button", { class: "btn primary", type: "submit" }, t("admin.settings.save"));
   const c: Ctx = {
     tx,
-    api, offline, canEdit, initial, plan, img, icons, base, cur, fields, status, save,
+    api, me, offline, canEdit, initial, plan, img, icons, base, cur, fields, status, save,
     saving: false,
     asking: false,
     anonUnknown: false,

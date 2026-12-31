@@ -93,6 +93,18 @@ const TOKENS = ".tok";
 // The anonymity switch's hint, centred so the phone nav bar does not cover it.
 const toCommentsSwitch = (page) =>
   page.evaluate(() => document.querySelector("#set-anonymity-hint").scrollIntoView({ block: "center" }));
+// The anonymity switch flipped: its question stands in the switch's row.
+const flipAnon = async (page) => {
+  await page.locator("label.sw-hit[for=set-anonymity]").evaluate((el) => (el.scrollIntoView({ block: "center" }), el.click()));
+  await page.waitForSelector(".confirm.inline");
+  await page.locator(".confirm.inline").evaluate((el) => el.scrollIntoView({ block: "center" }));
+};
+const flipAnonWrong = async (page) => {
+  await flipAnon(page);
+  await page.fill(".confirm.inline input[type=password]", "wrong password");
+  await page.click(".confirm.inline button[type=submit]");
+  await page.waitForFunction(() => document.querySelector(".confirm.inline [role=alert]")?.textContent);
+};
 // The phone nav bar is fixed over the bottom of the screen: centre a control before using it, as a person would scroll to it.
 const centred = async (loc) => {
   await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -506,6 +518,9 @@ const STATES = [
   ["settings-plan-anon-free", "/admin/settings?plan=free&settings=anon", "#set-plan-anon-free", toPlan],
   ["settings-help-general", "/admin/settings", "#set-site_title-help-btn", openHelp("#set-site_title-help-btn")],
   ["settings-help-language", "/admin/settings", "#set-multilang-help-btn", openHelp("#set-multilang-help-btn")],
+  ["settings-anon-on", "/admin/settings", "#set-anonymity", flipAnon],
+  ["settings-anon-refused", "/admin/settings?settings=anon_wrong", "#set-anonymity", flipAnonWrong],
+  ["settings-anon-off", "/admin/settings?settings=anon", "#set-anonymity", flipAnon],
   ["settings-help-anonymity", "/admin/settings", "#set-anonymity-help-btn", openHelp("#set-anonymity-help-btn")],
   ["settings-help-cloudflare", "/admin/settings?plan=free", "#set-cloudflare_plan-help-btn", openHelp("#set-cloudflare_plan-help-btn")],
   // The first-run checklist on Posts: a new owner (nothing done), a site that has a title, a language and posts, and one step skipped.

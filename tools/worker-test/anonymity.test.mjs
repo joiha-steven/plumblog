@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 import { r2 } from "./r2.mjs";
 import { DAILY, assertWithinBudget, cron, jobRuns } from "./subreq.mjs";
 
@@ -30,7 +31,7 @@ let w;
 before(async () => {
   w = await startWorker({
     seedSql: `INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
-        (1, 'olga', 'olga', 'Olga', '', 'owner', NULL, NULL, ${T}, ${T}),
+        (1, 'olga', 'olga', 'Olga', '', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T}),
         (2, 'wren', 'wren', 'Wren', '', 'writer', NULL, NULL, ${T}, ${T});
       INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY}), ('${sha(WRITER)}', 2, ${T}, ${T + DAY});
       INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
@@ -69,7 +70,8 @@ const call = async (method, path, { body, auth = "session", raw } = {}) => {
   } catch {}
   return { status: res.status, json, text };
 };
-const setAnon = (value, auth = "session") => call("PUT", "/api/v1/settings/anonymity", { body: { value }, auth });
+const ANON = "/api/v1/settings/anonymity";
+const setAnon = (value, auth = "session") => call("PUT", ANON, { body: withProof(ANON, { value }), auth });
 const page = async (path) => (await fetch(`${w.url}${path}`)).text();
 const kinds = () => w.query("SELECT kind FROM system_log ORDER BY id").map((r) => r.kind);
 // A failed password sign-in: logged as auth.sign_in_failed while the mode is off.
@@ -97,6 +99,23 @@ test("a writer session cannot turn the mode on or off", async () => {
   }
   assert.equal((await call("DELETE", "/api/v1/settings/anonymity", { auth: "writer" })).status, 403);
   assert.deepEqual(w.query("SELECT value_json FROM settings WHERE key = 'anonymity'"), []);
+});
+
+test("turning the mode on needs the password as well as the session; without it nothing is erased", async () => {
+  const state = () => ["settings", "api_tokens", "invites", "passkeys", "system_log"].map((t) => w.query(`SELECT * FROM ${t}`).filter((r) => r.kind !== "auth.sign_in_failed"));
+  const before = state();
+  const bare = await call("PUT", ANON, { body: { value: true } });
+  assert.equal(bare.status, 403, bare.text);
+  assert.deepEqual(bare.json, { error: "auth.reauth_required" });
+  const wrong = await call("PUT", ANON, { body: { value: true, current_password: randomBytes(32).toString("base64url") } });
+  assert.equal(wrong.status, 401, wrong.text);
+  assert.deepEqual(wrong.json, { error: "auth.invalid_credentials" });
+  assert.deepEqual(state(), before);
+  // A token holds no proof: it stays refused whatever it sends.
+  assert.deepEqual((await setAnon(true, "token")).json, { error: "auth.forbidden" });
+  // Off, and back to the default, take nothing away: no question.
+  assert.equal((await call("PUT", ANON, { body: { value: false } })).status, 204);
+  assert.equal((await call("DELETE", ANON)).status, 204);
 });
 
 test("switching on sweeps what was stored while off", async () => {

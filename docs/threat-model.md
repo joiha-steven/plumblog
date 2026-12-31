@@ -166,6 +166,7 @@ changes a file opened on its own.
 | Control | Where | Test |
 |---|---|---|
 | Exports owner-only, never hashes or tokens | `crates/worker/src/api/v1/export.rs` | `tools/worker-test/api-export.test.mjs` access matrix; "users: the raw JSON holds no password hash..." |
+| The site's address and Turnstile key are never written through the API; turning anonymity mode on needs the password or a passkey again | `crates/worker/src/api/v1/settings.rs` | `tools/worker-test/api-site.test.mjs` "only blog setup writes origin..."; `tools/worker-test/anonymity.test.mjs` |
 | Anonymity mode: owner session only; no sign-in log; media_clean tokens reach nothing | `crates/worker/src/api/v1/anonymity*` | `tools/worker-test/anonymity.test.mjs` |
 
 ### Deploy CLI and the owner's machine

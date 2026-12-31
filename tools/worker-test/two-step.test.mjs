@@ -78,7 +78,7 @@ before(async () => {
   w = await startWorker({
     seedSql: (url) => `
       INSERT INTO settings (key, value_json, updated_at) VALUES ('site_id', ${sq(JSON.stringify(SITE))}, ${T}),
-        ('origin', ${sq(JSON.stringify(url))}, ${T});
+        ('site_title', '"Plum Notes"', ${T}), ('origin', ${sq(JSON.stringify(url))}, ${T});
       INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
         (1, 'olga', 'olga', 'Olga', '', 'owner', ${sq(serverHash(PW.olga))}, NULL, ${T}, ${T}),
         (2, 'lena', 'lena', 'Lena', '', 'writer', ${sq(serverHash(PW.lena))}, NULL, ${T}, ${T}),
@@ -133,7 +133,7 @@ async function turnOn(who, cookie) {
   const { secret, uri } = setup.json;
   seen.secrets.push(secret);
   assert.match(secret, /^[A-Z2-7]{32}$/);
-  assert.match(uri, new RegExp(`^otpauth://totp/.+:${who}\\?secret=${secret}&`));
+  assert.match(uri, new RegExp(`^otpauth://totp/Plum%20Notes:${who}\\?secret=${secret}&issuer=Plum%20Notes&`), "named after the blog");
   // The admin draws the QR code from `uri`; the Worker sends none (decision 2026-12-14-two-step-sign-in).
   assert.deepEqual(Object.keys(setup.json).sort(), ["secret", "uri"], setup.text);
   const s = stepNow();

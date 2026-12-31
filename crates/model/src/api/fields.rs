@@ -167,7 +167,18 @@ pub(super) const LOG: &[Field] = &[
 pub(super) const STATS_RANGE: &[Field] = &[query("from", Type::Str), query("to", Type::Str)];
 pub(super) const STATS_POST: &[Field] =
     &[path("id"), query("from", Type::Str), query("to", Type::Str)];
-pub(super) const VALUE: &[Field] = &[path_name("key"), req("value", Type::Json)];
+/// A setting's value, and the proof that turning anonymity mode on asks for (the token routes').
+pub(super) const VALUE: &[Field] = &{
+    let proof = super::update::UPDATE_TOKEN_VIEW_ROUTE.fields;
+    let mut all = [path_name("key"); 9];
+    all[1] = req("value", Type::Json);
+    let mut i = 2;
+    while i < all.len() {
+        all[i] = proof[i - 2];
+        i += 1;
+    }
+    all
+};
 pub(super) const USERS: Access = Access::Require(Permission::ManageUsers);
 pub(super) const USER_ROLE: &[Field] = &[path("id"), req("role", Type::Str)];
 pub(super) const USER_DISABLED: &[Field] = &[path("id"), req("disabled", Type::Bool)];

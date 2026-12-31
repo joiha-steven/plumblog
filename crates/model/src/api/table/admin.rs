@@ -2,9 +2,9 @@
 
 use super::super::{
     Access, BY_ID, Body, ICON_PUT_NOTE, ID, INVITE_CREATE, LOG, MAX_ICON_PNG_BODY, Method,
-    PAGE_FILTERS, Permission, Route, RouteId, SESSION_ONLY_SETTINGS, SETTINGS, STATS_POST,
-    STATS_RANGE, TZ_RESOLVE, Type, USER_DISABLED, USER_ROLE, VALUE, opt, path, path_name,
-    query_req, req, route, user_admin,
+    PAGE_FILTERS, Permission, Route, RouteId, SESSION_ONLY_SETTINGS, SETTINGS, SETUP_ONLY_NOTE,
+    STATS_POST, STATS_RANGE, TZ_RESOLVE, Type, USER_DISABLED, USER_ROLE, VALUE, opt, path,
+    path_name, query_req, req, route, user_admin,
 };
 
 pub(super) const ROUTES: &[Route] = &[
@@ -151,6 +151,7 @@ pub(super) const ROUTES: &[Route] = &[
     ),
     Route {
         session_only_keys: SESSION_ONLY_SETTINGS,
+        note: SETUP_ONLY_NOTE,
         ..route(
             RouteId::SettingPut,
             Method::Put,
@@ -163,6 +164,7 @@ pub(super) const ROUTES: &[Route] = &[
     },
     Route {
         session_only_keys: SESSION_ONLY_SETTINGS,
+        note: SETUP_ONLY_NOTE,
         ..route(
             RouteId::SettingDelete,
             Method::Delete,
