@@ -434,7 +434,12 @@ describe("this tree's bundled Spring against the v0.1.3 Worker (before the font 
       const zip = readdirSync(out).find((f) => f.endsWith(".zip"));
       const zipped = runHead(["theme", "install", join(out, zip), "--no-activate"]);
       assert.equal(zipped.status, 0, zipped.text);
-      const use = runHead(["theme", "use", `plumblog/spring@${readFileSync(join(ROOT, "themes/spring/theme.toml"), "utf8").match(/^version = "(.*)"$/m)[1]}`]);
+      const spring = `plumblog/spring@${readFileSync(join(ROOT, "themes/spring/theme.toml"), "utf8").match(/^version = "(.*)"$/m)[1]}`;
+      const unasked = runHead(["theme", "use", spring]);
+      assert.notEqual(unasked.status, 0, "no one to ask: it stops");
+      assert.match(unasked.text, /may run its own code[\s\S]*--yes/, unasked.text);
+      assert.equal(head.query("SELECT COUNT(*) AS n FROM packages WHERE status = 'active'")[0].n, 0, "nothing was switched");
+      const use = runHead(["theme", "use", spring, "--yes"]);
       assert.equal(use.status, 0, use.text);
       for (const [style, family] of [["book", "Source Serif 4"], ["magazine", "Fraunces"]]) {
         head.exec(`INSERT INTO extension_options (owner_kind, owner_id, key, value_json, updated_at) VALUES ('theme', 'spring', 'style', '"${style}"', 1) ON CONFLICT (owner_kind, owner_id, key) DO UPDATE SET value_json = excluded.value_json`);

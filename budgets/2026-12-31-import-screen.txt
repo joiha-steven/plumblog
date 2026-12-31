@@ -1,0 +1,2 @@
+# why: signing out asks first while an import runs in this tab (web/admin/src/auth/account.ts); measured 12330 on a merge with main 94ef63ab9, by scripts/admin-build on a Mac: CI has to confirm it
+auth 33

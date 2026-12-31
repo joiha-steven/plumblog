@@ -51,6 +51,7 @@ const LOADS = {
   "settings.ts": ["settings"],
   "settings-general.ts": ["settings", "general"],
   "settings-general-more.ts": ["settings", "general", "genmore"],
+  "settings-general-proof.ts": ["settings", "general", "genmore", "account", "auth"], // the password or passkey anonymity mode asks for
   "settings-comments.ts": ["settings", "general", "comments"],
   "settings-picker.ts": ["settings", "editor"], // the editor's picture library, without Upload
   "users.ts": ["settings", "users", "account", "auth"], // the password or passkey each change asks for
@@ -62,6 +63,7 @@ const LOADS = {
   "options/code.ts": ["settings", "options"],
   "options/menu.ts": ["settings", "options"],
   "packages/index.ts": ["settings", "options", "packages"], // uploaded themes, drawn inside Appearance (options/index.ts)
+  "packages/consent.ts": ["packages"], // the question before an uploaded plugin is switched on (options/plugins.ts)
   "syslog/screen.ts": ["syslog", "settings"],
   "stats/detail.ts": ["stats"],
   "stats/screen.ts": ["stats"],

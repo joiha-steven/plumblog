@@ -96,6 +96,13 @@ test("a post here under another address is not made again", async (t) => {
   const twins = await plan(blog([kite(1), kite(2)]), { site: { posts: [same(9, "kite-guide")] } });
   assert.ok(codes(twins.items[0]).includes("already_unsure"));
 
+  // Without a date it is made, and what it may be a double of is said; not when that post is another item's.
+  const sketch = post(3, { title: "Kite", slug: "kite", status: "draft" });
+  const doubt = async (items, posts) => codes((await plan(blog(items), { site: { posts } })).items.at(-1)).includes("already_unsure");
+  const none = { status: "draft", published_at: null };
+  assert.deepEqual([await doubt([sketch], [same(9, "kite", none)]), await doubt([sketch], [same(9, "kite-2", none)]), await doubt([sketch], [same(9, "kite-guide", none)]), await doubt([sketch], [same(9, "kite", { ...none, kind: "page" })])], [true, true, false, false]);
+  assert.equal(await doubt([kite(1), sketch], [same(9, "kite")]), false);
+
   // Public in the file, still a draft here: not published behind the owner's back, and said.
   const kept = await plan(blog([kite(1)]), { site: { posts: [same(9, "kite", { status: "draft" })] } });
   assert.deepEqual([codes(kept.items[0]), kept.items[0].already], [["already_here", "already_draft"], 9]);

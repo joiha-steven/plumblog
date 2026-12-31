@@ -89,8 +89,9 @@ test("run again with nothing remembered: no post twice, and an edited one untouc
   w.idb.dbs.clear();
   const end = await go(w);
   assert.deepEqual(w.site.posts, before);
-  assert.deepEqual([end.phase, end.counts], ["done", { total: 7, created: 0, already: 6, skipped: 1, failed: 0, left: 0 }]);
-  // The old address goes where the post is now.
+  assert.deepEqual([end.phase, end.counts], ["done", { total: 7, created: 0, already: 4, skipped: 3, failed: 0, left: 0 }]);
+  // Too little of these two is as it was to know them for sure.
+  assert.deepEqual([0, 2].map((i) => [end.items[i].outcome.as, end.items[i].outcome.code]), Array(2).fill(["skipped", "already_unsure"]));
   assert.ok(![...w.site.redirects.values()].includes("/edited-2"));
 });
 
@@ -460,13 +461,13 @@ test("pictures: the step gets what it needs, its notes last, and a stop of its o
     if (!c.saved) {
       await c.reserve(10);
       await c.save({ u: 5 });
-      return { ok: false, stop: { code: "media_limit", until: 7 } };
+      return { ok: false, stop: { code: "media_limit", until: NOW + 7_000_000 } };
     }
     return { ok: true, markdown: "![p](/new)", coverId: 5, issues: [] };
   };
   const run = await start(x, { convertWith: withPictures, pictures });
   const at = await settle(run);
-  assert.deepEqual([at.phase, at.code, at.until], ["paused", "media_limit", 7]);
+  assert.deepEqual([at.phase, at.code, at.until], ["paused", "media_limit", NOW + 7_000_000]);
   run.resume();
   assert.equal((await settle(run)).phase, "done");
   assert.deepEqual(seen, [[null, ["u"], 8, `${OLD}/c.jpg`], [{ u: 5 }, ["u"], 8, `${OLD}/c.jpg`]]);
@@ -491,13 +492,13 @@ test("the site's answers decide: links and redirects never lead to an address on
   assert.equal(first.counts.created, 3);
   x.site.redirects.clear();
   Object.assign(x.site.posts[0], { status: "draft", title: "Mine" });
-  Object.assign(x.site.posts[1], { slug: "moved", title: "Mine too" });
+  Object.assign(x.site.posts[1], { slug: "s2-5", title: "Mine too" });
   x.site.posts.pop();
   const again = await go(x);
   assert.deepEqual([again.counts.already, again.counts.created, x.site.posts[0].status], [2, 1, "draft"]);
   assert.deepEqual(again.items[0].issues.map((i) => i.code), ["already_here", "already_draft"]);
-  assert.deepEqual([x.site.redirects.has("/2020/s1"), x.site.redirects.get("/2020/s2")], [false, "/moved"]);
-  assert.equal(x.site.posts[2].markdown, "[a](/moved)");
+  assert.deepEqual([x.site.redirects.has("/2020/s1"), x.site.redirects.get("/2020/s2")], [false, "/s2-5"]);
+  assert.equal(x.site.posts[2].markdown, "[a](/s2-5)");
 });
 
 test("posts found by the dry run are looked at again: moved, or gone for good", async (t) => {

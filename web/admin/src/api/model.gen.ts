@@ -65,6 +65,7 @@ export const ERROR_CODES = [
   "settings.languages_over_save",
   "settings.multilang_invalid",
   "settings.anonymity_on",
+  "settings.setup_only",
   "settings.paid_plan_required",
   "settings.multilang_slug_clash",
   "post.multilang_off",
@@ -686,6 +687,7 @@ export interface PluginInfo {
   disabled_reason: string | null;
   updated_at: number | null;
   available: boolean;
+  uploaded: boolean;
   missing: string[];
   server: PluginServer | null;
 }
@@ -1435,6 +1437,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "disabled_reason": "string|null",
     "updated_at": "integer|null",
     "available": "boolean",
+    "uploaded": "boolean",
     "missing": "string[]",
     "server": "shape:plugin_server|null",
   },

@@ -255,6 +255,14 @@ test("a post is asked for by its client_id: found though it moved, and another b
   globalThis.indexedDB = fakeIdb();
   const other = await imported(blog([post(31, { title: "Another blog", slug: "another", link: `${OLD}/2024/another/`, date: "2024-01-01 00:00:00" })]));
   assert.deepEqual([other.end.items[0].outcome.code, other.end.counts.already, titled("Another blog"), redirect("/2024/another")], ["client_id_taken", 0, undefined, undefined]);
+
+  // WordPress gives every new blog the same first post: same number, title and address.
+  const hello = { title: "Hello world!", slug: "hello-world" };
+  await imported(blog([post(32, { ...hello, link: `${OLD}/2020/hello/` })]));
+  globalThis.indexedDB = fakeIdb();
+  const second = await imported(blog([post(32, { ...hello, link: `${OLD}/2024/hello/`, date: "2024-01-01 00:00:00" })]));
+  assert.deepEqual([second.end.items[0].outcome.code, second.end.counts.already, redirect("/2020/hello"), redirect("/2024/hello")], ["already_unsure", 0, "/hello-world", undefined]);
+  assert.equal(w.query("SELECT count(*) AS n FROM posts WHERE title = 'Hello world!'")[0].n, 1);
 });
 
 test("the real converter: a gallery, a cover, shortcodes and blocks, as a reader sees them", async (t) => {

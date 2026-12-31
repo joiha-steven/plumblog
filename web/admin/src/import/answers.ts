@@ -18,6 +18,12 @@ export interface Stop {
 }
 export type Verdict = { kind: "refused" } | { kind: "retry"; stop: Stop } | { kind: "wait"; stop: Stop & { until: number } } | { kind: "stop"; stop: Stop };
 
+/** When a day's limit ends. The site's own count of seconds comes first: this clock may be wrong. */
+function reset(e: ApiError, now: number): number {
+  const secs = Number(e.retry_after);
+  return secs > 0 && secs * 1000 <= DAY_MS ? now + secs * 1000 : (e.resets_at ?? nextDay(now));
+}
+
 export function judge(e: ApiError, now: number): Verdict {
   const stop = (code: PauseCode, until: number | null = null): Verdict => ({ kind: "stop", stop: { code, until } });
   switch (e.code) {
@@ -25,9 +31,9 @@ export function judge(e: ApiError, now: number): Verdict {
       return { kind: "wait", stop: { code: "rate_limited", until: now + waitSecs(e.retry_after) * 1000 } };
     case "store.daily_limit":
     case "api.daily_write_limit":
-      return stop("daily_limit", e.resets_at ?? nextDay(now));
+      return stop("daily_limit", reset(e, now));
     case "media.daily_quota":
-      return stop("media_limit", e.resets_at ?? nextDay(now));
+      return stop("media_limit", reset(e, now));
     case "auth.unauthenticated":
     case "auth.reauth_required":
       return stop("signed_out");

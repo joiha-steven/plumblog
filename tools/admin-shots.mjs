@@ -109,6 +109,24 @@ const TOKENS = ".tok";
 // The anonymity switch's hint, centred so the phone nav bar does not cover it.
 const toCommentsSwitch = (page) =>
   page.evaluate(() => document.querySelector("#set-anonymity-hint").scrollIntoView({ block: "center" }));
+// The anonymity switch flipped: its question stands in the switch's row.
+const flipAnon = async (page) => {
+  await page.locator("label.sw-hit[for=set-anonymity]").evaluate((el) => (el.scrollIntoView({ block: "center" }), el.click()));
+  await page.waitForSelector(".confirm.inline");
+  await page.locator(".confirm.inline").evaluate((el) => el.scrollIntoView({ block: "center" }));
+};
+const flipAnonPasskey = async (page) => {
+  await flipAnon(page);
+  await page.click(".confirm.inline .reauth .seg button:nth-of-type(2)");
+  // The key fades over: shoot it once it has.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished.catch(() => undefined))));
+};
+const flipAnonWrong = async (page) => {
+  await flipAnon(page);
+  await page.fill(".confirm.inline input[type=password]", "wrong password");
+  await page.click(".confirm.inline button[type=submit]");
+  await page.waitForFunction(() => document.querySelector(".confirm.inline [role=alert]")?.textContent);
+};
 // The phone nav bar is fixed over the bottom of the screen: centre a control before using it, as a person would scroll to it.
 const centred = async (loc) => {
   await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -548,6 +566,10 @@ const STATES = [
   ["settings-plan-anon-free", "/admin/settings?plan=free&settings=anon", "#set-plan-anon-free", toPlan],
   ["settings-help-general", "/admin/settings", "#set-site_title-help-btn", openHelp("#set-site_title-help-btn")],
   ["settings-help-language", "/admin/settings", "#set-multilang-help-btn", openHelp("#set-multilang-help-btn")],
+  ["settings-anon-on", "/admin/settings", "#set-anonymity", flipAnon],
+  ["settings-anon-refused", "/admin/settings?settings=anon_wrong", "#set-anonymity", flipAnonWrong],
+  ["settings-anon-passkey", "/admin/settings", "#set-anonymity", flipAnonPasskey],
+  ["settings-anon-off", "/admin/settings?settings=anon", "#set-anonymity", flipAnon],
   ["settings-help-anonymity", "/admin/settings", "#set-anonymity-help-btn", openHelp("#set-anonymity-help-btn")],
   ["settings-help-cloudflare", "/admin/settings?plan=free", "#set-cloudflare_plan-help-btn", openHelp("#set-cloudflare_plan-help-btn")],
   // The first-run checklist on Posts: a new owner (nothing done), a site that has a title, a language and posts, and one step skipped.
@@ -1009,6 +1031,23 @@ const STATES = [
   // The Remove question on an installed uploaded theme (packages/index.ts, kind theme).
   ["themes-remove", "/admin/settings/appearance", "#th-p-installed section:has(input[type=file]) [data-pkg]", toPkg(async (page) => {
     await page.locator("#th-p-installed section:has(input[type=file]) [data-pkg^='studio/'] .btn.quiet").click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
+  // Before a package's code first runs (packages/consent.ts): the first Use of a theme, an uploaded plugin's switch, an update.
+  ["themes-code", "/admin/settings/appearance", "#th-p-installed [data-pkg^='ink/paper@1.1.0']", toPkg(async (page) => {
+    await page.locator("#th-p-installed [data-pkg^='ink/paper@1.1.0'] .pk-end button").first().click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
+  ["themes-code-unsigned", "/admin/settings/appearance", "#th-p-installed [data-pkg^='studio/']", toPkg(async (page) => {
+    await page.locator("#th-p-installed [data-pkg^='studio/'] .pk-end button").first().click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
+  ["themes-update", "/admin/settings/appearance?packages=active", "#th-p-installed [data-pkg^='ink/paper@1.2.0'] input.sw", toPkg(async (page) => {
+    await page.locator("#th-p-installed [data-pkg^='ink/paper@1.2.0'] .btn").filter({ hasText: "1.3.0" }).click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
+  ["plugins-code", "/admin/settings/plugins?server=on", "#pkn-mailer", toPkg(async (page) => {
+    await page.locator("#pk-p-installed .pk:has(#pkn-mailer) label.sw-hit").click();
     await page.waitForSelector(".confirm");
   }, ".confirm")],
   // The same switch on the theme in use (an update is offered too), off, as the owner first sees it.

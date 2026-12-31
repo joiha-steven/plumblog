@@ -3,9 +3,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildPlan, ROWS } from "../../web/admin/src/import/plan.ts";
+import { judge } from "../../web/admin/src/import/answers.ts";
 import { forget } from "../../web/admin/src/import/run.ts";
 import { openState } from "../../web/admin/src/import/state.ts";
-import { OLD, blog, category, convert, post } from "./import-blog.mjs";
+import { OLD, PAST, at, blog, category, convert, post } from "./import-blog.mjs";
 import { fileOf } from "./import-help.mjs";
 import { DAY, NOW, closed, go, owner, reopen, settle, start, twice, world } from "./import-world.mjs";
 
@@ -73,10 +74,64 @@ test("a client_id that is another post's: told apart, left alone, nothing leads 
   w.file = fileOf(blog([post(1, plain), post(2, { title: "Draft two", slug: "draft-two", status: "draft" }), post(3, { title: "Kept", slug: "kept", date: "2024-02-02 00:00:00" })]));
   const end = await go(w);
   assert.deepEqual(w.site.posts, before);
-  assert.deepEqual(end.items.map((i) => [i.outcome.as, i.outcome.code, i.outcome.post]), [["skipped", "client_id_taken", null], ["skipped", "client_id_taken", null], ["already", "", 3]]);
-  assert.deepEqual([end.counts.already, end.counts.skipped], [1, 2]);
+  assert.deepEqual(end.items.map((i) => [i.outcome.as, i.outcome.code, i.outcome.post]), [["skipped", "client_id_taken", null], ["skipped", "client_id_taken", null], ["skipped", "already_unsure", null]]);
+  assert.deepEqual([end.counts.already, end.counts.skipped], [0, 3]);
   assert.equal(w.site.redirects.has("/2024/other"), false);
   assert.ok(end.items.slice(0, 2).every((i) => !codes(i).includes("already_here")));
+});
+
+test("the same client_id is the same post only when enough else is the same", async (t) => {
+  const link = `${OLD}/2024/b/`;
+  const later = "2024-01-01 00:00:00";
+  const A = { title: "Hello world!", slug: "hello-world", body: "A" };
+  const B = { ...A, body: "B", link };
+  const draft = { status: "draft" };
+  for (const [name, a, b, as, code] of [
+    ["WordPress's own first post, of two blogs", A, { ...B, date: later }, "skipped", "already_unsure"],
+    ["title only", A, { ...B, slug: "hi", date: later }, "skipped", "already_unsure"],
+    ["date only", A, { ...B, title: "Hi", slug: "hi" }, "skipped", "already_unsure"],
+    ["address only", A, { ...B, title: "Hi", date: later }, "skipped", "already_unsure"],
+    ["nothing", A, { ...B, title: "Hi", slug: "hello-world-guide", date: later }, "skipped", "client_id_taken"],
+    ["nothing, though one address begins like the other", { ...A, slug: "hello-world-guide" }, { ...B, title: "Hi", date: later }, "skipped", "client_id_taken"],
+    ["date and address", A, { ...B, title: "Hi" }, "already", ""],
+    ["untitled, date and address", { ...A, title: "" }, { ...B, title: "" }, "already", ""],
+    ["untitled, nothing else", { ...A, title: "" }, { ...B, title: "", slug: "hi", date: later }, "skipped", "client_id_taken"],
+    ["untitled drafts at one address", { ...A, ...draft, title: "" }, { ...B, ...draft, title: "" }, "skipped", "already_unsure"],
+    ["untitled drafts", { ...A, ...draft, title: "" }, { ...B, ...draft, title: "", slug: "hi" }, "skipped", "client_id_taken"],
+    ["drafts, title and address", { ...A, ...draft }, { ...B, ...draft }, "already", ""],
+    ["drafts, title only", { ...A, ...draft }, { ...B, ...draft, slug: "hi" }, "skipped", "already_unsure"],
+    ["a draft that is public now, title and address", { ...A, ...draft }, B, "already", ""],
+    ["a page and a post", { ...A, type: "page" }, B, "skipped", "already_unsure"],
+    ["a page and a post, nothing", { ...A, type: "page" }, { ...B, title: "Hi", slug: "hi", date: later }, "skipped", "client_id_taken"],
+  ]) {
+    const w = world(t, { text: blog([post(1, a)]) });
+    await go(w);
+    const before = structuredClone(w.site.posts);
+    w.file = fileOf(blog([post(1, b)]));
+    const end = await go(w);
+    const [item] = end.items;
+    assert.deepEqual([item.outcome.as, item.outcome.code, w.site.posts], [as, code, before], name);
+    assert.equal(w.site.redirects.has("/2024/b"), as === "already" && before[0].status === "published", name);
+    assert.deepEqual(codes(item).filter((c) => c.startsWith("already")), as === "already" ? ["already_here", ...(b.status !== "draft" && a.status === "draft" ? ["already_draft"] : [])] : [], name);
+  }
+});
+
+test("another person's import of the same drafts is told of, not taken for new", async (t) => {
+  const items = [post(1, { status: "draft" }), post(2, { status: "draft", title: "" }), post(3, { status: "draft" }), post(4)];
+  const w = world(t, { text: blog(items) });
+  await go(w);
+  w.site.posts[2].title = "Mine now";
+  // The same person's: the site knows them, so there is nothing to be unsure of.
+  const own = await go(w);
+  assert.deepEqual(own.items.map((i) => [i.outcome.as, codes(i).includes("already_unsure")]), [["already", false], ["skipped", false], ["skipped", false], ["already", false]]);
+  w.site.user = 2;
+  const other = await go(w);
+  assert.deepEqual(other.items.map((i) => [i.outcome.as, i.slug, codes(i).includes("already_unsure")]), [["created", "s1-2", true], ["created", "s2-2", false], ["created", "s3-2", false], ["already", "s4", false]]);
+
+  // Two in the file for one here: which is a guess, and the run keeps saying so.
+  const x = world(t, { text: blog([post(1, { title: "Kite" }), post(2, { title: "Kite" })]) });
+  x.site.add({ slug: "kite-guide", title: "Kite", published_at: at(PAST) });
+  assert.deepEqual(codes((await go(x)).items[0]), ["already_here", "already_unsure"]);
 });
 
 test("a post the owner deleted since stays deleted, and nothing leads to it", async (t) => {
@@ -270,6 +325,57 @@ test("a clock set back or forward does not give a spent day again, nor block for
   await settle(again);
   assert.ok(x.w.site.posts.length > x.made);
   again.cancel();
+});
+
+test("a clock set back to a day that has rows left does not give them", async (t) => {
+  const w = world(t, { text: blog([1, 2, 3, 4, 5, 6, 7, 8].map((n) => post(n))), now: NOW - DAY });
+  const run = await start(w, { ceiling: 200 });
+  let once = false;
+  run.onChange((p) => p.counts.created === 1 && !once && (once = true) && run.pause());
+  assert.equal((await settle(run)).code, "asked");
+  w.clock.at += DAY;
+  run.resume();
+  assert.equal((await settle(run)).code, "day_ceiling");
+  const made = w.site.posts.length;
+  assert.ok(made > 1 && made < 8, String(made));
+  w.clock.at -= DAY;
+  run.resume();
+  assert.equal((await settle(run)).code, "day_ceiling");
+  assert.equal(w.site.posts.length, made);
+  run.cancel();
+});
+
+test("a limit is over when the site says, whatever this clock shows, and a timer never hammers", async (t) => {
+  assert.equal(judge({ code: "store.daily_limit", status: 503, resets_at: NOW + 5, retry_after: "99999999" }, NOW).stop.until, NOW + 5);
+  for (const code of ["store.daily_limit", "api.daily_write_limit"])
+    for (const off of [-3 * DAY, 3_600_000, 3 * DAY]) {
+      const w = world(t, { text: blog([post(1)]) });
+      w.site.before = (_n, m) => (m === "POST" ? { ok: false, error: { code, status: 503, resets_at: NOW - off, retry_after: "7200" } } : undefined);
+      const run = await start(w);
+      assert.equal((await settle(run)).until, NOW + 7_200_000, `${code} ${off}`);
+      run.cancel();
+    }
+
+  // An answer that does not say how long: never at once, and later each time.
+  const w = world(t, { text: blog([1, 2].map((n) => post(n))) });
+  let limit = true;
+  w.site.before = (_n, m) => (m === "POST" && limit ? { ok: false, error: { code: "media.daily_quota", status: 429, resets_at: NOW - DAY } } : undefined);
+  const run = await start(w);
+  const waits = [];
+  const wait = async () => {
+    const { until } = await settle(run);
+    waits.push((until - w.clock.at) / 60_000);
+    w.clock.at = until;
+    run.resume(until);
+  };
+  for (let i = 0; i < 8; i++) await wait();
+  assert.deepEqual(waits, [1, 2, 4, 8, 16, 32, 60, 60]);
+  // Once a write went through it starts from the beginning.
+  limit = false;
+  w.site.after = (_n, m, p) => void (m === "POST" && p.endsWith("/posts") && w.site.posts.length === 1 && (limit = true));
+  await wait();
+  assert.deepEqual(waits.slice(8), [1]);
+  run.cancel();
 });
 
 test("a timer may resume at `until`, early, late or twice, and never undoes a person's pause", async (t) => {

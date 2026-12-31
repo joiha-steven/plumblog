@@ -1,6 +1,6 @@
 /** Settings > General: the form. Its own lazy chunk, loaded by settings.ts. */
 
-import { type Api } from "./api/client";
+import { type Api, type Me } from "./api/client";
 import { PERMISSION_ROLES, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { lang, loadArea, t } from "./i18n";
@@ -14,7 +14,7 @@ import { sitePart } from "./settings-general-site";
 
 type More = typeof import("./settings-general-more");
 
-export function general(content: HTMLElement, api: Api, offline: () => boolean, role: Role, icons: Icons): void {
+export function general(content: HTMLElement, api: Api, offline: () => boolean, me: Me, role: Role, icons: Icons): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
     // The one list of zones the Worker accepts: a zone it lacks can never be picked and refused.
@@ -43,7 +43,7 @@ export function general(content: HTMLElement, api: Api, offline: () => boolean, 
       const canEdit = PERMISSION_ROLES["settings.manage"].includes(role);
       // Discard draws the form again from the saved values (settings-savebar.ts).
       const draw = (v: Values): void => {
-        content.replaceChildren(generalForm(api, v, offline, mo.m.image, canEdit, names, plan, icons, mo.m));
+        content.replaceChildren(generalForm(api, me, v, offline, mo.m.image, canEdit, names, plan, icons, mo.m));
         mo.m.mountJump(content.firstElementChild as HTMLElement, content.parentElement);
       };
       followDiscard(content, draw);
@@ -58,8 +58,8 @@ export function general(content: HTMLElement, api: Api, offline: () => boolean, 
   load();
 }
 
-function generalForm(api: Api, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: () => Promise<readonly string[]>, plan: PlanInfo, icons: Icons, m: More): HTMLElement {
-  const c = makeCtx(api, initial, offline, img, canEdit, plan, icons);
+function generalForm(api: Api, me: Me, initial: Values, offline: () => boolean, img: ImageParts, canEdit: boolean, zones: () => Promise<readonly string[]>, plan: PlanInfo, icons: Icons, m: More): HTMLElement {
+  const c = makeCtx(api, me, initial, offline, img, canEdit, plan, icons);
   const { base, cur, field, toggle, setError, status, save } = c;
   const s = sitePart(c);
   const { icon, logo, logoDark, social, tz, tzNote, showTzNote, tzAnon, per, text, area } = s;
@@ -134,6 +134,8 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
 
   form.addEventListener("submit", (e) => {
     e.preventDefault();
+    // The anonymity question is a form of its own inside this one.
+    if (e.target !== form) return;
     // An open question is answered first: Enter in a field must not start a second save beside it.
     if (c.saving || offline() || c.asking) return;
     void submit();
@@ -141,7 +143,9 @@ function generalForm(api: Api, initial: Values, offline: () => boolean, img: Ima
 
   const submit = m.savePart(c, p);
   // The question is about the form as it was: any further edit withdraws it (the anonymity switch opens its own).
-  for (const ev of ["input", "change"]) form.addEventListener(ev, (e) => e.target !== anon.box && c.closeAsk(false));
+  // A text field's `change` is no new edit: it comes as the focus leaves, also when the question takes it to show a refusal.
+  const again = (e: Event): boolean => e.type === "change" && (e.target as Element).matches("textarea, input:not([type=checkbox])");
+  for (const ev of ["input", "change"]) form.addEventListener(ev, (e) => e.target !== anon.box && !again(e) && !(e.target as Element).closest(".confirm") && c.closeAsk(false));
   // Unsaved edits ask before the page is closed (as the editor does), and before a link leaves (settings-leave.ts).
   form.addEventListener("pb-leaving", (e) => void (c.dirty().length > 0 && e.preventDefault()));
   const hold = (e: Event): void => {

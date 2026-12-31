@@ -70,6 +70,8 @@ export class Wire {
   private spare = { day: 0, rows: 0 };
   /** Pauses and waits so far: what was read before one is not to be relied on after it. */
   private waits = 0;
+  /** Limits met since a write last went through. */
+  private limits = 0;
   private want: "pause" | "cancel" | null = null;
   private lost = false;
   private wake: (() => void) | null = null;
@@ -127,10 +129,12 @@ export class Wire {
   async park(stop: Stop | { code: "asked"; until: null }): Promise<void> {
     if (this.lost || this.want === "cancel") return this.gate();
     this.waits++;
+    // A time that is past already on this clock would have a timer send again at once, for ever.
+    const until = stop.until === null || stop.code === "day_ceiling" ? stop.until : Math.max(stop.until, this.o.now() + Math.min(60, 2 ** this.limits++) * 60_000);
     // Before anybody hears of it, so that who resumes at once is heard too.
     const woken = new Promise<void>((done) => (this.wake = done));
     // The person's pause counts for more: only they end it.
-    this.set({ phase: "paused", ...(this.want === "pause" ? { code: "asked", until: null } : stop) });
+    this.set({ phase: "paused", ...(this.want === "pause" ? { code: "asked", until: null } : { ...stop, until }) });
     this.want = null;
     await woken;
     this.wake = null;
@@ -172,7 +176,7 @@ export class Wire {
       const last = this.rows.days.at(-1);
       // The clock was set back, and this may still be the day it left: that day's count comes along.
       // Only once, so a clock that was years ahead costs a day at most.
-      const used = known?.used ?? (last && last.day > day ? last.used : 0);
+      const used = Math.max(known?.used ?? 0, last && last.day > day ? last.used : 0);
       // One request over the whole ceiling could never go: it has a day of its own.
       if (used + more <= this.ceiling || used === 0) {
         if (more) await this.saveRows(day, used + more);
@@ -246,7 +250,10 @@ export class Wire {
         if (this.waits !== waits || this.want || this.lost || paid !== this.today()) continue;
       }
       const got = await send();
-      if (got.ok) return got;
+      if (got.ok) {
+        if (cost) this.limits = 0;
+        return got;
+      }
       const verdict = judge(got.error, this.o.now());
       if (verdict.kind === "refused") return got;
       if (verdict.kind === "wait") {

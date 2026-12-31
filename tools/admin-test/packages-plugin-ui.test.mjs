@@ -63,7 +63,7 @@ const ROWS = [
 const ACTIVE = "PUT /api/v1/packages/plugins/active";
 
 /** Mounts the block over `rows`; `answers` overrides a route's answer (a function is called for it, to hold it). */
-async function mount(rows = ROWS, answers = {}, { remount = false, offline = false, switched } = {}) {
+async function mount(rows = ROWS, answers = {}, { remount = false, offline = false, switched, recheck } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
   m.closePop(false);
   document.body.replaceChildren();
@@ -100,7 +100,7 @@ async function mount(rows = ROWS, answers = {}, { remount = false, offline = fal
   };
   const box = document.createElement("div");
   document.body.append(box);
-  const o = { kind: "plugin", offline: () => offline, switched, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
+  const o = { kind: "plugin", offline: () => offline, switched, recheck, changed: (focus) => (changed.n++, remount && m.mountPackages(box, api, { ...o, focus })) };
   const sync = m.mountPackages(box, api, o);
   await settle();
   return { box, calls, changed, sync };
@@ -167,6 +167,67 @@ test("an unsigned plugin asks first, in plugin words", async () => {
   confirmBtn(box, "Use it anyway").click();
   await settle();
   assert.deepEqual(puts(calls).at(-1)[2], { id: LONGID, version: "2.0.0" });
+});
+
+test("a new version of a plugin that is on asks before its code runs; one that is off, or ran before, does not", async () => {
+  const version = [row("acme/seo", "0.4.0", "active"), row("acme/seo", "0.5.0", "installed"), row("acme/seo", "0.3.0", "previous")];
+  const on = await mount(version, {}, { switched: (name) => name === "seo" });
+  button(on.box, "Use").click();
+  await settle();
+  assert.equal(puts(on.calls).length, 0, "asked first");
+  assert.match(on.box.querySelector(".confirm").textContent, /acme\/seo may run its own code on your blog/);
+  confirmBtn(on.box, "Use").click();
+  await settle();
+  assert.deepEqual(puts(on.calls).map((c) => c[2]), [{ id: "acme/seo", version: "0.5.0" }]);
+
+  const back = await mount(version, {}, { switched: () => true });
+  button(back.box, "Roll back").click();
+  await settle();
+  assert.deepEqual(puts(back.calls).map((c) => c[2]), [{ id: "acme/seo", version: "0.3.0" }]);
+
+  const off = await mount(version, {}, { switched: () => false });
+  button(off.box, "Use").click();
+  await settle();
+  assert.deepEqual(puts(off.calls).map((c) => c[2]), [{ id: "acme/seo", version: "0.5.0" }], "its switch asks");
+});
+
+test("the switch is read again before a plugin's Use; when it cannot be read, Use asks", async () => {
+  const rows = [row("acme/seo", "0.4.0", "active"), row("acme/seo", "0.5.0", "installed")];
+  const asked = [];
+  const use = async (recheck) => {
+    const got = await mount(rows, {}, { switched: () => false, recheck: (name) => (asked.push(name), recheck()) });
+    button(got.box, "Use").click();
+    await settle();
+    return [Boolean(got.box.querySelector(".confirm")), puts(got.calls).length, [...got.box.querySelectorAll(".pk-list button")].some((b) => b.disabled)];
+  };
+  assert.deepEqual(await use(async () => true), [true, 0, false], "switched on elsewhere since the page loaded");
+  assert.deepEqual(await use(async () => undefined), [true, 0, false], "not read");
+  assert.deepEqual(await use(async () => Promise.reject(new Error("x"))), [true, 0, false], "failed");
+  assert.deepEqual((await use(async () => false)).slice(0, 2), [false, 1], "off: its switch asks");
+  assert.deepEqual(asked, ["seo", "seo", "seo", "seo"]);
+});
+
+test("a stopped plugin ran before, so Use again does not ask", async () => {
+  const { box, calls } = await mount([{ ...row("acme/seo", "0.4.0", "installed"), stopped: true }], {}, { switched: () => true });
+  button(box, "Use again").click();
+  await settle();
+  assert.equal(box.querySelector(".confirm"), null);
+  assert.deepEqual(puts(calls).map((c) => c[2]), [{ id: "acme/seo", version: "0.4.0" }]);
+});
+
+test("a background part is named in the question", async () => {
+  const server = { events: ["daily"], hosts: [], permissions: [], plan: "free" };
+  const { box } = await mount([{ ...row("acme/seo", "0.4.0", "installed"), server }], {}, { switched: () => true });
+  button(box, "Use").click();
+  await settle();
+  assert.match(box.querySelector(".confirm").textContent, /acme\/seo also works in the background/);
+});
+
+test("an unsigned plugin that is off is asked about without the words on running code", async () => {
+  const { box } = await mount();
+  button(box, "Use").click();
+  await settle();
+  assert.doesNotMatch(box.querySelector(".confirm").textContent, /may run its own code/);
 });
 
 test("roll back activates the previous version in one click", async () => {

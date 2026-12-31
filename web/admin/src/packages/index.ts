@@ -2,7 +2,8 @@
  * Settings > Appearance > Installed (themes) and Settings > Plugins > Installed (plugins): the packages uploaded as zips
  * (`/api/v1/packages`, decision 2026-12-08-package-key-pin). Each version is a row: use it, or roll back to the one before in
  * one click. A zip made with `blog theme pack` / `blog plugin pack` uploads here; the server checks it, pins a signed
- * package's key and installs it without switching to it. An unsigned one is used only after a question.
+ * package's key and installs it without switching to it. An unsigned one is used only after a question, and so is any whose
+ * code starts to run with it (consent.ts).
  * A theme stops by going back to the default theme (a question first). An uploaded plugin has no stop of its own: its switch
  * in the list above turns it on and off. A version an older release stopped (`stopped`) still offers Use again. Using a
  * plugin does not turn it on.
@@ -16,9 +17,10 @@ import type { PackageReverted, PackageUseReverted, PluginServerFacts } from "../
 import { h } from "../dom";
 import { t } from "../i18n";
 import { extRow } from "../ext-row";
-import { closePop, errorHint, failed, loadingRows, openPop, toast, withCode } from "../ui";
+import { closePop, errorHint, failed, loadingRows, toast, withCode } from "../ui";
 import { autoSwitch } from "./auto";
 import { clearBackground } from "./cleanup";
+import { type Question, ask, askLines, codeHints } from "./consent";
 import { type Removal, isOn, removeButton, wholeQuestion } from "./remove";
 import { answerInRow, busyText, deployFailure, serverBlock } from "./server";
 import { type Added, type Offer, accepting, addedIn, addedLines, updateButton } from "./update";
@@ -50,7 +52,7 @@ const versionPath = (kind: PackageKind, r: Row): string => `${packagePath(kind, 
 const activePath = (kind: PackageKind): string => `/api/v1/packages/${kind}s/active`;
 /** Wording for one kind: a plugin's has the `plugin_` prefix. What reads the same for both is asked for with `t` directly. */
 function say(kind: PackageKind, name: string, args?: Record<string, string>): string {
-  // i18n: admin.packages.title admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.plugin_err_plan admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_data_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.remove_version admin.packages.remove_all_q admin.packages.remove_all_hint admin.packages.removed_all admin.packages.in_use_on admin.packages.removed_deploy_failed admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.use_more_hint admin.packages.update_more_q admin.packages.update_more_hint admin.packages.update_held admin.packages.update_held_token admin.packages.auto_hint_background admin.packages.adds_read admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
+  // i18n: admin.packages.title admin.packages.code_q admin.packages.code_hint admin.packages.code_background admin.packages.code_on admin.packages.update_code admin.packages.upload admin.packages.hint admin.packages.fork_hint admin.packages.plugin_fork_hint admin.packages.none admin.packages.previous admin.packages.unsigned admin.packages.stop admin.packages.stop_yes admin.packages.rollback admin.packages.use admin.packages.now admin.packages.now_default admin.packages.unsigned_q admin.packages.unsigned_hint admin.packages.use_anyway admin.packages.trust_q admin.packages.trust_hint admin.packages.plugin_trust_q admin.packages.plugin_trust_hint admin.packages.choose_file admin.packages.stop_q admin.packages.stop_hint admin.packages.uploading admin.packages.installed admin.packages.use_now admin.packages.err_invalid admin.packages.err_key admin.packages.err_conflict admin.packages.err_large admin.packages.err_gone admin.packages.plugin_title admin.packages.plugin_upload admin.packages.plugin_hint admin.packages.plugin_none admin.packages.plugin_previous admin.packages.plugin_now admin.packages.plugin_use_again admin.packages.plugin_unsigned_q admin.packages.plugin_unsigned_hint admin.packages.plugin_err_invalid admin.packages.plugin_err_key admin.packages.plugin_err_conflict admin.packages.plugin_err_conflict_upload admin.packages.plugin_err_large admin.packages.plugin_err_gone admin.packages.plugin_hosts admin.packages.plugin_hosts_none admin.packages.plugin_err_plan admin.packages.other_kind admin.packages.plugin_other_kind admin.packages.remove admin.packages.remove_q admin.packages.remove_data_q admin.packages.remove_hint admin.packages.remove_yes admin.packages.removed admin.packages.in_use admin.packages.remove_version admin.packages.remove_all_q admin.packages.remove_all_hint admin.packages.removed_all admin.packages.in_use_on admin.packages.removed_deploy_failed admin.packages.update_to admin.packages.update_q admin.packages.update_size admin.packages.update_news admin.packages.update_news_none admin.packages.update_hint admin.packages.update_unsigned admin.packages.update_yes admin.packages.update_anyway admin.packages.updated admin.packages.update_err_none admin.packages.update_err_key admin.packages.update_err_hash admin.packages.update_err_size admin.packages.update_err_invalid admin.packages.update_err_download admin.packages.update_hosts_q admin.packages.update_hosts_hint admin.packages.update_hosts_yes admin.packages.update_reverted admin.packages.use_reverted admin.packages.use_reverted_default admin.packages.use_err_revert admin.packages.use_list_stale admin.packages.update_err_revert admin.packages.use_hosts_hint admin.packages.use_hosts_yes admin.packages.use_more_hint admin.packages.update_more_q admin.packages.update_more_hint admin.packages.update_held admin.packages.update_held_token admin.packages.auto_hint_background admin.packages.adds_read admin.packages.auto_label admin.packages.auto_hint admin.packages.auto_on_toast admin.packages.auto_off_toast admin.packages.auto_err
   return t(`admin.packages.${kind === "plugin" ? "plugin_" : ""}${name}`, args);
 }
 
@@ -100,28 +102,6 @@ function explain(kind: PackageKind, e: ApiError, offline: boolean, upload = fals
   }
 }
 
-/** A question in the row, for the switches that need one. */
-function ask(anchor: HTMLElement, title: string, hint: string, yes: string, run: (msg: HTMLElement) => void, danger = false): void {
-  askLines(anchor, [h("strong", {}, title), h("p", { class: "hint" }, hint)], yes, run, danger);
-}
-
-/** The question with its own lines (what a plugin version adds, update.ts addedLines). */
-function askLines(anchor: HTMLElement, lines: HTMLElement[], yes: string, run: (msg: HTMLElement) => void, danger = false): void {
-  const msg = h("div", { class: "auth-alert", role: "alert" });
-  const go = h("button", { class: danger ? "btn danger" : "btn primary", type: "button", onclick: () => run(msg) }, yes);
-  openPop(
-    anchor,
-    h(
-      "div",
-      { class: "confirm" },
-      h("div", { class: "confirm-q" }, ...lines),
-      msg,
-      h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel")), go),
-    ),
-    yes,
-  );
-}
-
 /**
  * A plugin version that asks for more than the one in place (decision 2026-12-10-plugin-use-hosts): the
  * update's second question, then `send` accepting exactly that. Asked again if the set changed meanwhile.
@@ -130,7 +110,40 @@ function askAdded(anchor: HTMLElement, body: Use, added: Added, send: (yes: Use,
   const lines = addedLines(body.id, body.version, added, "use");
   // A fresh question: one already open at the same button would otherwise just close.
   closePop(false);
-  askLines(anchor, lines, t("admin.packages.use_hosts_yes"), (msg) => send({ id: body.id, version: body.version, ...accepting(added) }, msg));
+  askLines(anchor, lines, { yes: t("admin.packages.use_hosts_yes"), run: (msg) => send({ id: body.id, version: body.version, ...accepting(added) }, msg) });
+}
+
+/** Whether `r` has not been in use before, as far as the list knows. */
+const neverRan = (r: Row): boolean => r.status === "installed" && !r.stopped;
+
+/**
+ * Whether `r`'s code runs from the moment it is used. A plugin's switch is read again first: it may have been switched on
+ * elsewhere since this page loaded, and when that cannot be read the owner is asked rather than not.
+ */
+async function runsOnUse(kind: PackageKind, r: Row, o: PackagesOptions): Promise<boolean> {
+  if (kind === "theme") return true;
+  if (o.recheck && neverRan(r)) return (await o.recheck(pluginName(r.id))) ?? true;
+  return isOn(r.id, o.switched ?? (() => false));
+}
+
+/**
+ * What is asked before `r` is used, or null. An unsigned version always asks: nothing proves who made it. Any version asks
+ * when its code starts to run now (`runs`: a theme, or a plugin whose switch is on; a switched-off one asks at its switch),
+ * for the first time as far as the list knows.
+ */
+function useQuestion(kind: PackageKind, r: Row, runs: boolean): Omit<Question, "run"> | null {
+  const starts = runs && neverRan(r);
+  const codes = codeHints(r.id, Boolean(r.server));
+  if (r.signed) return starts ? { title: t("admin.packages.code_q", { id: r.id }), hints: codes, yes: t("admin.packages.use") } : null;
+  const unsigned = say(kind, "unsigned_hint", { id: r.id, version: r.version });
+  return { title: say(kind, "unsigned_q"), hints: starts ? [unsigned, ...codes] : [unsigned], yes: t("admin.packages.use_anyway") };
+}
+
+/** Calls `go` with what to ask before `r` is used (null: nothing); the block is locked while the switches are read. */
+function beforeUse(kind: PackageKind, r: Row, o: PackagesOptions, lock: () => () => void, go: (q: Omit<Question, "run"> | null) => void): void {
+  const free = lock();
+  const found = (runs: boolean): void => (free(), go(useQuestion(kind, r, runs)));
+  void runsOnUse(kind, r, o).then(found, (e: unknown) => (console.error("admin packages: reading the switches failed", e), found(true)));
 }
 
 /** A write's end, however it ended: a rejection that is not a Result still frees the block (`done`), and is logged. */
@@ -181,8 +194,8 @@ export interface PackagesOptions {
   focus?: string | undefined;
   /** Whether the plugin of this name is switched on in the list above. */
   switched?: (name: string) => boolean;
-  /** Reads that list again, shows what it says and answers whether the plugin of this name is on. */
-  recheck?: (name: string) => Promise<boolean>;
+  /** Reads that list again, shows what it says and answers whether the plugin of this name is on; undefined when it cannot be read. */
+  recheck?: (name: string) => Promise<boolean | undefined>;
 }
 
 interface UploadContext {
@@ -391,7 +404,7 @@ async function reread(c: RemovalContext, r: Row, whole: boolean, { code, status 
 function removing(c: RemovalContext): Pick<Removal<Row>, "version" | "whole"> {
   const { kind, o } = c;
   const question = (anchor: HTMLElement, title: string, hint: string, run: (msg: HTMLElement) => void): void =>
-    ask(anchor, title, hint, t("admin.packages.remove_yes"), run, true);
+    ask(anchor, { title, hints: [hint], yes: t("admin.packages.remove_yes"), run, danger: true });
 
   /** The list is drawn again and focus goes to the heading, the row being gone. */
   function removed(r: Row, left: Row[], whole: boolean): void {
@@ -436,7 +449,7 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): (
   const list = h("div", { class: "pk-list", role: "list" });
   const note = h("div", { role: "status" });
   const pick = h("input", { type: "file", accept: ".zip,application/zip", hidden: true });
-  const upload = h("button", { class: "btn", type: "button", onclick: () => ask(upload, say(kind, "trust_q"), say(kind, "trust_hint"), t("admin.packages.choose_file"), () => (closePop(), pick.click())) }, say(kind, "upload"));
+  const upload = h("button", { class: "btn", type: "button", onclick: () => ask(upload, { title: say(kind, "trust_q"), hints: [say(kind, "trust_hint")], yes: t("admin.packages.choose_file"), run: () => (closePop(), pick.click()) }) }, say(kind, "upload"));
   const heading = h("h3", { class: "grp", tabindex: "-1" }, say(kind, "title"));
   let rows: Row[] = [];
   let busy = false;
@@ -552,14 +565,17 @@ export function mountPackages(box: HTMLElement, api: Api, o: PackagesOptions): (
     const body = { id: r.id, version: r.version };
     const done = say(kind, "now", { id: r.id, version: r.version });
     const at = `${r.id}@${r.version}`;
-    // An unsigned package runs only after the owner says so: nothing proves who made it.
-    if (r.signed) return activate(body, done, at);
-    ask(anchor, say(kind, "unsigned_q"), say(kind, "unsigned_hint", { id: r.id, version: r.version }), t("admin.packages.use_anyway"), (msg) => activate(body, done, at, msg));
+    if (!busy) beforeUse(kind, r, o, lock, (q) => (sync(), q ? ask(anchor, { ...q, run: (msg) => activate(body, done, at, msg) }) : activate(body, done, at)));
   }
 
   /** Themes only: back to the default theme. */
   function stop(_: Row, anchor: HTMLElement): void {
-    ask(anchor, t("admin.packages.stop_q"), t("admin.packages.stop_hint"), t("admin.packages.stop_yes"), (msg) => activate({ default: true }, t("admin.packages.now_default"), "heading", msg));
+    ask(anchor, {
+      title: t("admin.packages.stop_q"),
+      hints: [t("admin.packages.stop_hint")],
+      yes: t("admin.packages.stop_yes"),
+      run: (msg) => activate({ default: true }, t("admin.packages.now_default"), "heading", msg),
+    });
   }
 
   pick.addEventListener("change", () => {

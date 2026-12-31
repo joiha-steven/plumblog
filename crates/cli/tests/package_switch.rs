@@ -5,6 +5,7 @@ use plumblog_auth::base64url;
 use plumblog_cli::setup::Failure;
 use plumblog_cli::state::{self, SiteState};
 use plumblog_cli::text::{Code, Text};
+use plumblog_cli::theme::consent::Ask;
 use plumblog_cli::theme::install::Env;
 use plumblog_cli::theme::switch::{
     Ctx, RemoveArgs, SwitchArgs, ThemeRemoveArgs, remove_plugin_to, remove_theme_to, switch_to,
@@ -161,7 +162,11 @@ fn serve(stream: &TcpStream, calls: &Calls, writes: Writes) {
 
 fn switch(site: &Site, name: &str, want: bool, cf: Option<&str>) -> (Result<(), Failure>, String) {
     let a = SwitchArgs { name: name.into() };
-    site.run(cf, |c, out| switch_to(c, &a, want, out))
+    let ask = Ask {
+        yes: true,
+        input: None,
+    };
+    site.run(cf, |c, out| switch_to(c, &a, want, ask, out))
 }
 
 fn remove(

@@ -1,7 +1,7 @@
 //! `/api/v1` site configuration: settings, theme and plugin options, plugin state.
 //! Owner work (`settings.manage`, `theme.manage`, `plugin.manage`); reads are open to any
 //! signed-in caller, as everything here but internal settings shows on reader pages anyway,
-//! except plugin options, which may hold a plugin's secrets. The origin is session only.
+//! except plugin options, which may hold a plugin's secrets. Only `blog setup` writes the origin.
 //! Values are JSON, stored as re-serialised from the strict parse.
 
 use plumblog_model::logo::{LOGO_SETTINGS, LOGO_SIZE_SETTINGS};
@@ -9,8 +9,8 @@ use plumblog_model::plan;
 use plumblog_model::{Error, ErrorCode, Permission, Result, api};
 use plumblog_render::PluginMeta;
 use plumblog_store::{
-    LAST_BACKUP_KEY, ORIGIN_KEY, OptionOwner, PluginState, SITE_ID_KEY, SettingsStore,
-    is_internal_setting, public_settings,
+    LAST_BACKUP_KEY, OptionOwner, PluginState, SITE_ID_KEY, SettingsStore, is_internal_setting,
+    public_settings,
 };
 use plumblog_store::{anonymity, comment};
 use plumblog_syslog::EventKind;
@@ -24,7 +24,7 @@ pub use plugins::{plugin_put, plugins};
 
 use super::{Input, Principal, changed, invalid, stored_json};
 use crate::api::body::{Out, json_string, object};
-use crate::api::{Ctx, Reply, site};
+use crate::api::{Ctx, Reply, passkey};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 use crate::test_hooks::pause;
 
@@ -71,6 +71,13 @@ pub async fn list(ctx: &Ctx, p: &Principal) -> Result<Reply> {
 /// and so is the last backup record, which only `blog backup` may write.
 fn writable_key(key: &str) -> Result<()> {
     name("key", key)?;
+    if api::SETUP_ONLY_SETTINGS.contains(&key) {
+        return Err(Error::new(
+            ErrorCode::SettingSetupOnly,
+            format!("{key}: only `blog setup` writes this setting"),
+        )
+        .at("key"));
+    }
     // The PNG icon hashes: only an upload may say which inputs a stored PNG was drawn from.
     if is_internal_setting(key)
         || key == SITE_ID_KEY
@@ -94,6 +101,12 @@ fn session_only(p: &Principal, key: &str) -> Result<()> {
         p.session_user()?;
     }
     Ok(())
+}
+
+/// Turning anonymity mode on deletes for good, so the session alone is not enough: the password
+/// or a passkey, as for adding a passkey. Off deletes nothing and asks nothing.
+async fn confirm_anonymity(ctx: &Ctx, p: &Principal, input: &Input) -> Result<()> {
+    passkey::reauthenticate(ctx, p.session_user()?, &input.proof(), "anonymity on").await
 }
 
 /// `GET /api/v1/timezones`: the names `site_timezone` accepts, sorted (the generated table in
@@ -156,11 +169,6 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
             .ok_or_else(|| invalid("value", "a time zone name from GET /api/v1/timezones"))?;
         value = format!("{:?}", zone.name());
     }
-    if key == ORIGIN_KEY {
-        // The same rule the sign-in code reads it with, so a stored origin always loads.
-        let text = json_string(&value).ok_or_else(|| invalid("value", "a string"))?;
-        site::parse(&text).map_err(|why| invalid("value", &why))?;
-    }
     if key == SITE_ICON_KEY || key == SITE_IMAGE_KEY || LOGO_SETTINGS.contains(&key) {
         value = logo::image_value(ctx, &value).await?;
     }
@@ -208,6 +216,9 @@ pub async fn put(ctx: &Ctx, p: &Principal, input: &Input) -> Result<Reply> {
     super::mail_settings::check(ctx, key, &value).await?;
     // Last check before the write: a language change that does not fit today writes nothing.
     super::lang_guard::check(ctx, p, key, Some(&value)).await?;
+    if key == api::ANONYMITY_SETTING && value == "true" {
+        confirm_anonymity(ctx, p, input).await?;
+    }
     // Before the logo itself, so its write is the one that moves the content version last.
     logo::record_size(ctx, key, &value).await?;
     ctx.store
@@ -537,6 +548,20 @@ mod tests {
     }
 
     #[test]
+    fn only_a_plugin_that_came_as_a_package_is_uploaded() {
+        let bundled = crate::pages::source::PLUGIN_FILES[0].0;
+        let rows = merge_plugins(
+            vec![meta(bundled), meta("from-a-zip")],
+            vec![state("gone", true)],
+        );
+        let uploaded: Vec<bool> = rows
+            .iter()
+            .map(|r| r.json().contains(r#""uploaded":true"#))
+            .collect();
+        assert_eq!(uploaded, [false, true, false]);
+    }
+
+    #[test]
     fn rules() {
         for ok in ["title", "excerpt_words", "a-b", "x1"] {
             assert!(name("key", ok).is_ok(), "{ok}");
@@ -554,7 +579,14 @@ mod tests {
         ]) {
             assert!(writable_key(key).is_err(), "{key}");
         }
-        assert!(writable_key("origin").is_ok());
+        assert!(writable_key("title").is_ok());
+        for key in [
+            plumblog_store::ORIGIN_KEY,
+            plumblog_store::TURNSTILE_SITE_KEY,
+        ] {
+            let e = writable_key(key).unwrap_err();
+            assert_eq!(e.code.as_str(), "settings.setup_only", "{key}");
+        }
         // The model spells the render crate's field types by hand for the admin's shapes.
         let types: Vec<&str> = plumblog_render::options::FieldType::ALL
             .iter()
@@ -566,12 +598,5 @@ mod tests {
             plumblog_model::api::MAX_CODE_OPTION_BODY
                 >= 6 * plumblog_render::options::CODE_MAX + "{\"value\":\"\"}".len()
         );
-        // The model's list spells the store's keys by hand; keep them bound together.
-        for key in [
-            plumblog_store::ORIGIN_KEY,
-            plumblog_store::TURNSTILE_SITE_KEY,
-        ] {
-            assert!(super::api::SESSION_ONLY_SETTINGS.contains(&key), "{key}");
-        }
     }
 }
