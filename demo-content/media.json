@@ -190,5 +190,62 @@
     "width": 1600,
     "height": 900,
     "credit": "Own work, CC0"
+  },
+  {
+    "key": "three-styles",
+    "file": "three-styles.webp",
+    "alt": "The same front page on three phones, in the styles Writer, Book and Magazine",
+    "width": 1600,
+    "height": 1000,
+    "credit": "Own work, CC0",
+    "sizes_quality": 50
+  },
+  {
+    "key": "style-writer-home",
+    "file": "style-writer-home.webp",
+    "alt": "The front page of this blog in the Writer style",
+    "width": 1600,
+    "height": 2000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "style-writer-post",
+    "file": "style-writer-post.webp",
+    "alt": "A post on this blog in the Writer style",
+    "width": 1600,
+    "height": 1600,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "style-book-home",
+    "file": "style-book-home.webp",
+    "alt": "The front page of this blog in the Book style",
+    "width": 1600,
+    "height": 2000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "style-book-post",
+    "file": "style-book-post.webp",
+    "alt": "A post on this blog in the Book style",
+    "width": 1600,
+    "height": 1600,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "style-magazine-home",
+    "file": "style-magazine-home.webp",
+    "alt": "The front page of this blog in the Magazine style",
+    "width": 1600,
+    "height": 2000,
+    "credit": "Own work, CC0"
+  },
+  {
+    "key": "style-magazine-post",
+    "file": "style-magazine-post.webp",
+    "alt": "A post on this blog in the Magazine style",
+    "width": 1600,
+    "height": 1600,
+    "credit": "Own work, CC0"
   }
 ]
