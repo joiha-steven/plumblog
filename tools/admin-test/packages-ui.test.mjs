@@ -120,9 +120,31 @@ test("an unsigned theme runs only after the owner says so", async () => {
   assert.equal(calls.filter((c) => c[0] === "PUT").length, 0, "nothing switched yet");
   assert.match(box.textContent, /Use a theme that isn't signed\?/);
   assert.match(box.textContent, /Nothing proves who made studio\/harbor 0\.3\.0/);
+  assert.match(box.textContent, /studio\/harbor may run its own code on your blog/, "the same question says what its code can do");
+  assert.equal(box.querySelectorAll(".confirm").length, 1);
   button(box, "Use it anyway").click();
   await settle();
   assert.deepEqual(calls.at(-1), ["PUT", "/api/v1/packages/themes/active", { id: "studio/harbor", version: "0.3.0" }]);
+});
+
+test("a signed theme's first Use says what its code can do and asks once; Cancel switches nothing", async () => {
+  const { box, calls } = await mount([...ROWS.slice(0, 2), row("ink/paper", "1.3.0", "installed")]);
+  const puts = () => calls.filter((c) => c[0] === "PUT");
+  button(box, "Use").click();
+  await settle();
+  const words = box.querySelector(".confirm").textContent;
+  assert.match(words, /Let ink\/paper run its own code\?/);
+  assert.match(words, /can read and change what you and your readers see there, also while you're signed in/);
+  assert.doesNotMatch(words, /Nothing proves/);
+  button(box, "Cancel").click();
+  await settle();
+  assert.deepEqual([puts().length, box.querySelector(".confirm")], [0, null]);
+  button(box, "Use").click();
+  await settle();
+  [...box.querySelectorAll(".confirm button")].find((b) => b.textContent === "Use").click();
+  await settle();
+  assert.deepEqual(puts().map((c) => c[2]), [{ id: "ink/paper", version: "1.3.0" }]);
+  assert.equal(box.querySelector(".confirm"), null);
 });
 
 test("going back to the default theme asks first; a refused switch says why in the question", async () => {

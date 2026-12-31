@@ -98,9 +98,50 @@ hundreds of MB) read?
 - Pictures come from the owner's own copy of the uploads folder. No server-side picture fetch for
   now: the Worker would have to fetch addresses taken from a file.
 
-**Planned, not built.** Progress and resume state in IndexedDB (a later PR), so a closed tab or the
-daily write limit pauses the import. Ranges and item numbers are the same on every read of the same
-file, which is what a resume needs.
+**The plan (`plan.ts`, `addresses.ts`, `leads.ts`): the export is read twice before anything is written.**
+- Only `publish` with a valid date and `future` with a date still ahead can make a post public. Every
+  other status, known or not, is a draft and is listed. A sticky post is pinned.
+- `client_id` is `wp-<12 hex of the blog address>-<post id>`, from `wp:base_blog_url`, else the channel
+  link, else a hash of the file; never `wp:base_site_url`, which the blogs of a network share.
+- Posts already here are matched by address, then by kind, title and date, each once, never without
+  a date. They are left as they are, a draft included.
+- An existing redirect's `from` counts as a taken address. Only the exported blog's own host and
+  folder are "the old site".
+- Bodies over 160 KiB, or that cannot be converted, are left out and listed, never cut.
+- WordPress's default category is dropped only when slug and name are both its own. Comments are
+  counted, not imported.
+
+**The run (`run.ts`, `steps.ts`, `wire.ts`, `state.ts`): it can stop anywhere and go on.**
+- Progress is in IndexedDB: places in the file, addresses, tag names, outcomes and codes, never
+  titles, texts or picture addresses. Without it a run finds what is already here and repeats none.
+- One tab at a time, by a lock for the whole blog; another account than the one that began stops it.
+- 60,000 D1 rows a day on Free and 800,000 on Paid, counted before each request; an unknown plan
+  counts as Free. Row counts are estimates from the local Worker, and the day's count outlives the import.
+- The site's answers, not the plan, decide where links and redirects lead. Each post and redirect is
+  asked about first, so an owner's own change in between is not undone.
+- Links already sent to an address that changed are listed, not rewritten: the owner may be editing
+  that post.
+- A scheduled post whose time passes while the import is paused is published with its date.
+- Before each write that could undo something of the owner's, its rows are counted first, then source
+  and target are read, then it is sent; after any wait it looks again.
+- A post deleted since does not come back, and nothing leads to it. It cannot be known once the
+  browser has forgotten the import.
+- An older post with the same `client_id` is the item only when kind and date match and so does title
+  or address; without two dates to compare, kind, title and address. An empty title matches nothing.
+  Title and address do not outweigh two dates that differ: every new WordPress has a "Hello world!"
+  at the same address, and blogs exported from one address (`localhost`) share its `client_id`.
+- Short of that it is left out and listed, with no redirect: `already_unsure` when something matches,
+  `client_id_taken` when nothing does. The second is another blog's post, or this one after its
+  owner changed title, date and address: the screen says both.
+- The site knows a `client_id` per author. When another person imports the same file, posts with a
+  date are found by the plan; drafts are made a second time, marked `already_unsure` when one here
+  has the same kind, title and address, unmarked when it has no title or its owner changed one.
+- When a day's limit ends is the site's to say, in seconds (`Retry-After`): this clock may be wrong.
+  Without that, a pause lasts a minute at least, twice as long each time, up to an hour.
+- The API has no read by `client_id`: the engine asks with a create whose address is not valid, which
+  answers with the post that has the id or refuses, and never makes one.
+- Rows are counted per day; a clock set back keeps the count of the day it left, also on a day counted before.
+- A saved import this version cannot read counts as none.
 
 **Rejected.**
 - A plugin: someone moving in needs it before knowing what a plugin is, and it needs the

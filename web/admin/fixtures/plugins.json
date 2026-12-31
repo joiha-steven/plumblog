@@ -10,6 +10,7 @@
       "disabled_reason": null,
       "updated_at": null,
       "available": true,
+      "uploaded": false,
       "missing": []
     },
     {
@@ -22,6 +23,7 @@
       "disabled_reason": null,
       "updated_at": null,
       "available": true,
+      "uploaded": false,
       "missing": []
     },
     {
@@ -34,6 +36,7 @@
       "disabled_reason": null,
       "updated_at": 1795400000,
       "available": true,
+      "uploaded": false,
       "missing": []
     },
     {
@@ -46,6 +49,7 @@
       "disabled_reason": null,
       "updated_at": 1795100000,
       "available": true,
+      "uploaded": false,
       "missing": []
     },
     {
@@ -58,6 +62,7 @@
       "disabled_reason": "its partial failed to render three times in a row",
       "updated_at": 1795200000,
       "available": true,
+      "uploaded": false,
       "missing": []
     },
     {
@@ -70,6 +75,7 @@
       "disabled_reason": null,
       "updated_at": 1795300000,
       "available": true,
+      "uploaded": false,
       "missing": [
         "STATS"
       ]
@@ -84,6 +90,7 @@
       "disabled_reason": null,
       "updated_at": 1795300000,
       "available": true,
+      "uploaded": false,
       "missing": []
     },
     {
@@ -96,6 +103,7 @@
       "disabled_reason": null,
       "updated_at": 1795000000,
       "available": false,
+      "uploaded": false,
       "missing": []
     }
   ],
@@ -109,6 +117,7 @@
     "disabled_reason": null,
     "updated_at": 1795000000,
     "available": true,
+    "uploaded": true,
     "missing": []
   },
   "declarations": {

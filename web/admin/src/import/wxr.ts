@@ -13,17 +13,29 @@ export interface WxrTerm {
   name: string;
 }
 
+/** A term as the header lists it. */
+export interface WxrHeaderTerm extends WxrTerm {
+  /** `wp:term_id`, 0 when it is missing. */
+  id: number;
+  /** The parent's slug, "" for none. */
+  parent: string;
+  /** Whether the old site had a description for it. */
+  described: boolean;
+}
+
 export interface WxrHeader {
   version: string;
+  /** `link`: the address of the blog's home page. */
+  link: string;
   /** `wp:base_site_url`: on a multisite network, the network's main site. */
   siteUrl: string;
   /** `wp:base_blog_url`: the blog that was exported. */
   blogUrl: string;
   language: string;
-  categories: WxrTerm[];
-  tags: WxrTerm[];
+  categories: WxrHeaderTerm[];
+  tags: WxrHeaderTerm[];
   /** Terms of the taxonomies a theme or plugin added (`<wp:term>`). */
-  terms: WxrTerm[];
+  terms: WxrHeaderTerm[];
   /** The export's own namespace declarations; an item cut out of the file cannot be parsed without them. */
   namespaces: string;
 }
@@ -49,6 +61,20 @@ export interface WxrItem {
   thumbnailId: number | null;
   /** Where an attachment's file was. */
   attachmentUrl: string | null;
+  /** An attachment's description for readers who do not see it (`_wp_attachment_image_alt`). */
+  alt: string;
+  /** The post's `footnotes` field: JSON, as WordPress stores it. */
+  footnotes: string;
+  /** `wp:menu_order`: the place among a gallery's pictures, or among pages. */
+  menuOrder: number;
+  sticky: boolean;
+  /** The login of the post's author. */
+  creator: string;
+  /** How many comments and pingbacks came with it; none of them is read. */
+  comments: number;
+  commentsOpen: boolean;
+  /** Fields of plugins, themes or the owner, which nothing here reads. */
+  customFields: number;
 }
 
 /** `item_malformed`: not well-formed XML, or without an id, type, status or password field. `item_encoding`: not UTF-8. */
@@ -180,25 +206,42 @@ export async function readHeader(file: ExportFile, range: ByteRange): Promise<He
   const { channel } = parsed;
   const version = textOf(channel, "wp:wxr_version").trim();
   if (!version) return { ok: false, code: "not_wxr", detail: "no wp:wxr_version" };
-  const terms = (el: string, domain: string, slug: string, name: string): WxrTerm[] =>
-    childrenOf(channel, el).map((c) => ({ domain, slug: decodeSlug(textOf(c, slug)), name: textOf(c, name) }));
+  const terms = (el: string, domain: string | null, slug: string, name: string, about: string, parent = ""): WxrHeaderTerm[] =>
+    childrenOf(channel, el).map((c) => ({
+      domain: domain ?? textOf(c, "wp:term_taxonomy"),
+      slug: decodeSlug(textOf(c, slug)),
+      name: textOf(c, name),
+      id: idOf(textOf(c, "wp:term_id")) ?? 0,
+      parent: parent && decodeSlug(textOf(c, parent)),
+      described: textOf(c, about).trim() !== "",
+    }));
   return {
     ok: true,
     header: {
       version,
+      link: textOf(channel, "link").trim(),
       siteUrl: textOf(channel, "wp:base_site_url").trim(),
       blogUrl: textOf(channel, "wp:base_blog_url").trim(),
       language: textOf(channel, "language").trim(),
-      categories: terms("wp:category", "category", "wp:category_nicename", "wp:cat_name"),
-      tags: terms("wp:tag", "post_tag", "wp:tag_slug", "wp:tag_name"),
-      terms: childrenOf(channel, "wp:term").map((c) => ({
-        domain: textOf(c, "wp:term_taxonomy"),
-        slug: decodeSlug(textOf(c, "wp:term_slug")),
-        name: textOf(c, "wp:term_name"),
-      })),
+      categories: terms("wp:category", "category", "wp:category_nicename", "wp:cat_name", "wp:category_description", "wp:category_parent"),
+      tags: terms("wp:tag", "post_tag", "wp:tag_slug", "wp:tag_name", "wp:tag_description"),
+      terms: terms("wp:term", null, "wp:term_slug", "wp:term_name", "wp:term_description", "wp:term_parent"),
       namespaces: namespacesOf(channel),
     },
   };
+}
+
+/** WordPress's own notes on a post: editing locks, sizes made, pings sent. */
+const INTERNAL_FIELD = /^(?:_edit_last|_edit_lock|_thumbnail_id|_pingme|_encloseme|_wp_.*|_oembed_.*|footnotes)$/;
+
+/** The item's `wp:postmeta`, the first of each name. */
+function fieldsOf(el: Element): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of childrenOf(el, "wp:postmeta")) {
+    const key = textOf(m, "wp:meta_key");
+    if (!out.has(key)) out.set(key, textOf(m, "wp:meta_value"));
+  }
+  return out;
 }
 
 /** An item has one of each. Two mean that the tags between two items are gone and their fields are mixed. */
@@ -223,7 +266,7 @@ export async function readItem(file: ExportFile, range: ByteRange, header: WxrHe
   const password = childrenOf(el, "wp:post_password")[0];
   // Without its status or password field a private post could end up public, so nothing is guessed.
   if (!id || !type || !status || !password) return bad("no wp:post_id, wp:post_type, wp:status or wp:post_password");
-  const thumbnail = childrenOf(el, "wp:postmeta").find((m) => textOf(m, "wp:meta_key") === "_thumbnail_id");
+  const fields = fieldsOf(el);
   return {
     ok: true,
     item: {
@@ -243,8 +286,16 @@ export async function readItem(file: ExportFile, range: ByteRange, header: WxrHe
         slug: decodeSlug(c.getAttribute("nicename") ?? ""),
         name: c.textContent ?? "",
       })),
-      thumbnailId: thumbnail ? idOf(textOf(thumbnail, "wp:meta_value")) : null,
+      thumbnailId: idOf(fields.get("_thumbnail_id") ?? ""),
       attachmentUrl: textOf(el, "wp:attachment_url").trim() || null,
+      alt: fields.get("_wp_attachment_image_alt") ?? "",
+      footnotes: fields.get("footnotes") ?? "",
+      menuOrder: Number.parseInt(textOf(el, "wp:menu_order"), 10) || 0,
+      sticky: textOf(el, "wp:is_sticky").trim() === "1",
+      creator: textOf(el, "dc:creator"),
+      comments: childrenOf(el, "wp:comment").length,
+      commentsOpen: textOf(el, "wp:comment_status").trim() === "open",
+      customFields: Array.from(fields.keys()).filter((k) => !INTERNAL_FIELD.test(k)).length,
     },
   };
 }

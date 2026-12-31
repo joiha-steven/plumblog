@@ -20,8 +20,8 @@ them. If the one wanted is missing, tell the owner it is not in this build.
 
 | Do | Request |
 |---|---|
-| List every bundled plugin (`name`, `version`, `description` in `?lang=`, `author`, `enabled`, `available`); stored states of removed plugins follow with `available: false` | `GET /api/v1/plugins` |
-| Enable or disable (a name that is neither bundled nor an active installed plugin is 404; off keeps what it saved; a background part also needs this folder's Cloudflare token, `blog guide token`) | `PUT /api/v1/plugins/{name}` `{"enabled": true}`, or `blog plugin on\|off <name>` |
+| List every bundled plugin (`name`, `version`, `description` in `?lang=`, `author`, `enabled`, `available`, `uploaded`: came as a package); stored states of removed plugins follow with `available: false` | `GET /api/v1/plugins` |
+| Enable or disable (a name that is neither bundled nor an active installed plugin is 404; off keeps what it saved; a background part also needs this folder's Cloudflare token, `blog guide token`) | `PUT /api/v1/plugins/{name}` `{"enabled": true}`, or `blog plugin on\|off <name>` (`on` asks for an uploaded one; `--yes` only after the owner agreed) |
 | Read options (owner only: may hold secrets) | `GET /api/v1/plugins/{name}/options` |
 | Set one option | `PUT /api/v1/plugins/{name}/options/{key}` `{"value": ...}` |
 | Reset all options to defaults | `DELETE /api/v1/plugins/{name}/options` |

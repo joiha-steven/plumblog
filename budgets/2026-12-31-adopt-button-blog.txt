@@ -1,4 +1,8 @@
-# why: the setup guide says how to take over a blog made with the Deploy button (#961); measured 50058 by CI on a merge with main c96b13e9a (49943 before)
-guides-js 118
-# why: same texts, embedded; measured 1931887 by CI on a merge with main c96b13e9a (1931884 before)
+# why: the setup guide says how to take over a blog made with the Deploy button (#961); measured 50129 by CI on a merge with main 2230d3c08 (50009 before)
+guides-js 123
+# why: same texts, embedded; measured 1932819 by CI (1932818 before)
 wasm-gzip 6
+# why: longer admin texts shift the compressed bundles by a few bytes; measured by CI: chunk 106904 (106903), shell 26729 (26724), editor-load 194675 (194662)
+chunk 4
+shell 8
+editor-load 16

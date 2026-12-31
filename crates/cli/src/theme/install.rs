@@ -7,9 +7,10 @@
 //! The site's address is the state file's `origin`; the token is an owner API token
 //! (`blog token create`) in [`TOKEN_ENV`]. The token reaches the site client only.
 
+use super::consent::{About, Ask, before_use};
 use crate::help::leak;
 use crate::media_clean::internal;
-use crate::package::pack;
+use crate::package::{Package, pack};
 use crate::setup::{Failure, state_failure};
 use crate::site_api::{self, SiteApi, SiteError, site_failure as generic_failure};
 use crate::state;
@@ -19,7 +20,7 @@ use plumblog_i18n::{Key, key};
 use plumblog_model::package_store::PackageKind;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -41,6 +42,8 @@ pub struct InstallArgs {
     pub dir: PathBuf,
     #[arg(long)]
     pub no_activate: bool,
+    #[arg(long)]
+    pub yes: bool,
 }
 
 // `blog theme use <id>@<version>` or `--default`.
@@ -50,6 +53,8 @@ pub struct UseArgs {
     pub target: Option<String>,
     #[arg(long)]
     pub default: bool,
+    #[arg(long)]
+    pub yes: bool,
 }
 
 /// Where a call goes and with what: the process environment, or a test's own values.
@@ -125,6 +130,7 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
             .mut_arg("no_activate", |a| {
                 a.help(t(key!("cli.theme.install.no_activate_help")))
             })
+            .mut_arg("yes", |a| a.help(t(key!("cli.package.code.yes_help"))))
     })
     .mut_subcommand("use", |c| {
         c.about(t(key!("cli.theme.use.about")))
@@ -133,6 +139,7 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
                     .value_name(leak(t(key!("cli.theme.use.target_value"))))
             })
             .mut_arg("default", |a| a.help(t(key!("cli.theme.use.default_help"))))
+            .mut_arg("yes", |a| a.help(t(key!("cli.package.code.yes_help"))))
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.theme.installed.about")))
@@ -168,12 +175,26 @@ pub(crate) fn finish(
         .map_err(|e| (e.code, e.message))
 }
 
+/// [`finish`], with the terminal's input when there is someone at it.
+pub(crate) fn finish_asking(
+    f: impl FnOnce(Option<&mut dyn BufRead>, &mut dyn Write) -> Result<()>,
+) -> std::result::Result<String, (Code, String)> {
+    finish(|out| {
+        let stdin = std::io::stdin();
+        let tty = stdin.is_terminal();
+        let mut lock = stdin.lock();
+        f(tty.then_some(&mut lock as &mut dyn BufRead), out)
+    })
+}
+
 /// `blog theme install <folder>`.
 ///
 /// # Errors
 /// The failure's code and plain message.
 pub fn install(text: &Text, a: &InstallArgs) -> std::result::Result<String, (Code, String)> {
-    finish(|out| install_to(text, Path::new("."), &Env::from_process(), a, out))
+    finish_asking(|input, out| {
+        install_to(text, Path::new("."), &Env::from_process(), a, input, out)
+    })
 }
 
 /// `blog theme use <id>@<version>` or `--default`.
@@ -181,7 +202,7 @@ pub fn install(text: &Text, a: &InstallArgs) -> std::result::Result<String, (Cod
 /// # Errors
 /// As [`install`].
 pub fn use_theme(text: &Text, a: &UseArgs) -> std::result::Result<String, (Code, String)> {
-    finish(|out| use_to(text, Path::new("."), &Env::from_process(), a, out))
+    finish_asking(|input, out| use_to(text, Path::new("."), &Env::from_process(), a, input, out))
 }
 
 /// `blog theme installed`.
@@ -346,8 +367,9 @@ fn upload(api: &SiteApi, text: &Text, have: &BTreeMap<&str, &[u8]>, shas: &[&str
     }
 }
 
-/// Checks and builds the theme (no call yet), then sends files, document and switch. `site`
-/// holds the state file.
+/// Checks and builds the theme (no call yet), asks before its code may run ([`super::consent`];
+/// `input` as in `blog theme update`), then sends files, document and switch. `site` holds the
+/// state file.
 ///
 /// # Errors
 /// The check's findings, or a [`Failure`] in plain words.
@@ -356,15 +378,25 @@ pub fn install_to(
     site: &Path,
     env: &Env,
     a: &InstallArgs,
+    input: Option<&mut dyn BufRead>,
     out: &mut dyn Write,
 ) -> Result<()> {
+    let ask = Ask { yes: a.yes, input };
     if a.dir.is_file() {
-        return install_zip(text, site, env, a, out);
+        return install_zip(text, site, env, a, ask, out);
     }
     let built = pack::build(text, &a.dir, out)?;
     let (id, body) = (built.id.clone(), built.body.clone());
     let api = open(text, site, env)?;
     reads_shape(&api, text, &body)?;
+    let version = About {
+        id: &id,
+        version: &built.version,
+        document: Some(&body),
+    };
+    if !a.no_activate && !before_use(&api, text, PackageKind::Theme, &version, ask, out)? {
+        return Ok(());
+    }
 
     let have: BTreeMap<&str, &[u8]> = built
         .files
@@ -408,28 +440,49 @@ fn install_zip(
     site: &Path,
     env: &Env,
     a: &InstallArgs,
+    ask: Ask,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let (api, name, _) = send_zip(text, site, env, PackageKind::Theme, &a.dir, out)?;
+    let zip = open_zip(text, site, env, PackageKind::Theme, &a.dir)?;
+    if !a.no_activate && !before_use(&zip.api, text, PackageKind::Theme, &zip.about(), ask, out)? {
+        return Ok(());
+    }
+    let (api, name, _) = send_zip(text, PackageKind::Theme, zip, out)?;
     switch(&api, text, a, &name, out)
 }
 
 /// The installed package's `id` and `version`, as message arguments.
 pub(super) type Name = Vec<(&'static str, String)>;
 
-/// Reads the zip with the Worker's rules (no call when it fails or holds the other `kind`),
-/// sends it, and says what was installed and who signed it. Answers the site client, the name
-/// and the site's answer (a plugin's adds the `hosts` and `slots` it declares).
-pub(super) fn send_zip(
+/// A zip that passed the Worker's rules here, and the site it goes to.
+pub(super) struct Zip {
+    pub(super) api: SiteApi,
+    bytes: Vec<u8>,
+    package: Package,
+}
+
+impl Zip {
+    /// What the question before its use is asked about.
+    pub(super) fn about(&self) -> About<'_> {
+        About {
+            id: &self.package.id,
+            version: &self.package.version,
+            document: Some(&self.package.document),
+        }
+    }
+}
+
+/// Reads the zip with the Worker's rules (no call when it fails or holds the other `kind`), and
+/// makes sure the site reads its shape. Nothing is sent.
+pub(super) fn open_zip(
     text: &Text,
     site: &Path,
     env: &Env,
     kind: PackageKind,
     zip: &Path,
-    out: &mut dyn Write,
-) -> Result<(SiteApi, Name, Value)> {
-    let (bytes, p) = pack::checked_zip(text, zip)?;
-    if p.kind != kind {
+) -> Result<Zip> {
+    let (bytes, package) = pack::checked_zip(text, zip)?;
+    if package.kind != kind {
         let k = match kind {
             PackageKind::Theme => key!("cli.package.wrong.zip_not_theme"),
             PackageKind::Plugin => key!("cli.package.wrong.zip_not_plugin"),
@@ -438,7 +491,27 @@ pub(super) fn send_zip(
         return Err(Failure::new(Code::PackageInvalid, text, k, &[path]));
     }
     let api = open(text, site, env)?;
-    reads_shape(&api, text, &p.document)?;
+    reads_shape(&api, text, &package.document)?;
+    Ok(Zip {
+        api,
+        bytes,
+        package,
+    })
+}
+
+/// Sends the zip and says what was installed and who signed it. Answers the site client, the
+/// name and the site's answer (a plugin's adds the `hosts` and `slots` it declares).
+pub(super) fn send_zip(
+    text: &Text,
+    kind: PackageKind,
+    zip: Zip,
+    out: &mut dyn Write,
+) -> Result<(SiteApi, Name, Value)> {
+    let Zip {
+        api,
+        bytes,
+        package: p,
+    } = zip;
     let answer = api
         .post_zip(ZIP, &bytes)
         .map_err(|e| upload_failure(&api, text, &e))?;

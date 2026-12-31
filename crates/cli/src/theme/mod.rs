@@ -3,6 +3,7 @@
 
 pub mod check;
 mod comments;
+pub mod consent;
 pub mod contract;
 pub mod contrast;
 pub mod dev;
