@@ -154,9 +154,9 @@ test("the account menu has the colours but no language switch any more", async (
   assert.ok(!menu.includes("admin.me.language"));
 });
 
-test("a page title focused by script shows no ring; controls keep the focus-visible ring", () => {
+test("a page title or status line focused by script shows no ring; controls keep the focus-visible ring", () => {
   const css = readFileSync(new URL("web/admin/css/components.css", root), "utf8");
-  assert.match(css, /^:is\(h1, h2\)\[tabindex="-1"\]:focus \{ outline: none; \}$/m);
+  assert.match(css, /^:is\(h1, h2, p\)\[tabindex="-1"\]:focus \{ outline: none; \}$/m);
   assert.match(css, /:is\(:focus-visible, \.is-focus\) \{ --focus: var\(--focus-ring\); \}/);
   // ui.ts `head`: the title is the focus target the rule above is for.
   assert.match(readFileSync(new URL("web/admin/src/ui.ts", root), "utf8"), /h\("h1", \{ tabindex: -1 \}, title\)/);

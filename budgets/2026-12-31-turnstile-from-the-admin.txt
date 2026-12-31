@@ -6,3 +6,10 @@ wasm-raw 8479
 update-js 3572
 # why: the comments guide says how to turn the bot check on from the admin; measured 50292 by CI (50009 before)
 guides-js 286
+# why: the admin's shared parts carry the bot check's network rule, its focus rule and its labels; measured by CI on a merge with main 872b29c4c
+chunk 4
+shell 12
+frame 6
+editor-load 17
+css 4
+appjs 16
