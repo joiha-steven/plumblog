@@ -44,13 +44,17 @@ fn description(r: &Route) -> String {
     d
 }
 
-fn input_schema(fields: &[Field]) -> String {
-    let props: Vec<(&str, Out)> = fields
-        .iter()
+/// A route's fields as a tool takes them: not the owner's password or passkey, which no
+/// assistant should ask for (a token cannot use them).
+fn tool_fields(r: &Route) -> impl Iterator<Item = &'static Field> {
+    r.fields.iter().filter(|f| !api::is_proof_field(f.name))
+}
+
+fn input_schema(r: &Route) -> String {
+    let props: Vec<(&str, Out)> = tool_fields(r)
         .map(|f| (f.name, Out::Raw(f.ty.json_schema().to_owned())))
         .collect();
-    let required: Vec<String> = fields
-        .iter()
+    let required: Vec<String> = tool_fields(r)
         .filter(|f| f.required)
         .map(|f| quote(f.name))
         .collect();
@@ -76,7 +80,7 @@ fn tool_json(name: &str, r: &Route) -> String {
     object(&[
         ("name", Out::Str(name.to_owned())),
         ("description", Out::Str(description(r))),
-        ("inputSchema", Out::Raw(input_schema(r.fields))),
+        ("inputSchema", Out::Raw(input_schema(r))),
         ("annotations", Out::Raw(annotations(r))),
     ])
 }
@@ -132,9 +136,7 @@ pub fn split(r: &'static Route, args: &[(String, Value)]) -> Result<Request> {
     let mut query = Vec::new();
     let mut body: Vec<(&str, &Value)> = Vec::new();
     for (name, v) in args {
-        let f = r
-            .fields
-            .iter()
+        let f = tool_fields(r)
             .find(|f| f.name == name)
             .ok_or_else(|| invalid(name, "unknown field"))?;
         match f.at {
@@ -264,6 +266,13 @@ mod tests {
         bad("post_get", "{}", "id");
         bad("setting_put", r#"{"key":"a/b","value":1}"#, "key");
         bad("setting_put", r#"{"key":"","value":1}"#, "key");
+        // The owner's password is never a tool argument.
+        bad(
+            "setting_put",
+            r#"{"key":"anonymity","value":true,"current_password":"x"}"#,
+            "current_password",
+        );
+        assert!(!list(|_| true).contains("current_password"));
         bad("post_list", r#"{"limit":"5"}"#, "limit");
         bad("post_list", r#"{"status":null}"#, "status");
         bad("media_list", r#"{"unused":"true"}"#, "unused");

@@ -441,6 +441,7 @@ mod tests {
             RouteId::UserDisabled,
             RouteId::UserDelete,
             RouteId::InviteCreate,
+            RouteId::SettingPut,
         ] {
             let r = ROUTES.iter().find(|r| r.id == id);
             let names: Vec<&str> = r

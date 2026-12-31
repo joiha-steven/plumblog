@@ -89,7 +89,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   const wrap = h("div", { class: "settings" }, nav, content);
   box.replaceChildren(wrap);
   holdLeave(wrap);
-  if (active === "general") generalSection(content, api, o.offline, o.role);
+  if (active === "general") generalSection(content, api, o.offline, o.me, o.role);
   else if (active === "users") usersSection(content, api, o);
   else if (active === "comments") commentsSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
@@ -99,11 +99,11 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
 }
 
 /** General's form is a chunk of its own: this page's first paint must not wait for it. */
-function generalSection(content: HTMLElement, api: Api, offline: () => boolean, role: Role): void {
+function generalSection(content: HTMLElement, api: Api, offline: () => boolean, me: Me, role: Role): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
     Promise.all([import("./settings-general"), loadArea("general")])
-      .then(([m]) => m.general(content, api, offline, role, icons))
+      .then(([m]) => m.general(content, api, offline, me, role, icons))
       .catch((e: unknown) => content.replaceChildren(chunkFailed("settings general", e, load, offline)));
   };
   load();

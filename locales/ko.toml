@@ -2220,7 +2220,7 @@ anonymity_hint = "내 흔적을 최대한 남기지 않아요."
 help_anonymity = "로그인 기록을 남기지 않고, 시스템 로그는 최근 7일만 보관해요. 패스키는 기기 이름과 마지막 사용 시간 없이 저장해요. 폐기한 토큰과 사용한 초대는 삭제해요. 사이트는 UTC로 동작하고, 공개되는 날짜에는 날짜만 보여요. 업로드한 이미지는 위치 같은 숨은 데이터가 지워지고 파일 이름이 무작위로 바뀌어요. 이 모드가 켜져 있는 동안에는 이미지와 일반 텍스트 파일(TXT, CSV)만 추가할 수 있어요. PDF, Office 파일, 동영상, 압축 파일, SVG에는 이름이나 위치가 들어 있을 수 있고 지울 수 없어요. 새 plumblog 버전을 매일 확인하는 것도 멈춥니다."
 anonymity_clean = { other = "이전에 올린 이미지 {count}개에 아직 숨은 데이터가 남아 있어요. `blog media clean`을 실행해 정리하세요." }
 anonymity_title = "익명 모드를 켤까요?"
-anonymity_text = "다음 항목이 영구적으로 삭제돼요: 로그인 기록, 7일이 지난 로그, 폐기한 토큰, 사용한 초대, 패스키 이름과 마지막 사용 시간, 사이트의 시간대. 큰 로그는 하루 안에 모두 지워져요. 이미 올린 이미지에는 숨은 데이터가 그대로 남아요. 정리하려면 이미지를 삭제하고 다시 올리세요."
+anonymity_text = "다음 항목이 영구적으로 삭제돼요: 로그인 기록, 7일이 지난 로그, 폐기한 토큰, 사용한 초대, 패스키 이름과 마지막 사용 시간, 사이트의 시간대, 댓글 이메일 주소, 독자의 답글 이메일 신청. 댓글과 답글 이메일은 꺼져요. 큰 로그는 하루 안에 모두 지워져요. 이미 올린 이미지에는 숨은 데이터가 그대로 남아요. 정리하려면 이미지를 삭제하고 다시 올리세요."
 anonymity_yes = "켜기"
 anonymity_off_title = "익명 모드를 끌까요?"
 anonymity_off_text = "삭제된 데이터는 돌아오지 않아요. 이제 로그인 기록을 다시 남기고, 시간대도 설정할 수 있어요."
@@ -2306,7 +2306,7 @@ err_multilang_off_over_d1_never = "아직 켜져 있어요. 바뀐 것은 없어
 err_multilang_off_over_budget = "아직 켜져 있어요. 바뀐 것은 없어요. 끄려면 글 목록을 다시 만들어야 해서 데이터베이스에 약 {rows}회 쓰는데, 이 토큰이나 계정은 하루 {limit}회 중 오늘 {left}회만 남았어요. {time}(00:00 UTC) 이후에 다시 시도하거나, 소유자로 로그인해서 바꿔 주세요."
 err_anonymity_on = "저장하지 않았어요. 익명 모드가 켜져 있는 동안은 시간대를 설정할 수 없어요."
 err_anonymity_unfinished = "익명 모드는 켜졌지만 이전 데이터를 지우는 작업이 끝나지 않았어요. 하루 안에 저절로 끝나요."
-err_anonymity_unknown = "익명 모드가 켜졌는지 확인하지 못했어요. 페이지를 새로 고쳐 확인해 주세요."
+err_anonymity_unknown = "익명 모드가 켜져 있는지 확인하지 못했어요. 페이지를 새로 고쳐 확인해 주세요."
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "아직 끌 수 없어요. 아래 글들이 같은 주소를 쓰게 돼요. 각 쌍에서 한쪽의 슬러그를 바꾼 뒤 다시 시도해 주세요."
@@ -3713,6 +3713,7 @@ settings_languages_over_d1 = "사이트 언어 변경이 거부됐어요. 무료
 settings_languages_over_save = "사이트 언어 변경이 거부됐어요. 다시 만드는 과정에서 한 번에 너무 많은 데이터베이스 행을 읽거나 써야 해요"
 settings_multilang_invalid = "언어 설정이 거부됐어요. 두 선택지 중 하나가 아닌 값이었어요"
 settings_anonymity_on = "시간대 변경이 거부됐어요. 익명 모드가 켜져 있어서 사이트는 UTC로 동작해요"
+settings_setup_only = "사이트 주소나 Turnstile 키 변경이 거부됐어요. blog setup으로만 바꿀 수 있어요"
 settings_paid_plan_required = "답글 이메일이 거부됐어요. Workers Paid 요금제가 필요해요"
 settings_multilang_slug_clash = "언어 변경이 거부됐어요. 다국어를 끄면 주 언어로 나열된 글들의 주소가 겹쳐요"
 post_multilang_off = "다른 언어로 쓴 글이 거부됐어요. 다국어가 꺼져 있어요"

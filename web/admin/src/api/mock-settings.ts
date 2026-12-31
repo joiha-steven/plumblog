@@ -115,6 +115,11 @@ export async function settingsCall<T>(params: URLSearchParams, method: Method, k
     if (key === "cloudflare_plan" && body["value"] === "paid" && settings["cloudflare_plan_detected"] === "free") return fail("input.invalid", 400, { field: "value" });
     // `anon_late`: another tab turned the mode on after this page loaded, so a zone save meets the 409.
     if (params.get("settings") === "anon_late" && key === "site_timezone") settings["anonymity"] = true;
+    // On needs the password or a passkey, as the server asks; `anon_wrong` refuses it.
+    if (key === "anonymity" && body["value"] === true) {
+      if (!body["current_password"] && !body["reauth_credential_id"]) return fail("auth.reauth_required", 403);
+      if (params.get("settings") === "anon_wrong") return fail("auth.invalid_credentials", 401);
+    }
     // `anon_fail`: the switch's save is lost on the way, as offline.
     if (params.get("settings") === "anon_fail" && key === "anonymity") return fail("network", 0);
     if (params.get("settings") === "anon_unknown" && key === "anonymity") {

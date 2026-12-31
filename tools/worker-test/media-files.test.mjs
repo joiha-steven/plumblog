@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 
 const COOKIE = "__Host-plumblog_session";
 const DAY = 86_400_000;
@@ -53,7 +54,7 @@ before(async () => {
   w = await startWorker({
     seedSql: [
       `INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
-        (1, 'olga', 'olga', 'Olga', '', 'owner', NULL, NULL, ${T}, ${T}),
+        (1, 'olga', 'olga', 'Olga', '', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T}),
         (2, 'will', 'will', 'Will', '', 'writer', NULL, NULL, ${T}, ${T});`,
       `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(OWNER)}', 1, ${T}, ${T + 20 * DAY});`,
       `INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES
@@ -74,7 +75,7 @@ async function call(method, path, { as = "owner", body, raw } = {}) {
   const headers = { ...AS[as] };
   if (as === "owner") headers.origin = w.url;
   if (body !== undefined) headers["content-type"] = "application/json";
-  const res = await fetch(w.url + path, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
+  const res = await fetch(w.url + path, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(withProof(path, body))) });
   const buf = Buffer.from(await res.arrayBuffer());
   let json = null;
   try {
