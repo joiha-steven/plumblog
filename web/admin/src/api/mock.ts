@@ -52,6 +52,7 @@
  * Tags (`/api/v1/tags`, `/api/v1/tags/top`, `/api/v1/tags/{id}`) from fixtures/tags.json, counted over the posts
  * like the server (kind post, not trashed, at most 8, `more` when the site has others): `?tags=none` (no tags),
  * `many` (60 more, some with long names), `error` (the top list fails); `?counts=cap` puts published at the cap.
+ * The WordPress import's posts: mock-import.ts (`?import=<error code>` stops it part of the way).
  * Webhooks (`/api/v1/webhooks`): mock-webhooks.ts, its own chunk (flags in its header). Update (`/api/v1/update`): mock-update.ts, the same.
  * Stats (`/api/v1/stats`): mock-stats.ts, its own chunk (`?stats=off|unconnected|empty|approx|gaps|loading|error|offline`). Backup: mock-backup.ts (`?backup=`).
  *
@@ -139,6 +140,7 @@ export function mockApi(params: URLSearchParams): Api {
       .map((x) => ({ id: x.id, lang: x.lang, title: x.title, status: x.status, slug: x.slug })),
   });
   let taxonomy: ReturnType<typeof import("./mock-taxonomy")["taxonomyMock"]> | undefined;
+  let importing: ReturnType<typeof import("./mock-import")["importMock"]> | undefined;
   let lazy: ReturnType<typeof lazyMocks> | undefined;
   const down = <T>(): Result<T> | undefined => {
     if (mode === "error") return fail("internal", 500);
@@ -212,6 +214,11 @@ export function mockApi(params: URLSearchParams): Api {
       if (lm) return lm;
       const om = await optionsCall<T>(params, method, path, body);
       if (om) return om;
+      if (/^\/api\/v1\/posts(\?|$)/.test(path)) {
+        importing ??= (await import("./mock-import")).importMock(params, this);
+        const im = await importing<T>(method, path, body);
+        if (im) return im;
+      }
       const post = postCall<T>(method, path, store, read, full);
       if (!post) return auth<T>(params, method, path, body);
       await settle();

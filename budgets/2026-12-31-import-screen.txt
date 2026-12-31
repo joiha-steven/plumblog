@@ -1,0 +1,4 @@
+# why: signing out asks first while an import in this tab would lose something (web/admin/src/auth/account.ts); 33 confirmed by CI, 5 more for a sign-out that fails: measured 12335 by scripts/admin-build on a Mac
+auth 38
+# why: the import guide names Settings > Import; measured 50376 by CI (50211 before)
+guides-js 168

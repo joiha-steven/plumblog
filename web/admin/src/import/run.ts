@@ -7,7 +7,7 @@
  * there is read again before a tag or a redirect is made.
  */
 import type { Api } from "../api/client.ts";
-import { DAILY_ROWS, type Choices, type Convert, type Plan, type SiteFacts } from "./plan.ts";
+import { DAILY_ROWS, type Choices, type Convert, type Plan, type SiteFacts, wideIssues } from "./plan.ts";
 import { noPictures, type PictureStep } from "./picture-step.ts";
 import type { ExportFile } from "./scan.ts";
 import { fingerprint, readSource, type Source } from "./source.ts";
@@ -38,6 +38,8 @@ export interface RunEnd extends Progress {
   phase: "done" | "cancelled" | "stopped";
   items: StoredItem[];
   rest: Pick<Rest, "issues" | "skipped">;
+  /** Titles by an item's number in the file; empty when the file was not read. */
+  titles: ReadonlyMap<number, string>;
   /** Whether this browser has forgotten the import; false after a stop, which can go on. */
   cleared: boolean;
 }
@@ -86,7 +88,7 @@ function kept({ plan, site, choices }: NonNullable<RunOptions["start"]>, file: {
       total: plan.items.length,
     },
     tags: plan.tags.map(({ key, slug, name }) => ({ key, slug, name })),
-    rest: { redirects: plan.redirects, led: 0, issues: [], skipped: plan.skipped.map(({ index, code, what, count }) => ({ index, code, what, count })) },
+    rest: { redirects: plan.redirects, led: 0, issues: [...wideIssues(plan), ...(plan.end === "truncated" ? [{ code: plan.end, what: "", count: 1 }] : [])], skipped: plan.skipped.map(({ index, code, what, count }) => ({ index, code, what, count })) },
     items: plan.items.map((i) => ({
       index: i.index,
       range: i.range,
@@ -142,6 +144,7 @@ export function startRun(o: RunOptions): Run {
   const now = o.now ?? Date.now;
   const hearers: ((p: Progress) => void)[] = [];
   let saved: Saved | null = null;
+  let titles: RunEnd["titles"] = new Map();
   let counts = count(null);
   const progress = (): Progress => ({ ...wire.moment, counts: { ...counts } });
   const tell = (): void => {
@@ -182,6 +185,7 @@ export function startRun(o: RunOptions): Run {
     // One or two posts the site failed on last time: once more in this run.
     for (const i of s.items) if (failedByServer(i)) i.outcome = null;
     const source = await read(s);
+    titles = source.titles;
     const steps = new Steps({ wire, store: o.store, saved: s, file: o.file, source, convert: o.convert, pictures: o.pictures ?? noPictures, now });
     await steps.listTags();
     const settle = async (item: StoredItem, got: Pick<StoredItem, "outcome" | "issues" | "refs">): Promise<void> => {
@@ -227,7 +231,7 @@ export function startRun(o: RunOptions): Run {
     const cleared = phase === "stopped" ? false : (await o.store.clear()).ok;
     counts = count(saved);
     wire.moment = { phase, code, until: null };
-    const end = { ...progress(), phase, items: staleLinks(saved?.items ?? []), rest: { issues: saved?.rest.issues ?? [], skipped: saved?.rest.skipped ?? [] }, cleared };
+    const end = { ...progress(), phase, items: staleLinks(saved?.items ?? []), rest: { issues: saved?.rest.issues ?? [], skipped: saved?.rest.skipped ?? [] }, titles, cleared };
     tell();
     return end;
   };

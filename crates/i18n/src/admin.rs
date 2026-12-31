@@ -74,6 +74,8 @@ mod build {
         ("admin.taxa_tags.", "taxonomy"),
         ("admin.taxa_series.", "taxonomy"),
         ("admin.redirects.", "redirects"),
+        // Settings > Import, loaded with its chunk.
+        ("admin.import.", "import"),
         // Settings > Update (one-click self-update).
         ("admin.update.", "update"),
         // The Posts and Pages search, loaded when the search field is first used.
@@ -104,6 +106,7 @@ mod build {
         "install",
         "taxonomy",
         "redirects",
+        "import",
         "update",
         "tags",
         "find",
@@ -196,6 +199,9 @@ mod build {
         ("admin.redirects.title", "settings"),
         ("admin.update.title", "settings"),
         ("admin.redirects.intro", "settings"),
+        ("admin.import.nav", "settings"),
+        ("admin.import.title", "settings"),
+        ("admin.import.intro", "settings"),
         ("admin.syslog.title", "settings"),
         ("admin.options.appearance_hint", "settings"),
         ("admin.options.plugins_hint", "settings"),

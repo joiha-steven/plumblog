@@ -419,7 +419,7 @@ export function postsList(api: Api, o: PostsOptions): HTMLElement {
     (tag !== null || series !== null
       ? empty({ icon: "posts", title: t("admin.list.empty_tag") })
       : f === "all"
-        ? empty({ icon: "posts", title: t("admin.posts.empty"), hint: t("admin.posts.empty_hint"), action: o.newPost() })
+        ? empty({ icon: "posts", title: t("admin.posts.empty"), hint: t("admin.posts.empty_hint"), action: [o.newPost(), o.owner && h("a", { class: "linkbtn", href: "/admin/settings/import" }, t("admin.posts.import"))] })
         : f === "trashed"
           ? empty({ icon: "posts", title: t("admin.list.empty_status", { status: t("admin.list.lc.trashed") }) })
           : empty({

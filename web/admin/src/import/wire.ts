@@ -289,4 +289,4 @@ export class Wire {
 }
 
 /** The code to list for a refusal. */
-export const refusal = (e: ApiError): string => (e.code === "bad_response" || e.status >= 500 ? "server_error" : e.code);
+export const refusal = (e: ApiError): "server_error" | ApiError["code"] => (e.code === "bad_response" || e.status >= 500 ? "server_error" : e.code);

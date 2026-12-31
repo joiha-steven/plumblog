@@ -107,6 +107,9 @@ hundreds of MB) read?
   a date. They are left as they are, a draft included.
 - An existing redirect's `from` counts as a taken address. Only the exported blog's own host and
   folder are "the old site".
+- Drafts, pages and redirects can each be left out (`narrow`), without reading the file again and with
+  the addresses already given out. Links to a post left out stay as they were and are listed; no
+  redirect leads to it. A post that is here already is never left out.
 - Bodies over 160 KiB, or that cannot be converted, are left out and listed, never cut.
 - WordPress's default category is dropped only when slug and name are both its own. Comments are
   counted, not imported.
@@ -142,6 +145,23 @@ hundreds of MB) read?
   answers with the post that has the id or refuses, and never makes one.
 - Rows are counted per day; a clock set back keeps the count of the day it left, also on a day counted before.
 - A saved import this version cannot read counts as none.
+
+**The screen.**
+- An owner's section of Settings, not a page of the menu: it is used once. An empty posts list links to it.
+- Four things can be decided: import or not, and leaving out drafts, pages or redirects. Choosing single posts
+  or tags waits until someone asks for it.
+- Every code has words or falls to one sentence that names it; a test reads the codes from the engine's types.
+- Leaving a screen of the admin does not stop the import, closing the tab does: a service worker that
+  writes for hours with nobody looking was not wanted.
+- The report lives in the tab and is not saved: it holds the titles of private posts. The screen asks
+  before it is lost, signing out included: before the session ends, and nothing of the file stays on the
+  page after. A sign-out that fails lets the run go on.
+- The saved import is read again at the press of Import: one begun in another tab meanwhile is shown,
+  not gone on with, for its choices are not the ones on this screen.
+- A pause that ends by itself does so without the owner: at the day's limit by a timer, offline by a try
+  after 30 seconds, then 1, 2 and every 5 minutes. An owner elsewhere in the admin gets one short note.
+- What was noted about the blog as a whole and what stayed behind is told at the end as well.
+- The first question an owner has is whether what is on the blog now is safe, so the preview says it first.
 
 **Rejected.**
 - A plugin: someone moving in needs it before knowing what a plugin is, and it needs the

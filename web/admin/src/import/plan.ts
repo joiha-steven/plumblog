@@ -171,6 +171,8 @@ export type Unknown = "rows" | "rows_today" | "same_author" | "permalinks" | "si
 export interface Plan {
   /** Which blog the export is of: the start of every `clientId`. `from` says what names it. */
   site: { key: string; from: "blog_url" | "link" | "file" };
+  /** The old site's own language as the file names it (`en-US`), or "". */
+  language: string;
   /** Why the file ended early, or null. */
   end: ExportEnd;
   items: PlanItem[];
@@ -187,7 +189,14 @@ export interface Plan {
   rows: { tags: number; posts: number; redirects: number; total: number; perDay: number; days: number };
   unknown: Unknown[];
 }
-export type PlanResult = { ok: true; plan: Plan } | { ok: false; code: Exclude<ExportEnd, null> | "no_crypto"; detail?: string };
+/** What the owner wants; a post that is here already is kept, whatever it is. */
+export interface Keep {
+  drafts: boolean;
+  pages: boolean;
+  redirects: boolean;
+}
+/** `narrow`: the same dry run with less in it, the file not read again. Addresses stay as they were given. */
+export type PlanResult = { ok: true; plan: Plan; narrow: (keep: Keep) => Plan } | { ok: false; code: Exclude<ExportEnd, null> | "no_crypto"; detail?: string };
 
 export interface PlanOptions {
   convert: Convert;
@@ -210,6 +219,11 @@ export class Tally {
   }
   list(): Issue[] {
     return Array.from(this.found.values());
+  }
+  copy(): Tally {
+    const to = new Tally();
+    for (const { code, what, count } of this.found.values()) to.add(code, what, count);
+    return to;
   }
 }
 
@@ -245,7 +259,6 @@ export interface Reading {
   /** Old paths of what is left out. */
   gone: Map<string, number>;
   found: Tally;
-  authors: Set<string>;
   comments: number;
 }
 
@@ -324,7 +337,6 @@ function take(read: Reading, old: OldSite, at: { index: number; range: ByteRange
   note(found, "title", title);
   note(found, "excerpt", plain(item.excerpt, MAX_EXCERPT, true));
   unkept(item, state, found);
-  read.authors.add(item.creator);
   read.comments += item.comments;
   const { body: _body, excerpt: _excerpt, footnotes: _footnotes, title: _title, ...rest } = item;
   // A draft without an address must not take the one a public post has had for years.
@@ -333,7 +345,7 @@ function take(read: Reading, old: OldSite, at: { index: number; range: ByteRange
 }
 
 async function readAll(file: ExportFile, opts: PlanOptions, now: number): Promise<Reading> {
-  const read: Reading = { header: null, end: null, drafts: [], attachments: new Map(), skipped: [], ids: new Set(), hurt: new Set(), gone: new Map(), found: new Tally(), authors: new Set(), comments: 0 };
+  const read: Reading = { header: null, end: null, drafts: [], attachments: new Map(), skipped: [], ids: new Set(), hurt: new Set(), gone: new Map(), found: new Tally(), comments: 0 };
   const pause = breather();
   let old = new OldSite("");
   const scan = { ...(opts.signal && { signal: opts.signal }), onProgress: (done: number, total: number) => opts.onProgress?.("read", done, total) };
@@ -547,24 +559,30 @@ function eventsOf(items: PlanItem[], site: SiteFacts): Plan["events"] {
   };
 }
 
-/** The dry run. Nothing is thrown for a bad file; a cut one gives a plan of what came before the cut. */
-export async function buildPlan(file: ExportFile, opts: PlanOptions): Promise<PlanResult> {
-  if (typeof crypto === "undefined" || !crypto.subtle) return { ok: false, code: "no_crypto" };
-  const { site } = opts;
-  const choices: Choices = { onTaken: "suffix", defaultCategory: "drop", ...opts.choices };
-  const read = await readAll(file, opts, opts.now ?? Date.now());
-  const { header, end, detail } = read;
-  if (!header || end === "unreadable" || end === "cancelled") return { ok: false, code: end ?? "header_malformed", ...(detail && { detail }) };
+/** What the file's two reads found, and what does not depend on `Keep`. */
+interface Found {
+  read: Reading;
+  header: WxrHeader;
+  /** Every post of the file, those left out since included. */
+  all: Draft[];
+  site: SiteFacts;
+  choices: Choices;
+  name: Plan["site"];
+}
+
+/** The plan for what is to be kept. Works on copies, so it can be asked again. */
+function planOf({ read: whole, header, all, site, choices, name }: Found, keep: Keep): Plan {
   const old = oldSite(header);
-  const all = read.drafts;
-  addressAll(read, site, choices);
-  if (await bodies(file, read, header, opts)) return { ok: false, code: "cancelled" };
+  const wanted = whole.drafts.filter((d) => d.already !== null || ((keep.drafts || d.standing.status !== "draft") && (keep.pages || d.item.type !== "page")));
+  const read: Reading = { ...whole, drafts: wanted, found: whole.found.copy(), gone: new Map(whole.gone) };
+  // While they are still the same objects: what is not wanted is gone like any other post left out.
   forget(read, all, old);
+  read.drafts = wanted.map((d) => ({ ...d, found: d.found.copy() }));
   checkLinks(read, old);
   const found = terms(read, header, site, choices);
-  const lead = redirects(read, old, site, found);
-  const name = await siteKey(file, header);
-  if (read.authors.size > 1) read.found.add("authors", "", read.authors.size);
+  const lead: ReturnType<typeof redirects> = keep.redirects ? redirects(read, old, site, found) : { items: new Map(), all: [] };
+  const authors = new Set(read.drafts.map((d) => d.item.creator));
+  if (authors.size > 1) read.found.add("authors", "", authors.size);
   const items = read.drafts.map((d): PlanItem => {
     const cover = d.item.thumbnailId;
     const coverId = cover !== null && read.attachments.has(cover) ? cover : null;
@@ -593,26 +611,47 @@ export async function buildPlan(file: ExportFile, opts: PlanOptions): Promise<Pl
   const count = (status: string): number => items.filter((i) => i.already === null && i.status === status).length;
   const parts = { items, tags: found.tags, redirects: lead.all };
   return {
-    ok: true,
-    plan: {
-      site: name,
-      end,
-      ...parts,
-      attachments: Array.from(read.attachments.values()),
-      skipped: read.skipped.sort((a, b) => a.index - b.index),
-      issues: read.found.list(),
-      counts: {
-        published: count("published"),
-        scheduled: count("scheduled"),
-        draft: count("draft"),
-        already: items.filter((i) => i.already !== null).length,
-        posts: items.filter((i) => i.kind === "post").length,
-        pages: items.filter((i) => i.kind === "page").length,
-        comments: read.comments,
-      },
-      events: eventsOf(items, site),
-      rows: rowsOf(parts, site),
-      unknown: ["rows", "rows_today", "same_author", "permalinks", "site_changes", "size"],
+    site: name,
+    language: header.language,
+    end: read.end,
+    ...parts,
+    attachments: Array.from(read.attachments.values()),
+    skipped: [...read.skipped].sort((a, b) => a.index - b.index),
+    issues: read.found.list(),
+    counts: {
+      published: count("published"),
+      scheduled: count("scheduled"),
+      draft: count("draft"),
+      already: items.filter((i) => i.already !== null).length,
+      posts: items.filter((i) => i.kind === "post").length,
+      pages: items.filter((i) => i.kind === "page").length,
+      comments: read.comments,
     },
+    events: eventsOf(items, site),
+    rows: rowsOf(parts, site),
+    unknown: ["rows", "rows_today", "same_author", "permalinks", "site_changes", "size"],
   };
+}
+
+/** The notes that belong to no post: `plan.issues` counts the posts' own ones too. */
+export function wideIssues(plan: Pick<Plan, "issues" | "items">): Issue[] {
+  const own = new Map<string, number>();
+  const key = (n: Issue): string => `${n.code} ${n.what}`;
+  for (const i of plan.items) for (const n of i.issues) own.set(key(n), (own.get(key(n)) ?? 0) + n.count);
+  return plan.issues.map((n) => ({ ...n, count: n.count - (own.get(key(n)) ?? 0) })).filter((n) => n.count > 0);
+}
+
+/** The dry run. Nothing is thrown for a bad file; a cut one gives a plan of what came before the cut. */
+export async function buildPlan(file: ExportFile, opts: PlanOptions): Promise<PlanResult> {
+  if (typeof crypto === "undefined" || !crypto.subtle) return { ok: false, code: "no_crypto" };
+  const { site } = opts;
+  const choices: Choices = { onTaken: "suffix", defaultCategory: "drop", ...opts.choices };
+  const read = await readAll(file, opts, opts.now ?? Date.now());
+  const { header, end, detail } = read;
+  if (!header || end === "unreadable" || end === "cancelled") return { ok: false, code: end ?? "header_malformed", ...(detail && { detail }) };
+  const all = read.drafts;
+  addressAll(read, site, choices);
+  if (await bodies(file, read, header, opts)) return { ok: false, code: "cancelled" };
+  const found: Found = { read, header, all, site, choices, name: await siteKey(file, header) };
+  return { ok: true, plan: planOf(found, { drafts: true, pages: true, redirects: true }), narrow: (keep) => planOf(found, keep) };
 }

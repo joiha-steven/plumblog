@@ -10,8 +10,9 @@ import { type Api, type Me } from "./api/client";
 import { PERMISSION_ROLES, type Permission, type Role } from "./api/model.gen";
 import { h } from "./dom";
 import { loadArea, t } from "./i18n";
+import { showImportLive } from "./import-live";
 import { HREF } from "./router";
-import { commentsSection, redirectsSection, updateSection, usersSection, webhooksSection } from "./settings-sections";
+import { commentsSection, importSection, redirectsSection, updateSection, usersSection, webhooksSection } from "./settings-sections";
 import { holdLeave } from "./settings-leave";
 import { fadeEdges } from "./settings-tabs";
 import { chunkFailed, failed, limitText, loadingRows, secHeader } from "./ui";
@@ -32,6 +33,7 @@ const ENTRIES: readonly Entry[] = [
   { key: "comments", href: "/admin/settings/comments", label: () => t("admin.settings.comments"), permission: "settings.manage" },
   { key: "webhooks", href: "/admin/settings/webhooks", label: () => t("admin.webhooks.title"), permission: "settings.manage" },
   { key: "redirects", href: "/admin/settings/redirects", label: () => t("admin.redirects.title"), permission: "settings.manage" },
+  { key: "import", href: "/admin/settings/import", label: () => t("admin.import.nav"), permission: "settings.manage" },
   { key: "update", href: "/admin/settings/update", label: () => t("admin.update.title"), permission: "settings.manage" },
   { key: "log", href: HREF.syslog, label: () => t("admin.syslog.title"), permission: "syslog.view" },
 ];
@@ -64,13 +66,20 @@ const JUMPS: readonly (readonly [string, () => string])[] = [
 const jumpSub = (): HTMLElement =>
   h("nav", { class: "jump jump-sub", "aria-label": t("admin.settings.jump_label") }, ...JUMPS.map(([id, label]) => h("a", { href: `#${id}`, class: "sub" }, label())));
 
+/** How far an import running in this tab is, beside its name; it goes on while the owner is elsewhere. */
+function importState(): HTMLElement {
+  const el = h("span", { class: "sub-n" });
+  showImportLive(el);
+  return el;
+}
+
 /** The section list for `role`, `active` marked current. Exported so a section drawn by another screen shows the same list. */
 export function settingsNav(role: Role, active: string): HTMLElement {
   const nav = h(
     "nav",
     { class: "subnav tabs-fade", "aria-label": t("admin.settings.sections") },
     ...ENTRIES.filter((e) => PERMISSION_ROLES[e.permission].includes(role)).map((e) =>
-      h("a", { href: e.href, "aria-current": e.key === active ? "page" : null }, h("span", {}, e.label())),
+      h("a", { href: e.href, "aria-current": e.key === active ? "page" : null }, h("span", {}, e.label()), e.key === "import" ? importState() : null),
     ),
   );
   // On phones the list is a scrolling strip: bring the open section's tab into view before the first
@@ -94,6 +103,7 @@ export function mountSettings(box: HTMLElement, api: Api, o: SettingsOptions): v
   else if (active === "comments") commentsSection(content, api, o);
   else if (active === "webhooks") webhooksSection(content, api, o);
   else if (active === "redirects") redirectsSection(content, api, o);
+  else if (active === "import") importSection(content, api, o);
   else if (active === "update") updateSection(content, api, o);
   else if (active === "appearance" || active === "plugins") options(content, api, o.offline, active, o.role);
 }
