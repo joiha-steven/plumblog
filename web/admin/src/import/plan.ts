@@ -16,7 +16,8 @@
  *   which `attachment_address` reports.
  * - The site's title and description, authors' names and e-mails: the site has its own.
  */
-import { OldSite, Redirects, Slugs, normalPath, pathOf, rewriteLinks, siteName, type Lost, type SitePost, type Taken } from "./addresses.ts";
+import { OldSite, address, oldSite, siteName, type Known, type SitePost, type Taken } from "./addresses.ts";
+import { checkLinks, forget, redirects, type LinkCode, type Lost } from "./leads.ts";
 import { MAX_EXCERPT, MAX_NAME, MAX_TITLE, fitSlug, isDefaultCategory, plain, skippedStatus, standing, tooLarge, type Plain, type SlugCode, type Standing, type StatusCode } from "./fields.ts";
 import { TAXON_SLUG, slugify } from "../editor/slug.ts";
 import { readExport, readItem, type ExportEnd, type ItemIssue, type WxrHeader, type WxrItem, type WxrTerm } from "./wxr.ts";
@@ -52,16 +53,13 @@ export const ROWS = { published: 45, publishedTag: 12, page: 28, unpublished: 26
 /** Deliveries one cron run sends at most, and the minutes between two runs (crates/worker/src/webhooks/mod.rs). */
 const DELIVERIES_PER_RUN = 15;
 const RUN_MINUTES = 10;
-/** Folder rules a site may hold (crates/store/src/folder_redirects.rs). */
-const MAX_FOLDERS = 50;
-
 /** What the import needs to know of this site; the caller reads it. */
 export interface SiteFacts {
   /** The main language. */
   lang: string;
   /** The Cloudflare plan; anything but `paid` counts as Free. */
   plan: string;
-  /** Every post and page in the main language, those in the trash too. */
+  /** Every post and page in every language, those in the trash too: one slug may serve only one of them. */
   posts: SitePost[];
   tags: { id: number; slug: string; name: string }[];
   redirects: { from: string; to: string }[];
@@ -82,9 +80,9 @@ export type PlanCode =
   | StatusCode
   | SlugCode
   | Taken
+  | Known
   | Lost
   | `body.${string}`
-  | "already_here"
   | "title_missing"
   | "title_cut"
   | "title_markup"
@@ -97,16 +95,12 @@ export type PlanCode =
   | "custom_fields"
   | "default_category"
   | "term_dropped"
-  /** A link to an item that is left out; to a file; to any other page of the old site. All stay as they were. */
-  | "link_skipped"
-  | "link_file"
-  | "link_page"
+  | LinkCode
   | "tag_changed"
   | "tag_merged"
   | "tag_unused"
   | "term_description"
   | "authors"
-  | "folder_limit"
   | "category_unlisted"
   | "attachment_address";
 
@@ -205,7 +199,7 @@ export interface PlanOptions {
 }
 
 /** An issue list that counts repeats. */
-class Tally {
+export class Tally {
   private readonly found = new Map<string, Issue>();
   add(code: PlanCode, what = "", count = 1): void {
     if (!count) return;
@@ -220,7 +214,7 @@ class Tally {
 }
 
 /** What is kept of an item between the two reads. */
-interface Draft {
+export interface Draft {
   index: number;
   range: ByteRange;
   item: Omit<WxrItem, "body" | "excerpt" | "footnotes" | "title">;
@@ -237,15 +231,17 @@ interface Draft {
   hash: string;
 }
 
-interface Reading {
+export interface Reading {
   header: WxrHeader | null;
   end: ExportEnd;
   detail?: string;
   drafts: Draft[];
   attachments: Map<number, PlanAttachment>;
   skipped: Skip[];
-  /** Every id in the file by what became of it, for links. */
+  /** Ids of the items read whole: a second one is a duplicate. */
   ids: Set<number>;
+  /** Ids seen in a damaged stretch: known to links, but no reason to refuse a whole item. */
+  hurt: Set<number>;
   /** Old paths of what is left out. */
   gone: Map<string, number>;
   found: Tally;
@@ -253,11 +249,11 @@ interface Reading {
   comments: number;
 }
 
-const hex = async (bytes: BufferSource, chars: number): Promise<string> =>
+export const hex = async (bytes: BufferSource, chars: number): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, chars);
 
 /** Gives the page a turn whenever 12 ms went by, so it goes on answering clicks. */
-function breather(): () => Promise<void> | undefined {
+export function breather(): () => Promise<void> | undefined {
   let since = performance.now();
   return () => {
     if (performance.now() - since < 12) return undefined;
@@ -297,23 +293,24 @@ function unkept(item: WxrItem, now: Standing, found: Tally): void {
   found.add("comments", "", item.comments);
   if (item.type === "page" && item.parent) found.add("page_parent");
   found.add("custom_fields", "", item.customFields);
-  for (const t of item.terms) if (t.domain !== "category" && t.domain !== "post_tag") found.add("term_dropped", t.domain.slice(0, 40));
+  for (const term of item.terms) if (term.domain !== "category" && term.domain !== "post_tag") found.add("term_dropped", term.domain.slice(0, 40));
 }
+
+export const attachmentOf = (item: WxrItem): PlanAttachment => ({ id: item.id, url: item.attachmentUrl ?? "", alt: item.alt, caption: plain(item.excerpt, MAX_EXCERPT).text, parent: item.parent, order: item.menuOrder });
 
 function take(read: Reading, old: OldSite, at: { index: number; range: ByteRange }, item: WxrItem, now: number): void {
   const title = plain(item.title, MAX_TITLE);
   const skip = (code: SkipCode, what = ""): void => {
     read.skipped.push({ index: at.index, code, what, count: 1, title: title.text });
     const path = old.read(item.link);
-    if (path) read.gone.set(path.path, item.id);
+    if (path && !path.id) read.gone.set(path.path, item.id);
   };
   if (read.ids.has(item.id)) return skip("id_duplicate", String(item.id));
   read.ids.add(item.id);
   const gone = skippedStatus(item.status);
   if (gone) return skip(gone);
   if (item.type === "attachment") {
-    const caption = plain(item.excerpt, MAX_EXCERPT).text;
-    read.attachments.set(item.id, { id: item.id, url: item.attachmentUrl ?? "", alt: item.alt, caption, parent: item.parent, order: item.menuOrder });
+    read.attachments.set(item.id, attachmentOf(item));
     read.comments += item.comments;
     read.found.add("comments", "", item.comments);
     return;
@@ -336,9 +333,9 @@ function take(read: Reading, old: OldSite, at: { index: number; range: ByteRange
 }
 
 async function readAll(file: ExportFile, opts: PlanOptions, now: number): Promise<Reading> {
-  const read: Reading = { header: null, end: null, drafts: [], attachments: new Map(), skipped: [], ids: new Set(), gone: new Map(), found: new Tally(), authors: new Set(), comments: 0 };
+  const read: Reading = { header: null, end: null, drafts: [], attachments: new Map(), skipped: [], ids: new Set(), hurt: new Set(), gone: new Map(), found: new Tally(), authors: new Set(), comments: 0 };
   const pause = breather();
-  let old = new OldSite([]);
+  let old = new OldSite("");
   const scan = { ...(opts.signal && { signal: opts.signal }), onProgress: (done: number, total: number) => opts.onProgress?.("read", done, total) };
   for await (const e of readExport(file, scan)) {
     if (e.kind === "header") {
@@ -347,7 +344,7 @@ async function readAll(file: ExportFile, opts: PlanOptions, now: number): Promis
     } else if (e.kind === "item") take(read, old, e, e.item, now);
     else if (e.kind === "issue") {
       const merged = e.code === "item_merged";
-      if (merged) for (const id of e.ids) read.ids.add(id);
+      if (merged) for (const id of e.ids) read.hurt.add(id);
       read.skipped.push({ index: e.index, code: e.code, what: merged ? e.ids.join(" ").slice(0, 200) : "", count: merged ? e.covers : 1, title: "" });
     } else {
       read.end = e.code;
@@ -359,29 +356,25 @@ async function readAll(file: ExportFile, opts: PlanOptions, now: number): Promis
 }
 
 const siteUrls = (h: WxrHeader): string[] => [h.blogUrl, h.link, h.siteUrl].filter((u) => siteName(u));
-const oldSite = (h: WxrHeader): OldSite => new OldSite(siteUrls(h));
 
 /** Gives every post its address, public ones first. */
-function address(read: Reading, site: SiteFacts, choices: Choices): void {
-  const slugs = new Slugs(site.posts);
+function addressAll(read: Reading, site: SiteFacts, choices: Choices): void {
   const kept: Draft[] = [];
-  for (const d of [...read.drafts].sort((a, b) => a.rank - b.rank || a.index - b.index)) {
-    const got = slugs.claim({ kind: d.item.type, title: d.title, publishedAt: d.standing.publishedAt, slug: d.want }, choices.onTaken === "suffix");
-    if (!got) {
-      read.skipped.push({ index: d.index, code: "slug_taken", what: d.want, count: 1, title: d.title });
-      continue;
-    }
-    if (got.code) d.found.add(got.code);
-    if (got.already) d.found.add("already_here");
+  const order = [...read.drafts].sort((a, b) => a.rank - b.rank || a.index - b.index);
+  const claims = address(order.map((d) => ({ kind: d.item.type, title: d.title, publishedAt: d.standing.publishedAt, slug: d.want, status: d.standing.status })), site, choices.onTaken === "suffix");
+  order.forEach((d, i) => {
+    const got = claims[i];
+    if (!got || got.slug === null) return void read.skipped.push({ index: d.index, code: "slug_taken", what: d.want, count: 1, title: d.title });
+    for (const code of got.codes) d.found.add(code);
     d.slug = got.slug;
     d.already = got.already;
     kept.push(d);
-  }
+  });
   read.drafts = kept.sort((a, b) => a.index - b.index);
 }
 
 /** The tags, and the old folder and name of each category and tag that has a page here. */
-interface Terms {
+export interface Terms {
   tags: PlanTag[];
   /** Old path below the blog, to its tag. */
   moved: { from: string; key: string }[];
@@ -391,25 +384,25 @@ interface Terms {
 /** Categories and tags become tags; one slug is one tag. */
 function terms(read: Reading, header: WxrHeader, site: SiteFacts, choices: Choices): Terms {
   const listed = new Map<string, (typeof header.categories)[number]>();
-  for (const t of [...header.categories, ...header.tags]) if (!listed.has(`${t.domain} ${t.slug}`)) listed.set(`${t.domain} ${t.slug}`, t);
-  const isDefault = (t: WxrTerm): boolean => {
-    const of = listed.get(`${t.domain} ${t.slug}`);
-    return choices.defaultCategory === "drop" && t.domain === "category" && isDefaultCategory({ ...t, id: of?.id ?? 0 });
+  for (const term of [...header.categories, ...header.tags]) if (!listed.has(`${term.domain} ${term.slug}`)) listed.set(`${term.domain} ${term.slug}`, term);
+  const isDefault = (term: WxrTerm): boolean => {
+    const of = listed.get(`${term.domain} ${term.slug}`);
+    return choices.defaultCategory === "drop" && term.domain === "category" && isDefaultCategory({ ...term, id: of?.id ?? 0 });
   };
   const used = new Map<string, WxrTerm>();
-  const slugOf = (t: WxrTerm): string => t.slug || slugify(t.name, 1, TAXON_SLUG);
+  const slugOf = (term: WxrTerm): string => term.slug || slugify(term.name, 1, TAXON_SLUG);
   let dropped = 0;
   for (const d of read.drafts) {
     const keys = new Set<string>();
-    for (const t of d.item.terms) {
-      if (t.domain !== "category" && t.domain !== "post_tag") continue;
-      if (isDefault(t)) {
+    for (const term of d.item.terms) {
+      if (term.domain !== "category" && term.domain !== "post_tag") continue;
+      if (isDefault(term)) {
         d.found.add("default_category");
         dropped++;
         continue;
       }
-      used.set(`${t.domain} ${slugOf(t)}`, t);
-      keys.add(slugOf(t));
+      used.set(`${term.domain} ${slugOf(term)}`, term);
+      keys.add(slugOf(term));
     }
     d.tags = Array.from(keys);
   }
@@ -417,46 +410,46 @@ function terms(read: Reading, header: WxrHeader, site: SiteFacts, choices: Choic
   const order = [...Array.from(listed.keys()).filter((k) => used.has(k)), ...Array.from(used.keys()).filter((k) => !listed.has(k))];
   const uses = new Map<string, number>();
   for (const d of read.drafts) for (const k of d.tags) uses.set(k, (uses.get(k) ?? 0) + 1);
-  const have = new Map(site.tags.map((t) => [t.slug, t]));
+  const have = new Map(site.tags.map((term) => [term.slug, term]));
   const byKey = new Map<string, PlanTag>();
   const claimed = new Set<string>();
   for (const at of order) {
-    const t = listed.get(at) ?? used.get(at);
-    if (!t) continue;
-    const key = slugOf(t);
-    const name = plain(t.name, MAX_NAME);
+    const term = listed.get(at) ?? used.get(at);
+    if (!term) continue;
+    const key = slugOf(term);
+    const name = plain(term.name, MAX_NAME);
     const there = byKey.get(key);
     if (there) {
       read.found.add("tag_merged", name.text && name.text !== there.name ? name.text : there.slug);
       continue;
     }
-    const base = fitSlug(key, t.name, TAXON_SLUG).slug;
+    const base = fitSlug(key, term.name, TAXON_SLUG).slug;
     let slug = base;
     for (let n = 2; claimed.has(slug); n++) slug = slugify(base, n, TAXON_SLUG);
     claimed.add(slug);
     if (slug !== key || name.cut || name.markup) read.found.add("tag_changed", slug);
     byKey.set(key, { key, slug, name: name.text || slug, id: have.get(slug)?.id ?? null, posts: uses.get(key) ?? 0 });
   }
-  for (const [at, t] of listed) {
-    if (t.described) read.found.add("term_description");
-    if (!used.has(at) && !isDefault(t)) read.found.add("tag_unused");
+  for (const [at, term] of listed) {
+    if (term.described) read.found.add("term_description");
+    if (!used.has(at) && !isDefault(term)) read.found.add("tag_unused");
   }
-  for (const [at, t] of used) if (t.domain === "category" && !listed.has(at)) read.found.add("category_unlisted");
+  for (const [at, term] of used) if (term.domain === "category" && !listed.has(at)) read.found.add("category_unlisted");
   return { tags: Array.from(byKey.values()), moved: moved(used, listed, slugOf), dropped };
 }
 
 /** The path each used term had: a category's stands under its parents'. */
-function moved(used: Map<string, WxrTerm>, listed: Map<string, WxrHeader["categories"][number]>, slugOf: (t: WxrTerm) => string): Terms["moved"] {
+function moved(used: Map<string, WxrTerm>, listed: Map<string, WxrHeader["categories"][number]>, slugOf: (term: WxrTerm) => string): Terms["moved"] {
   const out: Terms["moved"] = [];
-  for (const t of used.values()) {
-    const path = [slugOf(t)];
+  for (const term of used.values()) {
+    const path = [slugOf(term)];
     const seen = new Set(path);
     // A damaged export may name a term as its own grandparent.
-    for (let up = listed.get(`${t.domain} ${t.slug}`)?.parent; t.domain === "category" && up && !seen.has(up); up = listed.get(`category ${up}`)?.parent) {
+    for (let up = listed.get(`${term.domain} ${term.slug}`)?.parent; term.domain === "category" && up && !seen.has(up); up = listed.get(`category ${up}`)?.parent) {
       path.unshift(up);
       seen.add(up);
     }
-    out.push({ from: `/${t.domain === "category" ? "category" : "tag"}/${path.join("/")}`, key: slugOf(t) });
+    out.push({ from: `/${term.domain === "category" ? "category" : "tag"}/${path.join("/")}`, key: slugOf(term) });
   }
   return out;
 }
@@ -511,101 +504,13 @@ async function bodies(file: ExportFile, read: Reading, header: WxrHeader, opts: 
 export const hash = async (file: ExportFile, range: ByteRange): Promise<string> => hex(await file.slice(range.start, range.end).arrayBuffer(), 16);
 
 /** Null when the converter gave up: an empty post must not go out in its place. */
-function converted(convert: Convert, item: WxrItem, context: ConvertContext): Converted | null {
+export function converted(convert: Convert, item: WxrItem, context: ConvertContext): Converted | null {
   try {
     const out = convert(item.body, context);
     return out.issues.some((i) => i.code === "failed") ? null : out;
   } catch {
     return null;
   }
-}
-
-/** Where links to the old site lead now. */
-export class Links {
-  private readonly byPath = new Map<string, string>();
-  private readonly byId = new Map<number, string>();
-  private readonly old: OldSite;
-  private readonly gone: { ids: ReadonlySet<number>; paths: ReadonlyMap<string, number> };
-  constructor(old: OldSite, items: Iterable<{ id: number; link: string; slug: string }>, gone: Links["gone"]) {
-    this.old = old;
-    this.gone = gone;
-    for (const i of items) {
-      this.byId.set(i.id, pathOf(i.slug));
-      const at = old.read(i.link);
-      if (at && !OldSite.id(at.query)) this.byPath.set(at.path, pathOf(i.slug));
-    }
-  }
-
-  /** The new address, or why the link stays as it is; null for one that is not the old site's. */
-  to(url: string): { url: string } | "link_skipped" | "link_file" | "link_page" | null {
-    const at = this.old.read(url);
-    if (!at) return null;
-    const id = OldSite.id(at.query);
-    const now = id ? this.byId.get(id) : this.byPath.get(at.path);
-    if (now) return { url: now + at.hash };
-    if (/\/wp-content\/|\.\w{2,4}$/.test(at.path)) return "link_file";
-    return (id ? this.gone.ids.has(id) : this.gone.paths.has(at.path)) ? "link_skipped" : "link_page";
-  }
-
-  rewrite(markdown: string): string {
-    return rewriteLinks(markdown, (url) => {
-      const to = this.to(url);
-      return to !== null && typeof to === "object" ? to.url : null;
-    });
-  }
-}
-
-const isPublic = (d: Draft): boolean => (d.already ? d.already.status === "published" : d.standing.status === "published");
-
-/** Redirects from each public post's old address, then those of the whole site. */
-function redirects(read: Reading, old: OldSite, site: SiteFacts, found: Terms): { items: Map<Draft, PlanItem["redirects"]>; all: Plan["redirects"] } {
-  const live = new Set(site.posts.filter((p) => p.status === "published").map((p) => pathOf(p.slug)));
-  for (const d of read.drafts) if (isPublic(d)) live.add(pathOf(d.slug));
-  const rows = new Redirects(site.lang, site.redirects, (path) => live.has(path));
-  const items = new Map<Draft, PlanItem["redirects"]>();
-  const add = (from: string, to: string, into: PlanItem["redirects"], tally: Tally, what = ""): void => {
-    const got = rows.add(from, to);
-    if (typeof got === "string") tally.add(got, what);
-    else if (got) into.push(got);
-  };
-  for (const d of read.drafts) {
-    // What was not public had no address anybody could have kept.
-    if (!isPublic(d)) continue;
-    const own: PlanItem["redirects"] = [];
-    items.set(d, own);
-    const at = old.read(d.item.link);
-    if (!at) d.found.add(d.item.link ? "link_elsewhere" : "link_missing");
-    else if (OldSite.id(at.query)) d.found.add("address_query");
-    else if (at.path === (old.base || "/")) d.found.add("address_home");
-    else add(at.path, pathOf(d.slug), own, d.found);
-  }
-  const all: Plan["redirects"] = [];
-  if (!items.size) return { items, all };
-  read.found.add("attachment_address", "", read.attachments.size);
-  const shown = new Set(Array.from(items.keys()).flatMap((d) => (d.item.type === "post" ? d.tags : [])));
-  const slugs = new Map(found.tags.map((t) => [t.key, t.slug]));
-  const pages = found.moved.filter((m) => shown.has(m.key));
-  for (const m of pages) {
-    const to = `/tag/${slugs.get(m.key) ?? ""}`;
-    const folder = m.from.startsWith("/category/") ? "/category/" : old.base ? "/tag/" : "";
-    // The folder rule below leads there by itself.
-    if (folder && normalPath(m.from) === normalPath(folder + to.slice(5))) continue;
-    add(normalPath(old.base + m.from), normalPath(to), all, read.found, m.key);
-  }
-  if (old.base) add(old.base, "/", all, read.found);
-  add(`${old.base}/feed`, "/feed.xml", all, read.found);
-  let free = MAX_FOLDERS - site.folders.length;
-  const ruled = new Map(site.folders.map((f) => [normalPath(f.from), f.to]));
-  for (const kind of ["category", "tag"]) {
-    const from = `${old.base}/${kind}/*`;
-    if (from === "/tag/*" || !pages.some((m) => m.from.startsWith(`/${kind}/`))) continue;
-    const there = ruled.get(from);
-    if (there !== undefined) {
-      if (there !== "/tag/*") read.found.add("redirect_exists", from);
-    } else if (free-- > 0) all.push({ from, to: "/tag/*" });
-    else read.found.add("folder_limit", from);
-  }
-  return { items, all };
 }
 
 export const isFolder = (from: string): boolean => from.endsWith("/*");
@@ -619,7 +524,7 @@ export function postRows(p: Pick<PlanItem, "kind" | "status" | "tags">, webhooks
 }
 
 function rowsOf(plan: Pick<Plan, "items" | "tags" | "redirects">, site: SiteFacts): Plan["rows"] {
-  const tags = plan.tags.filter((t) => t.id === null).length * ROWS.tag;
+  const tags = plan.tags.filter((term) => term.id === null).length * ROWS.tag;
   const all = [...plan.redirects, ...plan.items.flatMap((i) => i.redirects)];
   const redirects = all.reduce((n, r) => n + (isFolder(r.from) ? ROWS.folder : ROWS.redirect), 0);
   const posts = plan.items.reduce((n, i) => n + (i.already === null ? postRows(i, site.webhooks) : 0), 0);
@@ -642,30 +547,6 @@ function eventsOf(items: PlanItem[], site: SiteFacts): Plan["events"] {
   };
 }
 
-/** Reports each body's links to the old site that do not lead to a post of this import. */
-function checkLinks(read: Reading, old: OldSite): void {
-  const ids = new Set(read.ids);
-  for (const d of read.drafts) ids.delete(d.item.id);
-  // An attachment's page is a page of the old site like any other: nothing here replaces it.
-  for (const id of read.attachments.keys()) ids.delete(id);
-  const links = new Links(old, read.drafts.map((d) => ({ id: d.item.id, link: d.item.link, slug: d.slug })), { ids, paths: read.gone });
-  for (const d of read.drafts) {
-    for (const url of d.links) {
-      const to = links.to(url);
-      if (typeof to === "string") d.found.add(to);
-    }
-  }
-}
-
-/** Remembers the old addresses of posts that were read and then left out. */
-function forget(read: Reading, before: Draft[], old: OldSite): void {
-  const kept = new Set(read.drafts);
-  for (const d of before) {
-    const at = kept.has(d) ? null : old.read(d.item.link);
-    if (at) read.gone.set(at.path, d.item.id);
-  }
-}
-
 /** The dry run. Nothing is thrown for a bad file; a cut one gives a plan of what came before the cut. */
 export async function buildPlan(file: ExportFile, opts: PlanOptions): Promise<PlanResult> {
   if (!globalThis.crypto?.subtle) return { ok: false, code: "no_crypto" };
@@ -676,7 +557,7 @@ export async function buildPlan(file: ExportFile, opts: PlanOptions): Promise<Pl
   if (!header || end === "unreadable" || end === "cancelled") return { ok: false, code: end ?? "header_malformed", ...(detail && { detail }) };
   const old = oldSite(header);
   const all = read.drafts;
-  address(read, site, choices);
+  addressAll(read, site, choices);
   if (await bodies(file, read, header, opts)) return { ok: false, code: "cancelled" };
   forget(read, all, old);
   checkLinks(read, old);

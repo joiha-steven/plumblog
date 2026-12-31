@@ -63,9 +63,30 @@ hundreds of MB) read?
 - Pictures come from the owner's own copy of the uploads folder. No server-side picture fetch for
   now: the Worker would have to fetch addresses taken from a file.
 
-**Planned, not built.** Progress and resume state in IndexedDB (a later PR), so a closed tab or the
-daily write limit pauses the import. Ranges and item numbers are the same on every read of the same
-file, which is what a resume needs.
+**The plan (`plan.ts`, `addresses.ts`, `leads.ts`): the export is read twice before anything is written.**
+- Only `publish` with a valid date and `future` with a date still ahead can make a post public. Every
+  other status, known or not, is a draft and is listed. A sticky post is pinned.
+- `client_id` is `wp-<12 hex of the blog address>-<post id>`, from `wp:base_blog_url`, else the channel
+  link, else a hash of the file; never `wp:base_site_url`, which the blogs of a network share.
+- Posts already here are matched by address, then by kind, title and date, each once, never without
+  a date. They are left as they are, a draft included.
+- An existing redirect's `from` counts as a taken address. Only the exported blog's own host and
+  folder are "the old site".
+- Bodies over 160 KiB, or that cannot be converted, are left out and listed, never cut.
+- WordPress's default category is dropped only when slug and name are both its own. Comments are
+  counted, not imported.
+
+**The run (`run.ts`, `steps.ts`, `wire.ts`, `state.ts`): it can stop anywhere and go on.**
+- Progress is in IndexedDB: places in the file, addresses, tag names, outcomes and codes, never
+  titles, texts or picture addresses. Without it a run finds what is already here and repeats none.
+- One tab at a time, by a lock for the whole blog; another account than the one that began stops it.
+- 60,000 D1 rows a day on Free and 800,000 on Paid, counted before each request; an unknown plan
+  counts as Free. Row counts are estimates from the local Worker, and the day's count outlives the import.
+- The site's answers, not the plan, decide where links and redirects lead. Each post and redirect is
+  asked about first, so an owner's own change in between is not undone.
+- Links already sent to an address that changed are listed, not rewritten: the owner may be editing
+  that post.
+- A scheduled post whose time passes while the import is paused is published with its date.
 
 **Rejected.**
 - A plugin: someone moving in needs it before knowing what a plugin is, and it needs the

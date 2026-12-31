@@ -4,17 +4,17 @@
  */
 
 import type { Variant } from "../encode/protocol";
-import {
-  type ErrorCode,
-  type LogKind,
-  type LogLevel,
-  type LogPage,
-  type Post,
-  type PostCreateInput,
-  type PostListQuery,
-  type PostPage,
-  type PostUpdateInput,
-  type Role,
+import type {
+  ErrorCode,
+  LogKind,
+  LogLevel,
+  LogPage,
+  Post,
+  PostCreateInput,
+  PostListQuery,
+  PostPage,
+  PostUpdateInput,
+  Role,
 } from "./model.gen";
 
 /**

@@ -10,17 +10,19 @@ export const sample = readFileSync(new URL("import-sample.xml", import.meta.url)
 export function fileOf(text, size = 65536) {
   const bytes = typeof text === "string" ? new TextEncoder().encode(text) : text;
   const blob = new Blob([bytes]);
-  let at = 0;
   return {
     size: bytes.length,
     slice: (a, b) => blob.slice(a, b),
-    stream: () =>
-      new ReadableStream({
+    // From the start each time, as a File does: a run reads its export again.
+    stream: () => {
+      let at = 0;
+      return new ReadableStream({
         pull(c) {
           if (at >= bytes.length) return c.close();
           c.enqueue(bytes.slice(at, (at += size)));
         },
-      }),
+      });
+    },
   };
 }
 

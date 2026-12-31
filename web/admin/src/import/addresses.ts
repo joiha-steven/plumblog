@@ -1,4 +1,4 @@
-/** Old and new addresses of an import: which slug each post gets, which old paths lead to it, and links between posts. */
+/** Old and new addresses of an import: which posts are here already, and which slug each other one gets. */
 import { slugify } from "../editor/slug.ts";
 import { RESERVED } from "./fields.ts";
 
@@ -17,6 +17,7 @@ export interface Wanted {
   title: string;
   publishedAt: number | null;
   slug: string;
+  status?: string;
 }
 
 /**
@@ -25,55 +26,136 @@ export interface Wanted {
  */
 export const samePost = (site: SitePost, w: Wanted): boolean => w.publishedAt !== null && site.published_at === w.publishedAt && site.kind === w.kind && site.title === w.title;
 
-export type Taken = "slug_reserved" | "slug_duplicate" | "slug_taken";
-export type Claim = { slug: string; code: Taken | null; already: SitePost | null } | null;
+export type Taken = "slug_reserved" | "slug_duplicate" | "slug_taken" | "slug_redirect";
+/** `already_unsure`: several posts share kind, title and date, and fewer are here, so which ones are is a guess. */
+export type Known = "already_here" | "already_unsure" | "already_trashed" | "already_draft";
+export interface Claim {
+  /** Null when another post or a redirect of the site's holds the address and none other may be taken. */
+  slug: string | null;
+  codes: (Taken | Known)[];
+  already: SitePost | null;
+}
 
-/** Hands out addresses: each once, and none the site already uses. */
-export class Slugs {
-  private readonly site = new Map<string, SitePost>();
-  private readonly alike = new Map<string, SitePost[]>();
-  private readonly claimed = new Set<string>();
+const nth = (slug: string, n: number): string => (n === 1 ? slug : slugify(slug, n));
+const base = (slug: string): string => slug.replace(/-\d{1,9}$/, "");
+
+/** Takes from `lists` the first post nobody has had yet. */
+function next(lists: Map<string, SitePost[]>, key: string, used: Set<SitePost>): SitePost | null {
+  const list = lists.get(key);
+  // From the end, so that thousands of posts called the same are each looked at once.
+  while (list?.length) {
+    const p = list.pop();
+    if (p && !used.has(p)) return p;
+  }
+  return null;
+}
+
+/**
+ * Which posts of the site the wanted ones are, each once: first those at the same address, with or
+ * without a number, then any with the same kind, title and date.
+ */
+function match(wants: Wanted[], posts: SitePost[]): { found: Map<Wanted, SitePost>; unsure: Set<Wanted> } {
+  const key = (p: { kind: string; title: string }, at: number | null): string => `${p.kind} ${at} ${p.title}`;
+  const at = new Map<string, SitePost>();
+  const near = new Map<string, SitePost[]>();
+  const alike = new Map<string, SitePost[]>();
+  const push = <T>(lists: Map<string, T[]>, k: string, p: T): void => {
+    const list = lists.get(k);
+    if (list) list.push(p);
+    else lists.set(k, [p]);
+  };
+  const number = (slug: string): number => Number(/-(\d{1,9})$/.exec(slug)?.[1] ?? 0);
+  for (const p of [...posts].sort((a, b) => number(b.slug) - number(a.slug) || b.id - a.id)) {
+    if (!at.has(p.slug)) at.set(p.slug, p);
+    if (p.published_at === null) continue;
+    push(near, `${base(p.slug)} ${key(p, p.published_at)}`, p);
+    push(alike, key(p, p.published_at), p);
+  }
+  const found = new Map<Wanted, SitePost>();
+  const used = new Set<SitePost>();
+  const guessed = new Map<string, Wanted[]>();
+  const unsure = new Set<Wanted>();
+  const pass = (pick: (w: Wanted) => SitePost | null | undefined): Wanted[] => {
+    const hits: Wanted[] = [];
+    for (const w of wants) {
+      const p = w.publishedAt === null || found.has(w) ? null : pick(w);
+      if (!p) continue;
+      found.set(w, p);
+      used.add(p);
+      hits.push(w);
+    }
+    return hits;
+  };
+  pass((w) => {
+    const p = at.get(w.slug);
+    return p && !used.has(p) && samePost(p, w) ? p : null;
+  });
+  // The number each would be given here, as an earlier import gave it.
+  const given = new Set<string>();
+  const upTo = new Map<string, number>();
+  pass((w) => {
+    let n = upTo.get(w.slug) ?? (RESERVED.has(w.slug) ? 2 : 1);
+    for (; ; n++) {
+      const slug = nth(w.slug, n);
+      const p = at.get(slug);
+      if (given.has(slug) || (p && (used.has(p) || !samePost(p, w)))) continue;
+      given.add(slug);
+      upTo.set(w.slug, n + 1);
+      return p;
+    }
+  });
+  const guess = (lists: Map<string, SitePost[]>, k: (w: Wanted) => string): void => {
+    for (const w of pass((w) => next(lists, k(w), used))) push(guessed, key(w, w.publishedAt), w);
+  };
+  guess(near, (w) => `${base(w.slug)} ${key(w, w.publishedAt)}`);
+  guess(alike, (w) => key(w, w.publishedAt));
+  for (const w of wants) {
+    if (found.has(w)) continue;
+    const k = key(w, w.publishedAt);
+    for (const g of guessed.get(k) ?? []) unsure.add(g);
+    guessed.delete(k);
+  }
+  return { found, unsure };
+}
+
+/** What the addresses are measured against. */
+export interface Site {
+  /** The main language: `/en/x` is `/x`. */
+  lang: string;
+  posts: SitePost[];
+  redirects: { from: string; to: string }[];
+}
+
+/**
+ * Gives every wanted post its address, in the order given: each once, and none a post of the site
+ * or a redirect the owner made has. Publishing at such a redirect's address would delete it.
+ */
+export function address(wants: Wanted[], site: Site, suffix: boolean): Claim[] {
+  const { found, unsure } = match(wants, site.posts);
+  const held = new Set(site.posts.map((p) => p.slug));
+  const matched = new Set(Array.from(found.values(), (p) => p.slug));
+  const led = new Set(site.redirects.map((r) => mainPath(site.lang, r.from)));
+  const claimed = new Set<string>();
   /** The first number not known to be used, per slug: 10,000 posts called the same stay cheap. */
-  private readonly next = new Map<string, number>();
-  constructor(posts: Iterable<SitePost>) {
-    for (const p of posts) {
-      this.site.set(p.slug, p);
-      const key = this.key(p.kind, p.title, p.published_at);
-      const list = this.alike.get(key);
-      if (list) list.push(p);
-      else this.alike.set(key, [p]);
-    }
-  }
-
-  private key(kind: string, title: string, at: number | null): string {
-    return `${kind} ${at} ${title}`;
-  }
-
-  /** Null when the address belongs to another post of the site and `suffix` is off. */
-  claim(w: Wanted, suffix: boolean): Claim {
-    const reserved = RESERVED.has(w.slug);
-    const at = (n: number): string => (n === 1 ? w.slug : slugify(w.slug, n));
-    let n = this.next.get(w.slug) ?? (reserved ? 2 : 1);
-    while (this.claimed.has(at(n)) || this.site.has(at(n))) n++;
-    this.next.set(w.slug, n);
-    // Only below the first free number: with a free address before it, the match would be a later
-    // twin's post and this one would be lost. Each site post is matched once, for the same reason.
-    const twins = (this.alike.get(this.key(w.kind, w.title, w.publishedAt)) ?? [])
-      .filter((p) => samePost(p, w) && !this.claimed.has(p.slug))
-      .map((p) => ({ p, n: p.slug === w.slug ? 1 : Number(/-(\d{1,9})$/.exec(p.slug)?.[1] ?? 0) }))
-      .filter((c) => c.n > 0 && c.n < n && at(c.n) === c.p.slug)
-      .sort((a, b) => a.n - b.n);
-    const already = twins[0]?.p ?? null;
+  const upTo = new Map<string, number>();
+  return wants.map((w): Claim => {
+    const already = found.get(w);
     if (already) {
-      this.claimed.add(already.slug);
-      return { slug: already.slug, code: null, already };
+      const codes: Known[] = already.status === "trashed" ? ["already_trashed"] : ["already_here"];
+      if (w.status === "published" && (already.status === "draft" || already.status === "scheduled")) codes.push("already_draft");
+      if (unsure.has(w)) codes.push("already_unsure");
+      return { slug: already.slug, codes, already };
     }
-    const taken = this.site.has(w.slug) && !this.claimed.has(w.slug);
-    if (taken && !suffix) return null;
-    const slug = at(n);
-    this.claimed.add(slug);
-    return { slug, code: n === 1 ? null : reserved ? "slug_reserved" : taken ? "slug_taken" : "slug_duplicate", already: null };
-  }
+    const reserved = RESERVED.has(w.slug);
+    const code = reserved ? "slug_reserved" : held.has(w.slug) && !matched.has(w.slug) ? "slug_taken" : led.has(pathOf(w.slug)) ? "slug_redirect" : "slug_duplicate";
+    if (!suffix && (code === "slug_taken" || code === "slug_redirect")) return { slug: null, codes: [], already: null };
+    let n = upTo.get(w.slug) ?? (reserved ? 2 : 1);
+    while (claimed.has(nth(w.slug, n)) || held.has(nth(w.slug, n)) || led.has(pathOf(nth(w.slug, n)))) n++;
+    upTo.set(w.slug, n);
+    const slug = nth(w.slug, n);
+    claimed.add(slug);
+    return { slug, codes: n === 1 ? [] : [code], already: null };
+  });
 }
 
 const parse = (url: string): URL | null => {
@@ -101,79 +183,47 @@ export function siteName(url: string): string | null {
   return u && host(u) + (normalPath(u.pathname) === "/" ? "" : normalPath(u.pathname));
 }
 
-/** The old site's addresses: what its hosts are and where the blog starts. */
+/** A path under its short name: `/en/x` is `/x` and `/en/tag/x` is `/tag/x` where English is the main language. */
+export function mainPath(lang: string, path: string): string {
+  const p = normalPath(path);
+  const rest = p.startsWith(`/${lang}/`) ? p.slice(lang.length + 1) : p;
+  return /^\/[^/]+$|^\/(?:tag|series|author)\/[^/]+$/.test(rest) || served(rest) ? rest : p;
+}
+
+/** Pages and files the site answers itself (`route` in crates/worker/src/pages/routes.rs): no redirect fires there. */
+export const served = (path: string): boolean =>
+  RESERVED.has(path.slice(1)) ||
+  /^\/(?:archive\/\d{4}(?:\/page\/\d+)?|(?:page|media|theme|plugin|admin|api)\/.*)$/.test(path) ||
+  /^\/(?:feed\.xml|rss\.xml|feed\.json|sitemap\.xml|robots\.txt|llms\.txt|favicon\.ico|icon\.svg|icon-maskable\.svg|icon-(?:192|512)\.png|apple-touch-icon\.png|manifest\.webmanifest)$/.test(path);
+
+/** The blog's own address: its host and folder. A network's other blogs may share either, never both. */
 export class OldSite {
-  private readonly hosts: Set<string>;
+  private readonly host: string | null;
   /** `/blog` for a blog below the root, else "". */
   readonly base: string;
-  constructor(urls: string[]) {
-    const all = urls.map(parse).filter((u) => u !== null);
-    this.hosts = new Set(all.map(host));
-    const path = all[0] ? normalPath(all[0].pathname) : "/";
+  constructor(url: string) {
+    const u = parse(url);
+    this.host = u && host(u);
+    const path = u ? normalPath(u.pathname) : "/";
     this.base = path === "/" ? "" : path;
   }
 
-  /** Path, `?` part and `#` part of an address on the old site; null for one elsewhere. */
-  read(url: string): { path: string; query: URLSearchParams; hash: string } | null {
+  /**
+   * Path and `#` part of an address on the old blog; null for one elsewhere. `id` is the number in
+   * `?p=12`, `?page_id=12` or `?attachment_id=12`, how WordPress names a post without a permalink:
+   * only at the blog's root, as `/two/?p=12` is another blog's.
+   */
+  read(url: string): { path: string; id: number; hash: string } | null {
     const u = parse(url);
-    return u && this.hosts.has(host(u)) ? { path: normalPath(u.pathname), query: u.searchParams, hash: u.hash } : null;
-  }
-
-  /** The id in `?p=12`, `?page_id=12` or `?attachment_id=12`: how WordPress names a post without a permalink. */
-  static id(query: URLSearchParams): number {
-    return Number(query.get("p") ?? query.get("page_id") ?? query.get("attachment_id") ?? 0) || 0;
-  }
-}
-
-/** Why an old address gets no redirect. */
-export type Lost = "link_missing" | "link_elsewhere" | "address_query" | "address_home" | "address_unusable" | "address_reserved" | "address_live" | "redirect_exists" | "redirect_duplicate";
-
-/** What the server takes as a redirect's `from` (`site_path`), less what it would read as a folder. */
-const usable = (path: string): boolean => path.length <= 1000 && !/\/\/|\\|\*|%(?:0|1)[\dA-F]|%7F/.test(path);
-
-/** The old addresses that lead to new ones. `lang` is the site's main language: `/en/x` is `/x`. */
-export class Redirects {
-  private readonly own = new Map<string, string>();
-  /** The rows the site has, which a new one would overwrite. */
-  private readonly existing: Map<string, string>;
-  private readonly lang: string;
-  /** Whether a published post, old or imported, is read at `/slug`. */
-  private readonly live: (path: string) => boolean;
-  constructor(lang: string, existing: Iterable<{ from: string; to: string }>, live: (path: string) => boolean) {
-    this.lang = lang;
-    this.live = live;
-    this.existing = new Map(Array.from(existing, (r) => [this.root(normalPath(r.from)), this.root(normalPath(r.to))]));
-  }
-
-  private root(path: string): string {
-    const lead = `/${this.lang}/`;
-    return path.startsWith(lead) && !path.slice(lead.length).includes("/") ? path.slice(lead.length - 1) : path;
-  }
-
-  /** `from` to redirect to `to`; null when both are one address or the site does it already; or why not. */
-  add(from: string, to: string): { from: string; to: string } | null | Lost {
-    const at = this.root(from);
-    if (at === to) return null;
-    if (at === "/") return "address_home";
-    if (!usable(from)) return "address_unusable";
-    if (RESERVED.has(at.slice(1))) return "address_reserved";
-    if (this.live(at)) return "address_live";
-    const there = this.existing.get(at);
-    if (there !== undefined) return there === to ? null : "redirect_exists";
-    const mine = this.own.get(at);
-    if (mine !== undefined) return mine === to ? null : "redirect_duplicate";
-    this.own.set(at, to);
-    return { from, to };
+    if (!u || host(u) !== this.host) return null;
+    const path = normalPath(u.pathname);
+    if (path !== this.base && !path.startsWith(`${this.base}/`)) return null;
+    const q = u.searchParams;
+    const root = path === (this.base || "/") || path === `${this.base}/index.php`;
+    const id = root ? Number(q.get("p") ?? q.get("page_id") ?? q.get("attachment_id") ?? 0) || 0 : 0;
+    return { path, id, hash: u.hash };
   }
 }
 
-/**
- * Rewrites links in the Markdown the converter wrote, where every link stands as `](address)`:
- * `to` gives the new address, or null to leave it. Escaped characters and code are passed over, so
- * a post that shows such a link as text keeps it.
- */
-export const rewriteLinks = (markdown: string, to: (url: string) => string | null): string =>
-  markdown.replace(/\\[\s\S]|(`{3,})[^`\n]*\n[\s\S]*?\n[ >]*\1|(`+)(?!`)[\s\S]*?[^`]\2(?!`)|\]\(([^()\s]+)(?=[)\s])/g, (all: string, _fence, _code, url?: string) => {
-    const next = url === undefined ? null : to(url);
-    return next === null ? all : `](${next}`;
-  });
+/** `wp:base_blog_url`, else the channel's link; the network's address only when both are missing. */
+export const oldSite = (h: { blogUrl: string; link: string; siteUrl: string }): OldSite => new OldSite([h.blogUrl, h.link, h.siteUrl].find((u) => siteName(u)) ?? "");

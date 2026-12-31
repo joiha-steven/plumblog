@@ -3,35 +3,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DAILY_ROWS, Links, ROWS, buildPlan, clientId, hash } from "../../web/admin/src/import/plan.ts";
-import { OldSite, rewriteLinks } from "../../web/admin/src/import/addresses.ts";
+import { DAILY_ROWS, ROWS, buildPlan, clientId, hash } from "../../web/admin/src/import/plan.ts";
+import { OldSite } from "../../web/admin/src/import/addresses.ts";
+import { Links, rewriteLinks } from "../../web/admin/src/import/leads.ts";
 import { RESERVED, isDefaultCategory, standing } from "../../web/admin/src/import/fields.ts";
 import { isSlug } from "../../web/admin/src/editor/slug.ts";
-import { C, fileOf, it, sample, useDom } from "./import-help.mjs";
+import { AHEAD, OLD, PAST, at, blog, category, convert, post, tag } from "./import-blog.mjs";
+import { fileOf, it, sample, useDom } from "./import-help.mjs";
 
 const NOW = Date.UTC(2026, 0, 1);
-const PAST = "2020-01-31 09:05:00";
-const AHEAD = "2030-01-31 09:05:00";
-const at = (s) => Date.parse(`${s.replace(" ", "T")}Z`);
-const OLD = "https://old.example";
-
-const post = (id, o = {}) => {
-  const p = { type: "post", status: "publish", title: `T${id}`, slug: `s${id}`, date: PAST, body: `b${id}`, link: `${OLD}/s${id}/`, password: "", terms: [], extra: "", excerpt: "", ...o };
-  const terms = p.terms.map(([domain, slug, name]) => `<category domain="${domain}" nicename="${encodeURIComponent(slug)}">${C(name ?? slug)}</category>`).join("");
-  return (
-    `<item><title>${C(p.title)}</title><link>${p.link.replaceAll("&", "&amp;")}</link><dc:creator>mira</dc:creator><content:encoded>${C(p.body)}</content:encoded>` +
-    `<excerpt:encoded>${C(p.excerpt)}</excerpt:encoded><wp:post_id>${id}</wp:post_id><wp:post_date_gmt>${p.date}</wp:post_date_gmt><wp:post_name>${C(p.slug)}</wp:post_name>` +
-    `<wp:status>${p.status}</wp:status><wp:post_type>${p.type}</wp:post_type><wp:post_password>${p.password}</wp:post_password>${terms}${p.extra}</item>\n`
-  );
-};
-const category = (id, slug, name = slug, parent = "", about = "") =>
-  `<wp:category><wp:term_id>${id}</wp:term_id><wp:category_nicename>${encodeURIComponent(slug)}</wp:category_nicename><wp:category_parent>${parent}</wp:category_parent><wp:cat_name>${C(name)}</wp:cat_name><wp:category_description>${about}</wp:category_description></wp:category>`;
-const tag = (id, slug, name = slug) => `<wp:tag><wp:term_id>${id}</wp:term_id><wp:tag_slug>${slug}</wp:tag_slug><wp:tag_name>${C(name)}</wp:tag_name></wp:tag>`;
-const NS = ["excerpt", "content", "dc", "wp"].map((n) => `xmlns:${n}="http://x.test/${n}/"`).join(" ");
-const blog = (items, { head = "", url = OLD, site = url, link = url } = {}) =>
-  `<?xml version="1.0"?>\n<rss ${NS}><channel><title>T</title><link>${link}</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${site}</wp:base_site_url><wp:base_blog_url>${url}</wp:base_blog_url>${head}\n${items.join("")}</channel></rss>`;
-
-const convert = (body) => ({ markdown: body, issues: [], pictures: [], links: Array.from(body.matchAll(/\]\((http[^)]+)\)/g), (m) => m[1]) });
 const SITE = { lang: "en", plan: "free", posts: [], tags: [], redirects: [], folders: [], webhooks: 0 };
 const here = (id, slug, o = {}) => ({ id, slug, kind: "post", status: "published", title: `Here ${id}`, published_at: 1, ...o });
 const run = (text, { site = {}, ...opts } = {}) => buildPlan(typeof text === "string" ? fileOf(text) : text, { convert, now: NOW, ...opts, site: { ...SITE, ...site } });
@@ -288,7 +268,7 @@ test("links between the posts lead to the new addresses, the others stay and are
   const body = `[a](${OLD}/2020/two/#top) [b](${OLD}/?p=2) [c](${OLD}/bin/) [d](${OLD}/wp-content/a.pdf) [e](${OLD}/author/x/) [f](https://else.example/2020/two/) [g](${OLD}/?p=3)`;
   const got = await plan(blog([post(1, { body }), post(2, { link: `${OLD}/2020/two/`, slug: "tag" }), post(3, { status: "trash", link: `${OLD}/bin/` })]));
   assert.deepEqual(got.items[0].issues, [{ code: "link_skipped", what: "", count: 2 }, { code: "link_file", what: "", count: 1 }, { code: "link_page", what: "", count: 1 }]);
-  const links = new Links(new OldSite([OLD]), [{ id: 2, link: `${OLD}/2020/two/`, slug: got.items[1].slug }], { ids: new Set([3]), paths: new Map() });
+  const links = new Links(new OldSite(OLD), [{ id: 2, link: `${OLD}/2020/two/`, slug: got.items[1].slug, status: "published" }], { ids: new Set([3]), paths: new Map() });
   assert.equal(links.rewrite(body).replaceAll(OLD, "OLD"), "[a](/tag-2#top) [b](/tag-2) [c](OLD/bin/) [d](OLD/wp-content/a.pdf) [e](OLD/author/x/) [f](https://else.example/2020/two/) [g](OLD/?p=3)");
   // The same letters as text or code are not a link.
   const x = (s) => rewriteLinks(s, () => "/new");
