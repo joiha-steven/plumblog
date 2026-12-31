@@ -273,11 +273,16 @@ export function createToken<T>(api: Api, fields: Body, how: Reauth, token?: stri
   });
 }
 
-/** Any other call that needs the proof in its body, as adding a passkey does (the update token's save, forget and view). */
-export function withProof<T>(api: Api, method: "PUT" | "POST" | "DELETE", path: string, fields: Body, how: Reauth): Promise<Result<T>> {
+/**
+ * Any other call that needs the proof in its body, as adding a passkey does (the update token's save, forget and view).
+ * `gate` runs once the proof is made, right before the call: an error from it is the answer and nothing is sent.
+ */
+export function withProof<T>(api: Api, method: "PUT" | "POST" | "DELETE", path: string, fields: Body, how: Reauth, gate?: () => Result<undefined>): Promise<Result<T>> {
   return guard(`${method} ${path}`, async () => {
     const proof = await reauthFields(api, how);
     if (!proof.ok) return failed(proof.error);
+    const go = gate?.();
+    if (go && !go.ok) return failed(go.error);
     return api.call<T>(method, path, { ...fields, ...proof.value });
   });
 }

@@ -18,10 +18,7 @@ pub const DEFAULT_LIMIT: u32 = 20;
 /// Most characters of `q` on `GET /api/v1/posts`; the search keeps at most eight words of it.
 pub const MAX_POST_SEARCH: usize = 100;
 /// Settings only a signed-in session may write or clear; an API token gets 403
-/// `auth.forbidden`. The origin is what browser writes and passkeys are checked against, so
-/// changing it can lock the owner out, like the `/api/auth` routes tokens may not use. The
-/// Turnstile site key guards sign-in: a leaked owner token must not be able to turn it off.
-/// The daily upload cap joins them: a leaked owner token must not lift it and fill R2; so
+/// `auth.forbidden`. The daily upload cap: a leaked owner token must not lift it and fill R2; so
 /// does the daily write budget: a leaked token must not lift it and spend D1's day.
 /// The anonymity switch joins them: a leaked owner token must not turn it off and start
 /// collecting again. So does the admin-update switch: a leaked owner token must not turn on
@@ -35,8 +32,13 @@ pub const MAIL_FROM_SETTING: &str = "mail_from";
 /// subscriptions). Off until the owner turns it on; it sends from `mail_from`.
 pub const MAIL_REPLIES_SETTING: &str = "mail_replies";
 
+/// Settings the API refuses to write or clear for everyone (403 `settings.setup_only`): what
+/// browser writes, passkeys and sign-in are checked against. `blog setup` writes them in D1, and
+/// the first owner's claim stores the origin once (decision 2026-12-31-setup-only-settings).
+pub const SETUP_ONLY_SETTINGS: &[&str] = &["origin", "turnstile_site_key"];
+pub(super) const SETUP_ONLY_NOTE: &str = "The keys `origin` and `turnstile_site_key` are refused for everyone (403 `settings.setup_only`): only `blog setup` writes them";
+
 pub const SESSION_ONLY_SETTINGS: &[&str] = &[
-    "origin",
     ANONYMITY_SETTING,
     ADMIN_UPDATES_SETTING,
     crate::package_auto::SETTING,
@@ -46,7 +48,6 @@ pub const SESSION_ONLY_SETTINGS: &[&str] = &[
     MAIL_FROM_SETTING,
     // Mail to readers' addresses: a leaked token must not start it.
     MAIL_REPLIES_SETTING,
-    "turnstile_site_key",
     UPLOAD_DAILY_BYTES_SETTING,
     WRITE_DAILY_ROWS_SETTING,
     crate::plan::PLAN_SETTING,

@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 
 import { startWorkers } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 import { themeDoc } from "./package-theme.mjs";
 import { minisignKey, packageZip } from "./package-zip.mjs";
 import { contentVersion } from "./r2.mjs";
@@ -24,7 +25,7 @@ const OWNER = randomBytes(32).toString("base64url");
 const WRITER = randomBytes(32).toString("base64url");
 const seedSql = [
   "INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES " +
-    `(1, 'olga', 'olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
+    `(1, 'olga', 'olga', 'Olga', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T}), (2, 'will', 'will', 'Will', 'writer', NULL, NULL, ${T}, ${T});`,
   `INSERT INTO api_tokens (user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 'boss', '${sha(OWNER_TOKEN)}', 'owner', ${T}, NULL, NULL);`,
   `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(OWNER)}', 1, ${T}, ${T + DAY}), ('${sha(WRITER)}', 2, ${T}, ${T + DAY});`,
 ].join("\n");
@@ -60,7 +61,7 @@ async function call(w, method, path, { session = OWNER, token, body, raw } = {})
   else if (session) headers.cookie = `__Host-plumblog_session=${session}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   if (raw) headers["content-type"] = "application/zip";
-  const res = await fetch(`${w.url}/api/v1${path}`, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
+  const res = await fetch(`${w.url}/api/v1${path}`, { method, headers, body: raw ?? (body === undefined ? undefined : JSON.stringify(withProof(path, body))) });
   const text = await res.text();
   return { status: res.status, json: text ? JSON.parse(text) : null, text };
 }

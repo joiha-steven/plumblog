@@ -9,7 +9,8 @@ author byline, warning at publish time, or an anonymity guide (owner rejected al
 
 The owner only (`settings.manage`), and only from a signed-in session (`SESSION_ONLY_SETTINGS`): a leaked
 owner token must not be able to turn it off and start collecting again. Any value but `true`/`false` is
-refused, so a typo never switches it.
+refused, so a typo never switches it. Turning it on also takes the password or a passkey
+(`2026-12-31-setup-only-settings.md`).
 
 ## What "on" does
 

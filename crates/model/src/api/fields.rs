@@ -167,7 +167,9 @@ pub(super) const LOG: &[Field] = &[
 pub(super) const STATS_RANGE: &[Field] = &[query("from", Type::Str), query("to", Type::Str)];
 pub(super) const STATS_POST: &[Field] =
     &[path("id"), query("from", Type::Str), query("to", Type::Str)];
-pub(super) const VALUE: &[Field] = &[path_name("key"), req("value", Type::Json)];
+/// A setting's value, and the proof that turning anonymity mode on asks for (the token routes').
+pub(super) const VALUE: &[Field] =
+    &with_reauth::<2, 9>([path_name("key"), req("value", Type::Json)]);
 pub(super) const USERS: Access = Access::Require(Permission::ManageUsers);
 /// Re-authentication, exactly as adding a passkey asks it (`crates/worker/src/api/passkey.rs`
 /// `REAUTH_FIELDS`, a test pins the two): the stretched current password, or an assertion by one

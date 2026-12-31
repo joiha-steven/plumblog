@@ -1,0 +1,6 @@
+# why: the settings API refuses the two keys only `blog setup` writes, and anonymity on checks a password or passkey; measured 1932818 by CI on a merge with main c96b13e9a (1931884 before)
+wasm-gzip 937
+# why: same code, uncompressed; measured 4966551 by CI (4964633 before)
+wasm-raw 1921
+# why: the guide says both rules to scripts and AI agents; measured 50009 by CI (49943 before)
+guides-js 69

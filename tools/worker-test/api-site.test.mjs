@@ -192,7 +192,8 @@ describe("api v1 site", () => {
     assert.ok(put.fields.some((f) => f.name === "value" && f.type === "json"));
     for (const method of ["PUT", "DELETE"]) {
       const r2 = r.json.routes.find((x) => x.method === method && x.path === "/api/v1/settings/{key}");
-      assert.deepEqual(r2.session_only_keys, ["origin", "anonymity", "admin_updates", "package_auto_update", "mail_comments", "mail_to", "mail_from", "mail_replies", "turnstile_site_key", "upload_daily_bytes", "write_daily_rows", "cloudflare_plan"], method);
+      assert.deepEqual(r2.session_only_keys, ["anonymity", "admin_updates", "package_auto_update", "mail_comments", "mail_to", "mail_from", "mail_replies", "upload_daily_bytes", "write_daily_rows", "cloudflare_plan"], method);
+      assert.match(r2.note, /`origin` and `turnstile_site_key`.*blog setup/, method);
     }
     const opts = (kind) => r.json.routes.find((x) => x.method === "GET" && x.path === `/api/v1/${kind}/{name}/options`);
     assert.equal(opts("plugins").access, "plugin.manage");
@@ -559,40 +560,32 @@ describe("api v1 site", () => {
     assert.equal(settingRow("nav"), undefined);
   });
 
-  test("settings: origin passes the sign-in code's own rule", async () => {
-    for (const bad of ["http://blog.example", "https://Blog.Example", "https://blog.example/path", "https://u@blog.example", "blog.example", 42]) {
-      const r = await api(w, "PUT", "/api/v1/settings/origin", { as: AS.ownerSession, body: { value: bad } });
-      assertError(r, 400, "input.invalid", "value");
+  test("settings: only blog setup writes origin and turnstile_site_key; nobody may set or clear them here", async () => {
+    // Stored as `blog setup` stores them: straight in D1.
+    const stored = { origin: JSON.stringify(w.url), turnstile_site_key: '"0x4AAAAAAA"' };
+    for (const [key, json] of Object.entries(stored)) {
+      const path = `/api/v1/settings/${key}`;
+      const refusedForAll = async () => {
+        for (const as of [AS.ownerSession, AS.ownerToken]) {
+          for (const value of ["https://blog.example", "", null]) {
+            assertError(await api(w, "PUT", path, { as, body: { value } }), 403, "settings.setup_only", "key");
+          }
+          assertError(await api(w, "DELETE", path, { as }), 403, "settings.setup_only", "key");
+        }
+        for (const as of [AS.writerSession, AS.writerToken, AS.readToken]) {
+          assertError(await api(w, "PUT", path, { as, body: { value: "x" } }), 403, "auth.forbidden");
+          assertError(await api(w, "DELETE", path, { as }), 403, "auth.forbidden");
+        }
+      };
+      await refusedForAll();
+      assert.equal(settingRow(key), undefined, `${key}: nothing written`);
+      w.exec(`INSERT INTO settings (key, value_json, updated_at) VALUES ('${key}', '${json}', 0)`);
+      await refusedForAll();
+      assert.equal(settingRow(key), json, `${key}: kept as stored`);
+      w.exec(`DELETE FROM settings WHERE key = '${key}'`);
     }
-    assert.equal(settingRow("origin"), undefined);
-    const ok = await api(w, "PUT", "/api/v1/settings/origin", { as: AS.ownerSession, body: { value: "https://blog.example" } });
-    assert.equal(ok.status, 204, ok.text);
-    assert.equal(settingRow("origin"), '"https://blog.example"');
-    // The CSRF check now wants that origin from a session.
-    assertError(await api(w, "PUT", "/api/v1/settings/title", { as: AS.ownerSession, body: { value: "x" } }), 403, "auth.forbidden");
-    const back = await api(w, "DELETE", "/api/v1/settings/origin", { as: AS.ownerSession, origin: "https://blog.example" });
-    assert.equal(back.status, 204, back.text);
-  });
-
-  test("settings: origin is session only; an owner token cannot set or clear it", async () => {
-    // Changing it breaks browser writes and passkeys, like the /api/auth routes tokens may not use.
-    for (const as of [AS.ownerToken, AS.writerToken, AS.readToken]) {
-      for (const value of ["https://blog.example", "bad"]) {
-        assertError(await api(w, "PUT", "/api/v1/settings/origin", { as, body: { value } }), 403, "auth.forbidden");
-      }
-    }
-    assert.equal(settingRow("origin"), undefined);
-    const set = await api(w, "PUT", "/api/v1/settings/origin", { as: AS.ownerSession, body: { value: "https://blog.example" } });
-    assert.equal(set.status, 204, set.text);
-    for (const as of [AS.ownerToken, AS.writerToken, AS.readToken]) {
-      assertError(await api(w, "DELETE", "/api/v1/settings/origin", { as }), 403, "auth.forbidden");
-    }
-    assert.equal(settingRow("origin"), '"https://blog.example"');
-    // Other settings stay open to an owner token.
-    assert.equal((await api(w, "PUT", "/api/v1/settings/title", { as: AS.ownerToken, body: { value: "T" } })).status, 204);
-    const back = await api(w, "DELETE", "/api/v1/settings/origin", { as: AS.ownerSession, origin: "https://blog.example" });
-    assert.equal(back.status, 204, back.text);
-    assert.equal(settingRow("origin"), undefined);
+    // The session still saves other settings.
+    assert.equal((await api(w, "PUT", "/api/v1/settings/title", { as: AS.ownerSession, body: { value: "T" } })).status, 204);
   });
 
   test("settings: the site Comments switch (site_comments) is owner only and takes only a boolean", async () => {
@@ -610,23 +603,6 @@ describe("api v1 site", () => {
     assert.equal((await api(w, "PUT", path, { as: AS.ownerSession, body: { value: true } })).status, 204);
     assert.equal(settingRow("site_comments"), "true");
     assert.equal((await api(w, "DELETE", path, { as: AS.ownerSession })).status, 204);
-  });
-
-  test("settings: turnstile_site_key is session only; a leaked owner token cannot turn Turnstile off", async () => {
-    const path = "/api/v1/settings/turnstile_site_key";
-    for (const as of [AS.ownerToken, AS.writerToken, AS.readToken]) {
-      assertError(await api(w, "PUT", path, { as, body: { value: "0x4AAAAAAA" } }), 403, "auth.forbidden");
-    }
-    assert.equal(settingRow("turnstile_site_key"), undefined);
-    const set = await api(w, "PUT", path, { as: AS.ownerSession, body: { value: "0x4AAAAAAA" } });
-    assert.equal(set.status, 204, set.text);
-    for (const as of [AS.ownerToken, AS.writerToken, AS.readToken]) {
-      assertError(await api(w, "DELETE", path, { as }), 403, "auth.forbidden");
-    }
-    assert.equal(settingRow("turnstile_site_key"), '"0x4AAAAAAA"');
-    const back = await api(w, "DELETE", path, { as: AS.ownerSession });
-    assert.equal(back.status, 204, back.text);
-    assert.equal(settingRow("turnstile_site_key"), undefined);
   });
 
   test("plugin options are read by owners only (they may hold plugin secrets); theme options by anyone signed in", async () => {
