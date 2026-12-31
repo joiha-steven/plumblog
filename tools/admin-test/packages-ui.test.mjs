@@ -366,8 +366,8 @@ test("Upload first says the package can act as the owner, and what 'signed' mean
   button(box, "Upload a theme").click();
   await settle();
   assert.match(box.textContent, /Only upload a theme you trust/);
-  assert.match(box.textContent, /edit or delete posts, invite accounts/);
-  assert.match(box.textContent, /same author as the previous version, not who that author is/);
+  assert.match(box.textContent, /edit or delete posts, change settings\. Changing who has an account, or their role, still asks for your password or passkey, but such a script could also show a fake password prompt/);
+  assert.match(box.textContent, /same author as the previous version, not who that is/);
   assert.equal(dialogs, 0, "nothing opens until the owner agrees");
   assert.equal(calls.filter((c) => c[0] === "POST").length, 0);
   button(box, "Cancel").click();

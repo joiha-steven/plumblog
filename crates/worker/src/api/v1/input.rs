@@ -3,10 +3,13 @@
 //! Handlers then read typed values that cannot fail.
 
 use plumblog_auth::json::{self, Value};
-use plumblog_model::api::{Body, DEFAULT_LIMIT, Field, In, MAX_LIMIT, PathValues, Route, Type};
+use plumblog_model::api::{
+    Body, DEFAULT_LIMIT, Field, In, MAX_LIMIT, Method, PathValues, Route, Type,
+};
 use plumblog_model::{Error, ErrorCode, Result};
 
-use crate::api::body::quote;
+use crate::api::body::{Fields, quote};
+use crate::api::passkey;
 
 /// A nullable integer field of a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +115,9 @@ impl Input {
             };
             values.push((f.name, v));
         }
-        let has_body_fields = route.fields.iter().any(|f| f.at == In::Body);
+        // A DELETE's body is only the re-authentication: without one its handler asks for it.
+        let has_body_fields =
+            route.method != Method::Delete && route.fields.iter().any(|f| f.at == In::Body);
         if route.body == Body::Json && (!body.is_empty() || has_body_fields) {
             // A body-less write (trash, restore) still accepts `{}`.
             let members = json::parse_document(body, route.max_body)?;
@@ -139,6 +144,15 @@ impl Input {
             self.route.path
         );
         self.values.iter().find(|(n, _)| *n == name).map(|(_, v)| v)
+    }
+
+    /// The re-authentication fields that were sent, as `passkey::reauthenticate` reads them.
+    pub(super) fn proof(&self) -> Fields {
+        Fields::from_strings(
+            passkey::REAUTH_FIELDS
+                .iter()
+                .filter_map(|n| self.str(n).map(|v| ((*n).to_owned(), v.to_owned()))),
+        )
     }
 
     /// The `limit` query field of a listing: 1 to `MAX_LIMIT`, `DEFAULT_LIMIT` when not sent.

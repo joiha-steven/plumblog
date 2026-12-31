@@ -19,6 +19,14 @@ export function peopleMock(params: URLSearchParams, signedIn: number) {
     ? []
     : usersFixture.invites.map((i) => ({ id: i.id, role: i.role, created_by: i.created_by, created_at: Date.now() - i.created_ago_days * DAY, expires_at: Date.now() + i.expires_in_days * DAY }));
   const flag = params.get("users");
+  /** What a change to who has an account answers without a good proof, as the Worker's `reauthenticate`. */
+  const unproven = (body: Body): Result<never> | undefined => {
+    const auth = params.get("auth");
+    if (auth === "reauth_wrong") return fail("auth.invalid_credentials", 401);
+    if (auth === "locked") return fail("auth.locked", 429);
+    if (auth === "turnstile") return fail("auth.turnstile_required", 429);
+    return body?.["current_password"] || body?.["reauth_credential_id"] ? undefined : fail("auth.reauth_required", 403);
+  };
   const activeOwners = (): User[] => users.filter((u) => u.role === "owner" && u.disabled_at === null);
 
   return async <T>(method: Method, path: string, body: Body): Promise<Result<T> | undefined> => {
@@ -38,6 +46,8 @@ export function peopleMock(params: URLSearchParams, signedIn: number) {
         const role = body?.["role"];
         const at = body?.["expires_at"];
         if ((role !== "owner" && role !== "writer") || (at !== undefined && (typeof at !== "number" || at <= Date.now() || at > Date.now() + 30 * DAY))) return fail("input.invalid", 400, { field: "expires_at" });
+        const no = unproven(body);
+        if (no) return no;
         const made = { id: Math.max(0, ...invites.map((i) => i.id)) + 1, role, created_by: signedIn, created_at: Date.now(), expires_at: at ?? Date.now() + 7 * DAY };
         invites.push(made);
         return done({ ...made, code: "mock-7f3a-91c2-b2d8-44e0" });
@@ -68,6 +78,8 @@ export function peopleMock(params: URLSearchParams, signedIn: number) {
     if (method === "PUT" && um[3] === "role") {
       const role = body?.["role"];
       if (role !== "owner" && role !== "writer") return fail("input.invalid", 400, { field: "role" });
+      const no = role === target.role ? undefined : unproven(body);
+      if (no) return no;
       if (role !== "owner" && (flag === "last_owner" || leaving)) return fail("user.last_owner", 409);
       if (target.role === "owner" && role !== "owner") invites = invites.filter((i) => i.created_by !== target.id);
       target.role = role;
@@ -76,12 +88,16 @@ export function peopleMock(params: URLSearchParams, signedIn: number) {
     }
     if (method === "PUT" && um[3] === "disabled") {
       const off = body?.["disabled"] === true;
+      const no = unproven(body);
+      if (no) return no;
       if (off && (flag === "last_owner" || leaving)) return fail("user.last_owner", 409);
       target.disabled_at = off ? Date.now() : null;
       target.updated_at = Date.now();
       return done(structuredClone(target));
     }
     if (method === "DELETE" && um[3] === undefined) {
+      const no = unproven(body);
+      if (no) return no;
       if (flag === "last_owner" || leaving) return fail("user.last_owner", 409);
       if (flag === "posts" || (posts as Post[]).some((p) => p.author_id === target.id)) return fail("store.conflict", 409);
       users = users.filter((u) => u !== target);

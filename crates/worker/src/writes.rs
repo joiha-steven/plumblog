@@ -391,6 +391,8 @@ fn table() -> String {
             api::RouteId::MediaUpload | api::RouteId::MediaVariant | api::RouteId::MediaUploadStart
         ) {
             Guard::Upload
+        } else if r.fields.iter().any(|f| f.name == "current_password") {
+            Guard::ReauthCounted
         } else {
             Guard::WriteCounter
         };

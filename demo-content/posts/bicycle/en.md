@@ -7,6 +7,7 @@ status: published
 published_at: 2026-07-09T08:00:00Z
 pinned: false
 kind: post
+cover: bike-chain
 comments: true
 ---
 ## A bike that was not mine

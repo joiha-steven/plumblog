@@ -77,6 +77,9 @@ const mock = await bundle("web/admin/src/api/mock.ts");
 const api = (qs = "") => mock.mockApi(new URLSearchParams(qs));
 const ok = (r) => (assert.ok(r.ok, JSON.stringify(r)), r.value);
 
+/** What the mock takes as a password: any. */
+const PROOF = { current_password: "mock" };
+
 test("mock: list, get and create answer in the real shapes", async () => {
   const a = api();
   const page = ok(await a.posts({}));
@@ -165,7 +168,7 @@ test("mock: people and invitations answer in the real shapes; paging is by id", 
   const rest = ok(await call(a, "GET", `/api/v1/users?cursor=${first.next_cursor}&limit=50`));
   assert.equal(rest.next_cursor, null);
   assert.equal(first.users.length + rest.users.length, people.users.length);
-  const made = ok(await call(a, "POST", "/api/v1/invites", { role: "writer", expires_at: Date.now() + 86_400_000 }));
+  const made = ok(await call(a, "POST", "/api/v1/invites", { role: "writer", expires_at: Date.now() + 86_400_000, ...PROOF }));
   assert.deepEqual(check("invite_created", made), []);
   assert.equal((await call(a, "POST", "/api/v1/invites", { role: "root" })).ok, false);
   assert.equal(ok(await call(a, "DELETE", `/api/v1/invites/${made.id}`)), undefined);
@@ -173,23 +176,31 @@ test("mock: people and invitations answer in the real shapes; paging is by id", 
   assert.ok(!gone.ok && gone.error.status === 404);
 });
 
+test("mock: each change to who has an account needs a proof, as the server asks", async () => {
+  const a = api();
+  for (const [method, path, body] of [["POST", "/api/v1/invites", { role: "writer" }], ["PUT", "/api/v1/users/3/role", { role: "owner" }], ["PUT", "/api/v1/users/3/disabled", { disabled: true }], ["DELETE", "/api/v1/users/4"]]) {
+    const r = await call(a, method, path, body);
+    assert.ok(!r.ok && r.error.code === "auth.reauth_required" && r.error.status === 403, `${method} ${path}`);
+  }
+});
+
 test("mock: role, disable and delete follow the server's rules", async () => {
   const a = api();
-  assert.deepEqual(check("user", ok(await call(a, "PUT", "/api/v1/users/3/role", { role: "owner" }))), []);
-  assert.equal(ok(await call(a, "PUT", "/api/v1/users/3/disabled", { disabled: true })).disabled_at > 0, true);
-  assert.equal(ok(await call(a, "PUT", "/api/v1/users/3/disabled", { disabled: false })).disabled_at, null);
+  assert.deepEqual(check("user", ok(await call(a, "PUT", "/api/v1/users/3/role", { role: "owner", ...PROOF }))), []);
+  assert.equal(ok(await call(a, "PUT", "/api/v1/users/3/disabled", { disabled: true, ...PROOF })).disabled_at > 0, true);
+  assert.equal(ok(await call(a, "PUT", "/api/v1/users/3/disabled", { disabled: false, ...PROOF })).disabled_at, null);
   // Two active owners can become one; the last cannot go.
-  ok(await call(a, "PUT", "/api/v1/users/3/role", { role: "writer" }));
-  ok(await call(a, "PUT", "/api/v1/users/2/role", { role: "writer" }));
-  const last = await call(a, "PUT", "/api/v1/users/1/role", { role: "writer" });
+  ok(await call(a, "PUT", "/api/v1/users/3/role", { role: "writer", ...PROOF }));
+  ok(await call(a, "PUT", "/api/v1/users/2/role", { role: "writer", ...PROOF }));
+  const last = await call(a, "PUT", "/api/v1/users/1/role", { role: "writer", ...PROOF });
   assert.ok(!last.ok && last.error.code === "user.last_owner" && last.error.status === 409);
-  assert.equal((await call(a, "DELETE", "/api/v1/users/1")).error.code, "user.last_owner");
-  assert.equal((await call(a, "DELETE", "/api/v1/users/1")).error.code, "user.last_owner");
-  assert.equal(ok(await call(a, "DELETE", "/api/v1/users/4")), undefined);
-  assert.equal((await call(a, "DELETE", "/api/v1/users/4")).error.status, 404);
+  assert.equal((await call(a, "DELETE", "/api/v1/users/1", PROOF)).error.code, "user.last_owner");
+  assert.equal((await call(a, "DELETE", "/api/v1/users/1", PROOF)).error.code, "user.last_owner");
+  assert.equal(ok(await call(a, "DELETE", "/api/v1/users/4", PROOF)), undefined);
+  assert.equal((await call(a, "DELETE", "/api/v1/users/4", PROOF)).error.status, 404);
   // Demoting an owner drops their invitations.
   const b = api();
-  ok(await call(b, "PUT", "/api/v1/users/2/role", { role: "writer" }));
+  ok(await call(b, "PUT", "/api/v1/users/2/role", { role: "writer", ...PROOF }));
   assert.ok(!ok(await call(b, "GET", "/api/v1/invites")).invites.some((i) => i.created_by === 2));
 });
 
@@ -198,10 +209,10 @@ test("mock: ?users= forces each refusal, ?mock=empty leaves only you, a writer g
     const r = await call(api(qs), method, path, body);
     return r.ok ? "ok" : `${r.error.code} ${r.error.status}`;
   };
-  assert.equal(await code("users=last_owner", "PUT", "/api/v1/users/2/role", { role: "writer" }), "user.last_owner 409");
-  assert.equal(await code("users=posts", "DELETE", "/api/v1/users/2"), "store.conflict 409");
-  assert.equal(await code("users=gone", "PUT", "/api/v1/users/2/disabled", { disabled: true }), "user.not_found 404");
-  assert.equal(await code("users=forbidden", "DELETE", "/api/v1/users/2"), "auth.forbidden 403");
+  assert.equal(await code("users=last_owner", "PUT", "/api/v1/users/2/role", { role: "writer", ...PROOF }), "user.last_owner 409");
+  assert.equal(await code("users=posts", "DELETE", "/api/v1/users/2", PROOF), "store.conflict 409");
+  assert.equal(await code("users=gone", "PUT", "/api/v1/users/2/disabled", { disabled: true, ...PROOF }), "user.not_found 404");
+  assert.equal(await code("users=forbidden", "DELETE", "/api/v1/users/2", PROOF), "auth.forbidden 403");
   assert.equal(await code("users=error", "GET", "/api/v1/users"), "internal 500");
   assert.equal(await code("invites=error", "GET", "/api/v1/invites"), "internal 500");
   assert.equal(await code("role=writer", "GET", "/api/v1/users"), "auth.forbidden 403");
