@@ -6,8 +6,8 @@
 //! (`wrangler-dist/cli.js`), named at each call.
 
 use crate::bundle::{self, Bundle, Part};
-use crate::cloudflare::{ApiError, ApiErrorKind, ApiToken, Call, Client, Endpoint, token};
-use crate::setup::{self, Context, Failure, Run, printable, same_or_mismatch, state_failure};
+use crate::cloudflare::{ApiError, ApiErrorKind, ApiToken, Call, Client, Endpoint};
+use crate::setup::{self, Context, Failure, Run, printable};
 use crate::smoke_theme::ThemeWant;
 use crate::state::{self, DeployRecord, RollbackRecord, SiteState, ThemeRecord, push_capped};
 use crate::text::{Code, Text};
@@ -25,22 +25,24 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 pub(crate) mod jobs;
+mod open;
 mod plugins;
 mod rollback;
 mod smoke;
 mod stages;
 mod theme;
 mod upload;
+pub(crate) use self::open::{Site, open, start, start_bucket_only};
 pub use self::rollback::rollback;
-use self::rollback::version_bindings;
+pub(crate) use self::rollback::version_bindings;
 pub(crate) use self::rollback::{CURRENT_OUTCOMES, refuse_placeholder, rollback_to};
 use self::smoke::{Injected, Seen, smoke, smoke_once, smoke_url, warn_injected};
 pub(crate) use self::stages::{Targets, at_ms, log_events, request_id, targets};
 use self::stages::{check_domain, check_not_older, cron, log_run, settle, ship, switch};
 use self::theme::carry_theme;
 pub(crate) use self::theme::{attach_theme, theme_binding, theme_unwritable};
-pub(crate) use self::upload::active_version;
 pub use self::upload::ratelimit_namespace;
+pub(crate) use self::upload::{active_version, live_versions};
 use self::upload::{deploy_version, upload_assets, upload_version};
 #[cfg(test)]
 use self::upload::{ratelimit_refused, uploaded_theme_tag};
@@ -203,66 +205,6 @@ fn malformed(endpoint: Endpoint, detail: &str) -> ApiError {
 
 pub(crate) fn str_at<'v>(v: &'v Value, key: &str) -> Option<&'v str> {
     v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
-}
-
-/// The site as `blog setup` left it.
-pub(crate) struct Site {
-    pub(crate) account: String,
-    pub(crate) worker: String,
-    pub(crate) origin: String,
-    pub(crate) db_name: String,
-    pub(crate) db_id: String,
-    pub(crate) bucket: String,
-    pub(crate) turnstile: bool,
-    /// Custom domain host, if any.
-    pub(crate) domain: Option<String>,
-}
-
-pub(crate) fn site(state: Option<&SiteState>, cx: &Context) -> Result<Site, Failure> {
-    let not_set_up = || {
-        Failure::new(
-            Code::NotSetUp,
-            cx.text,
-            key!("cli.error.not_set_up"),
-            &[("path", state::path(cx.dir).display().to_string())],
-        )
-    };
-    let st = state.ok_or_else(not_set_up)?;
-    let (Some(account), Some(worker), Some(origin), Some(d1), Some(r2)) =
-        (&st.account_id, &st.worker, &st.origin, &st.d1, &st.r2)
-    else {
-        return Err(not_set_up());
-    };
-    Ok(Site {
-        account: account.clone(),
-        worker: worker.clone(),
-        origin: origin.clone(),
-        db_name: d1.name.clone(),
-        db_id: d1.id.clone(),
-        bucket: r2.bucket.clone(),
-        turnstile: st.turnstile_site_key.is_some(),
-        domain: st.domain.clone(),
-    })
-}
-
-/// Loads the state, verifies the token and checks the account is the site's.
-pub(crate) fn start(
-    client: &mut Client,
-    account_id: Option<&str>,
-    cx: &Context,
-) -> Result<(SiteState, Site), Failure> {
-    let saved = state::load(cx.dir).map_err(|e| state_failure(&e, cx.text))?;
-    let site = site(saved.as_ref(), cx)?;
-    let st = saved.unwrap_or_default();
-    let verified = token::verify(client, account_id.or(Some(site.account.as_str())))
-        .map_err(|e| Failure::token(&e, cx.text))?;
-    same_or_mismatch(
-        Some(&site.account),
-        Some(&verified.account.id),
-        token::ACCOUNT_VAR,
-        cx,
-    )?;
-    Ok((st, site))
 }
 
 fn restore_pending(st: &SiteState, cx: &Context) -> Result<(), Failure> {
@@ -540,7 +482,7 @@ pub(crate) fn prepared(
 ) -> Result<(), Failure> {
     check_source(opts, cx.text)?;
     let _lock = Lock::take(cx)?;
-    let (st, site) = start(client, account_id, cx)?;
+    let (st, site) = open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut first = Run {
         client,
@@ -551,6 +493,7 @@ pub(crate) fn prepared(
     };
     crate::restore::remind_reset(&mut first);
     restore_pending(&first.state, cx)?;
+    setup::settle_jobs(&mut first, &crate::names::Names::of(&site.worker))?;
     // Refuses a bad test override before anything is built.
     smoke_url(&site.origin, rt, cx.text)?;
     let (_, b) = bundle(&mut first, opts)?;

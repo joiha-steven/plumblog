@@ -65,10 +65,12 @@ enum Command {
     Setup {
         #[command(subcommand)]
         action: Option<setup_cli::Action>,
-        #[arg(long, conflicts_with_all = ["name", "domain", "alias", "remove_alias", "keep_workers_dev", "no_keep_workers_dev", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
+        #[arg(long, conflicts_with_all = ["name", "adopt", "domain", "alias", "remove_alias", "keep_workers_dev", "no_keep_workers_dev", "region", "no_turnstile", "change_origin", "clear_failed_migration", "rotate_limit_key"])]
         check_token: bool,
         #[arg(long)]
         name: Option<String>,
+        #[arg(long, conflicts_with = "name")]
+        adopt: Option<String>,
         #[arg(long)]
         domain: Option<String>,
         #[arg(long = "alias", action = clap::ArgAction::Append)]
@@ -600,6 +602,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
         }) => check_token(text),
         Some(Command::Setup {
             name,
+            adopt,
             domain,
             alias,
             remove_alias,
@@ -626,6 +629,8 @@ fn run(text: &Text, args: &[String]) -> Outcome {
                 rotate_limit_key,
                 region,
                 ask: someone_is_there().then_some(region::ask_stdin as region::Ask),
+                adopt,
+                confirm: someone_is_there().then_some(setup::ask_adopt_stdin as setup::Confirm),
             },
         ),
         Some(c @ Command::Deploy { .. }) => deploy_command(text, c),

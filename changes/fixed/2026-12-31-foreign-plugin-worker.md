@@ -1,0 +1,1 @@
+- `blog setup` and `blog deploy` no longer take over a Worker only because it is named like the blog's second Worker (`<name>-jobs`). One that belongs to something else stops the command before anything changes (#961).

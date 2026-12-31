@@ -2,12 +2,12 @@
 
 This page takes you from nothing to a working blog on your own Cloudflare account. You do not need to be a programmer. You do need to be willing to type a few commands into a terminal and copy them exactly.
 
-There is a shorter way if you only want a working blog: the Deploy to Cloudflare button in the [README](../README.md#install) needs no terminal. Nobody has run it end to end yet, and it leaves comments off until you save a Cloudflare token in the admin and press **Turn on the bot check** in Settings > Comments. This page is the full way, with your own domain, Turnstile and updates.
+There is a shorter way if you only want a working blog: the Deploy to Cloudflare button in the [README](../README.md#install) needs no terminal. Nobody has run it end to end yet, and it leaves comments off until you save a Cloudflare token in the admin and press **Turn on the bot check** in Settings > Comments. This page is the full way, with your own domain, Turnstile and updates. If you already used the button, see [4c](#4c-you-already-used-the-button).
 
 - [1. What you need and what it costs](#1-what-you-need-and-what-it-costs)
 - [2. Make a Cloudflare account](#2-make-a-cloudflare-account)
 - [3. Make the API token](#3-make-the-api-token)
-- [4. Install it](#4-install-it): [yourself](#4a-do-it-yourself) or [with an AI](#4b-let-an-ai-do-it)
+- [4. Install it](#4-install-it): [yourself](#4a-do-it-yourself), [with an AI](#4b-let-an-ai-do-it) or [after the button](#4c-you-already-used-the-button)
 - [5. Your address](#5-your-address)
 - [6. After the install](#6-after-the-install)
 - [7. When something goes wrong](#7-when-something-goes-wrong)
@@ -137,6 +137,19 @@ After it finishes, check three things yourself:
 1. The site address opens and shows a blog page.
 2. `<address>/admin/setup` accepts the code and lets you make your account. You do this step, not the AI.
 3. `.env` still holds your token and nobody pasted it anywhere else. If you think it leaked, roll it (step 3).
+
+### 4c. You already used the button
+
+A blog made with the Deploy to Cloudflare button can be taken over by `blog`. Your posts, users, settings, address and keys stay as they are, and you get your own domain, analytics and the Update button in the admin. For comments alone you don't need this: save a Cloudflare token in Settings > Update and press **Turn on the bot check** in Settings > Comments.
+
+1. Do steps 1 to 5 of [4a](#4a-do-it-yourself): the file, the folder, the token.
+2. In the Cloudflare dashboard, open **Workers & Pages** and note the name of your blog's Worker. It is `plumblog` unless you typed another one in the button's form.
+3. Run `./blog setup --adopt <worker>` with that name, for example `./blog setup --adopt my-notes`. **Always give the name here:** plain `blog setup` looks only for a Worker called `plumblog`, and if yours is called something else it makes a second, empty blog.
+4. It shows the Worker, its address, its database and its media bucket. If they are yours, type the Worker's name. Nothing is changed before that.
+5. Run `./blog deploy`. After it, the Update button works.
+6. The button also made a copy of plumblog in your GitHub account, and Cloudflare deploys that copy each time it changes. Turn that off, or an old version can come back over a new one: in the dashboard open your Worker, then **Settings**, **Builds**, and disconnect the repository. You can delete the copy after that.
+
+If a step stops halfway, run it again. It goes on from where it was.
 
 ## 5. Your address
 

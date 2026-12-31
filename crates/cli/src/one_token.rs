@@ -9,6 +9,7 @@ use crate::cloudflare::token::narrow::{self, Analytics, Revoke};
 use crate::cloudflare::{ApiError, Client, Permission};
 use crate::d1::Database;
 use crate::deploy::{self, Lock, Site};
+use crate::names::Names;
 use crate::setup::{self, Context, Failure, Run};
 use crate::text::Code;
 use plumblog_i18n::key;
@@ -23,20 +24,61 @@ const STATS_MARKER: &str = "stats_token_id";
 pub const UPDATE_SECRET: &str = "UPDATE_TOKEN";
 
 /// Stores the token. Never stops a deploy: a failure is one warning line that says why. A
-/// folder with no site is left to the command that follows.
+/// folder with no site, or a blog that lost a resource, is left to the command that follows.
 pub fn sync(client: &mut Client, account_id: Option<&str>, cx: &Context, out: &mut dyn Write) {
+    if store(client, account_id, cx, out) == Stored::Unmarked {
+        let _ = writeln!(out, "{}", cx.text.t(key!("cli.one_token.unmarked"), &[]));
+    }
+}
+
+/// [`sync`] around `deploy`, which runs once whatever the token's step says. Before the upload,
+/// which keeps the secrets: after it is one more version. But a Worker with no marker (just
+/// taken over, or deployed again by the button's copy) gets no secret until the deploy has
+/// marked it and the version is live, so there it comes after. A failed deploy stores nothing.
+///
+/// # Errors
+/// `deploy`'s own.
+pub fn around(
+    client: &mut Client,
+    account_id: Option<&str>,
+    cx: &Context,
+    out: &mut dyn Write,
+    deploy: impl FnOnce(&mut Client, &mut dyn Write) -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let first = store(client, account_id, cx, out);
+    deploy(client, out)?;
+    if first == Stored::Unmarked {
+        sync(client, account_id, cx, out);
+    }
+    Ok(())
+}
+
+#[derive(PartialEq, Eq)]
+enum Stored {
+    /// The Worker has no marker, so nothing proves yet that the token may go there.
+    Unmarked,
+    /// Stored, or the reason it was not is said.
+    Said,
+}
+
+fn store(
+    client: &mut Client,
+    account_id: Option<&str>,
+    cx: &Context,
+    out: &mut dyn Write,
+) -> Stored {
     let started =
         Lock::take(cx).and_then(|lock| Ok((lock, deploy::start(client, account_id, cx)?)));
     let (_lock, (state, site)) = match started {
         Ok(s) => s,
-        Err(f) if f.code == Code::NotSetUp => return,
+        Err(f) if left_to_the_next(&f) => return Stored::Said,
         Err(f) => {
             // `out` is the terminal: a failed write has nowhere better to go.
             let line = cx
                 .text
                 .t(key!("cli.one_token.skipped"), &[("reason", f.message)]);
             let _ = writeln!(out, "{line}");
-            return;
+            return Stored::Said;
         }
     };
     let mut run = Run {
@@ -46,15 +88,32 @@ pub fn sync(client: &mut Client, account_id: Option<&str>, cx: &Context, out: &m
         state,
         secrets: Vec::new(),
     };
-    match keep(&mut run, &site, false) {
+    // `blog deploy` stops for this too, saying that nothing was changed: so nothing may be.
+    let kept = match setup::settle_jobs(&mut run, &Names::of(&site.worker)) {
+        Ok(()) => keep(&mut run, &site, false),
+        Err(f) if left_to_the_next(&f) => return Stored::Said,
+        Err(f) => Err(f),
+    };
+    match kept {
         Ok(None) => {}
         Ok(Some(p)) => run.line(key!("cli.one_token.needs"), &[("permission", p.label())]),
-        // A site from before the marker binding: this deploy's upload adds it, so the next stores the token.
-        Err(f) if f.code == Code::AdminResetUnmarked => {
-            run.line(key!("cli.one_token.unmarked"), &[]);
-        }
+        Err(f) if f.code == Code::AdminResetUnmarked => return Stored::Unmarked,
         Err(f) => run.line(key!("cli.one_token.skipped"), &[("reason", f.message)]),
     }
+    Stored::Said
+}
+
+/// The `blog deploy` that follows meets the same and says it: not told twice.
+fn left_to_the_next(f: &Failure) -> bool {
+    matches!(
+        f.code,
+        Code::NotSetUp
+            | Code::ResourceMissing
+            | Code::ScriptForeign
+            | Code::VersionsDisagree
+            | Code::JobsTaken
+            | Code::BucketJurisdiction
+    )
 }
 
 /// `blog stats connect` with no token of the owner's: the run token, stored, with Analytics.
@@ -68,7 +127,7 @@ pub fn connect_stats(
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let _lock = Lock::take(cx)?;
-    let (state, site) = deploy::start(client, account_id, cx)?;
+    let (state, site) = deploy::open(client, account_id, cx, out)?;
     let mut run = Run {
         client,
         cx,

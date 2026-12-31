@@ -696,6 +696,7 @@ export interface PluginInfo {
   disabled_reason: string | null;
   updated_at: number | null;
   available: boolean;
+  uploaded: boolean;
   missing: string[];
   server: PluginServer | null;
 }
@@ -1456,6 +1457,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "disabled_reason": "string|null",
     "updated_at": "integer|null",
     "available": "boolean",
+    "uploaded": "boolean",
     "missing": "string[]",
     "server": "shape:plugin_server|null",
   },

@@ -34,7 +34,7 @@ use crate::cloudflare::token::scrub;
 use crate::cloudflare::{ApiToken, Call, Client, Endpoint};
 use crate::d1::{self, Database};
 use crate::deploy::{
-    self, Clock, Lock, Site, at_ms, log_events, plain_agent, request_id, start, str_at, utc,
+    self, Clock, Lock, Site, at_ms, log_events, open, plain_agent, request_id, str_at, utc,
 };
 use crate::migrations;
 use crate::setup::{self, Context, Failure, Run, printable};
@@ -420,7 +420,7 @@ pub fn reset_credentials(
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let _lock = Lock::take(cx)?;
-    let (st, site) = start(client, account_id, cx)?;
+    let (st, site) = open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut run = Run {
         client,
@@ -528,7 +528,7 @@ pub fn run(
     deploy::check_source(&deploy_opts, cx.text)?;
 
     // 2. The live site and the code, read only.
-    let (st, site) = start(client, account_id, cx)?;
+    let (st, site) = open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut first = Run {
         client,

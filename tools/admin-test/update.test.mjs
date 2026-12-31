@@ -86,7 +86,7 @@ test("anonymity mode: the hint sits above the button, also when the check could 
 
 test("a blog deployed before the updater says to run blog deploy once", async () => {
   const s = await ready({ i: info({ available: true, blocked: "needs_deploy" }) });
-  assert.match(s.box.textContent, /Run blog deploy once from your computer/);
+  assert.match(s.box.textContent, /Run blog setup, then blog deploy, once from your computer/);
   assert.equal(updateBtn(s), undefined);
 });
 

@@ -2,8 +2,10 @@
 //! (docs/decisions/2026-12-08-first-run-setup.md). A `blog setup` site has the secrets, and
 //! then D1 is never read or written for them. A Deploy to Cloudflare install has none: each key
 //! is made on first need into `generated_keys` (insert-if-absent, then read back, so two first
-//! requests end with one key) and read from there until `blog deploy` moves it into the real
-//! secret, with the same value, and deletes the row.
+//! requests end with one key) and read from there until `blog setup` or `blog deploy` sets it as
+//! the real secret, with the same value. The row stays at least ten minutes longer, for isolates
+//! of the version from before the secret; a later run of either deletes it, only when it knows
+//! the row still holds the value it set.
 
 use std::cell::RefCell;
 

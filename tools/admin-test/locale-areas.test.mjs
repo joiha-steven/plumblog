@@ -64,6 +64,7 @@ const LOADS = {
   "options/code.ts": ["settings", "options"],
   "options/menu.ts": ["settings", "options"],
   "packages/index.ts": ["settings", "options", "packages"], // uploaded themes, drawn inside Appearance (options/index.ts)
+  "packages/consent.ts": ["packages"], // the question before an uploaded plugin is switched on (options/plugins.ts)
   "syslog/screen.ts": ["syslog", "settings"],
   "stats/detail.ts": ["stats"],
   "stats/screen.ts": ["stats"],

@@ -1,0 +1,1 @@
+- A blog made with the Deploy to Cloudflare button can now move to the `blog` command: `blog setup --adopt <worker>` shows its Worker, address, database and bucket, asks, and takes it over with every post, user, setting and key kept. After the next `blog deploy`, the Update button and the Cloudflare token screen work too (#961).

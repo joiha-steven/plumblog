@@ -993,6 +993,23 @@ const STATES = [
     await page.locator("#th-p-installed section:has(input[type=file]) [data-pkg^='studio/'] .btn.quiet").click();
     await page.waitForSelector(".confirm");
   }, ".confirm")],
+  // Before a package's code first runs (packages/consent.ts): the first Use of a theme, an uploaded plugin's switch, an update.
+  ["themes-code", "/admin/settings/appearance", "#th-p-installed [data-pkg^='ink/paper@1.1.0']", toPkg(async (page) => {
+    await page.locator("#th-p-installed [data-pkg^='ink/paper@1.1.0'] .pk-end button").first().click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
+  ["themes-code-unsigned", "/admin/settings/appearance", "#th-p-installed [data-pkg^='studio/']", toPkg(async (page) => {
+    await page.locator("#th-p-installed [data-pkg^='studio/'] .pk-end button").first().click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
+  ["themes-update", "/admin/settings/appearance?packages=active", "#th-p-installed [data-pkg^='ink/paper@1.2.0'] input.sw", toPkg(async (page) => {
+    await page.locator("#th-p-installed [data-pkg^='ink/paper@1.2.0'] .btn").filter({ hasText: "1.3.0" }).click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
+  ["plugins-code", "/admin/settings/plugins?server=on", "#pkn-mailer", toPkg(async (page) => {
+    await page.locator("#pk-p-installed .pk:has(#pkn-mailer) label.sw-hit").click();
+    await page.waitForSelector(".confirm");
+  }, ".confirm")],
   // The same switch on the theme in use (an update is offered too), off, as the owner first sees it.
   ["themes-auto", "/admin/settings/appearance?packages=active", "#th-p-installed [data-pkg^='ink/paper@1.2.0'] input.sw", toPkg(undefined, "#th-p-installed [data-pkg^='ink/paper@1.2.0']")],
   ["themes-list-error", "/admin/settings/appearance?options=list-error", "#th-p-installed [role=alert]"],

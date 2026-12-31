@@ -87,13 +87,14 @@ function sizeText(bytes: number): string {
   return new Intl.NumberFormat(lang, { style: "unit", unit: "megabyte", maximumFractionDigits: mb < 10 ? 1 : 0 }).format(Math.max(mb, 0.1));
 }
 
-/** The question's lines: version, size, What's new as text. */
-function offerLines(r: UpdateRow, offer: Offer): HTMLElement[] {
+/** The question's lines: version, `code` (that it is new code), size, What's new as text. */
+function offerLines(r: UpdateRow, offer: Offer, code: HTMLElement): HTMLElement[] {
   // Plain text only (`.pk-news` keeps its line breaks): the changelog is the author's words, never markup.
   const news = h("div", { class: "hint pk-news" });
   news.textContent = offer.changelog.trim() || t("admin.packages.update_news_none");
   return [
     h("strong", {}, t("admin.packages.update_q", { id: r.id, version: offer.version })),
+    code,
     h("p", { class: "hint" }, t("admin.packages.update_size", { size: sizeText(offer.size) })),
     h("p", { class: "hint" }, t("admin.packages.update_hint")),
     h("strong", {}, t("admin.packages.update_news")),
@@ -141,10 +142,12 @@ export function addedLines(id: string, version: string, added: Added, by: "updat
 export function confirmUpdate<R>(anchor: HTMLElement, r: UpdateRow, offer: Offer, x: UpdateHooks<R>): void {
   let unsigned = !r.signed;
   const warn = h("p", { class: "auth-alert", hidden: !unsigned }, t("admin.packages.update_unsigned"));
+  // Only of a signed one: for the other, `warn` says that nothing proves it is the same author's.
+  const code = h("p", { class: "hint", hidden: unsigned }, t("admin.packages.update_code"));
   const msg = h("div", { class: "auth-alert", role: "alert" });
   const go = h("button", { class: "btn primary", type: "button" }, unsigned ? t("admin.packages.update_anyway") : t("admin.packages.update_yes"));
   const stay = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
-  const q = h("div", { class: "confirm-q" }, ...offerLines(r, offer), warn);
+  const q = h("div", { class: "confirm-q" }, ...offerLines(r, offer, code), warn);
   const status = h("p", { class: "hint", role: "status" });
   // The row's token prompt; read now, while the button is surely in the row.
   const slot = anchor.closest("[data-pkg]")?.querySelector<HTMLElement>(".pk-token");
@@ -187,6 +190,7 @@ export function confirmUpdate<R>(anchor: HTMLElement, r: UpdateRow, offer: Offer
             // The server knows no key for it: ask again, as for an unsigned upload.
             unsigned = true;
             warn.hidden = false;
+            code.hidden = true;
             go.textContent = t("admin.packages.update_anyway");
             return say("");
           }

@@ -359,7 +359,7 @@ fn foreign_and_unmarked_sites_are_refused() {
     .unwrap();
     for a in &all {
         let r = run(&fake, &dir, a);
-        assert_eq!(code(&r), Code::AdminResetForeign);
+        assert_eq!(code(&r), Code::ScriptForeign);
         assert!(r.out.is_empty(), "{}", r.out);
     }
     state::update(&dir.0, &[], |s| s.script_marker = mine).unwrap();
@@ -378,14 +378,7 @@ fn foreign_and_unmarked_sites_are_refused() {
 #[test]
 fn a_worker_without_the_marker_binding_is_refused() {
     let (fake, dir) = set_up();
-    {
-        let mut st = fake.state();
-        for v in &mut st.versions {
-            if let Some(b) = v.metadata["bindings"].as_array_mut() {
-                b.retain(|b| b["name"] != "PLUMBLOG_SITE_ID");
-            }
-        }
-    }
+    crate::unmark(&fake);
     let before = snapshot(&fake);
     assert_eq!(
         code(&run(&fake, &dir, &Action::Create(create("agent")))),

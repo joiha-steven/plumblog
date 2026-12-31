@@ -2,22 +2,30 @@
 //! one) and list them, through the site client of [`super::install`]. `blog plugin installed`
 //! shares the list.
 
+use super::consent::{About, Ask, before_use};
 use super::install::{Env, UseArgs, activate, failure, open, say};
 use crate::setup::Failure;
 use crate::text::{Code, Text};
 use plumblog_i18n::key;
 use plumblog_model::package_store::PackageKind;
 use serde_json::{Value, json};
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::path::Path;
 
 type Result<T> = std::result::Result<T, Failure>;
 
-/// `blog theme use`, with the state folder and environment given.
+/// `blog theme use`, with the state folder, environment and where an answer is read from given.
 ///
 /// # Errors
 /// As [`super::install::install_to`].
-pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Write) -> Result<()> {
+pub fn use_to(
+    text: &Text,
+    site: &Path,
+    env: &Env,
+    a: &UseArgs,
+    input: Option<&mut dyn BufRead>,
+    out: &mut dyn Write,
+) -> Result<()> {
     let body = match a.target.as_deref().map(|t| t.rsplit_once('@')) {
         None => json!({"default": true}),
         Some(Some((id, version))) if !id.is_empty() && !version.is_empty() => {
@@ -33,7 +41,19 @@ pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Wr
             ));
         }
     };
-    activate(&open(text, site, env)?, text, &body)?;
+    let api = open(text, site, env)?;
+    if let (Some(id), Some(version)) = (body["id"].as_str(), body["version"].as_str()) {
+        let ask = Ask { yes: a.yes, input };
+        let v = About {
+            id,
+            version,
+            document: None,
+        };
+        if !before_use(&api, text, PackageKind::Theme, &v, ask, out)? {
+            return Ok(());
+        }
+    }
+    activate(&api, text, &body)?;
     let k = if a.default {
         key!("cli.theme.use.default")
     } else {

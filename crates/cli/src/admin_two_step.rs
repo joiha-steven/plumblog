@@ -169,7 +169,7 @@ pub fn run(
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let _lock = Lock::take(cx)?;
-    let (st, site) = deploy::start(client, account_id, cx)?;
+    let (st, site) = deploy::open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut run = Run {
         client,

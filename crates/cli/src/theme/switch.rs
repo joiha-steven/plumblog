@@ -6,7 +6,8 @@
 //! not use the token the blog stored: this folder's Cloudflare token goes along, to the blog's own
 //! address only, as `blog deploy` sends it.
 
-use super::install::{Env, failure, finish, open, say};
+use super::consent::{self, Ask, Background};
+use super::install::{Env, failure, finish_asking, open, say};
 use super::update::confirmed;
 use crate::cloudflare::token::connect;
 use crate::setup::{Failure, printable};
@@ -15,7 +16,7 @@ use crate::text::{Code, Text};
 use plumblog_i18n::{Key, key};
 use plumblog_model::ErrorCode;
 use serde_json::{Value, json};
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{BufRead, Write};
 use std::path::Path;
 
 const PLUGINS: &str = "/api/v1/plugins";
@@ -24,10 +25,19 @@ const PACKAGES: &str = "/api/v1/packages";
 type Result<T> = std::result::Result<T, Failure>;
 
 // Plain comments: clap prints doc comments of a derive as help text.
-// `blog plugin on|off <name>`.
+// `blog plugin off <name>`, and the name of `on`.
 #[derive(clap::Args, Clone, Debug)]
 pub struct SwitchArgs {
     pub name: String,
+}
+
+// `blog plugin on <name>`.
+#[derive(clap::Args, Clone, Debug)]
+pub struct OnArgs {
+    #[command(flatten)]
+    pub base: SwitchArgs,
+    #[arg(long)]
+    pub yes: bool,
 }
 
 // `blog plugin remove <name>`.
@@ -84,6 +94,8 @@ struct Plugin {
     name: String,
     enabled: bool,
     server: bool,
+    /// The row as the site sent it.
+    row: Value,
 }
 
 fn plugins(c: &Ctx, api: &SiteApi) -> Result<Vec<Plugin>> {
@@ -97,17 +109,19 @@ fn plugins(c: &Ctx, api: &SiteApi) -> Result<Vec<Plugin>> {
                 name: p.get("name")?.as_str()?.to_string(),
                 enabled: p.get("enabled").and_then(Value::as_bool).unwrap_or(false),
                 server: p.get("server").is_some_and(|s| !s.is_null()),
+                row: p.clone(),
             })
         })
         .collect())
 }
 
-/// `blog plugin on <name>` (`want`) or `off <name>`.
+/// `blog plugin on <name>` (`want`) or `off <name>`. Switching an uploaded plugin on asks first
+/// ([`consent`]): which version ran while it was last on is not known here, so it asks each time.
 ///
 /// # Errors
 /// A [`Failure`] in plain words; a plugin that went off while its background part could not be
 /// redeployed is off, and fails with [`Code::PluginsIncomplete`].
-pub fn switch_to(c: &Ctx, a: &SwitchArgs, want: bool, out: &mut dyn Write) -> Result<()> {
+pub fn switch_to(c: &Ctx, a: &SwitchArgs, want: bool, ask: Ask, out: &mut dyn Write) -> Result<()> {
     let api = c.open()?;
     let all = plugins(c, &api)?;
     let name = printable(&a.name);
@@ -126,6 +140,13 @@ pub fn switch_to(c: &Ctx, a: &SwitchArgs, want: bool, out: &mut dyn Write) -> Re
         Some(Err((_, why))) => (None, Some(why)),
         None => (None, None),
     };
+    if want
+        && !p.enabled
+        && consent::uploaded(&api, c.text, &p.row)?
+        && !consent::question(c.text, &p.name, &Background::of_plugin(&p.row), ask, out)?
+    {
+        return Ok(());
+    }
     let mut body = json!({"enabled": want});
     let api = match &cf {
         Some(t) => {
@@ -358,11 +379,5 @@ pub(super) fn run(
         env: &env,
         cf: &cf,
     };
-    finish(|out| {
-        let stdin = std::io::stdin();
-        let tty = stdin.is_terminal();
-        let mut lock = stdin.lock();
-        let input = tty.then_some(&mut lock as &mut dyn BufRead);
-        f(&c, input, out)
-    })
+    finish_asking(|input, out| f(&c, input, out))
 }

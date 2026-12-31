@@ -240,7 +240,7 @@ pub fn run(
 ) -> Result<(), Failure> {
     let account = account(opts, cx.text)?;
     let _lock = Lock::take(cx)?;
-    let (state, deployed) = deploy::start(client, account_id, cx)?;
+    let (state, deployed) = deploy::open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut run = Run {
         client,

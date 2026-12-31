@@ -112,6 +112,7 @@ test("the plugin list names every bundled plugin, off until enabled but the defa
   // embeds and lightbox are on from the start (migrations 0051, 0055), so they alone have a time of change.
   const on = (n) => n === "embeds" || n === "lightbox";
   assert.deepEqual(en.map((p) => [p.name, p.enabled, p.available, p.updated_at !== null, p.author]), bundled.map((n) => [n, on(n), true, on(n), "plumblog"]));
+  assert.ok(en.every((p) => p.uploaded === false), "none of them came as a package");
   assert.deepEqual(en.map((p) => p.description), bundled.map((n) => pluginDescription(n, "en")));
   // Description in the asked language, for writers too.
   const vi = shaped("plugin_list", await get("/api/v1/plugins?lang=vi", WRITER)).plugins;

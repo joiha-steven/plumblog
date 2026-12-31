@@ -1,5 +1,5 @@
 //! `blog setup`: creates or finds everything a blog needs on Cloudflare. Idempotent: every
-//! step looks up by name before creating, and `site.local.toml` is written after each step,
+//! step looks up (what the Worker is bound to, else by name) before creating, and `site.local.toml` is written after each step,
 //! so a re-run after any failure resumes and never duplicates (docs/ARCHITECTURE.md,
 //! Site-specific state).
 
@@ -20,18 +20,30 @@ use std::fmt::Write as _;
 use std::io::Write;
 use std::path::Path;
 
+mod adopt;
+mod known;
+mod live;
 mod migrate;
 mod resources;
 mod settings;
 mod turnstile;
+mod whose;
+pub use self::adopt::{Confirm, adoptable_name, ask as ask_adopt, ask_stdin as ask_adopt_stdin};
+use self::known::known;
+pub(crate) use self::known::{
+    bucket_binding, bucket_exists, correct, d1_binding, database_by_id, live_stores, settle_jobs,
+};
+pub(crate) use self::live::live;
 pub(crate) use self::migrate::{apply_migrations, apply_migrations_undoing_to};
-use self::resources::{bucket, check_existing, database, existing_script, resolve_origin, worker};
+use self::resources::{
+    Existing, bucket, check_existing, database, existing_script, resolve_origin, worker,
+};
 pub(crate) use self::resources::{
-    delete_secret, jobs_database, migration_error, put_secret, script_bindings, script_secrets,
-    secret_line, workers_dev_enabled, workers_subdomain,
+    delete_secret, jobs_database, migration_error, put_secret, script_secrets, secret_line,
+    workers_dev_enabled, workers_subdomain,
 };
 use self::settings::{rotate_limit_key, setup_code, write_settings};
-use self::turnstile::{turnstile, turnstile_off};
+use self::turnstile::{turnstile, turnstile_hosts, turnstile_off};
 
 /// Worker name when neither `--name` nor `site.local.toml` gives one.
 pub const DEFAULT_NAME: &str = "plumblog";
@@ -124,6 +136,21 @@ pub struct Options {
     pub region: Option<String>,
     /// Asks the person for it; `None` when nobody is at a terminal.
     pub ask: Option<region::Ask>,
+    /// `--adopt`: the Worker of a blog made elsewhere (the Deploy to Cloudflare button) to
+    /// take over; never makes one.
+    pub adopt: Option<String>,
+    /// Asks the person before taking one over; `None` when nobody is at a terminal, and then
+    /// only `adopt` says yes.
+    pub confirm: Option<Confirm>,
+}
+
+/// How [`run`] ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Done {
+    Ready,
+    /// The Worker serves the blog but has no marker, so storing the token must wait for
+    /// `blog deploy`.
+    DeployFirst,
 }
 
 /// Everything a run needs besides the API.
@@ -550,6 +577,9 @@ pub fn check_options(opts: &Options, text: &Text) -> Result<(), Failure> {
             &[("name", printable(n)), ("max", MAX_NAME.to_string())],
         ));
     }
+    if let Some(n) = &opts.adopt {
+        adopt::check_name(n, text)?;
+    }
     if let Some(d) = &opts.domain
         && normalize_domain(d).is_none()
     {
@@ -588,6 +618,26 @@ pub(crate) fn same_or_mismatch(
     }
 }
 
+/// A folder belongs to one site: what this run names must be what the folder recorded.
+fn same_site(
+    st: &SiteState,
+    account: &String,
+    opts: &Options,
+    domain: Option<&String>,
+    cx: &Context,
+) -> Result<(), Failure> {
+    let worker = st.worker.as_ref();
+    same_or_mismatch(
+        st.account_id.as_ref(),
+        Some(account),
+        token::ACCOUNT_VAR,
+        cx,
+    )?;
+    same_or_mismatch(worker, opts.name.as_ref(), "--name", cx)?;
+    same_or_mismatch(worker, opts.adopt.as_ref(), "--adopt", cx)?;
+    same_or_mismatch(st.domain.as_ref(), domain, "--domain", cx)
+}
+
 /// `blog setup`. Writes progress to `out` as each step finishes.
 ///
 /// # Errors
@@ -598,7 +648,7 @@ pub fn run(
     opts: &Options,
     cx: &Context,
     out: &mut dyn Write,
-) -> Result<(), Failure> {
+) -> Result<Done, Failure> {
     let text = cx.text;
     check_options(opts, text)?;
     // The same lock as deploy and rollback: setup also migrates and writes the state.
@@ -610,26 +660,13 @@ pub fn run(
     let verified = token::verify(client, account_id).map_err(|e| Failure::token(&e, text))?;
     let account = verified.account.id.clone();
     let st = saved.unwrap_or_default();
-    same_or_mismatch(
-        st.account_id.as_ref(),
-        Some(&account),
-        token::ACCOUNT_VAR,
-        cx,
-    )?;
-    same_or_mismatch(st.worker.as_ref(), opts.name.as_ref(), "--name", cx)?;
-    same_or_mismatch(st.domain.as_ref(), domain.as_ref(), "--domain", cx)?;
+    same_site(&st, &account, opts, domain.as_ref(), cx)?;
     let name = opts
-        .name
+        .adopt
         .clone()
+        .or_else(|| opts.name.clone())
         .or_else(|| st.worker.clone())
         .unwrap_or_else(|| DEFAULT_NAME.to_string());
-    let domain = domain.or_else(|| st.domain.clone());
-    let (removed, stored, aliases) =
-        crate::domains::plan_aliases(&st.aliases, opts, domain.as_deref(), text)?;
-    // Older setups made the script without a marker; a recorded placeholder or deploy of this
-    // very name says it is ours.
-    let recorded = st.worker.as_deref() == Some(name.as_str())
-        && (st.placeholder_version.is_some() || !st.deploys.is_empty());
 
     let client: &Client = client;
     let mut run = Run {
@@ -645,26 +682,43 @@ pub fn run(
         &[("name", account_name), ("id", verified.account.id.clone())],
     );
 
-    // 8 (looked up first). The origin, and with --domain its zone, before anything changes.
+    // 5 (looked up first). A script of that name must be ours, or taken over with a clear yes,
+    // before anything is created.
     let subdomain = workers_subdomain(client).map_err(|e| run.api(&e))?;
+    let script = existing_script(&run, &name)?;
+    let another = adopt::another_blog(&mut run, &name, opts.adopt.is_some(), script.as_ref())?;
+    let domain = domain.or_else(|| run.state.domain.clone());
+    let (removed, stored, aliases) =
+        crate::domains::plan_aliases(&run.state.aliases, opts, domain.as_deref(), text)?;
+    let at = (domain.as_deref(), subdomain.as_deref());
+    let adopted = adopt::if_unknown(&mut run, &name, opts, script.as_ref(), at)?;
+    let live = script.is_some();
+    let unmarked = script.as_ref().is_some_and(Existing::unmarked);
+    let domain = domain.or_else(|| adopted.as_ref().and_then(|a| a.domain.clone()));
+
+    // 8 (looked up first). The origin, and with --domain its zone, before anything changes.
     let (origin, zone_id) = resolve_origin(&run, &name, domain.as_deref(), subdomain.as_deref())?;
     let host = origin.trim_start_matches("https://").to_string();
     // Every alias zone is found now too, so a bad alias fails before anything changes.
     let alias_zones = crate::domains::alias_zones(&run, &aliases)?;
-    // 5 (looked up first). A script of that name must be ours before anything is created.
-    let script = existing_script(&run, &name, recorded)?;
-    let live = script.is_some();
+    let names = crate::names::Names::of(&name);
+    let had = known(&run, &names, script.as_ref())?;
+    let marker = run.random(new_marker())?;
     run.update(|s| {
+        if let Some(a) = adopted {
+            a.save(s, marker, another);
+        }
         s.account_id = Some(account);
         s.worker = Some(name.clone());
         s.domain.clone_from(&domain);
         // New aliases are stored once attached, so a failed one is never kept.
         s.aliases.clone_from(&stored);
         crate::domains::apply_workers_dev(s, opts.workers_dev);
+        Existing::remember(script.as_ref(), s);
     })?;
 
     // 2. D1; an existing one must be ours and keep its origin unless told otherwise.
-    let (db, db_created) = database(&mut run, &name, opts)?;
+    let (db, db_created) = database(&mut run, &name, opts, &had)?;
     let database = Database::new(client, db);
     // An origin given explicitly (--domain) or confirmed (--change-origin) may replace the
     // stored one; a computed one (lost state, fresh folder) must not silently move the site.
@@ -673,17 +727,17 @@ pub fn run(
     run.update(|s| s.origin = Some(origin.clone()))?;
     run.line(key!("cli.setup.origin"), &[("origin", origin.clone())]);
     // 2b. The plugin Worker's own D1, where the blog's is.
-    let names = crate::names::Names::of(&name);
     let blog_db = run.state.d1.clone().filter(|_| !db_created);
-    let (jobs_db, jobs_created) = jobs_database(&mut run, &names, opts, blog_db.as_ref())?;
+    let jobs = had.jobs_d1.as_ref();
+    let (jobs_db, jobs_created) = jobs_database(&mut run, &names, opts, blog_db.as_ref(), jobs)?;
     let s = run.status(jobs_created);
     run.line(
         key!("cli.setup.d1"),
-        &[("name", names.jobs_d1.clone()), ("status", s)],
+        &[("name", printable(&jobs_db.name)), ("status", s)],
     );
 
     // 3. R2, 4. migrations.
-    let bucket_created = bucket(&mut run, &name, opts, !db_created)?;
+    let bucket_created = bucket(&mut run, &name, opts, !db_created, &had)?;
     if !(db_created && bucket_created) {
         run.existing_data_notes();
     }
@@ -693,21 +747,16 @@ pub fn run(
     // Worker and its workers.dev address.
     // A re-run on a site in anonymity mode: a plugin Worker made now starts with no logs.
     let quiet = crate::anonymity::on(&database).map_err(|e| run.api(&e))?;
-    crate::deploy::jobs::ensure_worker(&mut run, &names, &jobs_db, quiet)?;
-    let secrets = worker(
-        &mut run,
-        &database,
-        &name,
-        script,
-        subdomain.is_some(),
-        &host,
-    )?;
+    crate::deploy::jobs::ensure_worker(&mut run, &names, &jobs_db.id, quiet)?;
+    let has_dev = subdomain.is_some();
+    let secrets = worker(&mut run, &database, &name, script, has_dev, &host)?;
     // 5b, 6, 6b. WEBHOOK_KEY and LIMIT_KEY, created once ([`crate::generated_keys::put_keys`]).
     crate::generated_keys::put_keys(&mut run, &name, &database, &secrets, (live, true))?;
 
     // 7. Turnstile.
     if opts.turnstile == Turnstile::On {
-        turnstile(&mut run, &name, &host, subdomain.as_deref(), &secrets)?;
+        let hosts = turnstile_hosts(&run, &name, &host, subdomain.as_deref());
+        turnstile(&mut run, &name, &database, &hosts, &secrets)?;
     } else {
         turnstile_off(&mut run, &name, &database, &secrets)?;
     }
@@ -724,8 +773,13 @@ pub fn run(
     setup_code(&mut run, &database, &origin)?;
 
     // 11.
-    run.line(key!("cli.setup.done"), &[("origin", origin)]);
-    Ok(())
+    let (last, done) = if unmarked {
+        (key!("cli.setup.done_unmarked"), Done::DeployFirst)
+    } else {
+        (key!("cli.setup.done"), Done::Ready)
+    };
+    run.line(last, &[("origin", origin)]);
+    Ok(done)
 }
 
 #[cfg(test)]

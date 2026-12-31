@@ -213,6 +213,9 @@ fn fake(s: Site<'static>) -> Fake {
     Fake::start(Box::new(move |m, p, base| match (m, p) {
         ("GET", "/api/v1/packages") => {
             let up = update_json(&s.served, s.version, &(s.url)(base), s.sha.clone());
+            // The row says whether the version in place was signed; here as its update is.
+            let signed = s.served.windows(7).any(|w| w == b"minisig");
+            let up = format!(r#","signed":{signed}{up}"#);
             (200, listed(s.id, "0.0.1", s.status, &up))
         }
         ("GET", "/dl/update.zip") => (200, s.served.clone()),
@@ -322,6 +325,7 @@ fn the_question_is_asked_and_a_no_changes_nothing() {
         "no download, nothing sent"
     );
     assert!(r.out.contains("Nothing changed."), "{}", r.out);
+    assert!(r.out.contains("new code from the same author"), "{}", r.out);
     let yes = run(&t, &f, id, false, false, Some("y\n"));
     yes.result.unwrap_or_else(|e| panic!("{}", e.message));
     assert!(f.seen().contains(&"POST /api/v1/packages/zip".to_string()));
@@ -437,6 +441,7 @@ fn an_unsigned_update_needs_its_flag() {
     let t = site(&f.base);
     let r = run(&t, &f, id, true, false, None);
     assert!(message(&r).contains("--accept-unsigned"), "{}", message(&r));
+    assert!(r.out.contains("nothing proves it comes"), "{}", r.out);
     assert!(
         !f.seen().iter().any(|c| c.starts_with("POST")),
         "{:?}",

@@ -1,0 +1,1 @@
+- Before the code of a theme or plugin you uploaded starts to run, the admin and `blog` tell you what that code can do and ask you. They ask when you use a theme version for the first time, each time you switch such a plugin on, and when you use a new version of a plugin that is on. An update now says that it is new code from the same author.

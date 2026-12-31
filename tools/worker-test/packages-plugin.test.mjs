@@ -94,6 +94,9 @@ test("install v1, use it, use v2, roll back to v1, stop using it: rows, site val
   assert.ok(on.json.packages.some((p) => p.kind === "plugin" && p.status === "active"));
   assert.deepEqual(site(), { cv: before.cv + 1, pp: ref(V1) });
   assert.deepEqual(marks((await page()).html), [], "active is not enabled");
+  // The plugin list says which one came as a package, for the question asked when it is switched on.
+  const uploaded = (await call("GET", "/plugins")).json.plugins.filter((p) => p.uploaded).map((p) => p.name);
+  assert.deepEqual(uploaded, ["badge"]);
   assert.equal((await call("PUT", "/plugins/badge", { body: { enabled: true } })).status, 204, "the switch is the plugin's name");
   assert.deepEqual(marks((await page()).html), ["badge one"]);
 
