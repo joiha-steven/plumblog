@@ -31,6 +31,13 @@ pub use table::ROUTES;
 pub use tool_name::tool_name;
 pub use types::*;
 
+/// A field that carries re-authentication: only a session has a proof to give, so a caller with
+/// a token (MCP) is never shown or asked for one.
+#[must_use]
+pub fn is_proof_field(name: &str) -> bool {
+    fields::REAUTH.iter().any(|f| f.name == name)
+}
+
 /// Path field values of a matched route, in pattern order.
 pub type PathValues<'a> = Vec<(&'static str, &'a str)>;
 

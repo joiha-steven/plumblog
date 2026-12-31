@@ -2250,7 +2250,7 @@ anonymity_hint = "尽量少留下你的痕迹。"
 help_anonymity = "不保留登录记录，系统日志只保留最近 7 天。通行密钥保存时不带设备名称和上次使用时间。已吊销的令牌和已使用的邀请会被删除。站点按 UTC 运行，公开的日期只显示到天。上传的图片会去除位置等隐藏数据，并使用随机文件名。这个模式开启时只能添加图片和纯文本文件（TXT、CSV）：PDF、Office 文件、视频、压缩包和 SVG 可能带有你的姓名或位置，且无法去除。同时也会停止每天检查 plumblog 新版本。"
 anonymity_clean = { other = "你之前上传的 {count} 张图片仍保留着隐藏数据。运行 `blog media clean` 来清理。" }
 anonymity_title = "开启匿名模式？"
-anonymity_text = "这会永久删除：登录记录、7 天前的日志、已吊销的令牌、已使用的邀请、通行密钥的名称和上次使用时间，以及站点的时区。较大的日志会在一天内清理完毕。你已上传的图片仍保留隐藏数据。要清理某张图片，请删除后重新上传。"
+anonymity_text = "这会永久删除：登录记录、7 天前的日志、已吊销的令牌、已使用的邀请、通行密钥的名称和上次使用时间、站点的时区、评论邮件的地址，以及读者对回复邮件的所有订阅。评论邮件和回复邮件会关闭。较大的日志会在一天内清理完毕。你已上传的图片仍保留隐藏数据。要清理某张图片，请删除后重新上传。"
 anonymity_yes = "开启"
 anonymity_off_title = "关闭匿名模式？"
 anonymity_off_text = "已删除的内容不会恢复。之后会重新记录登录，你也可以设置时区。"
@@ -2336,7 +2336,7 @@ err_multilang_off_over_d1_never = "仍为开启：没有任何更改。关闭它
 err_multilang_off_over_budget = "仍为开启：没有任何更改。关闭它会重建文章列表，约需 {rows} 次数据库写入，而这个令牌或账号今天的 {limit} 次中只剩 {left} 次。请在 {time}（00:00 UTC）之后再试，或以所有者身份登录后再操作。"
 err_anonymity_on = "未保存：开启匿名模式期间无法设置时区。"
 err_anonymity_unfinished = "匿名模式已开启，但旧数据没有清理完。它会在一天内自动完成。"
-err_anonymity_unknown = "我们无法确认匿名模式是否已开启。请刷新页面查看。"
+err_anonymity_unknown = "我们无法确认匿名模式当前是否开启。请刷新页面查看。"
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "暂时无法关闭：下面这些文章会共用同一个地址。请修改每一对中其中一篇的别名，然后再试。"
@@ -3743,6 +3743,7 @@ settings_languages_over_d1 = "站点语言的修改被拒绝：它会超出免�
 settings_languages_over_save = "站点语言的修改被拒绝：重新构建会在一次保存中读取或写入过多的数据库行"
 settings_multilang_invalid = "语言设置被拒绝：它的值不是两个可选项之一"
 settings_anonymity_on = "时区的修改被拒绝：匿名模式已开启，站点使用 UTC"
+settings_setup_only = "站点地址或 Turnstile 密钥的修改被拒绝：只能用 blog setup 修改"
 settings_paid_plan_required = "回复邮件被拒绝：需要 Workers Paid 套餐"
 settings_multilang_slug_clash = "语言的修改被拒绝：关闭多语言后，列在主语言下的文章会共用同一个地址"
 post_multilang_off = "其他语言的文章被拒绝：多语言已关闭"

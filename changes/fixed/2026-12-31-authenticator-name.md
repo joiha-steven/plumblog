@@ -1,0 +1,1 @@
+- Two-step sign-in: your authenticator app now shows your blog's title. It used to ignore the title. An entry you already added keeps its old name and keeps working.

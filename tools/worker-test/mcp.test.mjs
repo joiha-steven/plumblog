@@ -340,9 +340,13 @@ describe("mcp tools", () => {
     const settings = result(await callTool("setting_list", {})).structuredContent;
     assert.ok(!JSON.stringify(settings).includes("Taken"));
 
-    // Session-only settings stay session only through MCP.
-    const origin = result(await callTool("setting_put", { key: "origin", value: "https://evil.example" }));
-    assert.equal(origin.structuredContent.error, "auth.forbidden");
+    // Session-only settings stay session only through MCP, setup-only ones are refused, and no tool takes a password.
+    const anon = result(await callTool("setting_put", { key: "anonymity", value: true }));
+    assert.deepEqual(anon.structuredContent, { error: "auth.forbidden" });
+    const origin = result(await callTool("setting_put", { key: "origin", value: "https://other.example" }));
+    assert.deepEqual(origin.structuredContent, { error: "settings.setup_only", field: "key" });
+    const proof = result(await callTool("setting_put", { key: "anonymity", value: true, current_password: "x" }));
+    assert.deepEqual(proof.structuredContent, { error: "input.invalid", field: "current_password" });
 
     const unknownArg = result(await callTool("post_get", { id: post.id, nope: 1 }));
     assert.deepEqual(unknownArg.structuredContent, { error: "input.invalid", field: "nope" });

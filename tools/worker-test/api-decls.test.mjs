@@ -247,11 +247,13 @@ test("the reference documents _active on the two theme read routes only", async 
   // post create and update (their language rules while multilang is off), the posts list (`q`)
   // the media clean routes (anonymity mode, their order and limits) and the upload in parts but
   // its read (decision 2026-12-07-chunked-upload: sizes, the picture rule, retries, cleanup), and
-  // the tag update (`section` needs `settings.manage`; decision 2026-12-10-sections).
+  // the tag update (`section` needs `settings.manage`; decision 2026-12-10-sections), and the two settings writes
+  // (two keys only `blog setup` writes; decision 2026-12-31-setup-only-settings).
   const noted = ref.routes.filter((r) => r.note !== "").map((r) => `${r.method} ${r.path}`).sort();
-  assert.deepEqual(noted, ["DELETE /api/v1/media/uploads/{id}", "GET /api/v1/media/uncleaned", "GET /api/v1/posts", "GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options", "PATCH /api/v1/posts/{id}", "PATCH /api/v1/tags/{id}", "POST /api/v1/media/uploads", "POST /api/v1/media/uploads/{id}/complete", "POST /api/v1/posts", "PUT /api/v1/media/uploads/{id}/parts/{n}", "PUT /api/v1/site/icons/{size}"]);
+  assert.deepEqual(noted, ["DELETE /api/v1/media/uploads/{id}", "DELETE /api/v1/settings/{key}", "GET /api/v1/media/uncleaned", "GET /api/v1/posts", "GET /api/v1/themes/{name}/declarations", "GET /api/v1/themes/{name}/options", "PATCH /api/v1/posts/{id}", "PATCH /api/v1/tags/{id}", "POST /api/v1/media/uploads", "POST /api/v1/media/uploads/{id}/complete", "POST /api/v1/posts", "PUT /api/v1/media/uploads/{id}/parts/{n}", "PUT /api/v1/settings/{key}", "PUT /api/v1/site/icons/{size}"]);
   const note = (method, path) => ref.routes.find((r) => r.method === method && r.path === path).note;
   for (const path of ["/api/v1/themes/{name}/declarations", "/api/v1/themes/{name}/options"]) assert.match(note("GET", path), /_active/);
+  for (const method of ["PUT", "DELETE"]) assert.match(note(method, "/api/v1/settings/{key}"), /`origin`.*`blog setup`/s);
   const icon = note("PUT", "/api/v1/site/icons/{size}");
   assert.doesNotMatch(icon, /_active/);
   assert.match(icon, /180, 192 or 512/);

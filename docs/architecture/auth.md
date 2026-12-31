@@ -243,7 +243,8 @@
   owner's "Sign out other sessions" does it and hands that browser a new cookie, and so does `blog
   admin reset`. Signed-in users are not subject to the cap: their session works, and
   re-authentication (current password for a password or login change, current password or passkey
-  assertion to add or remove a passkey, create an API token or change who has an account) keeps only its per-address limit and
+  assertion to add or remove a passkey, create an API token, change who has an account or turn
+  anonymity mode on) keeps only its per-address limit and
   its own per-user key `reauth:<user id>`, never the login's or credential's: anonymous failures on
   a login cannot block its owner's re-auth, and a stolen session's guesses stay limited per user.
   Passkey sign-in at the cap needs one token, for the options request (issue #63; tokens are single
