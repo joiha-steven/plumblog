@@ -40,13 +40,13 @@ export function mountPlugins(box: HTMLElement, api: Api, offline: () => boolean,
         void Promise.all([import("../packages/index"), loadArea("packages")]).then(
           ([m]) => {
             const switched = (name: string): boolean => plugins.some((p) => p.name === name && p.enabled);
-            const recheck = async (name: string): Promise<boolean> => {
+            const recheck = async (name: string): Promise<boolean | undefined> => {
               const now = await api.call<PluginList>("GET", listPath("plugins"));
               const row = now.ok ? now.value.plugins.find((p) => p.name === name) : undefined;
               const mine = plugins.find((p) => p.name === name);
               if (row && mine) Object.assign(mine, row);
               reshow();
-              return switched(name);
+              return now.ok ? Boolean(row?.enabled) : undefined;
             };
             follows = m.mountPackages(uploaded, api, { kind: "plugin", offline, switched, recheck, focus: refocus, changed: (f) => ((refocus = f), load()) });
             refocus = undefined;
@@ -214,12 +214,25 @@ function pluginRow(api: Api, me: Switch, offline: () => boolean, canManage: bool
     paint();
     follow();
   };
-  sw.addEventListener("change", () => void change(sw.checked));
+  // Someone else's code: said and asked before the switch goes on. Until the yes it shows what it is, off.
+  const consent = (): void => {
+    sw.checked = false;
+    void Promise.all([import("../packages/consent"), loadArea("packages")]).then(
+      ([m]) => m.askSwitchOn(hit, p.title ?? p.name, p.server !== null, () => void change(true), () => sw.focus()),
+      (e: unknown) => {
+        console.error("admin: the question before an uploaded plugin runs failed to load", e);
+        err.textContent = t("admin.options.plugin_failed", { name: p.title ?? p.name });
+        err.hidden = false;
+      },
+    );
+  };
+  const hit = h("label", { class: "sw-hit" }, sw);
+  sw.addEventListener("change", () => (sw.checked && p.uploaded ? consent() : void change(sw.checked)));
   const about = p.server ? serverBlock(p.server, p.server.browser_hosts) : null;
   const extra = note || about ? h("div", {}, about, note?.el, err, about ? prompt : null) : err;
   // A plugin gone from the build has nothing to switch on; one still on there keeps its switch, so it can always be
   // switched off (decision 2026-12-14-plugin-off-always-works).
-  const end = p.available || p.enabled ? h("label", { class: "sw-hit" }, sw) : null;
+  const end = p.available || p.enabled ? hit : null;
   return extRow({ id: `pkn-${p.name}`, name: p.title ?? p.name, ident: p.name, version: p.version, description: p.description, author: p.author, state, extra, end });
 }
 

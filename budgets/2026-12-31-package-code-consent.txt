@@ -1,0 +1,6 @@
+# why: plugin info says whether a plugin was uploaded, so the admin and the CLI know when to ask; measured 1932909 by CI on a merge with main 2230d3c08 (1932818 before)
+wasm-gzip 94
+# why: same code, uncompressed; measured 4966725 by CI (4966551 before)
+wasm-raw 177
+# why: the guides tell an AI to ask the owner before `--yes`; measured 50211 by CI (50009 before)
+guides-js 205

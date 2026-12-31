@@ -106,7 +106,14 @@ test("the question shows the version, the size and the changelog as plain text",
   assert.equal(window.pwned, undefined);
   assert.equal(q.querySelector(".auth-alert:not([role])").hidden, true, "no unsigned warning for a signed theme");
   assert.equal(sent().length, 0, "nothing sent before Update");
+  assert.equal(shownCode(q), true, "says it is new code from the same author");
 });
+
+/** Whether the question shows that the update is new code from the same author. */
+function shownCode(q) {
+  const line = [...q.querySelectorAll("p.hint")].find((p) => /new code from the same author/.test(p.textContent));
+  return line !== undefined && !line.hidden;
+}
 
 test("Update sends only the package, draws the new list and says so", async () => {
   const { box, sent, changed } = await mount();
@@ -129,6 +136,7 @@ test("an unsigned package: the question warns and sends accept_unsigned", async 
   const q = box.querySelector(".confirm");
   assert.match(q.textContent, /isn't signed/);
   assert.match(q.textContent, /The author didn't say what changed/);
+  assert.equal(shownCode(q), false, "nothing proves the author of an unsigned one");
   confirmBtn(box, "Update anyway").click();
   await settle();
   assert.deepEqual(sent()[0][2], { kind: "theme", id: "studio/harbor", accept_unsigned: true });
@@ -142,6 +150,7 @@ test("package.update_unsigned turns the question into Update anyway; the second 
   await settle();
   assert.equal(sent().length, 1);
   assert.match(box.querySelector(".confirm").textContent, /isn't signed/);
+  assert.equal(shownCode(box.querySelector(".confirm")), false);
   confirmBtn(box, "Update anyway").click();
   await settle();
   assert.deepEqual(sent()[1][2], { kind: "theme", id: "ink/paper", accept_unsigned: true });
@@ -330,6 +339,14 @@ test("a normal update shows no switch-back notice; a failed switch back is said 
 const USE_ROWS = [row("ink/paper", "1.2.0", "active"), row("ink/paper", "1.1.0", "previous"), row("studio/harbor-long-theme-name", "0.3.0", "installed")];
 const useAnswer = (back) => ({ ok: true, value: { packages: structuredClone(USE_ROWS), reverted: { id: "studio/harbor-long-theme-name", version: "0.3.0", back_id: back ? "ink/paper" : "", back_version: back ? "1.2.0" : "", reason: "/hello: undefined value (in post.html:58)" } } });
 
+/** Use of the harbor theme, with the yes to its code. */
+async function useHarbor(box) {
+  button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
+  await settle();
+  confirmBtn(box, "Use").click();
+  await settle();
+}
+
 for (const [name, back, key, tail] of [
   ["names the theme still in use", true, "admin.packages.use_reverted", "so ink/paper 1.2.0 is still in use. Details are in the system log."],
   ["says the bundled theme is still used", false, "admin.packages.use_reverted_default", "so your site is still using the bundled theme. Details are in the system log."],
@@ -338,8 +355,7 @@ for (const [name, back, key, tail] of [
     const rows = back ? USE_ROWS : USE_ROWS.map((r) => ({ ...r, status: r.status === "active" ? "installed" : r.status }));
     const { box, calls, changed } = await mount(rows, [useAnswer(back)]);
     const before = offers(box);
-    button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
-    await settle();
+    await useHarbor(box);
     assert.deepEqual(calls.at(-1), ["PUT", "/api/v1/packages/themes/active", { id: "studio/harbor-long-theme-name", version: "0.3.0" }]);
     const want = en[key].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0").replace("{back}", "ink/paper 1.2.0");
     assert.equal(noticeText(box), want);
@@ -364,8 +380,7 @@ test("a Use whose switch back failed: a Use notice that stays, the list read aga
   const now = rows.map((r) => ({ ...r, status: r.id.startsWith("studio") ? "active" : r.id === "ink/paper" && r.version === "1.2.0" ? "installed" : r.status }));
   rows.splice(0, rows.length, ...now);
   const gets = calls.filter((c) => c[0] === "GET").length;
-  button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
-  await settle();
+  await useHarbor(box);
   assert.equal(calls.filter((c) => c[0] === "GET").length, gets + 1, "the list was read again");
   const want = en["admin.packages.use_err_revert"].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0");
   assert.equal(noticeText(box), want);
@@ -381,8 +396,7 @@ test("a Use whose switch back failed and whose list could not be read again: the
   const reads = { fail: false };
   const { box } = await mount(structuredClone(USE_ROWS), [no("package.revert_failed", 500)], { reads });
   reads.fail = true;
-  button(box.querySelector('[data-pkg="studio/harbor-long-theme-name@0.3.0"]'), "Use").click();
-  await settle();
+  await useHarbor(box);
   const want = `${en["admin.packages.use_err_revert"].replace("{id}", "studio/harbor-long-theme-name").replace("{version}", "0.3.0")} ${en["admin.packages.use_list_stale"]}`;
   assert.equal(noticeText(box), want);
 });

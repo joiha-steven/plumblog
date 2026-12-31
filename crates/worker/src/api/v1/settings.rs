@@ -548,6 +548,20 @@ mod tests {
     }
 
     #[test]
+    fn only_a_plugin_that_came_as_a_package_is_uploaded() {
+        let bundled = crate::pages::source::PLUGIN_FILES[0].0;
+        let rows = merge_plugins(
+            vec![meta(bundled), meta("from-a-zip")],
+            vec![state("gone", true)],
+        );
+        let uploaded: Vec<bool> = rows
+            .iter()
+            .map(|r| r.json().contains(r#""uploaded":true"#))
+            .collect();
+        assert_eq!(uploaded, [false, true, false]);
+    }
+
+    #[test]
     fn rules() {
         for ok in ["title", "excerpt_words", "a-b", "x1"] {
             assert!(name("key", ok).is_ok(), "{ok}");

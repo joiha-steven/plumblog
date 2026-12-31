@@ -51,6 +51,13 @@ pub(super) fn merge_plugins(
 }
 
 impl PluginRow {
+    /// Whether the build carries it: an uploaded plugin can never take such a name.
+    fn bundled(&self) -> bool {
+        crate::pages::source::PLUGIN_FILES
+            .iter()
+            .any(|(name, _)| *name == self.name)
+    }
+
     pub(super) fn json(&self) -> String {
         let opt = |v: Option<&String>| v.cloned().map_or(Out::Null, Out::Str);
         let meta = self.meta.as_ref();
@@ -74,6 +81,7 @@ impl PluginRow {
                 state.map_or(Out::Null, |s| Out::Int(s.updated_at)),
             ),
             ("available", Out::Bool(meta.is_some())),
+            ("uploaded", Out::Bool(meta.is_some() && !self.bundled())),
             // Binding names are A-Z, 0-9 and _ (checked at load): nothing to escape.
             (
                 "missing",

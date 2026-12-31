@@ -84,12 +84,12 @@ impl Fake {
         Self { base, calls, peak }
     }
 
-    /// The steps of an install: the read of the packages list that precedes a pooled document
-    /// is left out (`listed` has it).
+    /// The steps of an install: the reads of the packages and plugin lists before them are left
+    /// out (`listed_calls` has them).
     fn calls(&self) -> Vec<Call> {
         self.listed_calls()
             .into_iter()
-            .filter(|c| !(c.method == "GET" && c.path == "/api/v1/packages"))
+            .filter(|c| c.method != "GET")
             .collect()
     }
 
@@ -198,6 +198,15 @@ fn happy() -> Answer {
     })
 }
 
+/// A site that lists its packages and refuses every change.
+fn refusing(status: u16, answer: &'static str) -> Answer {
+    let mut lists = happy();
+    Box::new(move |n, c| match c.method.as_str() {
+        "GET" => lists(n, c),
+        _ => (status, answer.to_string()),
+    })
+}
+
 fn token() -> String {
     format!("plb_{}", base64url::encode(&[7u8; 32]))
 }
@@ -227,8 +236,9 @@ fn install(site: &Path, e: &Env, dir: &Path, no_activate: bool) -> (Result<(), F
     let a = InstallArgs {
         dir: dir.to_path_buf(),
         no_activate,
+        yes: true,
     };
-    let r = install_to(&en(), site, e, &a, &mut out);
+    let r = install_to(&en(), site, e, &a, None, &mut out);
     (r, String::from_utf8(out).unwrap())
 }
 
@@ -338,14 +348,12 @@ fn a_failed_check_sends_nothing() {
     std::fs::write(&toml, broken).unwrap();
     let (r, _) = install(&t.0, &env(&f.base), &dir, false);
     assert_eq!(r.unwrap_err().code, Code::ThemeCheckFailed);
-    assert!(f.calls().is_empty());
+    assert!(f.listed_calls().is_empty());
 }
 
 #[test]
 fn a_token_without_the_permission_gets_a_plain_message() {
-    let f = Fake::start(Box::new(|_, _| {
-        (403, r#"{"error":"auth.forbidden"}"#.to_string())
-    }));
+    let f = Fake::start(refusing(403, r#"{"error":"auth.forbidden"}"#));
     let (t, dir) = setup(&f.base);
     let (r, _) = install(&t.0, &env(&f.base), &dir, false);
     let e = r.unwrap_err();
@@ -397,7 +405,7 @@ fn no_token_and_no_answer_say_what_to_do() {
     };
     let (r, _) = install(&t.0, &none, &dir, false);
     assert!(r.unwrap_err().message.contains("PLUMBLOG_TOKEN"));
-    assert!(f.calls().is_empty());
+    assert!(f.listed_calls().is_empty());
     let (r, _) = install(&t.0, &env(&no_answer()), &dir, false);
     assert!(
         r.unwrap_err()
@@ -408,7 +416,7 @@ fn no_token_and_no_answer_say_what_to_do() {
 
 fn run_use(f: &Fake, t: &Temp, a: &UseArgs) -> (Result<(), Failure>, String) {
     let mut out = Vec::new();
-    let r = use_to(&en(), &t.0, &env(&f.base), a, &mut out);
+    let r = use_to(&en(), &t.0, &env(&f.base), a, None, &mut out);
     (r, String::from_utf8(out).unwrap())
 }
 
@@ -422,6 +430,7 @@ fn use_switches_to_a_version_or_to_the_default() {
         &UseArgs {
             target: Some("x/y@1.0.0".into()),
             default: false,
+            yes: true,
         },
     );
     r.unwrap();
@@ -432,6 +441,7 @@ fn use_switches_to_a_version_or_to_the_default() {
         &UseArgs {
             target: None,
             default: true,
+            yes: true,
         },
     );
     r.unwrap();
@@ -452,6 +462,7 @@ fn use_switches_to_a_version_or_to_the_default() {
         &UseArgs {
             target: Some("nonsense".into()),
             default: false,
+            yes: true,
         },
     );
     assert!(r.unwrap_err().message.contains("id@version"));
@@ -465,7 +476,7 @@ fn use_of_a_theme_the_site_could_not_show_fails_with_a_plain_message() {
     let f = Fake::start(Box::new(|_, _| {
         (
             200,
-            r#"{"packages":[],"reverted":{"id":"x/y","version":"1.0.0","back_id":"a/b","back_version":"2.0.0","reason":"/: boom"}}"#
+            r#"{"packages":[{"kind":"theme","id":"x/y","version":"1.0.0","status":"installed"}],"reverted":{"id":"x/y","version":"1.0.0","back_id":"a/b","back_version":"2.0.0","reason":"/: boom"}}"#
                 .to_string(),
         )
     }));
@@ -476,6 +487,7 @@ fn use_of_a_theme_the_site_could_not_show_fails_with_a_plain_message() {
         &UseArgs {
             target: Some("x/y@1.0.0".into()),
             default: false,
+            yes: true,
         },
     );
     let e = r.unwrap_err();
@@ -494,7 +506,7 @@ fn use_of_a_theme_the_site_could_not_show_names_the_bundled_theme() {
     let f = Fake::start(Box::new(|_, _| {
         (
             200,
-            r#"{"packages":[],"reverted":{"id":"x/y","version":"1.0.0","back_id":"","back_version":"","reason":"/: boom"}}"#
+            r#"{"packages":[{"kind":"theme","id":"x/y","version":"1.0.0","status":"installed"}],"reverted":{"id":"x/y","version":"1.0.0","back_id":"","back_version":"","reason":"/: boom"}}"#
                 .to_string(),
         )
     }));
@@ -505,6 +517,7 @@ fn use_of_a_theme_the_site_could_not_show_names_the_bundled_theme() {
         &UseArgs {
             target: Some("x/y@1.0.0".into()),
             default: false,
+            yes: true,
         },
     );
     assert!(r.unwrap_err().message.contains("bundled theme"));
@@ -524,6 +537,7 @@ fn use_when_the_switch_back_failed_says_the_broken_theme_is_live() {
         &UseArgs {
             target: Some("x/y@1.0.0".into()),
             default: false,
+            yes: true,
         },
     );
     let m = r.unwrap_err().message;
@@ -536,9 +550,7 @@ fn use_when_the_switch_back_failed_says_the_broken_theme_is_live() {
 
 #[test]
 fn use_of_a_version_the_site_lacks_says_so() {
-    let f = Fake::start(Box::new(|_, _| {
-        (404, r#"{"error":"store.not_found"}"#.to_string())
-    }));
+    let f = Fake::start(refusing(404, r#"{"error":"store.not_found"}"#));
     let (t, _) = setup(&f.base);
     let (r, _) = run_use(
         &f,
@@ -546,6 +558,7 @@ fn use_of_a_version_the_site_lacks_says_so() {
         &UseArgs {
             target: Some("x/y@9.9.9".into()),
             default: false,
+            yes: true,
         },
     );
     assert!(r.unwrap_err().message.contains("not installed"));
@@ -565,6 +578,7 @@ fn use_on_a_site_without_packages_says_the_blog_is_older() {
         &UseArgs {
             target: Some("x/y@1.0.0".into()),
             default: false,
+            yes: true,
         },
     );
     let message = r.unwrap_err().message;
@@ -677,14 +691,12 @@ fn a_broken_zip_sends_nothing_and_says_why() {
         "{}",
         e.message
     );
-    assert!(f.calls().is_empty(), "no call at all");
+    assert!(f.listed_calls().is_empty(), "no call at all");
 }
 
 #[test]
 fn a_changed_key_gets_a_plain_message() {
-    let f = Fake::start(Box::new(|_, _| {
-        (409, r#"{"error":"package.key_changed"}"#.to_string())
-    }));
+    let f = Fake::start(refusing(409, r#"{"error":"package.key_changed"}"#));
     let (t, dir) = setup(&f.base);
     let zip = packed(&t, &dir, true);
     let (r, _) = install(&t.0, &env(&f.base), &zip, false);
@@ -766,8 +778,9 @@ mod plugins {
             no_activate,
             accept_hosts: vec![],
             accept_permissions: vec![],
+            yes: true,
         };
-        let r = install_to(&en(), &t.0, &env(&f.base), &a, &mut out);
+        let r = install_to(&en(), &t.0, &env(&f.base), &a, None, &mut out);
         (r, String::from_utf8(out).unwrap())
     }
 
@@ -827,7 +840,7 @@ mod plugins {
         // And a plugin zip given to `blog theme install`.
         let (r, _) = super::install(&t.0, &env(&f.base), &plugin_zip(&t, true), false);
         assert!(r.unwrap_err().message.contains("is a plugin package"));
-        assert!(f.calls().is_empty(), "no call at all");
+        assert!(f.listed_calls().is_empty(), "no call at all");
     }
 
     fn run_use(
@@ -852,14 +865,18 @@ mod plugins {
             off: off.map(str::to_string),
             accept_hosts: accept.iter().map(|h| (*h).to_string()).collect(),
             accept_permissions: vec![],
+            yes: true,
         };
-        let r = use_to(&en(), &t.0, &env(&f.base), &a, &mut out);
+        let r = use_to(&en(), &t.0, &env(&f.base), &a, None, &mut out);
         (r, String::from_utf8(out).unwrap())
     }
 
     #[test]
     fn use_activates_a_version_or_stops_a_plugin() {
-        let f = Fake::start(answer(true, "[]"));
+        let f = Fake::start(Box::new(|_, _| {
+            let badge = r#"{"packages":[{"kind":"plugin","id":"me/badge","version":"2.0.0","status":"installed"}]}"#;
+            (200, badge.to_string())
+        }));
         let (t, _) = setup(&f.base);
         run_use(&f, &t, Some("me/badge@2.0.0"), None).0.unwrap();
         let (r, out) = run_use(&f, &t, None, Some("me/badge"));
@@ -886,8 +903,10 @@ mod plugins {
             (404, "not installed"),
             (403, "plugin.manage"),
         ] {
-            let f = Fake::start(Box::new(move |_, _| {
-                (status, r#"{"error":"x"}"#.to_string())
+            let f = Fake::start(Box::new(move |_, c| match c.method.as_str() {
+                // Without the permission the lists are refused, too.
+                "GET" if status != 403 => (200, "{}".to_string()),
+                _ => (status, r#"{"error":"x"}"#.to_string()),
             }));
             let (t, _) = setup(&f.base);
             let (r, _) = run_use(&f, &t, Some("me/badge@2.0.0"), None);
@@ -899,6 +918,9 @@ mod plugins {
     #[test]
     fn added_hosts_are_listed_with_the_command_that_accepts_them() {
         let f = Fake::start(Box::new(|_, c| {
+            if c.method == "GET" {
+                return (200, "{}".to_string());
+            }
             let body: serde_json::Value = serde_json::from_slice(&c.body).unwrap();
             if body.get("accept_hosts").is_some() {
                 return (200, r#"{"packages":[]}"#.to_string());
@@ -914,7 +936,7 @@ mod plugins {
             "me/badge@2.0.0 asks for more",
             "new outside sites a.example.com, b.example.com",
             "Nothing was switched",
-            "blog plugin use me/badge@2.0.0 --accept-hosts a.example.com,b.example.com",
+            "blog plugin use me/badge@2.0.0 --accept-hosts a.example.com,b.example.com --yes`",
         ] {
             assert!(e.contains(want), "{want}: {e}");
         }
@@ -930,6 +952,9 @@ mod plugins {
     #[test]
     fn added_permissions_alone_are_named_with_their_own_flag() {
         let f = Fake::start(Box::new(|_, c| {
+            if c.method == "GET" {
+                return (200, "{}".to_string());
+            }
             let body: serde_json::Value = serde_json::from_slice(&c.body).unwrap();
             if body.get("accept_permissions").is_some() {
                 return (200, r#"{"packages":[]}"#.to_string());
@@ -943,7 +968,7 @@ mod plugins {
         let said = refused.unwrap_err().message;
         assert!(said.contains("new permissions posts.read"), "{said}");
         assert!(
-            said.contains("blog plugin use me/badge@2.0.0 --accept-permissions posts.read`"),
+            said.contains("blog plugin use me/badge@2.0.0 --accept-permissions posts.read --yes`"),
             "{said}"
         );
         assert!(!said.contains("--accept-hosts"), "{said}");
@@ -952,8 +977,9 @@ mod plugins {
             off: None,
             accept_hosts: vec![],
             accept_permissions: vec!["posts.read".to_string()],
+            yes: true,
         };
-        use_to(&en(), &t.0, &env(&f.base), &args, &mut Vec::new())
+        use_to(&en(), &t.0, &env(&f.base), &args, None, &mut Vec::new())
             .unwrap_or_else(|e| panic!("{}", e.message));
         assert_eq!(
             body(&f, 1),

@@ -55,14 +55,14 @@ const LONG = "events.collector.very-long-subdomain-name.example.org";
 const part = (over = {}) => ({ events: ["daily", "post.published"], hosts: [LONG], permissions: ["posts.read"], plan: "free", browser_hosts: ["cdn.acme.example"], locked: null, problem: null, first: false, ...over });
 const plugin = (server, enabled = false) => ({ name: "mailer", title: "Mailer", version: "1.0.0", description: "Sends letters.", author: null, enabled, disabled_reason: null, updated_at: null, available: true, missing: [], server });
 
-const start = () => m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, async () => ({ messages: {}, fallback: {} }));
+const start = (area = async () => ({ messages: {}, fallback: {} })) => m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, area);
 
 const OWNER = { ok: true, value: { id: 1, login: "owner", role: "owner" } };
 
-async function mount(row, put, status = { remember_token: false }) {
+async function mount(row, put, status = { remember_token: false }, { area, packages = [] } = {}) {
   const sent = [];
   const posts = [];
-  start();
+  start(area);
   document.body.replaceChildren();
   const api = {
     me: async () => OWNER,
@@ -73,7 +73,7 @@ async function mount(row, put, status = { remember_token: false }) {
         return typeof put === "function" ? put(body) : (put ?? { ok: true });
       }
       if (path === "/api/v1/update") return { ok: true, value: status };
-      return { ok: true, value: path.startsWith("/api/v1/packages") ? { packages: [] } : { plugins: [structuredClone(row)] } };
+      return { ok: true, value: path.startsWith("/api/v1/packages") ? { packages } : { plugins: [structuredClone(row)] } };
     },
   };
   const box = document.body.appendChild(document.createElement("div"));
@@ -87,6 +87,71 @@ async function mount(row, put, status = { remember_token: false }) {
   };
   return { sent, posts, box, sw, flip, state: () => box.querySelector("#pks-mailer"), block: () => box.querySelector(".pk-server") };
 }
+
+const confirmed = () => document.querySelector(".confirm");
+const answer = async (text) => {
+  [...confirmed().querySelectorAll("button")].find((b) => b.textContent === text).click();
+  await settle();
+};
+
+test("switching an uploaded plugin on names it and asks; Cancel leaves it off and sends nothing", async () => {
+  const { box, sent, sw, flip } = await mount({ ...plugin(null), uploaded: true });
+  await flip();
+  assert.deepEqual([sent.length, sw.checked], [0, false], "off until the yes");
+  assert.match(confirmed().textContent, /Let Mailer run its own code\?/);
+  assert.match(confirmed().textContent, /Mailer may run its own code on your blog/);
+  assert.ok(sw.closest("[hidden]"), "the question stands in place of the switch");
+  await answer("Cancel");
+  assert.deepEqual([confirmed(), sent.length, sw.checked, sw.closest("[hidden]")], [null, 0, false, null]);
+  assert.equal(document.activeElement === sw, true, "focus is back on the switch");
+  await flip();
+  await answer("Switch on");
+  assert.deepEqual([sent, sw.checked, confirmed()], [[{ enabled: true }], true, null]);
+  await flip();
+  assert.deepEqual([sent.at(-1), confirmed()], [{ enabled: false }, null], "off never asks");
+  assert.equal(box.querySelector(".err").hidden, true);
+});
+
+test("a question whose code cannot be loaded says so and switches nothing on", async () => {
+  const { box, sent, sw, flip } = await mount({ ...plugin(null), uploaded: true }, undefined, undefined, { area: async () => Promise.reject(new Error("offline")) });
+  await flip();
+  assert.deepEqual([sent.length, sw.checked, confirmed()], [0, false, null]);
+  assert.equal(box.querySelector("[role=alert]:not([hidden])").textContent, en["admin.options.plugin_failed"].replace("{name}", "Mailer"));
+});
+
+test("the question names a background part, and only then", async () => {
+  const { flip } = await mount({ ...plugin(part()), uploaded: true });
+  await flip();
+  assert.match(confirmed().textContent, /Mailer also works in the background/);
+  await answer("Cancel");
+  const none = await mount({ ...plugin(null), uploaded: true });
+  await none.flip();
+  assert.doesNotMatch(confirmed().textContent, /in the background/);
+  await answer("Cancel");
+});
+
+test("a plugin switched on in another tab is asked about before a new version of it is used", async () => {
+  const listed = { ...plugin(null), uploaded: true };
+  const packages = ["1.0.0", "2.0.0"].map((version, i) => ({ kind: "plugin", id: "acme/mailer", version, hash: "a".repeat(64), status: i ? "installed" : "active", installed_at: 1, signed: true }));
+  const { box, sent } = await mount(listed, undefined, undefined, { packages });
+  // The uploaded plugins are drawn after the first paint.
+  await new Promise((r) => setTimeout(r, 200));
+  await settle();
+  const use = () => [...box.querySelectorAll("[data-pkg] .pk-end button")].find((b) => b.textContent === "Use");
+  assert.ok(use(), "the new version is listed");
+  listed.enabled = true;
+  use().click();
+  await settle();
+  assert.equal(sent.length, 0);
+  assert.match(confirmed().textContent, /Let acme\/mailer run its own code\?/);
+  assert.equal(box.querySelector("input.sw").checked, true, "the switch above shows it");
+});
+
+test("a bundled plugin is switched on with no question", async () => {
+  const { sent, flip } = await mount({ ...plugin(null), uploaded: false });
+  await flip();
+  assert.deepEqual([sent, confirmed()], [[{ enabled: true }], null]);
+});
 
 test("a plugin with a background part says so, with what it does, reads and connects to", async () => {
   const { box, block } = await mount(plugin(part()));
