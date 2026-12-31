@@ -1,21 +1,22 @@
 //! `blog deploy` on a site that made its own keys while it had no `WEBHOOK_KEY` / `LIMIT_KEY`
 //! secret (a Deploy to Cloudflare install, `generated_keys`): each row becomes the real secret
-//! with the same value, then goes; the values are never printed.
+//! with the same value; the row goes in a later run, never at once; the values are never printed.
 
 use super::{WORKERS, code, deploy, en, ok, set_up};
 use crate::fake_cf::Failure;
 use crate::setup::secret;
-use plumblog_cli::migrations;
+use plumblog_cli::{migrations, state};
 
 const WEBHOOK: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
 const LIMIT: &str = "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a";
 
-/// A site as the button leaves it: no key secrets, the keys in D1.
+/// A site this folder set up whose Worker made its own keys: no key secrets, the keys in D1.
+/// The button's own blog, from an empty folder: `a_button_blog_is_set_up_deployed_and_backed_up`.
 fn button_site() -> (crate::fake_cf::Fake, super::TempDir, std::path::PathBuf) {
     button_site_with(&[("WEBHOOK_KEY", WEBHOOK), ("LIMIT_KEY", LIMIT)])
 }
 
-/// A button site whose Worker made only the keys `rows` (none: nobody signed in yet; only
+/// Such a site whose Worker made only the keys `rows` (none: nobody signed in yet; only
 /// `LIMIT_KEY`: the owner signed in but never made a webhook).
 fn button_site_with(
     keys: &[(&str, &str)],
@@ -38,6 +39,26 @@ fn button_site_with(
     (fake, dir, bundle)
 }
 
+/// The move was over ten minutes ago: no isolate still runs the version without the secrets.
+fn later(dir: &super::TempDir) {
+    let mut s = state::load(&dir.0).unwrap().unwrap();
+    assert!(!s.moved_keys.is_empty(), "the moves are recorded");
+    for m in &mut s.moved_keys {
+        m.at -= 11 * 60 * 1000;
+    }
+    state::save(&dir.0, &s, &[]).unwrap();
+}
+
+/// Each row still there holds the value of its secret: whichever a Worker reads, it is one key.
+fn rows_equal_secrets(fake: &crate::fake_cf::Fake) {
+    let all = fake.sql("db-1", "SELECT name, value FROM generated_keys");
+    assert_eq!(all.len(), 2, "{:?}", rows(fake));
+    for r in all {
+        let name = r["name"].as_str().unwrap();
+        assert_eq!(secret(fake, name).as_deref(), r["value"].as_str(), "{name}");
+    }
+}
+
 fn rows(fake: &crate::fake_cf::Fake) -> Vec<String> {
     fake.sql("db-1", "SELECT name FROM generated_keys ORDER BY name")
         .iter()
@@ -46,13 +67,15 @@ fn rows(fake: &crate::fake_cf::Fake) -> Vec<String> {
 }
 
 #[test]
-fn generated_keys_become_secrets_with_the_same_values_and_the_rows_go() {
+fn generated_keys_become_secrets_with_the_same_values_and_the_rows_go_later() {
     let (fake, dir, bundle) = button_site();
     let r = deploy(&fake, &dir, &bundle);
     ok(&r);
     assert_eq!(secret(&fake, "WEBHOOK_KEY").as_deref(), Some(WEBHOOK));
     assert_eq!(secret(&fake, "LIMIT_KEY").as_deref(), Some(LIMIT));
-    assert!(rows(&fake).is_empty(), "rows left: {:?}", rows(&fake));
+    rows_equal_secrets(&fake);
+    let text = std::fs::read_to_string(state::path(&dir.0)).unwrap();
+    assert!(!text.contains(WEBHOOK) && !text.contains(LIMIT), "{text}");
     let t = en();
     for name in ["WEBHOOK_KEY", "LIMIT_KEY"] {
         let line = t.t(
@@ -66,9 +89,21 @@ fn generated_keys_become_secrets_with_the_same_values_and_the_rows_go() {
         "{}",
         r.out
     );
-    // Nothing else to move: a second deploy puts no secret.
+    // Nothing else to move: a second deploy puts no secret. Right after, the rows stay and
+    // nothing is said about them; later they go.
     let before = fake.requests().len();
+    let again = deploy(&fake, &dir, &bundle);
+    ok(&again);
+    let kept = t.t(
+        plumblog_i18n::key!("cli.deploy.key_row_kept"),
+        &[("name", "WEBHOOK_KEY".to_string())],
+    );
+    assert!(!again.out.contains(&kept), "{}", again.out);
+    rows_equal_secrets(&fake);
+    later(&dir);
     ok(&deploy(&fake, &dir, &bundle));
+    assert!(rows(&fake).is_empty(), "rows left: {:?}", rows(&fake));
+    assert!(state::load(&dir.0).unwrap().unwrap().moved_keys.is_empty());
     let puts = fake.requests()[before..]
         .iter()
         .filter(|q| q.method == "PUT" && q.path.ends_with("/secrets"))
@@ -91,6 +126,8 @@ fn a_secret_already_set_wins_and_the_row_is_kept() {
     assert_eq!(secret(&fake, "WEBHOOK_KEY").as_deref(), Some(WEBHOOK));
     // The CLI cannot compare the secret with the row: the row may be the only copy of the
     // key something was sealed with, so it stays (and is said, never shown).
+    later(&dir);
+    ok(&deploy(&fake, &dir, &bundle));
     assert_eq!(rows(&fake), ["LIMIT_KEY"]);
     assert!(!r.out.contains(LIMIT), "{}", r.out);
     let line = en().t(
@@ -141,7 +178,7 @@ fn setup_moves_generated_keys_before_it_would_make_new_ones() {
     crate::setup::ok(&r);
     assert_eq!(secret(&fake, "WEBHOOK_KEY").as_deref(), Some(WEBHOOK));
     assert_eq!(secret(&fake, "LIMIT_KEY").as_deref(), Some(LIMIT));
-    assert!(rows(&fake).is_empty(), "rows left: {:?}", rows(&fake));
+    rows_equal_secrets(&fake);
     let puts = fake
         .requests()
         .iter()
@@ -152,7 +189,8 @@ fn setup_moves_generated_keys_before_it_would_make_new_ones() {
         "{}",
         r.out
     );
-    // Run again: nothing left to move, nothing new made.
+    // Run again: nothing left to move, nothing new made, and the rows go.
+    later(&dir);
     crate::setup::ok(&crate::setup::run_with(
         &fake,
         &dir,
@@ -166,6 +204,7 @@ fn setup_moves_generated_keys_before_it_would_make_new_ones() {
         .filter(|q| q.method == "PUT" && q.path.ends_with("/secrets"))
         .count();
     assert_eq!(after, puts, "a second setup puts no secret");
+    assert!(rows(&fake).is_empty(), "rows left: {:?}", rows(&fake));
     assert_eq!(secret(&fake, "WEBHOOK_KEY").as_deref(), Some(WEBHOOK));
 }
 
@@ -174,7 +213,7 @@ fn both_secrets_set(fake: &crate::fake_cf::Fake, out: &str) -> (String, String) 
     let w = secret(fake, "WEBHOOK_KEY").expect("WEBHOOK_KEY set");
     let l = secret(fake, "LIMIT_KEY").expect("LIMIT_KEY set");
     assert!(!out.contains(&w) && !out.contains(&l), "{out}");
-    assert!(rows(fake).is_empty(), "rows left: {:?}", rows(fake));
+    rows_equal_secrets(fake);
     (w, l)
 }
 
@@ -225,5 +264,178 @@ fn setup_racing_a_new_webhook_keeps_the_workers_key() {
     crate::setup::ok(&r);
     assert_eq!(secret(&fake, "WEBHOOK_KEY").as_deref(), Some(WEBHOOK));
     assert_eq!(secret(&fake, "LIMIT_KEY").as_deref(), Some(LIMIT));
-    assert!(rows(&fake).is_empty(), "rows left: {:?}", rows(&fake));
+    rows_equal_secrets(&fake);
+}
+
+/// The whole way for a button blog, from an empty folder: `blog setup --adopt`, `blog deploy`,
+/// `blog backup`, each on the database and bucket the owner named.
+#[test]
+fn a_button_blog_is_set_up_deployed_and_backed_up() {
+    use crate::setup::adopt::{button, owned};
+    let fake = crate::fake_cf::Fake::start(button("plumblog"));
+    fake.state().site.script = "plumblog".into();
+    let dir = super::TempDir::new();
+    let before = owned(&fake);
+    let opts = plumblog_cli::setup::Options {
+        adopt: Some("plumblog".into()),
+        ..plumblog_cli::setup::Options::default()
+    };
+    let all = migrations::bundled();
+    crate::setup::ok(&crate::setup::run_with(&fake, &dir, &opts, &all, &en()));
+    let bundle = super::make_bundle(&dir);
+    ok(&deploy(&fake, &dir, &bundle));
+
+    let marker = state::load(&dir.0).unwrap().unwrap().script_marker.unwrap();
+    let bound = {
+        let st = fake.state();
+        let active = st.scripts["plumblog"].deployments[0].clone();
+        let v = st.versions.iter().find(|v| v.id == active).unwrap();
+        v.metadata["bindings"].clone()
+    };
+    let field = |name: &str, field: &str| {
+        let all = bound.as_array().unwrap();
+        let b = all
+            .iter()
+            .find(|b| b["name"] == name)
+            .unwrap_or_else(|| panic!("no {name}"));
+        b[field].as_str().unwrap_or_default().to_string()
+    };
+    assert_eq!(field("DB", "id"), "db-button");
+    assert_eq!(field("MEDIA", "bucket_name"), "my-pictures");
+    // What the admin's Update and token screens ask for.
+    assert_eq!(field("PLUMBLOG_SITE_ID", "text"), marker);
+    assert_eq!(field("CF_SCRIPT_NAME", "text"), "plumblog");
+    assert_eq!(field("CF_ACCOUNT_ID", "text"), "acc1");
+
+    crate::backup::ok(&crate::backup::backup(&fake, &dir));
+    let backups: Vec<String> = std::fs::read_dir(dir.0.join("backups"))
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(
+        backups.iter().any(|f| f.contains("my-notes")),
+        "{backups:?}"
+    );
+    // Marked now: `blog setup` in another empty folder needs no question.
+    let other = super::TempDir::new();
+    let plain = plumblog_cli::setup::Options::default();
+    crate::setup::ok(&crate::setup::run_with(&fake, &other, &plain, &all, &en()));
+    assert_eq!(fake.state().d1.len(), 2);
+    assert_eq!(owned(&fake), before);
+}
+
+fn setup_again(fake: &crate::fake_cf::Fake, dir: &super::TempDir) -> crate::setup::Ran {
+    let opts = plumblog_cli::setup::Options::default();
+    crate::setup::run_with(fake, dir, &opts, &migrations::bundled(), &en())
+}
+
+fn wall_ms() -> i64 {
+    let now = std::time::SystemTime::now();
+    let since = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+    i64::try_from(since.as_millis()).unwrap()
+}
+
+/// The ten minutes start when the secret is set, not when the command started: a prompt or an
+/// export in between can take longer than that. The command's own time (`Context::now_ms`) is
+/// months back here, as after a very long wait.
+#[test]
+fn the_wait_starts_when_the_secret_was_set() {
+    let (fake, dir, bundle) = button_site();
+    let put = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
+    let seen = put.clone();
+    fake.on_request(&format!("PUT {WORKERS}/secrets"), move || {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        seen.store(wall_ms(), std::sync::atomic::Ordering::SeqCst);
+    });
+    ok(&deploy(&fake, &dir, &bundle));
+    let put = put.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(put > super::NOW, "the clock moved past the command's start");
+    let moved = state::load(&dir.0).unwrap().unwrap().moved_keys;
+    assert_eq!(moved.len(), 2);
+    for m in &moved {
+        assert!(m.at >= put, "{}: {} is before {put}", m.name, m.at);
+    }
+    // Seconds later the rows stay, whatever the command's own time says.
+    ok(&deploy(&fake, &dir, &bundle));
+    rows_equal_secrets(&fake);
+}
+
+/// The record says the secret holds the value that was moved. A row that holds another one now
+/// may be the only copy of a key: it stays, and is said.
+#[test]
+fn a_row_that_changed_since_the_move_is_never_deleted() {
+    let (fake, dir, bundle) = button_site();
+    ok(&deploy(&fake, &dir, &bundle));
+    let other = "AQECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+    fake.exec(
+        "db-1",
+        &format!("UPDATE generated_keys SET value = '{other}' WHERE name = 'WEBHOOK_KEY'"),
+    );
+    later(&dir);
+    let r = deploy(&fake, &dir, &bundle);
+    ok(&r);
+    assert_eq!(rows(&fake), ["WEBHOOK_KEY"]);
+    let kept = en().t(
+        plumblog_i18n::key!("cli.deploy.key_row_kept"),
+        &[("name", "WEBHOOK_KEY".to_string())],
+    );
+    assert!(r.out.contains(&kept), "{}", r.out);
+}
+
+/// While a key can be read in D1 the output says so, and when it goes.
+#[test]
+fn a_copy_left_in_the_database_is_said_until_it_goes() {
+    let (fake, dir, bundle) = button_site();
+    let later_line = |name: &str| {
+        en().t(
+            plumblog_i18n::key!("cli.deploy.key_row_later"),
+            &[("name", name.to_string()), ("minutes", "10".to_string())],
+        )
+    };
+    let first = setup_again(&fake, &dir);
+    crate::setup::ok(&first);
+    let second = deploy(&fake, &dir, &bundle);
+    ok(&second);
+    for out in [&first.out, &second.out] {
+        for name in ["WEBHOOK_KEY", "LIMIT_KEY"] {
+            assert!(out.contains(&later_line(name)), "{name}: {out}");
+        }
+    }
+    later(&dir);
+    let last = setup_again(&fake, &dir);
+    crate::setup::ok(&last);
+    assert!(rows(&fake).is_empty());
+    assert!(!last.out.contains(&later_line("LIMIT_KEY")), "{}", last.out);
+}
+
+/// The secret was set and the reply lost: the same run sets it again, so the row is proven
+/// equal and goes like any other.
+#[test]
+fn a_lost_reply_to_the_secret_does_not_leave_the_row_for_good() {
+    let (fake, dir, bundle) = button_site();
+    fake.fail_on(&format!("PUT {WORKERS}/secrets"), Failure::DropAfter);
+    ok(&deploy(&fake, &dir, &bundle));
+    rows_equal_secrets(&fake);
+    later(&dir);
+    ok(&deploy(&fake, &dir, &bundle));
+    assert!(rows(&fake).is_empty(), "{:?}", rows(&fake));
+}
+
+/// The run died after setting the secret and before recording it: nothing proves the two are
+/// one, so the row stays, however long it takes, and every run says so.
+#[test]
+fn a_move_that_was_never_recorded_keeps_the_row_and_says_so() {
+    let (fake, dir, bundle) = button_site();
+    ok(&deploy(&fake, &dir, &bundle));
+    let mut s = state::load(&dir.0).unwrap().unwrap();
+    s.moved_keys.clear();
+    state::save(&dir.0, &s, &[]).unwrap();
+    let r = setup_again(&fake, &dir);
+    crate::setup::ok(&r);
+    rows_equal_secrets(&fake);
+    let kept = en().t(
+        plumblog_i18n::key!("cli.deploy.key_row_kept"),
+        &[("name", "LIMIT_KEY".to_string())],
+    );
+    assert!(r.out.contains(&kept), "{}", r.out);
 }

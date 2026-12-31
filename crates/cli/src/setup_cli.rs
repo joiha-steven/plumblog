@@ -92,8 +92,11 @@ pub(crate) fn setup_site(text: &Text, opts: &setup::Options) -> Result<String, (
     };
     let mut out = std::io::stdout().lock();
     let account = cf.account_id.as_deref();
-    setup::run(&mut client, account, opts, &cx, &mut out).map_err(fail)?;
-    one_token::sync(&mut client, account, &cx, &mut out);
+    let done = setup::run(&mut client, account, opts, &cx, &mut out).map_err(fail)?;
+    // Without the marker the token cannot be stored, and setup's last line says what to run.
+    if done == setup::Done::Ready {
+        one_token::sync(&mut client, account, &cx, &mut out);
+    }
     Ok(String::new())
 }
 
@@ -118,6 +121,10 @@ pub(crate) fn setup_help(c: clap::Command, text: &Text) -> clap::Command {
         .mut_arg("name", |a| {
             a.help(t(key!("cli.setup.name_help")))
                 .value_name(leak(t(key!("cli.setup.name_value"))))
+        })
+        .mut_arg("adopt", |a| {
+            a.help(t(key!("cli.setup.adopt_help")))
+                .value_name(leak(t(key!("cli.setup.adopt_value"))))
         })
         .mut_arg("domain", |a| {
             a.help(t(key!("cli.setup.domain_help")))

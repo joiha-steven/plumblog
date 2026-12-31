@@ -162,7 +162,7 @@ fn a_foreign_worker_or_database_is_refused() {
         s.script_marker = Some("someone-else".into());
     })
     .unwrap();
-    assert_eq!(code(&reset(&fake, &dir, &yes())), Code::AdminResetForeign);
+    assert_eq!(code(&reset(&fake, &dir, &yes())), Code::ScriptForeign);
     assert_eq!(snapshot(&fake), before);
     state::update(&dir.0, &[], |s| s.script_marker = mine).unwrap();
 
@@ -358,18 +358,20 @@ fn the_folder_lock_is_held() {
 }
 
 #[test]
-fn a_worker_without_the_marker_binding_needs_setup_then_deploy() {
+fn a_worker_without_the_marker_binding_needs_a_deploy() {
     let (fake, dir) = set_up();
-    // An older setup, or a rollback to a version from before the marker: no binding at all.
-    {
-        let mut st = fake.state();
-        for v in &mut st.versions {
-            if let Some(b) = v.metadata["bindings"].as_array_mut() {
-                b.retain(|b| b["name"] != "PLUMBLOG_SITE_ID");
-            }
-        }
-    }
+    // An older setup, or a rollback to a version from before the marker.
+    crate::unmark(&fake);
     let before = snapshot(&fake);
+    let r = reset(&fake, &dir, &yes());
+    assert_eq!(code(&r), Code::AdminResetUnmarked);
+    let msg = &r.result.as_ref().unwrap_err().message;
+    assert!(
+        !msg.contains("blog setup") && msg.contains("blog deploy"),
+        "{msg}"
+    );
+    // A folder that never recorded the site id needs setup to do so first.
+    state::update(&dir.0, &[], |s| s.site_id = None).unwrap();
     let r = reset(&fake, &dir, &yes());
     assert_eq!(code(&r), Code::AdminResetUnmarked);
     let msg = &r.result.as_ref().unwrap_err().message;

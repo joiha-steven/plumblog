@@ -288,6 +288,15 @@ pub(crate) fn find_zone_or_fail(run: &Run, host: &str) -> Result<String, Failure
         })
 }
 
+/// Whether `host` is a custom domain of `worker` in this account.
+pub(crate) fn serves(client: &Client, worker: &str, host: &str) -> Result<bool, ApiError> {
+    let list: Vec<WorkerDomain> =
+        client.call_all_as(&Call::new(Endpoint::DomainList), 100, None)?;
+    Ok(list
+        .iter()
+        .any(|d| d.hostname == host && d.service == worker))
+}
+
 /// `PUT /workers/domains {hostname, service, zone_id, environment}`; body as the Cloudflare
 /// SDK wrangler 4.160.0 bundles (`client.workers.domains.update`) shows it.
 pub(crate) fn attach_domain(

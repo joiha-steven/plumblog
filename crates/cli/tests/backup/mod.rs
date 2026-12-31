@@ -183,8 +183,8 @@ fn the_database_alone_is_exported_without_a_deploy() {
     for req in &fake.requests()[skip..] {
         let line = format!("{} {}", req.method, req.path);
         assert!(
-            !line.contains("/versions")
-                && !line.contains("/deployments")
+            // Reading the live version is how the blog's database is found.
+            (req.method == "GET" || !line.contains("/versions") && !line.contains("/deployments"))
                 && !line.contains("/objects/")
                 && !line.contains("/assets"),
             "{line}"

@@ -32,8 +32,11 @@
   deploy` (`crates/cli/src/generated_keys.rs`), after its migrations and before the version upload,
   makes each key still missing in D1 with the Worker's insert-if-absent (so a key the Worker makes
   meanwhile wins), then puts each row whose secret is missing as that secret with the same value,
-  deletes the row and prints `cli.deploy.key_moved`; a row whose secret is already set is kept and
-  said
+  and prints `cli.deploy.key_moved`. The row goes in the first run at least ten minutes after the secret
+  was set (`moved_keys` in `site.local.toml` holds the value's hash and that time), and until then every
+  run says so (`key_row_later`): without it an isolate of the version from before the secret would see
+  neither and make another key. A row not proven equal to its secret (set some other way, or by a run
+  that died before recording it) is kept and said
   (`key_row_kept`: it may be the only copy older webhook secrets were sealed with); a failed put
   stops the deploy with the rows in place. `blog setup` runs the same step (a new placeholder script
   gets its keys straight as secrets), so it never replaces a key in use. `blog restore` reads the

@@ -271,7 +271,7 @@ fn another_sites_worker_or_a_token_that_cannot_edit_workers_gets_nothing() {
     )
     .unwrap();
     let r = connect(&fake, &dir);
-    assert_eq!(code(&r), Code::AdminResetForeign);
+    assert_eq!(code(&r), Code::ScriptForeign);
     assert!(sql_checks(&fake).is_empty());
     assert_eq!(secret_puts(&fake), 0);
 

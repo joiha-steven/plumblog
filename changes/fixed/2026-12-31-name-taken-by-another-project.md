@@ -1,0 +1,1 @@
+- If your blog's Worker was deleted and another project now has its name, every `blog` command stops before changing anything and says how to get the blog back. Before, `blog rollback --db` could restore the other project's database and `blog deploy` could write into its bucket (#961).

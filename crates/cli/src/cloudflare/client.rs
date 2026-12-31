@@ -127,7 +127,7 @@ enum ObjectAttempt<W> {
 }
 
 /// Cloudflare's R2 error code for a bucket that does not exist (a 404 that is not a missing object).
-const NO_SUCH_BUCKET: i64 = 10006;
+pub(crate) const NO_SUCH_BUCKET: i64 = 10006;
 
 /// What one attempt produced, before deciding on a retry.
 enum Attempt {

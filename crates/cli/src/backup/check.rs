@@ -8,7 +8,7 @@
 
 use crate::cloudflare::{ApiError, Call, Client, Endpoint};
 use crate::d1::Database;
-use crate::deploy::{Clock, Lock, Site, start, utc};
+use crate::deploy::{Clock, Lock, Site, start_bucket_only, utc};
 use crate::dump::ident;
 use crate::restore::{self, site_backup};
 use crate::setup::{Context, Failure, Run, printable};
@@ -375,7 +375,7 @@ pub fn run(
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let _lock = Lock::take(cx)?;
-    let (st, site) = start(client, account_id, cx)?;
+    let (st, site) = start_bucket_only(client, account_id, cx)?;
     let client: &Client = client;
     let mut run = Run {
         client,

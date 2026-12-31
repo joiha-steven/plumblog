@@ -9,7 +9,7 @@
 
 use crate::cloudflare::{ApiError, Client};
 use crate::d1::{self, Database};
-use crate::deploy::{BACKUP_DIR, Lock, Purpose, Site, start, utc};
+use crate::deploy::{BACKUP_DIR, Lock, Purpose, Site, open, utc};
 use crate::migrations;
 use crate::setup::{Context, Failure, Run};
 use crate::state::BackupRecord;
@@ -400,7 +400,7 @@ pub fn run(
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let _lock = Lock::take(cx)?;
-    let (st, site) = start(client, account_id, cx)?;
+    let (st, site) = open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut run = Run {
         client,

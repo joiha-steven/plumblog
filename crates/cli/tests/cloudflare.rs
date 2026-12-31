@@ -391,6 +391,19 @@ fn names_holder(msg: &str, pid: u32) -> bool {
     }
 }
 
+/// The blog as a version from before the marker serves it: on its own database and bucket.
+fn unmark(fake: &fake_cf::Fake) {
+    let mut st = fake.state();
+    for v in &mut st.versions {
+        if let Some(b) = v.metadata["bindings"].as_array_mut() {
+            b.retain(|b| b["name"] != "PLUMBLOG_SITE_ID");
+            if !b.iter().any(|b| b["name"] == "DB") {
+                b.push(serde_json::json!({"type": "d1", "name": "DB", "id": "db-1"}));
+            }
+        }
+    }
+}
+
 /// The folder's lock file is there and no process holds it: a run ended and released it.
 fn lock_is_free(dir: &Path) -> bool {
     std::fs::OpenOptions::new()
