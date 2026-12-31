@@ -8,6 +8,7 @@
 // only in WebKit, and the layout of a window that changes size while open, which is what the
 // iPhone Duo does when it is opened or folded (docs/decisions/2026-12-06-mobile-and-foldables.md).
 // One small set on purpose: it is a smoke test, not a second copy of the admin tests.
+import { importSample } from "./import-sample.mjs";
 import { devices, webkit } from "playwright-core";
 
 const base = process.argv[2];
@@ -180,6 +181,20 @@ const broken = await bp
   .then(() => true, () => false);
 check(broken && (await bp.locator(".settings").count()) === 0, "a Settings sheet that cannot load shows the could-not-load state");
 await brokenCtx.close();
+
+// The WordPress import reads a file, keeps its place in IndexedDB and holds a lock: three things Safari does its own way.
+await page.goto(`${base}/admin/settings/import`);
+await page.waitForSelector(".settings-main .btn.primary");
+await page.setInputFiles(".settings-main input[type=file]", importSample(3));
+const planned = await page.waitForSelector(".imp-grp", { timeout: 30000 }).then(() => true, () => false);
+check(planned, "the import reads a WordPress file and shows what would come");
+if (planned) {
+  const spare = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  check(spare <= 1, `a long preview scrolls inside the admin, not the page (${spare} px over)`);
+  await page.locator(".settings-main .btn.primary").click();
+  const done = await page.waitForSelector('.settings-main a.btn.primary[href="/admin/"]', { timeout: 60000 }).then(() => true, () => false);
+  check(done, `the import runs to its end${done ? "" : `: ${(await page.locator(".settings-main").innerText()).slice(0, 300)}`}`);
+}
 
 if (errors.length) for (const n of net.slice(0, 12)) console.log(`net  ${n}`);
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(" | ")}` : ""}`);

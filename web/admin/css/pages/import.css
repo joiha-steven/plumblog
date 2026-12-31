@@ -1,0 +1,24 @@
+/* Settings > Import. Rows of text from a file somebody else wrote: any length, any word, inside the section. */
+/* Holds the hidden line for screen readers: outside, it would make the page itself scroll under the admin. */
+.imp { position: relative; }
+.imp-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); }
+.imp-stack:empty { display: none; }
+.imp-stack > p { margin: 0; }
+.imp-sum { margin: 0; font: var(--type-item-strong); font-variant-numeric: tabular-nums; }
+.imp-sum:empty { display: none; }
+.imp-warn { padding-inline-start: var(--sp-12); border-inline-start: 2px solid var(--st-sched); max-width: var(--caption-w); }
+@media (hover: none) { .imp-drop { display: none; } }
+.imp-bar { height: var(--st-track-h); border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
+.imp-bar i { display: block; height: 100%; background: var(--ink); transform-origin: left; transform: scaleX(0); transition: transform var(--dur-2) var(--ease-linear); }
+.imp-grps { border-block: 1px solid var(--line); }
+.imp-grp + .imp-grp { border-top: 1px solid var(--line); }
+.imp-grp > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-12); min-height: var(--ctl); padding: var(--sp-8) 0; cursor: pointer; font: var(--type-item); }
+.imp-grp > summary svg { color: var(--muted); transition: transform var(--dur-2) var(--ease-linear); }
+.imp-grp[open] > summary svg { transform: rotate(180deg); }
+.imp-n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.imp-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); padding-bottom: var(--sp-16); }
+.imp-body > * { margin: 0; }
+.imp-body > :empty { display: none; }
+.imp-lines { display: grid; gap: var(--sp-8); list-style: none; margin: 0; padding: 0; }
+.imp-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); overflow-wrap: anywhere; font: var(--type-body); }
+.imp-line a { text-decoration: underline; text-underline-offset: var(--sp-2); justify-self: start; }

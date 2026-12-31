@@ -364,6 +364,9 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .subnav a.sub svg { width: var(--icon-md); height: var(--icon-md); }
 /* The posts sub-items are filled in place as their counts arrive; the wrapper adds no box. */
 .nav li, .nav-subs { display: contents; }
+/* An import at work, beside its section's name. */
+.subnav a .sub-n { flex: none; margin-inline-start: auto; font: var(--type-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sub-n:empty { display: none; }
 /* Settings section list: a column beside the page, kept in view while it scrolls. */
 .subnav { display: grid; gap: var(--sp-2); position: sticky; top: calc(var(--head-h) + var(--stack)); }
 /* Narrow screens turn the settings list into one scrolling strip: nesting has no meaning there, so every tab is a full key. */

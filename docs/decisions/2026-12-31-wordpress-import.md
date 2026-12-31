@@ -136,6 +136,17 @@ hundreds of MB) read?
 - Rows are counted per day; a clock set back keeps the count of the day it left.
 - A saved import this version cannot read counts as none.
 
+**The screen.**
+- An owner's section of Settings, not a page of the menu: it is used once. An empty posts list links to it.
+- Four things can be decided: import or not, and leaving out drafts, pages or redirects. Choosing single posts
+  or tags waits until someone asks for it.
+- Every code has words or falls to one sentence that names it; a test reads the codes from the engine's types.
+- Leaving a screen of the admin does not stop the import, closing the tab does: a service worker that
+  writes for hours with nobody looking was not wanted.
+- The report lives in the tab and is not saved: it holds the titles of private posts. The screen asks
+  before it is lost.
+- The first question an owner has is whether what is on the blog now is safe, so the preview says it first.
+
 **Rejected.**
 - A plugin: someone moving in needs it before knowing what a plugin is, and it needs the
   admin's own editor code to make Markdown.

@@ -1,9 +1,9 @@
 # Import
 
-Move posts, tags and images from WordPress, Ghost, Hugo, Jekyll or Zola into plumblog.
-
-You read the old export here and write through the API (conventions and Markdown rules:
-`blog guide write`; uploads: `blog guide media`). Use a `writer` token (`owner` to add redirects).
+Move posts, tags and images from WordPress, Ghost, Hugo, Jekyll or Zola into plumblog. An owner can
+import WordPress without you: Settings > Import takes the Tools > Export file (not its pictures: they stay on the old site).
+Otherwise read the export here and write through the API (`blog guide write`; uploads: `blog guide media`)
+with a `writer` token (`owner` to add redirects).
 
 ```sh
 blog guide write

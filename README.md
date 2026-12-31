@@ -65,7 +65,7 @@ You don't rent a machine or patch PHP and an operating system, and nobody backs 
 
 ### Not there yet
 
-- **No import button, and no place to browse themes and plugins.** Hand your AI the import guide (`blog guide import`; see Coming from WordPress below). For a theme or plugin, find a zip yourself and install it from Appearance or Settings > Plugins.
+- **The WordPress import doesn't bring your pictures, and there's no place to browse themes and plugins.** Imported posts keep loading their pictures from the old site (see Coming from WordPress below). For a theme or plugin, find a zip yourself and install it from Appearance or Settings > Plugins.
 - **The Deploy to Cloudflare button and one-click update on a button-made blog are untested.** Nobody has run them end to end. `blog setup` is the tested way; if an update from the admin fails, run `blog update` and then `blog deploy`.
 - **Reply mail to readers needs the Workers Paid plan** and a sending domain you set up by hand. Without them comments work, and readers just aren't mailed.
 - **Book and Magazine are new,** and few real blogs have used them. If one looks wrong on your posts, switch back to Writer and open an issue.
@@ -119,7 +119,7 @@ To update, run `./blog update`, which downloads a signed release and checks it b
 
 ## Coming from WordPress?
 
-There's no import button yet. Hand your AI the import guide (`blog guide import`). It reads your WordPress export file, uploads the images, turns the HTML into Markdown, keeps your slugs, and adds redirects for the old links. plumblog has tags but no categories, so your categories become tags. Ghost, Hugo, Jekyll and Zola work the same way. [CHANGELOG.md](CHANGELOG.md) says what changed in each release, and bugs and ideas go in [issues](https://github.com/joiha-steven/plumblog/issues).
+Export your blog from Tools > Export in WordPress, then open Settings > Import and choose the file. You see what would come over and what would change before anything is written, and the posts already on your blog stay as they are. Posts, pages, tags and drafts come in with their old addresses, and redirects cover the links that changed. plumblog has tags but no categories, so your categories become tags. Comments don't come along, and pictures still load from the old site, so keep it online. If you want the pictures moved too, or you're coming from Ghost, Hugo, Jekyll or Zola, hand your AI the import guide (`blog guide import`). [CHANGELOG.md](CHANGELOG.md) says what changed in each release, and bugs and ideas go in [issues](https://github.com/joiha-steven/plumblog/issues).
 
 ## License
 

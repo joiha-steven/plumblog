@@ -75,3 +75,18 @@ export function redirectsSection(content: HTMLElement, api: Api, o: SettingsOpti
   };
   load();
 }
+
+/** Import: a chunk of its own, with the engine that reads the export. */
+export function importSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
+  const load = (): void => {
+    const top = secHeader(t("admin.import.title"), t("admin.import.intro"));
+    // As wide as the sections the chunk draws under it (docs/design.md, "Admin settings layout"), so nothing reflows.
+    top.classList.add("cols");
+    content.replaceChildren(top, loadingRows(3));
+    Promise.all([import("./importer/index"), loadArea("import")]).then(
+      ([m]) => m.mountImport(content, api),
+      (e: unknown) => content.replaceChildren(chunkFailed("import", e, load, o.offline)),
+    );
+  };
+  load();
+}

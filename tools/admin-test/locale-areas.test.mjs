@@ -71,6 +71,7 @@ const LOADS = {
   "tags/pick.ts": ["tags"], // the posts list's tag filter, loaded when the list draws
   "list-search.ts": ["find"], // the Posts and Pages search, loaded on the first use of the field
   "redirects/index.ts": ["settings", "redirects"],
+  "importer/index.ts": ["settings", "import"],
   "update/index.ts": ["settings", "update", "account", "auth"], // the token's re-auth form (auth/reauth.ts)
   "packages/token-ask.ts": ["options", "update", "account", "auth"], // the Cloudflare token prompt a background part's redeploy asks in its row
   "encode/index.ts": [],

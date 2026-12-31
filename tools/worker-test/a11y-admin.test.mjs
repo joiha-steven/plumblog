@@ -44,6 +44,7 @@ const SCREENS = [
   ["settings-people", "/admin/settings/users", ".usr"],
   ["settings-redirects", "/admin/settings/redirects", ".rd-path"],
   ["settings-webhooks", "/admin/settings/webhooks", "#wh-h"],
+  ["settings-import", "/admin/settings/import", ".settings-main .btn.primary"],
   ["settings-update", "/admin/settings/update", "#upd-h"],
   ["settings-log", "/admin/settings/log", ".log-item"],
   ["settings-appearance", "/admin/settings/appearance", "#th-p-installed .pk-list"],

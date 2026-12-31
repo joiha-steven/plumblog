@@ -32,7 +32,7 @@ export interface Work {
 /** What only the run can find, beside the dry run's `PlanCode`. */
 export type RunIssueCode = PictureCode | "tag_failed" | "link_stale" | "redirect_failed" | "redirect_not_yet" | "redirect_no_target";
 /** Why an item made no post; any other code is the site's own refusal (`refusal` in wire.ts). */
-export type OutcomeCode = "post_deleted" | "body_too_large" | "body_failed" | "file_changed" | "slug_taken" | "client_id_taken" | "server_error";
+export type OutcomeCode = "post_deleted" | "body_too_large" | "body_failed" | "file_changed" | "slug_taken" | "client_id_taken" | "already_unsure" | "server_error";
 
 /** Numbers tried for an address that keeps being taken. */
 const MAX_TRIES = 20;
