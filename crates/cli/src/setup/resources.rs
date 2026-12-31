@@ -1,3 +1,4 @@
+use super::known::{Known, bucket_binding, d1_binding, marker_binding};
 use super::{
     ApiError, ApiToken, Call, Client, Code, D1State, Database, Endpoint, Failure, MARKER_BINDING,
     NamedBucket, NamedD1, ORIGIN_KEY, Options, PLACEHOLDER_JS, R2State, Run, SCRIPT_NOT_FOUND,
@@ -30,17 +31,40 @@ pub(super) fn resolve_origin(
     Ok((format!("https://{name}.{sub}.workers.dev"), None))
 }
 
-/// D1 database `<name>`; returns its id and whether this run created it.
+/// Every D1 database of the account.
+pub(super) fn databases(c: &Client) -> Result<Vec<D1State>, ApiError> {
+    let all: Vec<NamedD1> = c.call_all_as(&Call::new(Endpoint::D1List), 100, None)?;
+    Ok(all
+        .into_iter()
+        .map(|d| D1State {
+            name: d.name,
+            id: d.uuid,
+        })
+        .collect())
+}
+
+/// The name of every R2 bucket of the account.
+pub(super) fn bucket_names(c: &Client) -> Result<Vec<String>, ApiError> {
+    let all: Vec<NamedBucket> =
+        c.call_all_as(&Call::new(Endpoint::R2BucketList), 1000, Some("buckets"))?;
+    Ok(all.into_iter().map(|b| b.name).collect())
+}
+
+/// The blog's D1, `<name>` unless it is known already; returns its id and whether this run
+/// created it.
 pub(super) fn database(
     run: &mut Run,
     name: &str,
     opts: &Options,
+    known: &Known,
 ) -> Result<(String, bool), Failure> {
     let mut used = None;
-    let (db, created) = run.find_or_create(
+    let (D1State { name, id: db }, created) = run.find_or_create(
         |c| {
-            let all: Vec<NamedD1> = c.call_all_as(&Call::new(Endpoint::D1List), 100, None)?;
-            Ok(all.into_iter().find(|d| d.name == name).map(|d| d.uuid))
+            if known.d1.is_some() {
+                return Ok(known.d1.clone());
+            }
+            Ok(databases(c)?.into_iter().find(|d| d.name == name))
         },
         |run| {
             let region = run.region_for_new(opts, None)?;
@@ -50,28 +74,35 @@ pub(super) fn database(
         |c, region| {
             let body = region::create_body(name, "primary_location_hint", region);
             let made: NamedD1 = c.call_as(&Call::new(Endpoint::D1Create).json(body))?;
-            Ok(made.uuid)
+            Ok(D1State {
+                name: name.to_string(),
+                id: made.uuid,
+            })
         },
     )?;
     run.update(|s| {
         s.d1 = Some(D1State {
-            name: name.to_string(),
+            name: name.clone(),
             id: db.clone(),
         });
     })?;
     let s = run.status(created);
     run.line(
         key!("cli.setup.d1"),
-        &[("name", name.to_string()), ("status", s)],
+        &[("name", printable(&name)), ("status", s)],
     );
     // A new one is compared with what was sent, an existing one with what is wanted now.
     let asked = used.filter(|_| created).or_else(|| run.wanted_region(opts));
-    region::report(run, &Store::D1 { id: &db, name }, asked, created);
+    let store = Store::D1 {
+        id: &db,
+        name: &name,
+    };
+    region::report(run, &store, asked, created);
     Ok((db, created))
 }
 
-/// D1 database `<name>-jobs`, the plugin Worker's own; returns its id and whether this run
-/// created it. Saved like the blog's. A new one goes where the blog's database went: by the
+/// The plugin Worker's own D1, `<name>-jobs` unless it is `known` already ([`known_jobs`]);
+/// returns its id and whether this run created it. Saved like the blog's. A new one goes where the blog's database went: by the
 /// region this run chose for it when `blog_db` is `None` (made by this run), else where it
 /// is, without changing the region this folder records (that names where setup made the
 /// blog's database and bucket).
@@ -80,12 +111,15 @@ pub(crate) fn jobs_database(
     names: &crate::names::Names,
     opts: &Options,
     blog_db: Option<&D1State>,
-) -> Result<(String, bool), Failure> {
+    known: Option<&D1State>,
+) -> Result<(D1State, bool), Failure> {
     let name = names.jobs_d1.clone();
     let (db, created) = run.find_or_create(
         |c| {
-            let all: Vec<NamedD1> = c.call_all_as(&Call::new(Endpoint::D1List), 100, None)?;
-            Ok(all.into_iter().find(|d| d.name == name).map(|d| d.uuid))
+            if known.is_some() {
+                return Ok(known.cloned());
+            }
+            Ok(databases(c)?.into_iter().find(|d| d.name == name))
         },
         |run| match blog_db {
             None => run.region_for_new(opts, None),
@@ -99,15 +133,13 @@ pub(crate) fn jobs_database(
         |c, region| {
             let body = region::create_body(&name, "primary_location_hint", region);
             let made: NamedD1 = c.call_as(&Call::new(Endpoint::D1Create).json(body))?;
-            Ok(made.uuid)
+            Ok(D1State {
+                name: name.clone(),
+                id: made.uuid,
+            })
         },
     )?;
-    run.update(|s| {
-        s.jobs_d1 = Some(D1State {
-            name: name.clone(),
-            id: db.clone(),
-        });
-    })?;
+    run.update(|s| s.jobs_d1 = Some(db.clone()))?;
     Ok((db, created))
 }
 
@@ -166,21 +198,24 @@ pub(crate) fn migration_error(run: &Run, e: migrations::Error) -> Failure {
     }
 }
 
-/// R2 bucket `<name>-media`; returns whether this run created it.
+/// The blog's R2 bucket, `<name>-media` unless it is known already; returns whether this run
+/// created it.
 pub(super) fn bucket(
     run: &mut Run,
     name: &str,
     opts: &Options,
     db_exists: bool,
+    known: &Known,
 ) -> Result<bool, Failure> {
-    let bucket = crate::names::Names::of(name).media;
+    let named = crate::names::Names::of(name).media;
     let db = run.state.d1.clone().filter(|_| db_exists);
     let mut used = None;
-    let ((), created) = run.find_or_create(
+    let (bucket, created) = run.find_or_create(
         |c| {
-            let all: Vec<NamedBucket> =
-                c.call_all_as(&Call::new(Endpoint::R2BucketList), 1000, Some("buckets"))?;
-            Ok(all.into_iter().find(|b| b.name == bucket).map(drop))
+            if known.bucket.is_some() {
+                return Ok(known.bucket.clone());
+            }
+            Ok(bucket_names(c)?.into_iter().find(|b| *b == named))
         },
         |run| {
             let region = run.region_for_new(opts, db.as_ref())?;
@@ -188,9 +223,9 @@ pub(super) fn bucket(
             Ok(region)
         },
         |c, region| {
-            let body = region::create_body(&bucket, "locationHint", region);
+            let body = region::create_body(&named, "locationHint", region);
             c.call(&Call::new(Endpoint::R2BucketCreate).json(body))
-                .map(drop)
+                .map(|_| named.clone())
         },
     )?;
     run.update(|s| {
@@ -209,16 +244,37 @@ pub(super) fn bucket(
     Ok(created)
 }
 
-/// A script that already has the site's name: its secret names, its marker and whether it
-/// has the `DB` binding (`None`: no such script).
+/// A script that already has the site's name (`None`: no such script): its secret names, its
+/// marker, and the database and bucket it is bound to (none on a placeholder).
 pub(crate) struct Existing {
     secrets: Vec<String>,
     marker: Option<String>,
-    deployed: bool,
+    /// False: no marker and no record here, so not ours unless [`super::adopt`] says so.
+    pub(super) ours: bool,
+    pub(super) db_id: Option<String>,
+    pub(super) bucket: Option<String>,
 }
 
-/// Refuses a script of that name that `blog` did not make for this site: no marker, and no
-/// placeholder or deploy recorded for it in this folder; or another site's marker. Reads only.
+impl Existing {
+    /// Serves the blog's code but carries no marker: only `blog deploy` can add one.
+    pub(super) fn unmarked(&self) -> bool {
+        self.marker.is_none() && self.db_id.is_some()
+    }
+}
+
+/// Whether the Worker is this folder's: its marker is the recorded one, or this folder lost or
+/// never had one (made by `blog` for a site of this name). Without a marker, `by_record`.
+pub(super) fn ours(run: &Run, marker: Option<&str>, by_record: bool) -> bool {
+    match (marker, run.state.script_marker.as_deref()) {
+        (Some(m), Some(mine)) => m == mine,
+        (Some(_), None) => true,
+        (None, _) => by_record,
+    }
+}
+
+/// Refuses a script of that name with another site's marker. One with no marker is ours when
+/// this folder recorded a placeholder or deploy of it (`recorded`), or recorded the very
+/// database it is bound to (taken over by an earlier run that then stopped). Reads only.
 pub(super) fn existing_script(
     run: &Run,
     name: &str,
@@ -229,36 +285,35 @@ pub(super) fn existing_script(
         return Ok(None);
     };
     let bindings = script_bindings(client, name).map_err(|e| run.api(&e))?;
-    let find = |kind: &str, n: &str| {
-        bindings
-            .iter()
-            .find(|b| str_of(b, "type") == Some(kind) && str_of(b, "name") == Some(n))
-    };
-    let marker = find("plain_text", MARKER_BINDING)
-        .and_then(|b| str_of(b, "text"))
-        .map(str::to_string);
-    let ours = match (&marker, &run.state.script_marker) {
-        (Some(m), Some(mine)) => m == mine,
-        // Made by `blog` for a site of this name; this folder lost or never had the state.
-        (Some(_), None) => true,
-        (None, _) => recorded,
-    };
-    if !ours {
-        return Err(Failure::new(
-            Code::ScriptForeign,
-            run.cx.text,
-            key!("cli.error.script_foreign"),
-            &[
-                ("name", name.to_string()),
-                ("binding", MARKER_BINDING.to_string()),
-            ],
-        ));
+    let marker = marker_binding(&bindings);
+    let db_id = d1_binding(&bindings);
+    let bucket = bucket_binding(&bindings);
+    let same_name = run.state.worker.as_deref() == Some(name);
+    let taken_over =
+        same_name && db_id.is_some() && run.state.d1.as_ref().map(|d| &d.id) == db_id.as_ref();
+    let ours = ours(run, marker.as_deref(), recorded || taken_over);
+    if !ours && marker.is_some() {
+        return Err(script_foreign(run, name));
     }
     Ok(Some(Existing {
         secrets,
         marker,
-        deployed: find("d1", "DB").is_some(),
+        ours,
+        db_id,
+        bucket,
     }))
+}
+
+pub(super) fn script_foreign(run: &Run, name: &str) -> Failure {
+    Failure::new(
+        Code::ScriptForeign,
+        run.cx.text,
+        key!("cli.error.script_foreign"),
+        &[
+            ("name", name.to_string()),
+            ("binding", MARKER_BINDING.to_string()),
+        ],
+    )
 }
 
 pub(super) fn str_of<'v>(v: &'v Value, key: &str) -> Option<&'v str> {
@@ -301,7 +356,7 @@ pub(super) fn worker(
         // placeholder, e.g. after its upload's reply was lost.
         if run.state.placeholder_version.is_none()
             && run.state.deploys.is_empty()
-            && !found.deployed
+            && found.db_id.is_none()
         {
             let v = crate::deploy::active_version(client, name).map_err(|e| run.api(&e))?;
             run.update(|s| s.placeholder_version = Some(v))?;

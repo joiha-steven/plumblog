@@ -571,3 +571,25 @@ fn setup_and_deploy_mint_no_token_at_all() {
         assert_eq!(secret(&fake, name), None, "{name}");
     }
 }
+
+/// `blog deploy` runs this first, then stops with "Nothing was changed".
+#[test]
+fn nothing_is_stored_when_the_deploy_that_follows_will_stop_for_a_lost_resource() {
+    for id in ["db-1", "db-2", "plumblog-media"] {
+        let (fake, dir) = set_up(ALL);
+        {
+            let mut st = fake.state();
+            st.d1.retain(|d| d["uuid"] != id);
+            st.r2.retain(|b| b != id);
+        }
+        let out = sync(&fake, &dir);
+        assert_eq!(secret(&fake, ONE), None, "{id}");
+        // The deploy says it, once.
+        assert_eq!(out, "", "{id}");
+    }
+    // The same for a plugin Worker that is another blog's.
+    let (fake, dir) = set_up(ALL);
+    fake.state().scripts.get_mut("plumblog-jobs").unwrap().tags = vec!["plumblog:other".into()];
+    assert_eq!(sync(&fake, &dir), "");
+    assert_eq!(secret(&fake, ONE), None);
+}

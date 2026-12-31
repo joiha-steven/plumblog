@@ -952,11 +952,11 @@ fn route_d1(
             ok(&json!({"bookmark": b}))
         }
         ("GET", ["accounts", _, "d1", "database", id]) => {
-            if !st.sqlite.contains_key(*id) {
+            let Some(d) = st.d1.iter().find(|d| d["uuid"] == **id) else {
                 return err(404, 7404, "database not found");
-            }
+            };
             let at = st.locations.get(*id).map_or("WNAM", String::as_str);
-            ok(&json!({"uuid": id, "running_in_region": at}))
+            ok(&json!({"uuid": id, "name": d["name"], "running_in_region": at}))
         }
         ("DELETE", ["accounts", _, "d1", "database", id]) => d1_delete(st, id),
         ("POST", ["accounts", _, "d1", "database", id, "import"]) => d1_import(st, req, id),

@@ -201,7 +201,16 @@ fn a_failed_tag_warns_and_the_deploy_goes_on() {
         (format!("PATCH {WORKERS}/script-settings"), 500),
     ] {
         let (fake, dir, bundle) = one_worker_blog(&[]);
-        fake.fail_on(&pattern, Failure::Status(status));
+        // The deploy reads the settings at its start too: the last such request is the tag's.
+        let nth = {
+            let (like, dir, bundle) = one_worker_blog(&[]);
+            ok(&deploy(&like, &dir, &bundle));
+            let last = |r: &crate::fake_cf::Recorded| {
+                format!("{} {}$", r.method, r.path).contains(&pattern)
+            };
+            like.requests().iter().rposition(last).unwrap() + 1
+        };
+        fake.fail(nth, Failure::Status(status));
         let r = deploy(&fake, &dir, &bundle);
         ok(&r);
         assert!(

@@ -5,6 +5,8 @@ mod anonymity;
 mod interrupted;
 mod jobs;
 mod keys;
+mod known;
+mod move_site;
 mod package;
 mod plugins;
 mod release;
@@ -384,6 +386,13 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
         [
             "GET /user/tokens/verify".to_string(),
             "GET /accounts".into(),
+            // What the Worker is bound to exists, and the plugin Worker's database too, before
+            // anything is written.
+            format!("GET {w}/settings"),
+            "GET /accounts/acc1/r2/buckets/plumblog-media".into(),
+            "GET /accounts/acc1/d1/database/db-1".into(),
+            format!("GET {w}-jobs/settings"),
+            "GET /accounts/acc1/d1/database/db-2".into(),
             "GET /accounts/acc1/d1/database/db-1/time_travel/bookmark".into(),
             // The serving version's pushed theme, if any (none here).
             format!("GET {w}/deployments"),
@@ -397,8 +406,9 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/plugins/on/lightbox".into(),
             // The plugin Worker and its D1 exist (setup made them) and are left as they are;
             // the blog Worker already has its tag.
-            "GET /accounts/acc1/d1/database".into(),
             format!("GET {w}-jobs/secrets"),
+            // Its tag.
+            format!("GET {w}-jobs/settings"),
             format!("GET {w}-jobs/subdomain"),
             format!("GET {w}/settings"),
             format!("POST {w}/assets-upload-session"),
@@ -698,7 +708,14 @@ fn a_migration_error_uploads_nothing_and_blocks_the_next_deploy() {
     assert_eq!(code(&again), Code::MigrationRestorePending);
     assert_eq!(
         calls(&fake.requests(), skip),
-        ["GET /user/tokens/verify", "GET /accounts"]
+        [
+            "GET /user/tokens/verify",
+            "GET /accounts",
+            // What the blog uses is looked up by every command.
+            "GET /accounts/acc1/workers/scripts/plumblog/settings",
+            "GET /accounts/acc1/r2/buckets/plumblog-media",
+            "GET /accounts/acc1/d1/database/db-1",
+        ]
     );
 }
 
@@ -1712,7 +1729,9 @@ fn an_unrecorded_migration_in_a_deploy_blocks_the_next_one() {
         code(&deploy(&fake, &dir, &bundle)),
         Code::MigrationRestorePending
     );
-    assert_eq!(fake.requests().len(), skip + 2, "token verify only");
+    let reqs = fake.requests();
+    assert_eq!(reqs.len(), skip + 5, "token verify and look-ups only");
+    assert!(reqs[skip..].iter().all(|r| r.method == "GET"));
 }
 
 /// A site set up with `--domain blog.example.com`; `workers_dev`: the account has a

@@ -4,7 +4,8 @@
 //!
 //! It never holds the API token, Worker secrets or the setup code: [`save`] refuses to write
 //! text containing any secret it is given. Cloudflare stays the truth: `blog setup` looks every
-//! resource up by name again, so a lost or stale file is never a problem.
+//! resource up again (by what the Worker is bound to, else the id recorded here, else by name),
+//! so a lost or stale file is never a problem.
 
 use crate::cloudflare::ApiToken;
 use serde::{Deserialize, Serialize};
@@ -131,6 +132,18 @@ pub struct RollbackRecord {
     pub outcome: Option<String>,
 }
 
+/// A key `blog` copied from the site's `generated_keys` row to the Worker secret `name`. The
+/// row goes only a while later ([`crate::generated_keys`]), and only if it still holds that
+/// value: Cloudflare never shows a secret, so its hash is the one thing to compare with (of 32
+/// random bytes, so it gives nothing away).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovedKey {
+    pub name: String,
+    pub sha256: String,
+    /// Unix ms.
+    pub at: i64,
+}
+
 /// What the media part of a backup run copied.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupMedia {
@@ -215,6 +228,9 @@ pub struct SiteState {
     pub backup_recipient: Option<String>,
     #[serde(default)]
     pub migrations: MigrationsState,
+    /// Keys whose `generated_keys` row still has to go.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_keys: Vec<MovedKey>,
     /// Newest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deploys: Vec<DeployRecord>,

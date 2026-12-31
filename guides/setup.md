@@ -1,5 +1,4 @@
 # Setup
-
 Put a blog on Cloudflare, deploy new versions, roll back, and create the first owner. Run these in
 the site's folder (built from source: the plumblog checkout). `blog` reads the token and account id
 from the environment or `.env`; it keeps what it made in `site.local.toml`.
@@ -27,8 +26,9 @@ blog deploy
    Then, with an owner token in `PLUMBLOG_TOKEN`, it redeploys `<name>-jobs` (plugins' server parts); unfinished, or no token while one is on: exit 1 (`deploy.plugins_incomplete`), rerun.
 4. Give the owner the site address and the setup code; they open `<origin>/admin/setup` and create their
    account. The code works once, for 24 hours; `blog setup` again prints a new one while no owner exists. Never store or log it.
-   No browser: `blog setup owner --login <login> --password-stdin` (without the flag: a hidden
-   prompt). 12+ characters, never an argument; only while no user exists (button install: setup first).
+   No browser: `blog setup owner --login <login> --password-stdin` (without the flag: a hidden prompt). 12+ characters, never an argument; only while no user exists.
+5. Made with the Deploy to Cloudflare button? `blog setup --adopt <worker>`, not plain `blog setup` (it could make a second, empty blog). Ask the owner for the name (dashboard, Workers & Pages) and to confirm what it
+   prints: without a terminal the flag is the yes. Then `blog deploy`; the owner disconnects the GitHub repo (Worker > Settings > Builds).
 
 `--no-turnstile --yes-i-understand` turns Turnstile off (only when the owner asks: a flood of wrong
 sign-ins can then lock sign-in for everyone, and comments stay off); a run without it turns it on.
@@ -43,7 +43,7 @@ blog rollback --db <bookmark> --yes
 
 `blog rollback` returns to the version before the last deploy; `--to` picks a recent one. A version whose bundle
 lacked migrations the database has run, or that `blog` did not deploy from this folder, is refused (`rollback.older`)
-unless `--allow-older` is added. `--db` overwrites the whole database with its state at the bookmark and cancels
+unless `--allow-older` is added; one that used another database or bucket needs `--to`. `--db` overwrites the whole database with its state at the bookmark and cancels
 running queries, so it needs `--yes`; it prints the bookmark that undoes it. After a failed migration every deploy
 refuses until `blog rollback --db` to that migration's own bookmark (printed with the failure) has run; another
 bookmark also needs `--clear-failed-migration`. `cf.network_write_uncertain` means the change may already be applied:

@@ -994,3 +994,21 @@ fn push_on_a_blog_with_a_plugin_worker_keeps_jobs() {
     );
     assert_eq!(fake.state().scripts["plumblog-jobs"].uploads, 1);
 }
+
+/// A push binds `JOBS` to the Worker of that name, so it must be the blog's: a deploy after it
+/// would take the binding as proof.
+#[test]
+fn push_refuses_a_plugin_worker_that_is_not_the_blogs() {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let theme = paper(&dir);
+    plumblog_cli::state::update(&dir.0, &[], |s| s.jobs_d1 = None).unwrap();
+    fake.state()
+        .scripts
+        .get_mut("plumblog-jobs")
+        .unwrap()
+        .tags
+        .clear();
+    let r = run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme)));
+    assert_eq!(code(&r), Code::JobsTaken);
+    assert_ne!(active(&fake), V2);
+}
