@@ -8,6 +8,7 @@
 
 import { activeAt, remembered, tokenObject } from "./update-cf-token.mjs";
 import { CfError, api, site } from "./update-cloudflare.mjs";
+import { locatable, locate } from "./update-site.mjs";
 import { statsUsed } from "./update-token.mjs";
 
 // Characters shown at each end: with 20 the shortest token, 12 stay hidden.
@@ -20,7 +21,8 @@ const CACHE_MS = 60_000;
 const CACHE_MAX = 16;
 // The Worker secret that says Turnstile is set up (crates/worker comments and sign-in gates).
 const TURNSTILE_SECRET = "TURNSTILE_SECRET";
-// key -> { at, read }: the key is a SHA-256 of the account, script, API base and token, so a
+// key -> { at, read }: the key is a SHA-256 of the account and script (or the running version, where the
+// deploy did not name them), API base and token, so a
 // replaced token never meets the old one's result and the token itself is never kept as a key.
 // Never answered or logged.
 const cache = new Map();
@@ -77,7 +79,15 @@ async function probe(c, cf, account, g, used) {
 }
 
 /** `{ probes, list }`: every probe and the token's own list, at once. */
-async function read(c, s, token, needed) {
+async function read(c, token, needed) {
+  let s;
+  try {
+    s = await locate(c, token);
+  } catch (e) {
+    // A token Cloudflare refuses finds nothing: the owner still sees which one it is, and that it is inactive.
+    if (e instanceof CfError && e.code === "token_rejected") return { probes: needed.map(() => "unknown"), list: { unread: "inactive" } };
+    throw e;
+  }
   const cf = api(c.bases.cloudflare, s, token);
   const account = `${c.bases.cloudflare}/accounts/${s.account}`;
   const used = uses(c, cf);
@@ -85,19 +95,20 @@ async function read(c, s, token, needed) {
   return { probes, list };
 }
 
-async function keyOf(c, s, token) {
+async function keyOf(c, token) {
+  const s = site(c.env) ?? { account: "version", script: c.running?.version_id };
   const bytes = new TextEncoder().encode([s.account, s.script, c.bases.cloudflare, token].join("\n"));
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** `read`, shared by the views of the same token within CACHE_MS. A read with an unknown answer is not kept. */
-async function cached(c, s, token, needed) {
-  const key = await keyOf(c, s, token);
+async function cached(c, token, needed) {
+  const key = await keyOf(c, token);
   const now = Date.now();
   for (const [k, v] of cache) if (now - v.at >= CACHE_MS) cache.delete(k);
   const hit = cache.get(key);
   if (hit) return hit.read;
-  const entry = { at: now, read: read(c, s, token, needed) };
+  const entry = { at: now, read: read(c, token, needed) };
   cache.set(key, entry);
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   const drop = () => cache.get(key) === entry && cache.delete(key);
@@ -137,9 +148,15 @@ export async function tokenView(c) {
       },
     };
   }
-  const s = site(c.env);
-  if (!s) return { error: "update.needs_deploy", detail: "no CF_ACCOUNT_ID/CF_SCRIPT_NAME" };
-  const { probes: answered, list } = await cached(c, s, token, needed);
+  if (!locatable(c)) return { error: "update.needs_deploy", detail: "no CF_ACCOUNT_ID/CF_SCRIPT_NAME and no version id" };
+  let seen;
+  try {
+    seen = await cached(c, token, needed);
+  } catch (e) {
+    if (!(e instanceof CfError)) throw e;
+    return { error: `update.${e.code}`, detail: e.message };
+  }
+  const { probes: answered, list } = seen;
   // A token that is not active is refused everything: that says nothing about its permissions.
   const probes = list.unread === "inactive" ? answered.map((p) => p && "unknown") : answered;
   const has = list.groups ?? null;

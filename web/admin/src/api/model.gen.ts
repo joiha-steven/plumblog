@@ -82,6 +82,9 @@ export const ERROR_CODES = [
   "update.account_mismatch",
   "update.token_needs_d1",
   "update.token_needs_analytics",
+  "update.token_needs_turnstile",
+  "update.turnstile_ambiguous",
+  "update.turnstile_elsewhere",
   "update.cloudflare_error",
   "update.needs_deploy",
   "update.run_busy",
@@ -788,6 +791,12 @@ export interface UpdateTokenNeed {
   used: boolean | null;
   probe: string | null;
   present: boolean | null;
+}
+export interface UpdateTurnstile {
+  widget_created: boolean;
+  host_added: boolean;
+  secret_stored: boolean;
+  site_key_stored: boolean;
 }
 export interface BackupStatus {
   enabled: boolean;
@@ -1541,6 +1550,12 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "used": "boolean|null",
     "probe": "string|null",
     "present": "boolean|null",
+  },
+  "update_turnstile": {
+    "widget_created": "boolean",
+    "host_added": "boolean",
+    "secret_stored": "boolean",
+    "site_key_stored": "boolean",
   },
   "backup_status": {
     "enabled": "boolean",

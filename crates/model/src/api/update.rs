@@ -57,6 +57,25 @@ pub(super) const UPDATE_TOKEN_VIEW_ROUTE: Route = Route {
     )
 };
 
+/// Sets up the bot check (#954) with the stored token: the Turnstile widget named after the
+/// Worker, this blog's host on it, its secret as `TURNSTILE_SECRET`, then the setting
+/// `turnstile_site_key`, last. Safe to repeat: what is already right is left alone. `replace`
+/// gives up a stored site key that is no widget of the token's account
+/// (`update.turnstile_elsewhere` without it). Never answers a key or secret. No proof asked:
+/// saving the token already asks.
+pub(super) const UPDATE_TURNSTILE_ROUTE: Route = Route {
+    session_only: true,
+    ..route(
+        RouteId::UpdateTurnstile,
+        Method::Post,
+        "/api/v1/update/turnstile",
+        SETTINGS,
+        &[opt("replace", Type::Bool)],
+        200,
+        "update_turnstile",
+    )
+};
+
 /// One step of an update per call: `action` is `start` (with `version`), `next`,
 /// `rollback`, `cancel`, `dismiss` or `abandon` (no token); `token` unless one is remembered, never echoed or logged.
 /// Answer: the run (at `health`, with `probe`: the path, header and value to call this

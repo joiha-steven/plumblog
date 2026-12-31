@@ -35,12 +35,12 @@ export class CfError extends Error {
   }
 }
 
-/** Sorts a refused answer: an invalid token, a token for another account, or anything else. */
-export function classify(status, doc, token) {
+/** Sorts a refused answer: an invalid token, a token for another account, or anything else. `hide`: every secret the call carried. */
+export function classify(status, doc, ...hide) {
   const errors = Array.isArray(doc?.errors)
     ? doc.errors.map((e) => [Number.isInteger(e?.code) ? e.code : 0, typeof e?.message === "string" ? e.message : ""])
     : [];
-  const detail = scrub(`HTTP ${status}: ${errors.map(([c, m]) => `${c}: ${m}`).join("; ")}`, token);
+  const detail = scrub(`HTTP ${status}: ${errors.map(([c, m]) => `${c}: ${m}`).join("; ")}`, ...hide);
   const codes = errors.map(([c]) => c);
   if (status === 401 || codes.some((c) => REJECTED_CODES.includes(c))) return new CfError("token_rejected", detail, status, codes);
   if (status === 403 || status === 404) return new CfError("account_mismatch", detail, status, codes);
@@ -51,8 +51,8 @@ export function classify(status, doc, token) {
 /** Calls about one Worker (`site`) with one token, at `base` (update-fetch.mjs `bases().cloudflare`); `timeoutMs` cuts each call (update-fetch.mjs's default when absent). */
 export function api(base, s, token, timeoutMs = undefined) {
   const scriptUrl = (rest) => `${base}/accounts/${s.account}/workers/scripts/${s.script}${rest}`;
-  /** One call (`body`: an object sent as JSON, or a string sent as text); the answer's `result`. Throws CfError. */
-  async function call(method, url, body) {
+  /** One call (`body`: an object sent as JSON, or a string sent as text); the whole answer (`result_info` for a paged list). `hide`: a secret in `body`, kept out of the error text. Throws CfError. */
+  async function answer(method, url, body, hide = "") {
     const headers = authorization(token);
     const text = typeof body === "string";
     if (body !== undefined) headers["content-type"] = text ? "text/plain" : "application/json";
@@ -69,14 +69,17 @@ export function api(base, s, token, timeoutMs = undefined) {
     } catch {
       // Not JSON: classified by status alone.
     }
-    if (res.status >= 200 && res.status < 300 && doc?.success !== false) return doc?.result ?? null;
-    throw classify(res.status, doc, token);
+    if (res.status >= 200 && res.status < 300 && doc?.success !== false) return doc;
+    throw classify(res.status, doc, token, hide);
   }
+  /** `answer`'s `result`. */
+  const call = async (method, url, body, hide) => (await answer(method, url, body, hide))?.result ?? null;
   /** The names of the script's secrets (never their values); proves the token reaches this account and script. */
   const secretNames = () => call("GET", scriptUrl("/secrets")).then((r) => (Array.isArray(r) ? r.map((x) => x?.name).filter((n) => typeof n === "string") : []));
   /** Whether the token reaches this account and script. */
   const check = () => secretNames().then(() => undefined);
   return {
+    answer,
     call,
     scriptUrl,
     check,
@@ -100,7 +103,7 @@ export function api(base, s, token, timeoutMs = undefined) {
       return { newest: typeof newest?.id === "string" ? newest.id : null, live };
     },
     /** Stores `text` as secret `name` (Cloudflare deploys the running version again with it). */
-    putSecret: (name, text) => call("PUT", scriptUrl("/secrets"), { name, text, type: "secret_text" }).then(() => undefined),
+    putSecret: (name, text) => call("PUT", scriptUrl("/secrets"), { name, text, type: "secret_text" }, text).then(() => undefined),
     /** Deletes secret `name`; one already gone counts as deleted. Checks the script first, so a 404 after it can only be the secret. */
     async deleteSecret(name) {
       await check();
