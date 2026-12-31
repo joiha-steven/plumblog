@@ -35,6 +35,7 @@ mod tag_update;
 mod taxonomy;
 mod theme_list;
 pub(crate) mod update;
+mod update_turnstile;
 mod users;
 #[cfg(test)]
 mod version_moves;
@@ -630,6 +631,7 @@ async fn dispatch_admin(
         RouteId::UpdateStatus => update::handle(ctx, p, "status", input).await,
         RouteId::UpdateToken => update::handle(ctx, p, "token", input).await,
         RouteId::UpdateTokenView => update::handle(ctx, p, "token_view", input).await,
+        RouteId::UpdateTurnstile => update::handle(ctx, p, "turnstile", input).await,
         RouteId::UpdateRun => update::handle(ctx, p, "run", input).await,
         RouteId::UpdateProbe => update::handle(ctx, p, "probe", input).await,
         RouteId::BackupStatus => backup::status(ctx, p).await,

@@ -5,6 +5,7 @@
  * (another moderator got there first), `fail` makes every change answer 500.
  */
 
+import { botSetup } from "./mock-bot";
 import { type JsonBody, type Method, type Result, fail } from "./client";
 import type { CommentCounts, CommentStatus, PostStatus } from "./model.gen";
 
@@ -100,7 +101,7 @@ export function commentsMock(params: URLSearchParams) {
     if (flag === "forbidden") return fail("auth.forbidden", 403);
     const ok = (value: unknown): Result<T> => ({ ok: true, value: value as T });
     if (m[1] === "counts" && method === "GET") return ok(counts());
-    if (m[1] === "setup" && method === "GET") return ok({ turnstile: "ready", edit_minutes: 15, rate_count: 5, rate_minutes: 10 });
+    if (m[1] === "setup" && method === "GET") return ok({ ...botSetup(), edit_minutes: 15, rate_count: 5, rate_minutes: 10 });
     if (m[1] === "queue" && method === "GET") {
       if (flag === "error") return fail("internal", 500);
       const q = new URLSearchParams(m[4] ?? "");

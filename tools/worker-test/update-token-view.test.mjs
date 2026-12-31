@@ -45,7 +45,7 @@ const needed = [
   { group: SCRIPTS, required: true, probe_method: "GET", probe_path: "/workers/scripts?per_page=1", used_when: "always" },
   { group: "D1 Write", required: true, probe_method: "GET", probe_path: "/d1/database?per_page=1", used_when: "always" },
   { group: R2, required: false, probe_method: "GET", probe_path: "/r2/buckets?per_page=1", used_when: "always" },
-  { group: TURNSTILE, required: false, probe_method: "GET", probe_path: "/challenges/widgets?per_page=1", used_when: "turnstile" },
+  { group: TURNSTILE, required: false, probe_method: "GET", probe_path: "/challenges/widgets?per_page=1", used_when: "always" },
   { group: STATS, required: false, probe_method: "POST", probe_path: "/analytics_engine/sql", probe_body: "SHOW TABLES", used_when: "stats" },
   { group: TOKENS, required: false, probe_method: "GET", probe_path: "/tokens?per_page=1", used_when: "always" },
 ];
@@ -110,13 +110,14 @@ test("the view: masked token, a read probe per needed group, Cloudflare's own li
     [SCRIPTS]: [true, "present", true],
     "D1 Write": [true, "present", true],
     [R2]: [true, "present", true],
-    [TURNSTILE]: [false, null, null],
+    [TURNSTILE]: [true, "present", false],
     [STATS]: [true, "present", true],
     [TOKENS]: [true, "present", false],
   });
   assert.deepEqual(r.json.extra, ["API Tokens Read", "Zone Read"]);
   // Reads only, in parallel: GETs of one item, the one SQL read, the token's own id and object.
   assert.deepEqual(paths(), [
+    `GET ${A}/challenges/widgets?per_page=1`,
     `GET ${A}/d1/database?per_page=1`,
     `GET ${A}/r2/buckets?per_page=1`,
     `GET ${A}/tokens?per_page=1`,
@@ -144,7 +145,7 @@ test("a token that may not read its own policies: lights from the probes alone, 
     [SCRIPTS]: [true, "present", true],
     "D1 Write": [true, "present", true],
     [R2]: [true, "present", true],
-    [TURNSTILE]: [false, null, null],
+    [TURNSTILE]: [true, "present", true],
     [STATS]: [true, "present", true],
     [TOKENS]: [true, "missing", false],
   });
@@ -163,7 +164,7 @@ test("a stored token shorter than 20 characters: only its length, never its ends
   assert.deepEqual([e.token_start, e.token_end, e.token_length], [edge.slice(0, 4), edge.slice(-4), 20]);
 });
 
-test("a refusal is missing, any other answer unknown; Turnstile and stats are probed only where used", async () => {
+test("a refusal is missing, any other answer unknown; stats is probed only where used, Turnstile always (#954)", async () => {
   Object.assign(fake.state.cf, { probeRefused: ["d1"], probeDown: ["r2"], noAnalytics: true });
   const b = await direct(fresh(), { secrets: { TURNSTILE_SECRET: "x" }, marker: { key: "plugins/on/stats" } });
   assert.deepEqual(lights(b), {
@@ -177,8 +178,8 @@ test("a refusal is missing, any other answer unknown; Turnstile and stats are pr
   assert.ok(paths().some((p) => p.includes("/challenges/widgets?per_page=1")));
   fake.calls.length = 0;
   const off = await direct(fresh());
-  assert.deepEqual([lights(off)[TURNSTILE], lights(off)[STATS]], [[false, null, null], [false, null, null]]);
-  assert.ok(!paths().some((p) => p.includes("challenges") || p.includes("analytics_engine")), paths().join("\n"));
+  assert.deepEqual([lights(off)[TURNSTILE], lights(off)[STATS]], [[true, "present", true], [false, null, null]]);
+  assert.ok(!paths().some((p) => p.includes("analytics_engine")), paths().join("\n"));
 });
 
 test("the cache: the same token within 60 s asks nothing; another token never gets its result", async () => {

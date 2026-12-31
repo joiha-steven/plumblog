@@ -261,17 +261,27 @@ stable_codes! {
         // back; `cannot_rollback`: no new version was deployed, so there is nothing to roll
         // back; `probe_refused`: the health probe reached a version or run it was not issued
         // for (an old version still answering, a wrong nonce, no run at `health`);
-        // `rollback_first`: a finished run still holds its rollback or restore point, or the
-        // newest uploaded version is not the live one (a secret change would deploy it), so
-        // a start or token change waits until the owner rolls back or dismisses the run.
+        // `rollback_first`: a finished run still holds its rollback or restore point, so a start or
+        // token change waits until the owner rolls back or dismisses the run. `newest_not_live`:
+        // no such run, but the newest uploaded version is not the one live at 100% (uploaded and
+        // never deployed, a split, a cleared canary): Cloudflare refuses secret changes until it is.
         UpdateTokenMissing => "update.token_missing",
         UpdateTokenInvalid => "update.token_invalid",
         UpdateTokenRejected => "update.token_rejected",
         UpdateAccountMismatch => "update.account_mismatch",
         UpdateTokenNeedsD1 => "update.token_needs_d1",
         UpdateTokenNeedsAnalytics => "update.token_needs_analytics",
+        // The bot check set up from the admin (#954): the stored token cannot edit Turnstile
+        // widgets; two widgets carry the blog's name, so which one it uses cannot be told; the
+        // stored site key is no widget of this blog in this account though a secret is set (a pair the owner
+        // made elsewhere), so only `replace` gives it up.
+        UpdateTokenNeedsTurnstile => "update.token_needs_turnstile",
+        UpdateTurnstileAmbiguous => "update.turnstile_ambiguous",
+        UpdateTurnstileElsewhere => "update.turnstile_elsewhere",
         UpdateCloudflareError => "update.cloudflare_error",
         UpdateNeedsDeploy => "update.needs_deploy",
+        // The token reaches more Workers than one request may ask which of them is this one (#954).
+        UpdateTooManyWorkers => "update.too_many_workers",
         UpdateRunBusy => "update.run_busy",
         UpdateStateUnreadable => "update.state_unreadable",
         UpdateNotReady => "update.not_ready",
@@ -286,6 +296,7 @@ stable_codes! {
         UpdateCannotRollback => "update.cannot_rollback",
         UpdateProbeRefused => "update.probe_refused",
         UpdateRollbackFirst => "update.rollback_first",
+        UpdateNewestNotLive => "update.newest_not_live",
         // The owner's switch "Allow updates from the admin" is off (`api::ADMIN_UPDATES_SETTING`):
         // a start, or storing the token, is refused until it is turned on in Settings > Update.
         UpdateAdminDisabled => "update.admin_disabled",
@@ -780,8 +791,21 @@ mod tests {
             ErrorCode::UpdateTokenNeedsAnalytics,
             "update.token_needs_analytics",
         ),
+        (
+            ErrorCode::UpdateTokenNeedsTurnstile,
+            "update.token_needs_turnstile",
+        ),
+        (
+            ErrorCode::UpdateTurnstileAmbiguous,
+            "update.turnstile_ambiguous",
+        ),
+        (
+            ErrorCode::UpdateTurnstileElsewhere,
+            "update.turnstile_elsewhere",
+        ),
         (ErrorCode::UpdateCloudflareError, "update.cloudflare_error"),
         (ErrorCode::UpdateNeedsDeploy, "update.needs_deploy"),
+        (ErrorCode::UpdateTooManyWorkers, "update.too_many_workers"),
         (ErrorCode::UpdateRunBusy, "update.run_busy"),
         (ErrorCode::UpdateStateUnreadable, "update.state_unreadable"),
         (ErrorCode::UpdateNotReady, "update.not_ready"),
@@ -802,6 +826,7 @@ mod tests {
         (ErrorCode::UpdateCannotRollback, "update.cannot_rollback"),
         (ErrorCode::UpdateProbeRefused, "update.probe_refused"),
         (ErrorCode::UpdateRollbackFirst, "update.rollback_first"),
+        (ErrorCode::UpdateNewestNotLive, "update.newest_not_live"),
         (ErrorCode::UpdateAdminDisabled, "update.admin_disabled"),
         (ErrorCode::UpdatePartial, "update.partial"),
         (ErrorCode::SetupSecretWeak, "setup.secret_weak"),

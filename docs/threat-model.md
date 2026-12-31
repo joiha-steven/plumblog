@@ -55,6 +55,7 @@ Reader pages get a `script-src` built from the markup the theme, plugins and cor
 |---|---|---|
 | PBKDF2 in the browser and on the server | `crates/auth/src/password.rs` | `crates/auth/src/password.rs` unit tests |
 | Sign-in limits: Turnstile after 5 failures, lock after 20, per hashed key | `crates/auth/src/ratelimit.rs`, `crates/worker/src/api/limit.rs` | `tools/worker-test/auth.test.mjs` "Turnstile is required after 5 failures...", "20 failures lock...", "30 concurrent wrong passwords..." |
+| Turning the bot check on asks for the password or a passkey: it raises the lock from 5 wrong passwords to 20, so a stolen session cannot buy itself more guesses | `crates/worker/src/api/v1/update.rs` (`handle`) | `tools/worker-test/turnstile-admin.test.mjs` "only the owner's own browser session..." |
 | Same answer for unknown user and wrong password | `crates/worker/src/api/auth.rs` | `tools/worker-test/auth.test.mjs` "login: unknown user and wrong password answer the same" |
 | `__Host-` session cookie, HttpOnly, Secure, SameSite=Strict, stored hashed | `crates/auth/src/session.rs` | `tools/worker-test/auth.test.mjs` "login: ok sets an exact cookie..." |
 | Origin check on every write with a cookie | `crates/worker/src/api/mod.rs` (`check_origin`) | `tools/worker-test/auth.test.mjs` "CSRF: POST without or with a foreign Origin is 403..." |

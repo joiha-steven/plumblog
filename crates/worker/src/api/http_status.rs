@@ -28,7 +28,8 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateTokenRejected
         | ErrorCode::UpdateAccountMismatch
         | ErrorCode::UpdateTokenNeedsD1
-        | ErrorCode::UpdateTokenNeedsAnalytics => 400,
+        | ErrorCode::UpdateTokenNeedsAnalytics
+        | ErrorCode::UpdateTokenNeedsTurnstile => 400,
         ErrorCode::Unauthenticated
         | ErrorCode::InvalidCredentials
         | ErrorCode::TwoStepWrong
@@ -65,6 +66,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::MediaCleanMissing
         | ErrorCode::PostMultilangOff
         | ErrorCode::UpdateNeedsDeploy
+        | ErrorCode::UpdateTooManyWorkers
         | ErrorCode::UpdateRunBusy
         | ErrorCode::UpdateRunMissing
         | ErrorCode::UpdateOlderRelease
@@ -73,6 +75,9 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateCannotRollback
         | ErrorCode::UpdateProbeRefused
         | ErrorCode::UpdateRollbackFirst
+        | ErrorCode::UpdateNewestNotLive
+        | ErrorCode::UpdateTurnstileAmbiguous
+        | ErrorCode::UpdateTurnstileElsewhere
         | ErrorCode::PackageIncomplete
         | ErrorCode::PackageKeyChanged
         | ErrorCode::PackageInUse

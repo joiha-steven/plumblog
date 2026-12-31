@@ -43,6 +43,8 @@ const MOVES: &[RouteId] = &[
     RouteId::PackageThemeActivate,
     RouteId::PackagePluginActivate,
     RouteId::PackageUpdateInstall,
+    // Only the press that stores the site key; the widget and secret are on no page.
+    RouteId::UpdateTurnstile,
 ];
 
 /// Routes whose writes no reader page shows, and why.

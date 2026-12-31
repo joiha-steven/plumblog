@@ -19,6 +19,7 @@ pub(super) const UPDATE_STATUS_ROUTE: Route = Route {
     )
 };
 
+const TURNSTILE_FIELDS: [Field; 8] = with_reauth([opt("replace", Type::Bool)]);
 const TOKEN_FIELDS: [Field; 9] =
     with_reauth([opt("token", Type::Str), req("remember", Type::Bool)]);
 
@@ -54,6 +55,25 @@ pub(super) const UPDATE_TOKEN_VIEW_ROUTE: Route = Route {
         &REAUTH,
         200,
         "update_token_view",
+    )
+};
+
+/// Sets up the bot check (#954) with the stored token: the Turnstile widget named after the
+/// Worker, this blog's host on it, its secret as `TURNSTILE_SECRET`, then the setting
+/// `turnstile_site_key`, last. Safe to repeat: what is already right is left alone. `replace`
+/// gives up a stored site key that is no widget of the token's account
+/// (`update.turnstile_elsewhere` without it). Never answers a key or secret. Needs fresh
+/// re-authentication each time: with Turnstile on, an address gets 20 wrong passwords instead of 5.
+pub(super) const UPDATE_TURNSTILE_ROUTE: Route = Route {
+    session_only: true,
+    ..route(
+        RouteId::UpdateTurnstile,
+        Method::Post,
+        "/api/v1/update/turnstile",
+        SETTINGS,
+        &TURNSTILE_FIELDS,
+        200,
+        "update_turnstile",
     )
 };
 

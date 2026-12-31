@@ -11,7 +11,7 @@ use plumblog_store::{SettingsStore, anonymity};
 use worker::js_sys::{JSON, Object, Reflect};
 use worker::wasm_bindgen::{JsCast, JsValue};
 
-use super::Input;
+use super::{Input, update_turnstile};
 use crate::api::{Ctx, Principal, Reply, passkey};
 use crate::cf_token;
 use crate::lazy_js;
@@ -247,7 +247,7 @@ pub(super) fn set_test(handed: &Object, test: Option<TestOverrides>) {
 
 /// The owner's switch "Allow updates from the admin" ([`ADMIN_UPDATES_SETTING`]): off unless
 /// set to `true`. Every route that writes to Cloudflare checks it before any lease or call.
-pub(super) async fn admin_updates_on(ctx: &Ctx) -> Result<bool> {
+pub(crate) async fn admin_updates_on(ctx: &Ctx) -> Result<bool> {
     Ok(ctx
         .store
         .get_setting(ADMIN_UPDATES_SETTING)
@@ -264,7 +264,7 @@ pub(super) fn admin_disabled() -> Error {
 }
 
 /// `GET /api/v1/update`, `PUT /api/v1/update/token`, `POST /api/v1/update/token/view`,
-/// `POST /api/v1/update/run` and `POST /api/v1/update/probe`.
+/// `POST /api/v1/update/turnstile`, `POST /api/v1/update/run` and `POST /api/v1/update/probe`.
 ///
 /// # Errors
 /// The module's refusal as its `update.*` code (detail logged, never answered), or
@@ -274,11 +274,14 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     if !allowed && starts_something(route, input) {
         return Err(admin_disabled());
     }
-    // Storing, forgetting or looking at the stored token: a stolen session cookie alone must not
-    // swap the blog's Cloudflare token or read what it may do. The same proof as adding a passkey.
-    if matches!(route, "token" | "token_view") {
-        passkey::reauthenticate(ctx, p.session_user()?, &input.proof(), "update token").await?;
+    if let Some(what) = proof_for(route) {
+        passkey::reauthenticate(ctx, p.session_user()?, &input.proof(), what).await?;
     }
+    let host = update_turnstile::host(ctx, route).await?;
+    let turnstile = match route {
+        "turnstile" => Some(update_turnstile::Before::read(ctx).await?),
+        _ => None,
+    };
     // Anonymity mode: the module asks nothing by itself, only on the owner's "Check now".
     let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;
     let anonymous = anonymity::is_on(anonymous.as_deref());
@@ -295,6 +298,7 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
         "status" => &["refresh"],
         "token" => &["token", "remember"],
         "token_view" => &[],
+        "turnstile" => &["replace"],
         // The probe's version is `running.version_id`: this Worker's own CF_VERSION_METADATA,
         // never a field the browser sends.
         "probe" => &["nonce"],
@@ -330,6 +334,12 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     if route == "token_view" {
         set(&handed, "needed", &needed());
     }
+    if !host.is_empty() {
+        set(&handed, "host", &host.into());
+    }
+    if let Some(t) = &turnstile {
+        t.hand(&handed);
+    }
     set_test(&handed, test);
     let out = lazy_js::call(&ctx.env, "update", &handed, None)
         .await
@@ -349,6 +359,9 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
         .chain(cf_token::held(&ctx.env))
         .filter(|t| !t.is_empty())
         .collect();
+    if let Some(t) = turnstile {
+        return t.finish(ctx, p, &out, secrets).await;
+    }
     if route == "status" {
         let body = lazy_js::field(&out, "body");
         if body.is_object() {
@@ -379,14 +392,27 @@ fn needed() -> JsValue {
     list.into()
 }
 
-/// What the owner's switch "Allow updates from the admin" holds back: a new run, and storing the
-/// Cloudflare token. Looking at the status, the health probe of a run that already started,
-/// and every way out of a run (next, cancel, roll back, dismiss, abandon) or out of a stored
-/// token (`remember: false`) stay open, so turning the switch off never strands a run.
+/// Storing, forgetting or looking at the stored token: a stolen session cookie alone must not
+/// swap the blog's Cloudflare token or read what it may do. Nor may it turn the bot check on,
+/// which gives an address 20 wrong passwords instead of 5. The same proof as adding a passkey,
+/// named for the log.
+fn proof_for(route: &str) -> Option<&'static str> {
+    match route {
+        "token" | "token_view" => Some("update token"),
+        "turnstile" => Some("bot check"),
+        _ => None,
+    }
+}
+
+/// What the owner's switch "Allow updates from the admin" holds back: a new run, storing the
+/// Cloudflare token, and setting up the bot check. Looking at the status, the health probe of a
+/// run that already started, and every way out of a run (next, cancel, roll back, dismiss,
+/// abandon) or out of a stored token (`remember: false`) stay open, so turning the switch off never strands a run.
 fn starts_something(route: &str, input: &Input) -> bool {
     match route {
         "run" => input.str("action") == Some("start"),
         "token" => input.json("remember").as_deref() == Some("true"),
+        "turnstile" => true,
         _ => false,
     }
 }
@@ -437,6 +463,7 @@ mod tests {
         for id in [
             RouteId::UpdateToken,
             RouteId::UpdateTokenView,
+            RouteId::UpdateTurnstile,
             RouteId::UserRole,
             RouteId::UserDisabled,
             RouteId::UserDelete,

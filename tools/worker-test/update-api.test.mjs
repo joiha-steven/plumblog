@@ -80,7 +80,7 @@ const offer = async (release, opts) => {
 const githubCalls = () => fake.calls.filter((c) => !c.path.startsWith("/client/")).length;
 
 test("only the owner's browser session may call the updater routes", async () => {
-  for (const [method, path, body] of [["GET", "/update", undefined], ["PUT", "/update/token", { remember: false }], ["POST", "/update/run", { action: "next" }]]) {
+  for (const [method, path, body] of [["GET", "/update", undefined], ["PUT", "/update/token", { remember: false }], ["POST", "/update/run", { action: "next" }], ["POST", "/update/turnstile", {}]]) {
     const anon = await call(method, path, { session: null, body });
     assert.equal(anon.status, 401, anon.text);
     const writer = await call(method, path, { session: WRITER_SESSION, body });
@@ -93,7 +93,7 @@ test("only the owner's browser session may call the updater routes", async () =>
   }
   const ref = await call("GET", "/reference");
   const routes = ref.json.routes.filter((r) => r.path.startsWith("/api/v1/update"));
-  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/v1/update", "POST /api/v1/update/probe", "POST /api/v1/update/run", "POST /api/v1/update/token/view", "PUT /api/v1/update/token"]);
+  assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(), ["GET /api/v1/update", "POST /api/v1/update/probe", "POST /api/v1/update/run", "POST /api/v1/update/token/view", "POST /api/v1/update/turnstile", "PUT /api/v1/update/token"]);
   assert.ok(routes.every((r) => r.access === "settings.manage"), JSON.stringify(routes));
 });
 
@@ -209,14 +209,25 @@ test("GitHub's API limiting this address: the release page still names the newes
   }
 });
 
-test("a Worker without the account bindings says to run blog deploy once", async () => {
+test("a Worker without the account bindings still says to run blog deploy once, but finds itself to store a token (#954)", async () => {
   fake.state.release = makeRelease(key, bump(running, 1));
   const s = await status({ on: noDeploy });
   assert.equal(s.status, 200, s.text);
   assert.deepEqual([s.json.available, s.json.blocked], [true, "needs_deploy"]);
-  const put = await call("PUT", "/update/token", { on: noDeploy, body: { token: CF_TOKEN, remember: true } });
-  assert.equal(put.status, 409, put.text);
-  assert.equal(put.json.error, "update.needs_deploy");
+  const cf = fake.state.cf;
+  cf.token = CF_TOKEN;
+  try {
+    cf.scripts = { [`${cf.account}/${cf.script}`]: ["another-version"] };
+    const lost = await call("PUT", "/update/token", { on: noDeploy, body: { token: CF_TOKEN, remember: true } });
+    assert.deepEqual([lost.status, lost.json.error, cf.secrets], [400, "update.account_mismatch", {}], "no proof, nothing stored");
+    cf.scripts[`${cf.account}/${cf.script}`].push(s.json.running.version_id);
+    const put = await call("PUT", "/update/token", { on: noDeploy, body: { token: CF_TOKEN, remember: true } });
+    assert.deepEqual([put.status, cf.secrets], [200, { CLOUDFLARE_TOKEN: CF_TOKEN }], put.text);
+  } finally {
+    delete cf.scripts;
+    cf.token = null;
+    cf.secrets = {};
+  }
 });
 
 test("remember checks the token against this account and script, then stores it as a secret", async () => {
@@ -281,16 +292,16 @@ test("a secret change is refused while the newest upload is not the version live
   fake.state.cf.versions.push({ id: "0bad0bad-0000-4000-8000-0000000000aa" });
   try {
     const remember = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
-    assert.deepEqual([remember.status, remember.json], [409, { error: "update.rollback_first" }], remember.text);
+    assert.deepEqual([remember.status, remember.json], [409, { error: "update.newest_not_live" }], remember.text);
     fake.state.cf.token = STORED_TOKEN;
     const forget = await call("PUT", "/update/token", { on: remembered, body: { remember: false } });
     fake.state.cf.token = CF_TOKEN;
-    assert.deepEqual([forget.status, forget.json], [409, { error: "update.rollback_first" }], forget.text);
+    assert.deepEqual([forget.status, forget.json], [409, { error: "update.newest_not_live" }], forget.text);
     // A split deployment (a canary at 0% next to the live version) is refused the same way.
     fake.state.cf.versions.pop();
     fake.state.cf.deployments.push({ strategy: "percentage", versions: [{ percentage: 100, version_id: fake.state.cf.baseVersionId }, { percentage: 0, version_id: "c" }] });
     const split = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
-    assert.deepEqual([split.status, split.json], [409, { error: "update.rollback_first" }], split.text);
+    assert.deepEqual([split.status, split.json], [409, { error: "update.newest_not_live" }], split.text);
     assert.equal(secretWrites(), before.writes, "no secret written or deleted");
     assert.deepEqual(fake.state.cf.secrets, before.secrets);
   } finally {

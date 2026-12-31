@@ -33,6 +33,11 @@ export interface UpdateOptions {
 
 const INFO_PATH = "/api/v1/update";
 
+/** Sent here by Settings > Comments to save a token: what comes next, and the way back. */
+const backLink = (): HTMLElement | false =>
+  new URLSearchParams(location.search).get("for") === "comments" &&
+  h("div", {}, h("p", { class: "hint" }, t("admin.update.for_comments")), h("a", { class: "linkbtn flush-start", href: "/admin/settings/comments" }, t("admin.update.back_comments")));
+
 export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void {
   let info: UpdateInfo | null = null;
   let loadError: ApiError | null = null;
@@ -47,7 +52,7 @@ export function mountUpdate(box: HTMLElement, api: Api, o: UpdateOptions): void 
 
   const note = h("p", { class: "hint", hidden: true }, t("admin.update.offline"));
   const body = h("div", { class: "sec-body" });
-  const section = h("section", { class: "sec cols", "aria-labelledby": "upd-h" }, h("h2", { id: "upd-h" }, t("admin.update.title")), h("p", { class: "hint" }, t("admin.update.intro")), note, body);
+  const section = h("section", { class: "sec cols", "aria-labelledby": "upd-h" }, h("h2", { id: "upd-h" }, t("admin.update.title")), h("p", { class: "hint" }, t("admin.update.intro")), backLink(), note, body);
   box.replaceChildren(section);
   let panel: TokenPanel | undefined;
   let allow: AllowPanel | undefined;

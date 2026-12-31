@@ -22,7 +22,7 @@ globalThis.PerformanceObserver = class {
     this.cb = cb;
   }
   observe() {
-    // Every form on the page (earlier tests leave theirs): the newest is the one observing.
+    // Whatever forms the page holds by then: the one observing is among them.
     setTimeout(() => this.cb({ getEntries: () => [...document.querySelectorAll("form")].map((element) => ({ element })) }));
   }
   disconnect() {}
@@ -522,20 +522,19 @@ test("offline, the Email controls are off", async () => {
 test("the how-it-works rows are text, not fields", async () => {
   const s = await mountComments();
   const rows = [...s.box.querySelectorAll("dl.kv dt")].map((d) => d.textContent);
-  assert.deepEqual(rows, ["New browsers", "Trusted browsers", "Replies", "Editing", "Limit", "Spam check"]);
+  assert.deepEqual(rows, ["New browsers", "Trusted browsers", "Replies", "Editing", "Limit"]);
   const vals = [...s.box.querySelectorAll("dl.kv dd")].map((d) => d.textContent);
   assert.match(vals[3], /^The commenter can edit or delete a comment for 15 minutes/);
   assert.equal(vals[4], "5 comments per 10 minutes from one address.");
   assert.equal(s.box.querySelectorAll("dl.kv input, dl.kv select, dl.kv textarea").length, 0);
 });
 
-test("the spam-check row shows the real state: ready says so, each missing piece says what and the fix", async () => {
-  const ok = await mountComments();
-  assert.match(ok.$("dl.kv dd:last-child").textContent, /Turnstile is on/);
-  for (const [state, text] of [["site_key", /no site key/], ["secret", /secret is missing/], ["origin", /site address is not set/]]) {
-    const s = await mountComments({ setup: { turnstile: state, edit_minutes: 15, rate_count: 5, rate_minutes: 10 } });
-    assert.match(s.$("dl.kv dd:last-child").textContent, text);
-    assert.match(s.$("dl.kv dd:last-child").textContent, /Run blog setup\./);
+test("the bot check stands right under the switch, with the state the Worker read", async () => {
+  for (const [setup, word] of [[{ turnstile: "ready" }, "on"], [{ turnstile: "site_key" }, "off"]]) {
+    const s = await mountComments({ setup: { ...setup, token_stored: false, admin_updates: false, version_id: null, edit_minutes: 15, rate_count: 5, rate_minutes: 10 } });
+    const sec = s.$("[aria-labelledby=set-bot]");
+    assert.equal(sec.previousElementSibling, s.$("#set-site_comments").closest("section"));
+    assert.equal(sec.querySelector(".st").textContent, en[`admin.comments.bot.${word}`]);
   }
 });
 
@@ -550,7 +549,7 @@ test("the Notifications and email block is text with a guide link, not fields", 
   assert.equal(sec.querySelectorAll("input, select, textarea, button").length, 0);
 });
 
-test("a failed read says so, and Try again draws the whole page: switch, six rules, notifications", async () => {
+test("a failed read says so, and Try again draws the whole page: switch, five rules, notifications", async () => {
   const s = await mountComments({ loadFails: true });
   assert.equal(s.$("#set-site_comments"), null);
   const retry = [...s.box.querySelectorAll("button")].find((b) => b.textContent === en["admin.state.retry"] || /try again/i.test(b.textContent));
@@ -558,7 +557,7 @@ test("a failed read says so, and Try again draws the whole page: switch, six rul
   retry.click();
   for (let i = 0; i < 6; i++) await tick();
   assert.ok(s.$("#set-site_comments"));
-  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 6);
+  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 5);
   assert.ok(s.$("[aria-labelledby=set-comments-notify]"));
 });
 
@@ -567,7 +566,7 @@ test("Comments asks for the settings and the rules once each, using the answers 
   assert.equal(s.setupGets.length, 1, "one GET /comments/setup (the boot one is the page's read)");
   assert.equal(s.calls.filter((c) => c.method === "GET" && c.path === "/api/v1/settings").length, 1, "one GET /settings");
   assert.ok(s.$("#set-site_comments"));
-  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 6);
+  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 5);
 });
 
 test("a rate-limited or unknown refusal of the Comments switch says so, not that the value is invalid", async () => {
@@ -592,7 +591,7 @@ test("a failed Comments rules read says so, shows no switch, and Try again draws
   retry.click();
   for (let i = 0; i < 6; i++) await tick();
   assert.ok(s.$("#set-site_comments"));
-  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 6);
+  assert.equal(s.box.querySelectorAll("dl.kv dt").length, 5);
   assert.ok(s.$("[aria-labelledby=set-comments-notify]"));
 });
 

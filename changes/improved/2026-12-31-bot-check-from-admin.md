@@ -1,0 +1,1 @@
+- A blog made with the Deploy to Cloudflare button can now turn on its bot check, and so its comments, without a terminal: save a Cloudflare token in Settings > Update, then press "Turn on the bot check" in Settings > Comments. "Check again" there puts back what's missing on Cloudflare. If you saved a token without the Turnstile permission, add it on Cloudflare first.

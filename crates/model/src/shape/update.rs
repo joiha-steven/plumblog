@@ -76,6 +76,17 @@ const TOKEN_NEED_PROPS: &[Prop] = &[
     nullable("present", Ty::Bool),
 ];
 
+/// `POST /api/v1/update/turnstile`: what this press changed (all false: nothing needed doing).
+/// `secret_stored`: Cloudflare is deploying the Worker again, so the check works in a moment,
+/// from another version than `version_id`, the one that took this press.
+const TURNSTILE_PROPS: &[Prop] = &[
+    p("widget_created", Ty::Bool),
+    p("host_added", Ty::Bool),
+    p("secret_stored", Ty::Bool),
+    p("site_key_stored", Ty::Bool),
+    nullable("version_id", Ty::Str),
+];
+
 pub(super) const STATUS: Shape = Shape {
     name: "update_status",
     extends: None,
@@ -110,4 +121,10 @@ pub(super) const TOKEN_NEED: Shape = Shape {
     name: "update_token_need",
     extends: None,
     props: TOKEN_NEED_PROPS,
+};
+
+pub(super) const TURNSTILE: Shape = Shape {
+    name: "update_turnstile",
+    extends: None,
+    props: TURNSTILE_PROPS,
 };

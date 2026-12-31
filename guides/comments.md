@@ -2,6 +2,7 @@
 
 Hear about comments that wait for your review: an outgoing webhook sends one short summary.
 
+Comments refused? Settings > Comments says if the bot check (Turnstile) is off; the owner turns it on there, with a stored Cloudflare token.
 Comments from a new browser wait for approval. The admin already shows how many wait, in the menu and on the home screen icon. To be told elsewhere, add a webhook that listens for
 `comment.pending`: Settings > Webhooks, or `POST /api/v1/webhooks` with an owner token (every field:
 `blog guide api`).

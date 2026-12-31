@@ -18,8 +18,9 @@ import { probe } from "./update-steps-live.mjs";
 import { status } from "./update-status.mjs";
 import { token } from "./update-token.mjs";
 import { tokenView } from "./update-token-view.mjs";
+import { turnstile } from "./update-turnstile.mjs";
 
-const INPUT = ["route", "request_id", "fields", "plan", "running", "release_key", "anonymous", "needed", "test"];
+const INPUT = ["route", "request_id", "fields", "plan", "running", "release_key", "anonymous", "needed", "host", "site_key", "held_secret", "test"];
 const BINDINGS = ["MEDIA", "DB", ...TOKEN_SECRETS, "STATS_ACCOUNT_ID", "CF_ACCOUNT_ID", "CF_SCRIPT_NAME"];
 
 /**
@@ -27,6 +28,8 @@ const BINDINGS = ["MEDIA", "DB", ...TOKEN_SECRETS, "STATS_ACCOUNT_ID", "CF_ACCOU
  * route's checked fields), `plan` ("free" | "paid"), `running` ({ version, version_id }),
  * `releaseKey` (minisign public key text), `anonymous` (anonymity mode: no request but the owner's own), `bases` (update-fetch.mjs), `env` (BINDINGS),
  * `via` (which door asked, for the release counter: update-counter.mjs; undefined for routes that do not check),
+ * `host` (the configured origin's host, else ""; what a Worker without CF_SCRIPT_NAME looks for itself by: update-site.mjs),
+ * `siteKey` and `heldSecret` (turnstile only: the stored site key and the running TURNSTILE_SECRET, else ""),
  * `needed` (token_view only: crates/model ONE_TOKEN_GROUPS as `[{ group, required }]`), `requestId` (the run's lease holder), `token` (pasted, else remembered; "" when neither) and
  * `healthWindowMs` (HEALTH_WINDOW_MS; only a contract-tests build hands over a shorter one).
  */
@@ -42,6 +45,9 @@ export function context(input, env) {
     releaseKey: input.release_key,
     anonymous: input.anonymous === true,
     needed: input.needed,
+    host: String(input.host ?? ""),
+    siteKey: String(input.site_key ?? ""),
+    heldSecret: String(input.held_secret ?? ""),
     bases: bases(input.test),
     healthWindowMs: Number.isInteger(input.test?.health_window_ms) ? input.test.health_window_ms : HEALTH_WINDOW_MS,
     env,
@@ -68,6 +74,8 @@ export async function handle(input, env) {
         return await token(c);
       case "token_view":
         return await tokenView(c);
+      case "turnstile":
+        return await turnstile(c);
       case "run":
         return await run(c);
       case "probe":
@@ -78,6 +86,6 @@ export async function handle(input, env) {
   } catch (e) {
     // A bug, not a refusal: the wasm logs it as `internal`. Scrubbed, since a stack or message
     // could quote a value that held the token.
-    return { error: "internal", detail: redact(e?.stack ?? e, pasted(c.fields), remembered(env), oldUpdater(env), oldStats(env)) };
+    return { error: "internal", detail: redact(e?.stack ?? e, pasted(c.fields), remembered(env), oldUpdater(env), oldStats(env), c.heldSecret) };
   }
 }

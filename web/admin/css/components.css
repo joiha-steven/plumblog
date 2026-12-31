@@ -431,7 +431,7 @@ code { font: var(--type-mono); background: var(--field); border: 1px solid var(-
 .head h1 { font: var(--type-page); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A page title takes focus after a route change so screen readers announce the page; it is not a control, so no ring
    (the browser draws one for programmatic focus, in Safari even after a click). Real controls keep theirs. */
-:is(h1, h2)[tabindex="-1"]:focus { outline: none; }
+:is(h1, h2, p)[tabindex="-1"]:focus { outline: none; }
 .head .find { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-8); min-width: 0; }
 .head .find .input { max-width: var(--find-w); }
 /* The list search: a field with its own clear key inside its end (the browser's own is hidden, as not every browser draws one). */

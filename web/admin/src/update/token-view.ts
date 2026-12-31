@@ -77,7 +77,7 @@ export function tokenView(api: Api, o: TokenOptions, waiting: (on: boolean) => v
       submit: t("admin.update.view_show"),
       busy: t("admin.update.view_busy"),
       fields: {},
-      explain: (e) => (e.code === "update.needs_deploy" ? t("admin.update.view_needs_deploy") : undefined),
+      explain: (e) => (e.code === "update.needs_deploy" ? t("admin.update.view_needs_deploy") : e.code === "update.too_many_workers" ? t("admin.update.token_too_many") : undefined),
       ended: (v) => {
         if (!v.stored) return gone();
         el.replaceChildren(...shown(v));
