@@ -235,7 +235,10 @@ if (isAuth(first)) {
   });
   const network = (): void => {
     const signedIn = me?.ok === true;
-    followNetwork(signedIn ? document.getElementById("main") : null, current().screen, forceOffline || !navigator.onLine, render);
+    const at = current();
+    // People, once its part has loaded (its heading is there); a part that failed is redrawn like any screen.
+    const people = at.section === "users" && document.getElementById("usr-h") !== null;
+    followNetwork(signedIn ? document.getElementById("main") : null, people ? "people" : at.screen, forceOffline || !navigator.onLine, render);
   };
   addEventListener("online", network);
   addEventListener("offline", network);
@@ -272,6 +275,8 @@ if (isAuth(first)) {
     warm(import("./users"));
     warm(loadArea("settings"));
     warm(loadArea("users"));
+    warm(loadArea("account"));
+    warm(loadArea("auth"));
   } else if (first === "settings" && [undefined, "webhooks", "redirects", "update", "comments"].includes(current().section)) {
     // General, Webhooks, Redirects, Update and Comments: their chunks alongside `me`, and their reads as soon as
     // `me` says this user may manage settings (a writer must never call these APIs), not after the

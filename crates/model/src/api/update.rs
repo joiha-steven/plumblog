@@ -1,5 +1,6 @@
 //! The admin updater's routes, spliced into `ROUTES` by `crate::api`.
 
+use super::fields::{REAUTH, with_reauth};
 use super::{Field, Method, Route, RouteId, SETTINGS, Type, opt, query, req, route};
 
 /// The admin updater (decision 2026-12-07-admin-update): owner and session only, so a leaked
@@ -18,28 +19,8 @@ pub(super) const UPDATE_STATUS_ROUTE: Route = Route {
     )
 };
 
-/// Re-authentication, exactly as adding a passkey asks it (`crates/worker/src/api/passkey.rs`
-/// `REAUTH_FIELDS`, a test pins the two): the stretched current password, or an assertion by one
-/// of the owner's passkeys, and a Turnstile token after too many wrong proofs.
-const REAUTH: [Field; 7] = [
-    opt("current_password", Type::Str),
-    opt("reauth_credential_id", Type::Str),
-    opt("reauth_client_data_json", Type::Str),
-    opt("reauth_authenticator_data", Type::Str),
-    opt("reauth_signature", Type::Str),
-    opt("reauth_user_handle", Type::Str),
-    opt("turnstile_token", Type::Str),
-];
-const TOKEN_FIELDS: [Field; 9] = {
-    let mut all = [opt("token", Type::Str); 9];
-    all[1] = req("remember", Type::Bool);
-    let mut i = 0;
-    while i < REAUTH.len() {
-        all[i + 2] = REAUTH[i];
-        i += 1;
-    }
-    all
-};
+const TOKEN_FIELDS: [Field; 9] =
+    with_reauth([opt("token", Type::Str), req("remember", Type::Bool)]);
 
 /// `remember: true` stores `token` as the Worker secret `CLOUDFLARE_TOKEN` (a new deployment
 /// of the running version), then revokes the narrow tokens `blog` minted before (#908);

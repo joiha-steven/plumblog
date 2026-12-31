@@ -23,7 +23,7 @@ use plugins::{PluginRow, merge_plugins};
 pub use plugins::{plugin_put, plugins};
 
 use super::{Input, Principal, changed, invalid, stored_json};
-use crate::api::body::{Fields, Out, json_string, object};
+use crate::api::body::{Out, json_string, object};
 use crate::api::{Ctx, Reply, passkey};
 use crate::pages::reader_db::{SITE_ICON_KEY, SITE_IMAGE_KEY};
 use crate::test_hooks::pause;
@@ -106,12 +106,7 @@ fn session_only(p: &Principal, key: &str) -> Result<()> {
 /// Turning anonymity mode on deletes for good, so the session alone is not enough: the password
 /// or a passkey, as for adding a passkey. Off deletes nothing and asks nothing.
 async fn confirm_anonymity(ctx: &Ctx, p: &Principal, input: &Input) -> Result<()> {
-    let proof = Fields::from_strings(
-        passkey::REAUTH_FIELDS
-            .iter()
-            .filter_map(|n| input.str(n).map(|v| ((*n).to_owned(), v.to_owned()))),
-    );
-    passkey::reauthenticate(ctx, p.session_user()?, &proof, "anonymity on").await
+    passkey::reauthenticate(ctx, p.session_user()?, &input.proof(), "anonymity on").await
 }
 
 /// `GET /api/v1/timezones`: the names `site_timezone` accepts, sorted (the generated table in
@@ -578,13 +573,6 @@ mod tests {
             let e = writable_key(key).unwrap_err();
             assert_eq!(e.code.as_str(), "settings.setup_only", "{key}");
         }
-        // The save takes exactly the proof fields the passkey routes check.
-        let put = plumblog_model::api::ROUTES
-            .iter()
-            .find(|r| r.id == plumblog_model::api::RouteId::SettingPut)
-            .unwrap();
-        let sent: Vec<&str> = put.fields.iter().map(|f| f.name).skip(2).collect();
-        assert_eq!(sent, crate::api::passkey::REAUTH_FIELDS);
         // The model spells the render crate's field types by hand for the admin's shapes.
         let types: Vec<&str> = plumblog_render::options::FieldType::ALL
             .iter()

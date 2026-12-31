@@ -168,22 +168,41 @@ pub(super) const STATS_RANGE: &[Field] = &[query("from", Type::Str), query("to",
 pub(super) const STATS_POST: &[Field] =
     &[path("id"), query("from", Type::Str), query("to", Type::Str)];
 /// A setting's value, and the proof that turning anonymity mode on asks for (the token routes').
-pub(super) const VALUE: &[Field] = &{
-    let proof = super::update::UPDATE_TOKEN_VIEW_ROUTE.fields;
-    let mut all = [path_name("key"); 9];
-    all[1] = req("value", Type::Json);
-    let mut i = 2;
-    while i < all.len() {
-        all[i] = proof[i - 2];
+pub(super) const VALUE: &[Field] =
+    &with_reauth::<2, 9>([path_name("key"), req("value", Type::Json)]);
+pub(super) const USERS: Access = Access::Require(Permission::ManageUsers);
+/// Re-authentication, exactly as adding a passkey asks it (`crates/worker/src/api/passkey.rs`
+/// `REAUTH_FIELDS`, a test pins the two): the stretched current password, or an assertion by one
+/// of the owner's passkeys, and a Turnstile token after too many wrong proofs.
+pub(super) const REAUTH: [Field; 7] = [
+    opt("current_password", Type::Str),
+    opt("reauth_credential_id", Type::Str),
+    opt("reauth_client_data_json", Type::Str),
+    opt("reauth_authenticator_data", Type::Str),
+    opt("reauth_signature", Type::Str),
+    opt("reauth_user_handle", Type::Str),
+    opt("turnstile_token", Type::Str),
+];
+/// `own`, then [`REAUTH`]: `N` is `own`'s length plus seven (checked when compiled).
+pub(super) const fn with_reauth<const O: usize, const N: usize>(own: [Field; O]) -> [Field; N] {
+    assert!(N == O + REAUTH.len());
+    let mut all = [REAUTH[0]; N];
+    let mut i = 0;
+    while i < N {
+        all[i] = if i < O { own[i] } else { REAUTH[i - O] };
         i += 1;
     }
     all
-};
-pub(super) const USERS: Access = Access::Require(Permission::ManageUsers);
-pub(super) const USER_ROLE: &[Field] = &[path("id"), req("role", Type::Str)];
-pub(super) const USER_DISABLED: &[Field] = &[path("id"), req("disabled", Type::Bool)];
+}
+/// Every write that changes who has an account, or what it may do, asks for proof (decision
+/// 2026-12-31-account-changes-ask); without it `auth.reauth_required`.
+pub(super) const USER_ROLE: &[Field] = &with_reauth::<2, 9>([path("id"), req("role", Type::Str)]);
+pub(super) const USER_DISABLED: &[Field] =
+    &with_reauth::<2, 9>([path("id"), req("disabled", Type::Bool)]);
+pub(super) const USER_DELETE: &[Field] = &with_reauth::<1, 8>([path("id")]);
 /// `expires_at`: UTC ms; absent = [`INVITE_TTL_MS`] from now, at most [`INVITE_MAX_TTL_MS`].
-pub(super) const INVITE_CREATE: &[Field] = &[req("role", Type::Str), opt("expires_at", Type::Int)];
+pub(super) const INVITE_CREATE: &[Field] =
+    &with_reauth::<2, 9>([req("role", Type::Str), opt("expires_at", Type::Int)]);
 
 /// A user-admin route: owner only and session only.
 pub(super) const fn user_admin(

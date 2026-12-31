@@ -1,5 +1,5 @@
-// The owner's re-authentication for the update token routes (#908): storing, forgetting or
-// viewing the stored Cloudflare token needs the current password, as adding a passkey does.
+// The owner's re-authentication: storing, forgetting or viewing the stored Cloudflare token
+// (#908) and changing who has an account need the current password, as adding a passkey does.
 // `PASSWORD` is the stretched form the browser sends; `PASSWORD_HASH` the server's hash of it.
 
 import { pbkdf2Sync, randomBytes } from "node:crypto";
@@ -14,6 +14,12 @@ function serverHash(pw) {
 
 /** SQL text for the `password_hash` column (quoted). */
 export const PASSWORD_HASH = `'${serverHash(PASSWORD)}'`;
+
+/** The body of a user-admin write with the proof added, as the admin sends it. */
+export const withUserProof = (method, path, body) =>
+  (method === "PUT" && /^\/api\/v1\/users\/\d+\/(role|disabled)$/.test(path)) || (method === "DELETE" && /^\/api\/v1\/users\/\d+$/.test(path)) || (method === "POST" && path === "/api/v1/invites")
+    ? { current_password: PASSWORD, ...body }
+    : body;
 
 const asksProof = (path, body) => /\/update\/token(\/view)?$/.test(path) || (/\/settings\/anonymity$/.test(path) && body.value === true);
 

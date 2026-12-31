@@ -116,7 +116,11 @@
 - User admin (`/api/v1/users/{id}/role` `{role}`, `/api/v1/users/{id}/disabled` `{disabled}`, `DELETE /api/v1/users/{id}`, `/api/v1/invites` list, create `{role, expires_at?}` and `DELETE /api/v1/invites/{id}`): `user.manage` and session only (route `session_only`; any token, an owner one included, gets 403 `auth.forbidden`), since a leaked token must not mint owners or lock them out; so none is
   an MCP tool. An invite code is 32 random bytes in base64url, in the create answer only (the admin
   makes the `/admin/invite?code=` link); only its SHA-256 hex is stored, written with the creator's
-  session as `Proof`. Every user-admin write (invite create, role, disable, enable, delete)
+  session as `Proof`. Creating an invite, changing a role, disabling, enabling and deleting also need
+  fresh re-authentication, as adding a passkey does (below; decision `2026-12-31-account-changes-ask`),
+  checked last before the write: a bad field, a missing user and a change to nothing spend no proof.
+  Revoking an invite only takes access away and asks nothing. In the admin the form stays open on a
+  refusal, so what was chosen is kept. Every user-admin write (invite create, role, disable, enable, delete)
   re-checks its actor inside the write (`store::Admin`: a guard in the same D1 batch, the memory
   store under its
   lock): the session still exists (else 401 `auth.unauthenticated`) and its user is still an active
@@ -236,7 +240,8 @@
   owner's "Sign out other sessions" does it and hands that browser a new cookie, and so does `blog
   admin reset`. Signed-in users are not subject to the cap: their session works, and
   re-authentication (current password for a password or login change, current password or passkey
-  assertion to add or remove a passkey or create an API token) keeps only its per-address limit and
+  assertion to add or remove a passkey, create an API token, change who has an account or turn
+  anonymity mode on) keeps only its per-address limit and
   its own per-user key `reauth:<user id>`, never the login's or credential's: anonymous failures on
   a login cannot block its owner's re-auth, and a stolen session's guesses stay limited per user.
   Passkey sign-in at the cap needs one token, for the options request (issue #63; tokens are single

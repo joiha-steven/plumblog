@@ -18,7 +18,7 @@
 - Author pages.
 - Sections (decision `2026-12-10-sections`): a tag the owner flags, `tags.section_order` NULL = not a section; at most 12 (`section.limit_reached`). A post's first tag is its primary section (see Storage, tag order). `GET`/`PUT /api/v1/tags/sections` read and set the order; `PATCH /api/v1/tags/{id}` takes `section`; both need `settings.manage` (site-wide navigation like the menu), a rename without
   `section` stays `post.write`, and a rename plus `section` is all or nothing. Flagging or reordering bumps the content version. No category type; WordPress `/category/*` maps to tags through the folder redirects. Backups carry the column; an old backup restores with no sections.
-- Demo content: the public demo's posts are a seed in `demo-content/`, loaded by `scripts/demo-import` (decision `2026-12-05-demo-content`).
+- Demo content: the public demo's posts are a seed in `demo-content/`, loaded by `scripts/demo-import` (decision `2026-12-05-demo-content`), which also sets the post list to large cards (decision `2026-12-31-demo-opens-on-pictures`).
 
 ### Markdown
 

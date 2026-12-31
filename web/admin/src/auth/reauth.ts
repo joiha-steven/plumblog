@@ -1,6 +1,7 @@
 /**
  * The "confirm it's you" form (password or passkey) shared by every action that asks for
- * re-authentication: adding or removing a passkey (account.ts), creating an API token (tokens.ts).
+ * re-authentication: adding or removing a passkey (account.ts), creating an API token (tokens.ts),
+ * the update token (update/token.ts), and who has an account (users-confirm.ts, users-invite.ts).
  * Every failure ends as one plain message in the form's alert region, never a raw code.
  */
 

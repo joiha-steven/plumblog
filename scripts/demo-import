@@ -34,8 +34,12 @@ const bad = (m) => problems.push(m);
 const json = (f) => JSON.parse(readFileSync(join(root, f), "utf8"));
 const taxonomy = json("taxonomy.json");
 const media = json("media.json");
-const settings = json("site.json");
+const { theme_options: themeOptions = {}, ...settings } = json("site.json");
 const SETTING_KEYS = ["site_lang", "multilang", "site_title", "site_description"];
+// Options of the default theme the demo sets, with the choices themes/spring/theme.toml declares: the API checks
+// a value only when a page is drawn, so a typo here would quietly fall back to the default.
+const THEME_CHOICES = { list_layout: ["list", "grid-large", "grid-small"] };
+const THEME_OPTIONS = "/api/v1/themes/spring/options";
 const mediaByKey = new Map(media.map((m) => [m.key, m]));
 const tagSlugs = new Set(taxonomy.tags.map((t) => t.slug));
 const seriesSlugs = new Set(taxonomy.series.map((s) => s.slug));
@@ -61,6 +65,7 @@ function parseFront(text, file) {
 }
 
 for (const k of Object.keys(settings)) if (!SETTING_KEYS.includes(k)) bad(`site.json: unknown setting ${k}`);
+for (const [k, v] of Object.entries(themeOptions)) if (!THEME_CHOICES[k]?.includes(v)) bad(`site.json: unknown theme option ${k}: ${JSON.stringify(v)}`);
 const SLUG = /^[\p{L}\p{N}]+(-[\p{L}\p{N}]+)*$/u;
 const posts = []; // { group, lang, meta, body, file }
 const groups = readdirSync(join(root, "posts")).filter((d) => statSync(join(root, "posts", d)).isDirectory()).sort();
@@ -108,6 +113,7 @@ for (const p of posts) {
   }
 }
 for (const m of media) if (!existsSync(join(root, "media", m.file))) bad(`media.json: missing file ${m.file}`);
+for (const m of media) if (m.sizes_quality !== undefined && !(m.sizes_quality >= 1 && m.sizes_quality <= 100)) bad(`media.json: ${m.key}: sizes_quality is 1 to 100`);
 
 const count = (f) => posts.filter(f).length;
 const langs = {};
@@ -250,10 +256,18 @@ if (only.length) {
 }
 
 const toWrite = posts.filter((p) => (!only.length || only.includes(slugOf(p))) && !existing.has(`${p.lang}/${slugOf(p)}`));
+// With --only, the pictures of those posts alone: a token of a writer does not find the owner's by sha256, so the rest
+// would be uploaded a second time.
+const usedMedia = new Set(toWrite.flatMap((p) => [p.meta.cover, ...[...p.body.matchAll(/\]\(media:([a-z0-9-]+)[ )]/g)].map((m) => m[1])]));
+const wantedMedia = only.length ? media.filter((m) => usedMedia.has(m.key)) : media;
 const changes = flag("no-settings") ? [] : Object.entries(settings).filter(([k, v]) => JSON.stringify(have[k]) !== JSON.stringify(v));
 console.log(`\ntarget ${target.origin}`);
-console.log(`will create ${toWrite.length} of ${posts.length} posts (${posts.length - toWrite.length} already there), tags ${taxonomy.tags.length}, series ${taxonomy.series.length}, images ${media.length} (found by sha256 if present)`);
+console.log(`will create ${toWrite.length} of ${posts.length} posts (${posts.length - toWrite.length} already there), tags ${taxonomy.tags.length}, series ${taxonomy.series.length}, images ${wantedMedia.length} (found by sha256 if present)`);
 console.log(changes.length ? "settings to change: " + changes.map(([k, v]) => `${k}: ${JSON.stringify(have[k])} -> ${JSON.stringify(v)}`).join(", ") : "settings: no change");
+// Read only when it may be written: a token that may not change the theme still works with --no-settings.
+const haveOptions = flag("no-settings") ? {} : (await must("theme options", api("GET", THEME_OPTIONS))).options;
+const optionChanges = flag("no-settings") ? [] : Object.entries(themeOptions).filter(([k, v]) => haveOptions[k] !== v);
+console.log(optionChanges.length ? "theme options to change: " + optionChanges.map(([k, v]) => `${k}: ${JSON.stringify(haveOptions[k])} -> ${JSON.stringify(v)}`).join(", ") : "theme options: no change");
 if (!yes) { console.log("\nNothing written. Add --yes to run it."); process.exit(0); }
 
 // ---- write ---------------------------------------------------------------------------
@@ -261,6 +275,11 @@ for (const [k, v] of changes) {
   const r = await api("PUT", `/api/v1/settings/${k}`, { value: v });
   if (r.status !== 204) { console.error(`setting ${k} refused: ${r.status} ${JSON.stringify(r.data)}`); process.exit(6); }
   console.log(`setting ${k}: set`);
+}
+for (const [k, v] of optionChanges) {
+  const r = await api("PUT", `${THEME_OPTIONS}/${k}`, { value: v });
+  if (r.status !== 204) { console.error(`theme option ${k} refused: ${r.status} ${JSON.stringify(r.data)}`); process.exit(6); }
+  console.log(`theme option ${k}: set`);
 }
 
 const tagId = new Map();
@@ -275,7 +294,7 @@ for (const x of taxonomy.series) if (!seriesId.has(x.slug)) { seriesId.set(x.slu
 const mediaSrc = new Map();
 const mediaId = new Map();
 const tmp = mkdtempSync(join(tmpdir(), "demo-media-"));
-for (const m of media) {
+for (const m of wantedMedia) {
   const bytes = readFileSync(join(root, "media", m.file));
   const sha = createHash("sha256").update(bytes).digest("hex");
   const q = new URLSearchParams({ name: m.file, mime: "image/webp", width: m.width, height: m.height, alt: m.alt, sha256: sha });
@@ -291,7 +310,7 @@ for (const m of media) {
     const out = join(tmp, `${m.key}-${w}.webp`);
     const h = Math.round((m.height * w) / m.width);
     try {
-      execFileSync("cwebp", ["-quiet", "-q", "80", "-resize", String(w), String(h), join(root, "media", m.file), "-o", out]);
+      execFileSync("cwebp", ["-quiet", "-q", String(m.sizes_quality ?? 80), "-resize", String(w), String(h), join(root, "media", m.file), "-o", out]);
     } catch { continue; }
     const vb = readFileSync(out);
     const vq = new URLSearchParams({ mime: "image/webp", width: w, height: h, sha256: createHash("sha256").update(vb).digest("hex") });

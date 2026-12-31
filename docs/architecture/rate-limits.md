@@ -114,14 +114,14 @@
 | PATCH | `/api/v1/webhooks/{id}` | token or session, `settings.manage` | write counter |
 | DELETE | `/api/v1/webhooks/{id}` | token or session, `settings.manage` | write counter |
 | POST | `/api/v1/webhooks/{id}/secret` | token or session, `settings.manage` | write counter |
-| PUT | `/api/v1/users/{id}/role` | session, `user.manage` | write counter |
-| PUT | `/api/v1/users/{id}/disabled` | session, `user.manage` | write counter |
-| DELETE | `/api/v1/users/{id}` | session, `user.manage` | write counter |
-| POST | `/api/v1/invites` | session, `user.manage` | write counter |
+| PUT | `/api/v1/users/{id}/role` | session, `user.manage` | write counter + re-auth |
+| PUT | `/api/v1/users/{id}/disabled` | session, `user.manage` | write counter + re-auth |
+| DELETE | `/api/v1/users/{id}` | session, `user.manage` | write counter + re-auth |
+| POST | `/api/v1/invites` | session, `user.manage` | write counter + re-auth |
 | DELETE | `/api/v1/invites/{id}` | session, `user.manage` | write counter |
 | PUT | `/api/v1/redirects` | token or session, `settings.manage` | write counter |
 | DELETE | `/api/v1/redirects` | token or session, `settings.manage` | write counter |
-| PUT | `/api/v1/settings/{key}` | token or session, `settings.manage` | write counter |
+| PUT | `/api/v1/settings/{key}` | token or session, `settings.manage` | write counter + re-auth |
 | DELETE | `/api/v1/settings/{key}` | token or session, `settings.manage` | write counter |
 | PUT | `/api/v1/site/icons/{size}` | token or session, `settings.manage` | write counter |
 | PUT | `/api/v1/themes/{name}/options/{key}` | token or session, `theme.manage` | write counter |
@@ -130,8 +130,8 @@
 | POST | `/api/v1/plugins/{name}/uninstall` | token or session, `plugin.manage` | write counter |
 | PUT | `/api/v1/plugins/{name}/options/{key}` | token or session, `plugin.manage` | write counter |
 | DELETE | `/api/v1/plugins/{name}/options` | token or session, `plugin.manage` | write counter |
-| PUT | `/api/v1/update/token` | session, `settings.manage` | write counter |
-| POST | `/api/v1/update/token/view` | session, `settings.manage` | write counter |
+| PUT | `/api/v1/update/token` | session, `settings.manage` | write counter + re-auth |
+| POST | `/api/v1/update/token/view` | session, `settings.manage` | write counter + re-auth |
 | POST | `/api/v1/update/run` | session, `settings.manage` | write counter |
 | POST | `/api/v1/update/probe` | session, `settings.manage` | write counter |
 | PUT | `/api/v1/packages/blobs/{sha}` | token or session, `theme.manage` | write counter |

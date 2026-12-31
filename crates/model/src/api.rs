@@ -22,8 +22,8 @@ use fields::{
     MEDIA_UPLOAD_START, MEDIA_UPLOAD_START_NOTE, MEDIA_VARIANT, MERGE, MODERATE, OWNER,
     OWNER_VALUE, PAGE_FILTERS, PLUGINS, POST_CREATE, POST_CREATE_NOTE, POST_FILTERS,
     POST_LIST_NOTE, POST_UPDATE, POST_UPDATE_NOTE, PUBLISH_OR_ANY, SETTINGS, STATS_POST,
-    STATS_RANGE, TAG_UPDATE_NOTE, TAXON_LIST_FILTERS, THEMES, TZ_RESOLVE, USER_DISABLED, USER_ROLE,
-    VALUE, WRITE, route, user_admin,
+    STATS_RANGE, TAG_UPDATE_NOTE, TAXON_LIST_FILTERS, THEMES, TZ_RESOLVE, USER_DELETE,
+    USER_DISABLED, USER_ROLE, VALUE, WRITE, route, user_admin,
 };
 pub use menu::*;
 pub use settings::*;
@@ -35,10 +35,7 @@ pub use types::*;
 /// a token (MCP) is never shown or asked for one.
 #[must_use]
 pub fn is_proof_field(name: &str) -> bool {
-    update::UPDATE_TOKEN_VIEW_ROUTE
-        .fields
-        .iter()
-        .any(|f| f.name == name)
+    fields::REAUTH.iter().any(|f| f.name == name)
 }
 
 /// Path field values of a matched route, in pattern order.
@@ -91,8 +88,8 @@ pub fn find(method: Method, path: &str) -> Result<(&'static Route, PathValues<'_
 #[cfg(test)]
 mod tests {
     use super::{
-        Access, Body, In, MAX_POST_BODY, Method, ORIGINAL, ROUTES, RouteId, Type, find, match_path,
-        tool_name,
+        Access, Body, Field, In, MAX_POST_BODY, Method, ORIGINAL, ROUTES, RouteId, Type, find,
+        match_path, tool_name,
     };
 
     /// The plugin Worker deploy takes a Cloudflare token: only an owner session or an owner
@@ -145,7 +142,13 @@ mod tests {
                 .collect();
             assert_eq!(segs, fields, "{}", r.path);
             if matches!(r.method, Method::Get | Method::Delete) {
-                assert!(r.fields.iter().all(|f| f.at != In::Body), "{}", r.path);
+                // Deleting a user is the one v1 DELETE with a body: the re-authentication.
+                let proof = |f: &Field| r.id == RouteId::UserDelete && !f.required;
+                assert!(
+                    r.fields.iter().all(|f| f.at != In::Body || proof(f)),
+                    "{}",
+                    r.path
+                );
             } else if r.body == Body::Json {
                 assert!(r.fields.iter().all(|f| f.at != In::Query), "{}", r.path);
             } else {

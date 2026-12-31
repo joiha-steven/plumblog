@@ -12,7 +12,6 @@ use worker::js_sys::{JSON, Object, Reflect};
 use worker::wasm_bindgen::{JsCast, JsValue};
 
 use super::Input;
-use crate::api::body::Fields;
 use crate::api::{Ctx, Principal, Reply, passkey};
 use crate::cf_token;
 use crate::lazy_js;
@@ -278,12 +277,7 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     // Storing, forgetting or looking at the stored token: a stolen session cookie alone must not
     // swap the blog's Cloudflare token or read what it may do. The same proof as adding a passkey.
     if matches!(route, "token" | "token_view") {
-        let proof = Fields::from_strings(
-            passkey::REAUTH_FIELDS
-                .iter()
-                .filter_map(|n| input.str(n).map(|v| ((*n).to_owned(), v.to_owned()))),
-        );
-        passkey::reauthenticate(ctx, p.session_user()?, &proof, "update token").await?;
+        passkey::reauthenticate(ctx, p.session_user()?, &input.proof(), "update token").await?;
     }
     // Anonymity mode: the module asks nothing by itself, only on the owner's "Check now".
     let anonymous = ctx.store.get_setting(ANONYMITY_SETTING).await?;
@@ -436,11 +430,19 @@ mod tests {
         assert_eq!(trust(var), (RELEASE_KEY.to_owned(), None));
     }
 
-    /// The token routes take exactly the proof fields the passkey routes check.
+    /// Every route that asks for proof takes exactly the fields the passkey routes check.
     #[test]
-    fn token_routes_take_the_reauth_fields() {
+    fn proof_routes_take_the_reauth_fields() {
         use plumblog_model::api::{ROUTES, RouteId};
-        for id in [RouteId::UpdateToken, RouteId::UpdateTokenView] {
+        for id in [
+            RouteId::UpdateToken,
+            RouteId::UpdateTokenView,
+            RouteId::UserRole,
+            RouteId::UserDisabled,
+            RouteId::UserDelete,
+            RouteId::InviteCreate,
+            RouteId::SettingPut,
+        ] {
             let r = ROUTES.iter().find(|r| r.id == id);
             let names: Vec<&str> = r
                 .map(|r| r.fields.iter().map(|f| f.name).collect())

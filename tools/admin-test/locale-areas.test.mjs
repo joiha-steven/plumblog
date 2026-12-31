@@ -54,7 +54,7 @@ const LOADS = {
   "settings-general-proof.ts": ["settings", "general", "genmore", "account", "auth"], // the password or passkey anonymity mode asks for
   "settings-comments.ts": ["settings", "general", "comments"],
   "settings-picker.ts": ["settings", "editor"], // the editor's picture library, without Upload
-  "users.ts": ["settings", "users"],
+  "users.ts": ["settings", "users", "account", "auth"], // the password or passkey each change asks for
   "webhooks/index.ts": ["settings", "webhooks"],
   "options/index.ts": ["settings", "options"],
   "options/plugins.ts": ["settings", "options"],

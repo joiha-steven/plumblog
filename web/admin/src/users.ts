@@ -1,49 +1,35 @@
 /**
  * Settings > People: who can sign in, their roles, and the invitations that bring more people in.
  * Over `/api/v1/users` and `/api/v1/invites` (crates/worker/src/api/v1/users.rs), session only.
- * Its own chunk, loaded by settings.ts. The invite code comes back once, in the create answer;
- * it lives in this module's DOM until the owner is done with it or leaves, and nowhere else.
+ * Its own chunk, loaded by settings.ts. Whatever changes who has an account, or its access, asks
+ * for the password or a passkey first (users-confirm.ts, users-invite.ts); revoking an invitation
+ * does not. The invite code comes back once, in the create answer; it lives in this module's DOM
+ * until the owner is done with it or leaves, and nowhere else.
  */
 
-import type { Api, ApiError, Result } from "./api/client";
+import type { Api, ApiError, Me, Result } from "./api/client";
 import type { Invite, InviteCreated, InviteList, User, UserPage } from "./api/model.gen";
+import { type Reauth, withProof } from "./auth/flows";
 import { h } from "./dom";
-import { helpPair, labelRow } from "./help";
 import { getOnce } from "./early";
 import { t } from "./i18n";
 import { icon } from "./icons";
-import { seg } from "./seg";
-import { dateOf, personMenu, personRow as drawPerson, roleName, ROLES, type Role } from "./users-row";
-import { closePop, empty, failed, limitText, loadingRows, openPop, toast } from "./ui";
+import { confirmPerson, explainPeople, type What } from "./users-confirm";
+import { inviteForm, inviteLink } from "./users-invite";
+import { dateOf, personMenu, personRow as drawPerson, roleName, type Role } from "./users-row";
+import { closePop, empty, failed, loadingRows, openPop, toast } from "./ui";
 
 export interface UsersOptions {
-  /** The signed-in user's id, for the "you" mark. */
-  me: number;
+  /** The signed-in user: the "you" mark, and whose password or passkey confirms a change. */
+  me: Me;
   /** Read at each use: a page that goes offline keeps its list but cannot change anything. */
   offline: () => boolean;
   /** The page header: "Invite someone" sits there, where every screen keeps its main create action. */
   head: HTMLElement;
 }
 
-const DAY = 86_400_000;
-/** The server refuses an invite more than 30 days ahead by its own clock; a minute of slack covers a fast local clock. */
-const CLOCK_SLACK = 60_000;
-const EXPIRIES = ["1", "7", "30"] as const;
-type Expiry = (typeof EXPIRIES)[number];
-
-function expiryName(e: Expiry): string {
-  return e === "1" ? t("admin.users.inv_exp_1") : e === "7" ? t("admin.users.inv_exp_7") : t("admin.users.inv_exp_30");
-}
-
 /** The one plain message for a refused or failed call; `what` picks the wording a conflict needs. */
-function explain(e: ApiError, what: "user" | "invite" | "create"): string {
-  if (e.code === "user.last_owner") return t("admin.users.err_last_owner");
-  if (e.code === "network") return t("admin.users.err_network");
-  if (e.code === "auth.forbidden") return t("admin.users.err_forbidden");
-  if (e.status === 404) return what === "invite" ? t("admin.users.inv_err_gone") : t("admin.users.err_gone");
-  if (e.code === "store.conflict" && what === "user") return t("admin.users.err_has_posts");
-  return limitText(e) ?? t("admin.users.err_other", { code: e.code });
-}
+const explain = (e: ApiError, what: What): string => explainPeople(e, what) ?? t("admin.users.err_other", { code: e.code });
 
 export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   let people: User[] = [];
@@ -69,7 +55,7 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     addBtn.disabled = off || busy;
   }
 
-  function fail(e: ApiError, what: "user" | "invite" | "create"): void {
+  function fail(e: ApiError, what: What): void {
     alert.textContent = explain(e, what);
     alert.focus();
     // Gone elsewhere: the message says the list is refreshed, so refresh it.
@@ -104,19 +90,27 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     busy = false;
     if (!r.ok) {
       fail(r.error, "user");
-      drawUsers();
+      drawTail();
       return;
     }
     const seen = new Set(people.map((u) => u.id));
-    people = [...people, ...r.value.users.filter((u) => !seen.has(u.id))];
+    const fresh = r.value.users.filter((u) => !seen.has(u.id));
+    people = [...people, ...fresh];
     cursor = r.value.next_cursor;
-    drawUsers();
+    // Added below, never redrawn: a question open under a row keeps what was typed.
+    if (fresh.length) list.querySelector(":scope > .empty")?.remove();
+    list.querySelector(":scope > .pk-list")?.append(...fresh.map(personRow));
+    drawTail();
   }
 
   function drawUsers(): void {
     // Only the signed-in owner: the rows are not enough, say what to do next.
-    const alone = people.every((u) => u.id === o.me);
+    const alone = people.every((u) => u.id === o.me.id);
     list.replaceChildren(h("div", { class: "pk-list" }, ...people.map(personRow)), ...(alone ? [empty({ icon: "user", title: t("admin.users.empty"), hint: t("admin.users.empty_hint") })] : []));
+    drawTail();
+  }
+
+  function drawTail(): void {
     tail.replaceChildren(cursor === null ? "" : h("button", { class: "btn usr-more", type: "button", onclick: () => void loadMore() }, t("admin.users.more")));
     sync();
   }
@@ -135,24 +129,33 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   }
 
   function personRow(u: User): HTMLElement {
-    return drawPerson(u, u.id === o.me, (button) => openMenu(u, button));
+    return drawPerson(u, u.id === o.me.id, (button) => openMenu(u, button));
   }
 
   /** Your own row has no button (demoting, disabling or deleting yourself locks you out; another owner does it). */
   function openMenu(u: User, button: HTMLElement): void {
     const name = u.display_name;
-    const toggle = (): void => {
-      if (u.disabled_at !== null) {
-        closePop(false);
-        void setDisabled(u, false).then((r) => r !== undefined && fail(r, "user"));
-      } else askThen(button, { title: t("admin.users.disable_title", { name }), hint: t("admin.users.disable_hint"), submit: t("admin.users.disable_submit"), busy: t("admin.users.disable_busy") }, () => setDisabled(u, true));
-    };
     const menu = personMenu(u, {
-      role: (to) => void changeRole(u, to).then((r) => r !== undefined && fail(r, "user")),
-      toggle,
-      remove: () => askThen(button, { title: t("admin.users.delete_title", { name }), hint: t("admin.users.delete_hint"), submit: t("admin.users.delete_submit"), busy: t("admin.users.delete_busy") }, () => remove(u)),
+      role: (to) => ask(button, { title: t("admin.users.role_title", { name, role: roleName(to) }), hint: t("admin.users.help_inv_role"), submit: t("admin.users.change_role"), busy: t("admin.users.role_busy") }, (how) => changeRole(u, to, how), (now) => roleChanged(u, to, now)),
+      toggle: () =>
+        u.disabled_at === null
+          ? ask(button, { title: t("admin.users.disable_title", { name }), hint: t("admin.users.disable_hint"), submit: t("admin.users.disable_submit"), busy: t("admin.users.disable_busy"), danger: true }, (how) => setDisabled(u, true, how), (now) => toggled(u, true, now))
+          : ask(button, { title: t("admin.users.enable_title", { name }), hint: t("admin.users.enable_hint"), submit: t("admin.users.enable_submit"), busy: t("admin.users.enable_busy") }, (how) => setDisabled(u, false, how), (now) => toggled(u, false, now)),
+      remove: () => ask(button, { title: t("admin.users.delete_title", { name }), hint: t("admin.users.delete_hint"), submit: t("admin.users.delete_submit"), busy: t("admin.users.delete_busy"), danger: true }, (how) => withProof<undefined>(api, "DELETE", `/api/v1/users/${u.id}`, {}, how), () => removed(u)),
     });
     openPop(button, menu, t("admin.users.actions_for", { name }), { below: true });
+  }
+
+  /** Locks (true) or frees every control that writes, around one change. */
+  function waiting(on: boolean): void {
+    busy = on;
+    if (on) alert.textContent = "";
+    sync();
+  }
+
+  function ask<T>(at: HTMLElement, words: { title: string; hint: string; submit: string; busy: string; danger?: boolean }, call: (how: Reauth) => Promise<Result<T>>, ended: (value: T) => void): void {
+    alert.textContent = "";
+    confirmPerson<T>({ api, me: o.me, offline: o.offline, at, ...words, call, waiting, ended, gone: (e) => fail(e, "user") });
   }
 
   /** Runs one change with the page locked; returns the error, or undefined on success. */
@@ -165,51 +168,39 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     return r;
   }
 
-  async function changeRole(u: User, to: Role): Promise<ApiError | undefined> {
-    const r = await guarded(() => api.call<User>("PUT", `/api/v1/users/${u.id}/role`, { role: to }));
-    if (!r.ok) {
-      sync();
-      return r.error;
-    }
-    replaceUser(r.value);
-    redraw(r.value, "[data-act=more]");
+  // Both answer 204 with no body when nothing was left to change (sent again after a lost answer).
+  const changeRole = (u: User, to: Role, how: Reauth): Promise<Result<User | undefined>> => withProof(api, "PUT", `/api/v1/users/${u.id}/role`, { role: to }, how);
+  const setDisabled = (u: User, off: boolean, how: Reauth): Promise<Result<User | undefined>> => withProof(api, "PUT", `/api/v1/users/${u.id}/disabled`, { disabled: off }, how);
+
+  function roleChanged(u: User, to: Role, now: User | undefined): void {
+    const fresh = now ?? { ...u, role: to };
+    replaceUser(fresh);
+    redraw(fresh, "[data-act=more]");
     toast(t("admin.users.role_toast", { name: u.display_name, role: roleName(to) }));
     // The server drops an owner's unused invites when they stop being one.
     if (u.role === "owner" && to !== "owner") void loadInvites();
-    return undefined;
   }
 
-  async function setDisabled(u: User, off: boolean): Promise<ApiError | undefined> {
-    const r = await guarded(() => api.call<User>("PUT", `/api/v1/users/${u.id}/disabled`, { disabled: off }));
-    if (!r.ok) {
-      sync();
-      return r.error;
-    }
-    replaceUser(r.value);
-    redraw(r.value, "[data-act=more]");
+  function toggled(u: User, off: boolean, now: User | undefined): void {
+    const fresh = now ?? { ...u, disabled_at: off ? Date.now() : null };
+    replaceUser(fresh);
+    redraw(fresh, "[data-act=more]");
     const vars = { name: u.display_name };
     toast(off ? t("admin.users.disable_toast", vars) : t("admin.users.enable_toast", vars));
-    return undefined;
   }
 
-  async function remove(u: User): Promise<ApiError | undefined> {
-    const r = await guarded(() => api.call<undefined>("DELETE", `/api/v1/users/${u.id}`));
-    if (!r.ok) {
-      sync();
-      return r.error;
-    }
+  function removed(u: User): void {
     people = people.filter((p) => p.id !== u.id);
     drawUsers();
     toast(t("admin.users.delete_toast", { name: u.display_name }));
     heading.focus();
-    return undefined;
   }
 
   /**
-   * A confirm popover next to `anchor`. `run` answers an error to show on the page (the popover
+   * A plain confirm next to `anchor` (no proof asked: revoking only takes access away). `run` answers an error to show on the page (the popover
    * closes either way), or undefined when it worked.
    */
-  function askThen(anchor: HTMLElement, q: { title: string; hint: string; submit: string; busy: string }, run: () => Promise<ApiError | undefined>, what: "user" | "invite" = "user"): void {
+  function askThen(anchor: HTMLElement, q: { title: string; hint: string; submit: string; busy: string }, run: () => Promise<ApiError | undefined>, what: What): void {
     const cancel = h("button", { class: "btn", type: "button", onclick: () => closePop() }, t("admin.common.cancel"));
     const go = h("button", { class: "btn danger", type: "button" }, q.submit);
     go.addEventListener("click", () => {
@@ -291,97 +282,22 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
     // Already open: the header button takes you back to it.
     if (addBox.firstElementChild) return addBox.querySelector<HTMLElement>(".seg button")?.focus();
     linkBox.replaceChildren();
-    let role: Role = "writer";
-    let expiry: Expiry = "7";
-    const warn = h("p", { class: "hint inv-warn", id: "inv-warn", role: "status" }, t("admin.users.inv_owner_warning"));
-    warn.hidden = true;
-    const roles = seg(t("admin.users.inv_role"), ROLES, role, roleName, (v) => {
-      role = v;
-      warn.hidden = v !== "owner";
-    });
-    const select = h("select", { class: "select", id: "inv-exp", "aria-describedby": "inv-exp-help" }, ...EXPIRIES.map((e) => h("option", { value: e, selected: e === expiry }, expiryName(e))));
-    select.value = expiry;
-    select.addEventListener("change", () => (expiry = select.value as Expiry));
-    const cancel = h("button", { class: "btn", type: "button", onclick: closeAdd }, t("admin.common.cancel"));
-    const submit = h("button", { class: "btn primary", type: "submit" }, t("admin.users.inv_submit"));
-    roles.setAttribute("aria-describedby", "inv-role-help");
-    const roleHelp = helpPair("inv-role", t("admin.users.inv_role"), { text: t("admin.users.help_inv_role") });
-    const expHelp = helpPair("inv-exp", t("admin.users.inv_expiry"), { text: t("admin.users.help_inv_expiry") });
-    const form = h(
-      "form",
-      {
-        class: "acct-panel cols",
-        novalidate: true,
-        onsubmit: (ev: Event) => {
-          ev.preventDefault();
-          void go();
-        },
-      },
-      // Role and expiry pair on wide screens (docs/design.md, "Admin settings layout").
-      h("div", { class: "field half" }, labelRow(h("div", { class: "label" }, t("admin.users.inv_role")), roleHelp.btn), roles, warn, roleHelp.panel),
-      h("div", { class: "field half" }, labelRow(h("label", { for: "inv-exp" }, t("admin.users.inv_expiry")), expHelp.btn), select, expHelp.panel),
-      h("div", { class: "btn-row end" }, cancel, submit),
-    );
-
-    async function go(): Promise<void> {
-      if (busy || o.offline()) return;
-      busy = true;
-      form.setAttribute("aria-busy", "true");
-      submit.textContent = t("admin.users.inv_busy");
-      alert.textContent = "";
-      sync();
-      const expires_at = Date.now() + Number(expiry) * DAY - CLOCK_SLACK;
-      const r = await api.call<InviteCreated>("POST", "/api/v1/invites", { role, expires_at });
-      busy = false;
-      form.setAttribute("aria-busy", "false");
-      submit.textContent = t("admin.users.inv_submit");
-      sync();
-      if (!r.ok) return fail(r.error, "create");
-      const made = r.value;
+    const made = (invite: InviteCreated): void => {
       closeAdd();
-      await loadInvites();
-      showLink(made);
-    }
-
+      void loadInvites().then(() => showLink(invite));
+    };
+    const form = inviteForm({ api, me: o.me, offline: o.offline, waiting, made, cancel: closeAdd });
     addBtn.setAttribute("aria-expanded", "true");
     addBox.replaceChildren(form);
     sync();
-    roles.querySelector("button")?.focus();
+    form.querySelector<HTMLElement>(".seg button")?.focus();
   }
 
   function showLink(made: InviteCreated): void {
-    const url = `${location.origin}/admin/invite?code=${encodeURIComponent(made.code)}`;
-    const status = h("p", { class: "hint", role: "status" });
-    const input = h("input", { class: "input mono", type: "text", readonly: true, "aria-labelledby": "inv-link-h", value: url });
-    input.value = url;
-    const copy = h("button", { class: "btn", type: "button" }, t("admin.users.copy"));
-    copy.addEventListener("click", () => {
-      void (async () => {
-        try {
-          await navigator.clipboard.writeText(url);
-          status.textContent = t("admin.users.copied");
-        } catch (e) {
-          console.error("admin users: the clipboard refused the invitation link", e);
-          status.textContent = t("admin.users.copy_failed");
-          input.focus();
-          input.select();
-        }
-      })();
-    });
-    const done = h("button", { class: "btn primary", type: "button", onclick: () => (linkBox.replaceChildren(), addBtn.focus()) }, t("admin.users.done"));
-    linkBox.replaceChildren(
-      h(
-        "div",
-        { class: "acct-panel", role: "group", "aria-labelledby": "inv-link-h" },
-        h("strong", { id: "inv-link-h" }, t("admin.users.link_title", { role: roleName(made.role) })),
-        h("p", { class: "hint" }, t("admin.users.link_once")),
-        h("div", { class: "copyrow" }, input, copy),
-        status,
-        h("div", { class: "btn-row end" }, done),
-      ),
-    );
-    input.focus();
-    input.select();
+    linkBox.replaceChildren(inviteLink(made, () => (linkBox.replaceChildren(), addBtn.focus())));
+    const input = linkBox.querySelector("input");
+    input?.focus();
+    input?.select();
   }
 
   o.head.append(addBtn);
@@ -390,7 +306,8 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
   const inviteSection = h("section", { class: "sec cols", "aria-labelledby": "inv-h" }, h("h2", { id: "inv-h" }, t("admin.users.inv_title")), h("p", { class: "hint" }, t("admin.users.inv_intro")), invList);
   box.replaceChildren(peopleSection);
 
-  // The shell redraws other screens on a network change, which drops this one: stop listening then.
+  // The shell leaves this screen alone on a network change (ui.ts, followNetwork): what is typed or
+  // shown once stays, and a list that could not load is asked for again. Gone from the page: stop.
   const onNetwork = (): void => {
     if (!box.isConnected) {
       removeEventListener("online", onNetwork);
@@ -398,6 +315,10 @@ export function mountUsers(box: HTMLElement, api: Api, o: UsersOptions): void {
       return;
     }
     sync();
+    if (o.offline()) return;
+    // Its own child only: a question open in the list has an alert too.
+    if (list.querySelector(":scope > [role=alert]")) void loadUsers();
+    if (invList.querySelector(":scope > [role=alert]")) void loadInvites();
   };
   addEventListener("online", onNetwork);
   addEventListener("offline", onNetwork);

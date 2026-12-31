@@ -2,5 +2,8 @@
   "site_lang": "en",
   "multilang": "off",
   "site_title": "Marrow & Quill",
-  "site_description": "Field notes from a two-person workshop: bookbinding, type and small software."
+  "site_description": "Field notes from a two-person workshop: bookbinding, type and small software.",
+  "theme_options": {
+    "list_layout": "grid-large"
+  }
 }
