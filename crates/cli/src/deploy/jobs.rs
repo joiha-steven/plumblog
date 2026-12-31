@@ -102,6 +102,8 @@ pub(crate) fn ensure_worker(
     let args = [("name", script.clone())];
     if exists {
         run.line(key!("cli.setup.jobs_worker_kept"), &args);
+        // [`setup::settle_jobs`] and setup proved it is the blog's, maybe without the tag.
+        tag(run, script, names);
     } else {
         upload_runtime_only(client, names, db_id, quiet).map_err(|e| run.api(&e))?;
         run.line(key!("cli.setup.jobs_worker_created"), &args);
@@ -122,10 +124,25 @@ pub(crate) fn ensure_worker(
     Ok(())
 }
 
-/// Adds the blog's tag to the blog Worker, keeping any tag the owner gave it. Writes only
+/// [`add_tag`]; a failure only warns, since the binding works without the tag.
+fn tag(run: &mut Run, worker: &str, names: &Names) {
+    if let Err(e) = add_tag(run.client, worker, names) {
+        let error = run.api(&e).message;
+        run.line(
+            key!("cli.deploy.tag_failed"),
+            &[
+                ("name", worker.to_string()),
+                ("tag", names.tag.clone()),
+                ("error", error),
+            ],
+        );
+    }
+}
+
+/// Adds the blog's tag to one of its Workers, keeping any tag the owner gave it. Writes only
 /// when the tag is missing, so a deploy of a tagged blog changes nothing here.
-fn tag_blog(client: &Client, names: &Names) -> Result<(), ApiError> {
-    let call = Call::new(Endpoint::ScriptSettingsGet).param("script_name", names.worker.clone());
+fn add_tag(client: &Client, worker: &str, names: &Names) -> Result<(), ApiError> {
+    let call = Call::new(Endpoint::ScriptSettingsGet).param("script_name", worker.to_string());
     let settings = client.call(&call)?;
     let mut tags: Vec<String> = settings
         .get("tags")
@@ -142,7 +159,7 @@ fn tag_blog(client: &Client, names: &Names) -> Result<(), ApiError> {
     client
         .call(
             &Call::new(Endpoint::ScriptSettingsEdit)
-                .param("script_name", names.worker.clone())
+                .param("script_name", worker.to_string())
                 .json(json!({"tags": tags})),
         )
         .map(drop)
@@ -166,27 +183,18 @@ pub(super) fn before_version(
     }
     let blog_db = run.state.d1.clone();
     let opts = setup::Options::default();
-    let (db, created) = setup::jobs_database(run, &names, &opts, blog_db.as_ref())?;
+    // Looked up before the deploy's first write ([`setup::settle_jobs`]).
+    let known = run.state.jobs_d1.clone();
+    let (db, created) = setup::jobs_database(run, &names, &opts, blog_db.as_ref(), known.as_ref())?;
     if created {
         let s = run.t(key!("cli.setup.status_created"), &[]);
         run.line(
             key!("cli.setup.d1"),
-            &[("name", names.jobs_d1.clone()), ("status", s)],
+            &[("name", db.name.clone()), ("status", s)],
         );
     }
-    ensure_worker(run, &names, &db, quiet)?;
-    // The tag only groups the two Workers in the dashboard; the binding works without it.
-    if let Err(e) = tag_blog(run.client, &names) {
-        let error = run.api(&e).message;
-        run.line(
-            key!("cli.deploy.tag_failed"),
-            &[
-                ("name", names.worker.clone()),
-                ("tag", names.tag.clone()),
-                ("error", error),
-            ],
-        );
-    }
+    ensure_worker(run, &names, &db.id, quiet)?;
+    tag(run, &names.worker, &names);
     Ok(true)
 }
 

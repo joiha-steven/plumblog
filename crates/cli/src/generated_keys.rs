@@ -1,9 +1,10 @@
 //! Keys a site made for itself while it had no `WEBHOOK_KEY` or `LIMIT_KEY` Worker secret
 //! (a Deploy to Cloudflare install; `generated_keys`, migration 0035, docs/ARCHITECTURE.md
 //! Users and auth). `blog deploy` and `blog setup` put each as the real Worker secret, with the
-//! same value so sealed webhook secrets and live limiter counts stay valid, then delete the
-//! row; `blog restore` carries the rows across the import. The values only travel from D1 to
-//! the secrets API or to D1's own import: never printed, logged or kept in state.
+//! same value so sealed webhook secrets and live limiter counts stay valid; a later run deletes
+//! the row. `blog restore` carries the rows across the import. The values only travel from D1
+//! to the secrets API or to D1's own import: never printed, logged or kept in state (which
+//! holds a hash of a moved one).
 
 use std::fmt::Write as _;
 
@@ -14,6 +15,20 @@ use serde_json::Value;
 use crate::cloudflare::ApiError;
 use crate::d1::Database;
 use crate::setup::{self, Failure, LIMIT_KEY, Run, WEBHOOK_KEY, new_limit_key, new_webhook_key};
+use crate::state::MovedKey;
+use crate::text::Code;
+
+/// How long a moved key's row stays. For a while after the secret is set, the version from
+/// before it still answers in places, sees neither the secret nor (once deleted) the row, and
+/// would make another key: a webhook sealed with that one could never be opened again.
+const ROW_STAYS_MS: i64 = 10 * 60 * 1000;
+
+/// The clock now, not `Context::now_ms`: that one is read before a prompt a person may leave
+/// open and before a long export, so it could be older than the secret by more than
+/// [`ROW_STAYS_MS`].
+fn clock_ms() -> i64 {
+    crate::media_clean::now_ms()
+}
 
 const TABLE_SQL: &str =
     "SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'generated_keys'";
@@ -38,12 +53,12 @@ fn read(db: &Database) -> Result<Vec<(String, String, i64)>, ApiError> {
         .collect())
 }
 
-/// Moves every row whose secret is missing into that secret on `worker`, then deletes the row;
-/// `fresh` are the `(name, value)` rows this run made itself (said as a new secret, not a
-/// move). A row whose secret is already set stays: the Worker reads the secret first, and the
-/// CLI cannot read a secret to compare, so the row may be the only copy of the key that older
-/// webhook secrets were sealed with. Any failure stops the command with the row in place, so
-/// the next run tries again and nothing is lost.
+/// Moves every row whose secret is missing into that secret on `worker`; `fresh` are the
+/// `(name, value)` rows this run made itself (said as a new secret, not a move). The row goes
+/// in a later run, [`ROW_STAYS_MS`] on. A row whose secret was set some other way stays: the
+/// Worker reads the secret first, and the CLI cannot read a secret to compare, so the row may
+/// be the only copy of the key that older webhook secrets were sealed with. Any failure stops
+/// the command with the row in place, so the next run tries again and nothing is lost.
 fn move_rows(
     run: &mut Run,
     worker: &str,
@@ -53,23 +68,64 @@ fn move_rows(
 ) -> Result<(), Failure> {
     for (name, value, _) in read(db).map_err(|e| run.api(&e))? {
         if secrets.contains(&name) {
-            run.line(key!("cli.deploy.key_row_kept"), &[("name", name)]);
+            let hash = setup::code_hash(&value);
+            let ours = |m: &MovedKey| m.name == name && m.sha256 == hash;
+            match run.state.moved_keys.iter().find(|m| ours(m)) {
+                None => run.line(key!("cli.deploy.key_row_kept"), &[("name", name)]),
+                Some(m) if clock_ms() - m.at < ROW_STAYS_MS => row_later(run, &name),
+                Some(_) => {
+                    // Only the row that was read: a value changed since stays.
+                    db.query(
+                        "DELETE FROM generated_keys WHERE name = ? AND value = ?",
+                        &[&name, &value],
+                    )
+                    .map_err(|e| run.api(&e))?;
+                    run.update(|s| s.moved_keys.retain(|m| m.name != name))?;
+                }
+            }
             continue;
         }
-        setup::put_secret(run, worker, &name, &value)?;
-        // Only the row that was read: a value changed since stays for the next run.
-        db.query(
-            "DELETE FROM generated_keys WHERE name = ? AND value = ?",
-            &[&name, &value],
-        )
-        .map_err(|e| run.api(&e))?;
+        put_again(run, worker, &name, &value)?;
+        // After the secret, never before: a hash saved for a secret that did not arrive could
+        // later delete the row of a key the owner then set by hand.
+        let moved = MovedKey {
+            name: name.clone(),
+            sha256: setup::code_hash(&value),
+            at: clock_ms(),
+        };
+        run.update(|s| {
+            s.moved_keys.retain(|m| m.name != moved.name);
+            s.moved_keys.push(moved);
+        })?;
         if fresh.iter().any(|(n, v)| *n == name && *v == value) {
             setup::secret_line(run, &name, true);
         } else {
-            run.line(key!("cli.deploy.key_moved"), &[("name", name)]);
+            run.line(key!("cli.deploy.key_moved"), &[("name", name.clone())]);
         }
+        row_later(run, &name);
     }
     Ok(())
+}
+
+/// The row is still readable in D1; says when it goes.
+fn row_later(run: &mut Run, name: &str) {
+    let minutes = (ROW_STAYS_MS / 60_000).to_string();
+    run.line(
+        key!("cli.deploy.key_row_later"),
+        &[("name", name.to_string()), ("minutes", minutes)],
+    );
+}
+
+/// Puts the secret, once more when the reply was lost: it may be set, and without a reply the
+/// row could never be proven equal to it. This run saw no such secret, so the second put
+/// replaces nothing but the first.
+fn put_again(run: &mut Run, worker: &str, name: &str, value: &str) -> Result<(), Failure> {
+    match setup::put_secret(run, worker, name, value) {
+        Err(e) if e.code == Code::NetworkWriteUncertain => {
+            setup::put_secret(run, worker, name, value)
+        }
+        done => done,
+    }
 }
 
 /// `blog setup` steps 5b, 6 and 6b, and `blog deploy` before its upload (which inherits

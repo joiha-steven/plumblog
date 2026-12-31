@@ -2,9 +2,12 @@
 //! site answering `/healthz` with the active version, and a virtual clock (no real waits).
 
 mod anonymity;
+mod foreign;
 mod interrupted;
 mod jobs;
 mod keys;
+mod known;
+mod move_site;
 mod package;
 mod plugins;
 mod release;
@@ -64,6 +67,8 @@ const V3: &str = "00000000-0000-4000-8000-000000000003";
 /// (`WEBHOOK_KEY`, `LIMIT_KEY`, then `TURNSTILE_SECRET`), as Cloudflare makes a version per
 /// secret change.
 const P: &str = "00000000-0000-4000-9000-000000000003";
+/// The plugin Worker's first version.
+const J: &str = "00000000-0000-4000-7000-000000000001";
 
 /// Replaces the bundle's migrations/ with `migs`.
 pub(crate) fn write_migrations(bundle: &Path, migs: &[Migration]) {
@@ -378,18 +383,27 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
     let r = deploy(&fake, &dir, &bundle);
     ok(&r);
     let reqs = fake.requests();
-    let w = WORKERS;
     assert_eq!(
         calls(&reqs, skip),
         [
             "GET /user/tokens/verify".to_string(),
             "GET /accounts".into(),
+            // What the Worker is bound to exists, and the plugin Worker's database too, before
+            // anything is written.
+            format!("GET {WORKERS}/deployments"),
+            format!("GET {WORKERS}/versions/{P}"),
+            "GET /accounts/acc1/r2/buckets/plumblog-media".into(),
+            "GET /accounts/acc1/d1/database/db-1".into(),
+            format!("GET {WORKERS}-jobs/deployments"),
+            format!("GET {WORKERS}-jobs/versions/{J}"),
+            format!("GET {WORKERS}-jobs/settings"),
+            "GET /accounts/acc1/d1/database/db-2".into(),
             "GET /accounts/acc1/d1/database/db-1/time_travel/bookmark".into(),
             // The serving version's pushed theme, if any (none here).
-            format!("GET {w}/deployments"),
-            format!("GET {w}/versions/{P}"),
+            format!("GET {WORKERS}/deployments"),
+            format!("GET {WORKERS}/versions/{P}"),
             // The key secrets the upload inherits exist (a button install may lack them).
-            format!("GET {w}/secrets"),
+            format!("GET {WORKERS}/secrets"),
             // Plugin markers reconciled from D1: only `embeds` and `lightbox` are on
             // (migrations 0051, 0055), none to delete.
             "GET /accounts/acc1/r2/buckets/plumblog-media/objects".into(),
@@ -397,22 +411,23 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             "PUT /accounts/acc1/r2/buckets/plumblog-media/objects/plugins/on/lightbox".into(),
             // The plugin Worker and its D1 exist (setup made them) and are left as they are;
             // the blog Worker already has its tag.
-            "GET /accounts/acc1/d1/database".into(),
-            format!("GET {w}-jobs/secrets"),
-            format!("GET {w}-jobs/subdomain"),
-            format!("GET {w}/settings"),
-            format!("POST {w}/assets-upload-session"),
+            format!("GET {WORKERS}-jobs/secrets"),
+            // Its tag.
+            format!("GET {WORKERS}-jobs/settings"),
+            format!("GET {WORKERS}-jobs/subdomain"),
+            format!("GET {WORKERS}/settings"),
+            format!("POST {WORKERS}/assets-upload-session"),
             "POST /accounts/acc1/workers/assets/upload".into(),
             "POST /accounts/acc1/workers/assets/upload".into(),
             "POST /accounts/acc1/workers/assets/upload".into(),
-            format!("POST {w}/versions"),
-            format!("GET {w}/deployments"),
-            format!("POST {w}/deployments"),
+            format!("POST {WORKERS}/versions"),
+            format!("GET {WORKERS}/deployments"),
+            format!("POST {WORKERS}/deployments"),
             format!("GET {HOST}/healthz"),
             format!("GET {HOST}/"),
             // The second `/` checks the cache-hit theme.
             format!("GET {HOST}/"),
-            format!("PUT {w}/schedules"),
+            format!("PUT {WORKERS}/schedules"),
         ]
     );
     // Manifest: every asset but the root _headers, 32-hex hashes.
@@ -698,7 +713,15 @@ fn a_migration_error_uploads_nothing_and_blocks_the_next_deploy() {
     assert_eq!(code(&again), Code::MigrationRestorePending);
     assert_eq!(
         calls(&fake.requests(), skip),
-        ["GET /user/tokens/verify", "GET /accounts"]
+        [
+            "GET /user/tokens/verify",
+            "GET /accounts",
+            // What the blog uses is looked up by every command.
+            "GET /accounts/acc1/workers/scripts/plumblog/deployments",
+            &format!("GET {WORKERS}/versions/{P}"),
+            "GET /accounts/acc1/r2/buckets/plumblog-media",
+            "GET /accounts/acc1/d1/database/db-1",
+        ]
     );
 }
 
@@ -1176,7 +1199,8 @@ fn a_malformed_deployments_list_stops_before_switching() {
                 .any(|r| r.method == "POST" && r.path.ends_with("/deployments")),
             "{bad}"
         );
-        assert_eq!(load(&dir).deploys[0].outcome, "failed");
+        // The first thing asked, so nothing was started.
+        assert!(load(&dir).deploys.is_empty(), "{bad}");
     }
 }
 
@@ -1712,7 +1736,9 @@ fn an_unrecorded_migration_in_a_deploy_blocks_the_next_one() {
         code(&deploy(&fake, &dir, &bundle)),
         Code::MigrationRestorePending
     );
-    assert_eq!(fake.requests().len(), skip + 2, "token verify only");
+    let reqs = fake.requests();
+    assert_eq!(reqs.len(), skip + 6, "token verify and look-ups only");
+    assert!(reqs[skip..].iter().all(|r| r.method == "GET"));
 }
 
 /// A site set up with `--domain blog.example.com`; `workers_dev`: the account has a

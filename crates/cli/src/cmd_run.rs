@@ -48,9 +48,9 @@ pub(super) fn deploy_or_rollback(text: &Text, action: Versions) -> Result<String
     match action {
         Versions::Deploy(mut opts) => {
             baked(&mut opts)?;
-            // Before the upload, which keeps the secrets; after it would be one more version.
-            one_token::sync(&mut client, account, &cx, &mut out);
-            deploy::run(&mut client, account, &opts, &cx, &rt, &mut out)
+            one_token::around(&mut client, account, &cx, &mut out, |client, out| {
+                deploy::run(client, account, &opts, &cx, &rt, out)
+            })
         }
         Versions::Rollback(opts) => {
             deploy::rollback(&mut client, account, &opts, &cx, &rt, &mut out)

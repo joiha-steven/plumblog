@@ -659,7 +659,10 @@ pub fn run(
         Action::List { .. } => None,
         _ => Some(Lock::take(cx)?),
     };
-    let (st, site) = deploy::start(client, account_id, cx)?;
+    let (st, site) = match action {
+        Action::List { .. } => deploy::start(client, account_id, cx)?,
+        _ => deploy::open(client, account_id, cx, out)?,
+    };
     let client: &Client = client;
     let mut run = Run {
         client,

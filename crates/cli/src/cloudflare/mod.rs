@@ -11,6 +11,7 @@ mod paging;
 pub mod s3;
 pub mod token;
 
+pub(crate) use client::NO_SUCH_BUCKET;
 pub use client::{ApiError, ApiErrorKind, Call, Client, CloudflareMessage, ObjectError};
 pub use endpoint::{Endpoint, Permission};
 pub use token::{Account, ApiToken, Credentials, TokenError, TokenKind, Verified};

@@ -1,5 +1,7 @@
 //! `blog setup` against the fake API, with the real migrations run in SQLite.
 
+pub(crate) mod adopt;
+
 use super::{GOOD, TempDir, client, en};
 use crate::fake_cf::{Failure, Fake, Recorded, State, Token};
 use plumblog_cli::migrations::{self, Migration};
@@ -54,7 +56,7 @@ pub(crate) fn run_with(
         text,
     };
     let mut buf = Vec::new();
-    let result = setup::run(&mut c, None, opts, &cx, &mut buf);
+    let result = setup::run(&mut c, None, opts, &cx, &mut buf).map(drop);
     Ran {
         result,
         out: String::from_utf8(buf).unwrap(),

@@ -1,0 +1,1 @@
+- `blog setup` and `blog deploy` no longer put a new, empty database in place of one you renamed or deleted in the Cloudflare dashboard. Every `blog` command works on the database and bucket the Worker already uses, whatever their names. If one is gone, it stops before changing anything and says what to do (#961).

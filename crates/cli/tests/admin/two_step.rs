@@ -106,7 +106,7 @@ fn two_step_off_refuses_a_foreign_site() {
     })
     .unwrap();
     let r = off(&fake, &dir, "wanda", true);
-    assert_eq!(code(&r), Code::AdminResetForeign);
+    assert_eq!(code(&r), Code::ScriptForeign);
     assert_eq!(all_rows(&fake), before);
     assert!(batches(&fake, from).is_empty(), "no write was sent");
 }

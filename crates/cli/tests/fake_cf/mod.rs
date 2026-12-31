@@ -95,6 +95,8 @@ pub struct Script {
     pub versions: Vec<String>,
     /// Deployments, newest first: the version id at 100%.
     pub deployments: Vec<String>,
+    /// A second version of the newest deployment, at 40% (a gradual deployment).
+    pub also_live: Option<String>,
     /// The last `PUT .../schedules` body.
     pub schedules: Option<Value>,
     /// `previews_enabled` as last set by `POST .../subdomain`; `None`: never set.
@@ -952,11 +954,11 @@ fn route_d1(
             ok(&json!({"bookmark": b}))
         }
         ("GET", ["accounts", _, "d1", "database", id]) => {
-            if !st.sqlite.contains_key(*id) {
+            let Some(d) = st.d1.iter().find(|d| d["uuid"] == **id) else {
                 return err(404, 7404, "database not found");
-            }
+            };
             let at = st.locations.get(*id).map_or("WNAM", String::as_str);
-            ok(&json!({"uuid": id, "running_in_region": at}))
+            ok(&json!({"uuid": id, "name": d["name"], "running_in_region": at}))
         }
         ("DELETE", ["accounts", _, "d1", "database", id]) => d1_delete(st, id),
         ("POST", ["accounts", _, "d1", "database", id, "import"]) => d1_import(st, req, id),
@@ -1551,13 +1553,13 @@ fn script_meta(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value) {
                 .unwrap_or_else(|| json!([]));
             ok(&json!({"id": id, "resources": {"bindings": bindings}}))
         }
-        // The deployed version's bindings, as the API reports them.
+        // The bindings of the version uploaded last, deployed or not, as the API reports them.
         ("GET", ["accounts", _, "workers", "scripts", name, "settings"]) => {
-            let active = st.scripts[*name].deployments.first().cloned();
+            let last = st.scripts[*name].versions.last().cloned();
             let bindings = st
                 .versions
                 .iter()
-                .find(|v| Some(&v.id) == active.as_ref())
+                .find(|v| Some(&v.id) == last.as_ref())
                 .map(|v| v.metadata["bindings"].clone())
                 .filter(Value::is_array)
                 .unwrap_or_else(|| json!([]));
@@ -1911,7 +1913,8 @@ fn route_versions(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value)
             if let Some(v) = &st.deployments_override {
                 return ok(v);
             }
-            let list: Vec<Value> = st.scripts[*name]
+            let script = &st.scripts[*name];
+            let mut list: Vec<Value> = script
                 .deployments
                 .iter()
                 .map(|v| {
@@ -1919,6 +1922,12 @@ fn route_versions(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value)
                                 "versions": [{"version_id": v, "percentage": 100.0}]})
                 })
                 .collect();
+            if let Some(other) = &script.also_live {
+                list[0]["versions"] = json!([
+                    {"version_id": other, "percentage": 40.0},
+                    {"version_id": script.deployments[0], "percentage": 60.0},
+                ]);
+            }
             ok(&json!({"deployments": list}))
         }
         ("POST", ["accounts", _, "workers", "scripts", name, "deployments"]) => {
@@ -1931,6 +1940,7 @@ fn route_versions(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value)
             {
                 return err(400, 10021, "bad deployment");
             }
+            script.also_live = None;
             script.deployments.insert(0, v.to_string());
             ok(&json!({"id": format!("dep-{v}")}))
         }

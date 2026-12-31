@@ -1,0 +1,1 @@
+- `blog` now reads which database and bucket your blog uses from the version that is live. Before, a version uploaded with another tool and never deployed could make the next `blog deploy` move the blog to that version's database (#961).
