@@ -2,7 +2,7 @@
 import { attachmentOf, breather, contexts, hex, type PlanAttachment } from "./plan.ts";
 import { Links, type Target } from "./leads.ts";
 import { oldSite } from "./addresses.ts";
-import { skippedStatus } from "./fields.ts";
+import { MAX_TITLE, plain, skippedStatus } from "./fields.ts";
 import { readExport, type WxrHeader } from "./wxr.ts";
 import type { ExportFile } from "./scan.ts";
 
@@ -25,6 +25,8 @@ export interface Source {
   links: Links;
   /** Each item's old address, by its number in the file. */
   link: Map<number, string>;
+  /** Each item's title, by its number: for the screen, never saved. */
+  titles: Map<number, string>;
 }
 
 /** Null when the file can no longer be read. `items`: where each one goes, by its number in the file. */
@@ -32,12 +34,14 @@ export async function readSource(file: ExportFile, items: ReadonlyMap<number, Pi
   let header: WxrHeader | null = null;
   const attachments = new Map<number, PlanAttachment>();
   const link = new Map<number, string>();
+  const titles = new Map<number, string>();
   const targets: Target[] = [];
   const pause = breather();
   for await (const e of readExport(file, { signal })) {
     if (e.kind === "header") header = e.header;
     else if (e.kind === "end" && (e.code === "unreadable" || e.code === "cancelled")) return null;
     else if (e.kind === "item") {
+      if (e.item.type !== "attachment") titles.set(e.index, plain(e.item.title, MAX_TITLE).text);
       const at = items.get(e.index);
       if (at) {
         link.set(e.index, e.item.link);
@@ -47,5 +51,5 @@ export async function readSource(file: ExportFile, items: ReadonlyMap<number, Pi
     await pause();
   }
   if (!header) return null;
-  return { header, link, contexts: contexts(header, attachments.values()), links: new Links(oldSite(header), targets, { ids: new Set(), paths: new Map() }) };
+  return { header, link, titles, contexts: contexts(header, attachments.values()), links: new Links(oldSite(header), targets, { ids: new Set(), paths: new Map() }) };
 }

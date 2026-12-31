@@ -107,6 +107,9 @@ hundreds of MB) read?
   a date. They are left as they are, a draft included.
 - An existing redirect's `from` counts as a taken address. Only the exported blog's own host and
   folder are "the old site".
+- Drafts, pages and redirects can each be left out (`narrow`), without reading the file again and with
+  the addresses already given out. Links to a post left out stay as they were and are listed; no
+  redirect leads to it. A post that is here already is never left out.
 - Bodies over 160 KiB, or that cannot be converted, are left out and listed, never cut.
 - WordPress's default category is dropped only when slug and name are both its own. Comments are
   counted, not imported.

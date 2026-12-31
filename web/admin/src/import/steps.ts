@@ -1,9 +1,9 @@
 /** What an import sends for one item: its tags, its post, the redirects to it. The answers are the truth, never the plan. */
-import type { JsonBody, Result } from "../api/client.ts";
+import type { ApiError, JsonBody, Result } from "../api/client.ts";
 import { mainPath, normalPath, pathOf, samePost, spellings, type SitePost } from "./addresses.ts";
 import { MAX_EXCERPT, MAX_TITLE, fitSlug, plain, standing, tooLarge, type Standing } from "./fields.ts";
-import type { PictureStep } from "./picture-step.ts";
-import { ROWS, clientId, converted, hash, isFolder, postRows, type Convert } from "./plan.ts";
+import type { PictureCode, PictureStep } from "./picture-step.ts";
+import { ROWS, clientId, converted, hash, isFolder, postRows, type Convert, type PlanCode } from "./plan.ts";
 import type { ExportFile } from "./scan.ts";
 import type { Source } from "./source.ts";
 import type { ImportStore, Outcome, Rest, Saved, StoredIssue, StoredItem } from "./state.ts";
@@ -17,7 +17,7 @@ interface Answer extends SitePost {
 }
 type Row = { from: string; to: string };
 /** Where a redirect is to lead now, or the code to list when it can lead nowhere. */
-type Target = { to: string } | { code: string; what?: string };
+type Target = { to: string } | { code: RunIssueCode; what?: string };
 export interface Work {
   wire: Wire;
   store: ImportStore;
@@ -29,15 +29,20 @@ export interface Work {
   now: () => number;
 }
 
+/** What only the run can find, beside the dry run's `PlanCode`. */
+export type RunIssueCode = PictureCode | "tag_failed" | "link_stale" | "redirect_failed" | "redirect_not_yet" | "redirect_no_target";
+/** Why an item made no post; any other code is the site's own refusal (`refusal` in wire.ts). */
+export type OutcomeCode = "post_deleted" | "body_too_large" | "body_failed" | "file_changed" | "slug_taken" | "client_id_taken" | "server_error";
+
 /** Numbers tried for an address that keeps being taken. */
 const MAX_TRIES = 20;
 
-export function addIssue(list: StoredIssue[], code: string, what = "", count = 1): void {
+export function addIssue(list: StoredIssue[], code: RunIssueCode | PlanCode, what = "", count = 1): void {
   const there = list.find((i) => i.code === code && i.what === what);
   if (there) there.count += count;
   else list.push({ code, what, count });
 }
-const ended = (as: Outcome["as"], code: string): Outcome => ({ as, code, post: null, slug: "", status: "" });
+const ended = (as: Outcome["as"], code: OutcomeCode | ApiError["code"]): Outcome => ({ as, code, post: null, slug: "", status: "" });
 
 export class Steps {
   private readonly w: Work;
@@ -306,7 +311,7 @@ export class Steps {
       // The dry run took the item's own older post for somebody else's.
       const kept = issues.filter((i) => !i.code.startsWith("slug_"));
       issues.splice(0, issues.length, ...kept);
-      const codes = a.status === "trashed" ? ["already_trashed"] : a.status !== "published" && item.planned === "published" ? ["already_here", "already_draft"] : ["already_here"];
+      const codes: PlanCode[] = a.status === "trashed" ? ["already_trashed"] : a.status !== "published" && item.planned === "published" ? ["already_here", "already_draft"] : ["already_here"];
       for (const code of codes) if (!issues.some((i) => i.code === code)) addIssue(issues, code);
     }
     // Signed in as someone else since the last look: known once this item is saved.
@@ -335,7 +340,7 @@ export class Steps {
   private async lead(from: string, target: () => Promise<Target>, issues: StoredIssue[]): Promise<void> {
     const folder = isFolder(from);
     let to = "";
-    let why: StoredIssue | null = null;
+    let why: { code: RunIssueCode | PlanCode; what: string; count: number } | null = null;
     const look = async (): Promise<boolean> => {
       const at = await target();
       why = "code" in at ? { code: at.code, what: at.what ?? "", count: 1 } : null;
@@ -350,7 +355,8 @@ export class Steps {
       return false;
     };
     const got = await this.w.wire.write(folder ? ROWS.folder : ROWS.redirect, look, "PUT", "/api/v1/redirects", () => ({ from, to }));
-    if (why) addIssue(issues, (why as StoredIssue).code, (why as StoredIssue).what);
+    const found = why as { code: RunIssueCode | PlanCode; what: string } | null;
+    if (found) addIssue(issues, found.code, found.what);
     else if (got && !got.ok) addIssue(issues, "redirect_failed", refusal(got.error));
   }
 

@@ -2,7 +2,14 @@
 import type { Json } from "../api/client.ts";
 import type { Stop } from "./answers.ts";
 import type { ConvertContext } from "./plan.ts";
-import type { StoredIssue } from "./state.ts";
+
+/** `picture_left`, `cover_left`: still on the old site, or not to be had. */
+export type PictureCode = "picture_left" | "cover_left";
+export interface PictureIssue {
+  code: PictureCode;
+  what: string;
+  count: number;
+}
 
 export interface PictureContext {
   /** The item's number in the file, its post id there, and its cover's attachment id. */
@@ -21,12 +28,12 @@ export interface PictureContext {
 }
 
 /** `stop`: the run pauses, and the step is asked again when it goes on. One bad picture is an issue, not a stop. */
-export type PictureResult = { ok: true; markdown: string; coverId: number | null; issues: StoredIssue[] } | { ok: false; stop: Stop };
+export type PictureResult = { ok: true; markdown: string; coverId: number | null; issues: PictureIssue[] } | { ok: false; stop: Stop };
 export type PictureStep = (at: PictureContext) => Promise<PictureResult>;
 
 /** Leaves every picture where it is, on the old site, and says how many. */
 export const noPictures: PictureStep = ({ item, markdown, pictures }) => {
-  const issues: StoredIssue[] = [];
+  const issues: PictureIssue[] = [];
   if (pictures.length) issues.push({ code: "picture_left", what: "", count: pictures.length });
   if (item.coverId !== null) issues.push({ code: "cover_left", what: "", count: 1 });
   return Promise.resolve({ ok: true, markdown, coverId: null, issues });
