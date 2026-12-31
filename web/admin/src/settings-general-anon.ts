@@ -68,6 +68,7 @@ export function anonAsk(c: Ctx, p: Parts): void {
     c.askButtons = [...content.querySelectorAll<HTMLButtonElement>(".btn-row .btn")];
     c.asking = true;
     openPop(p.anon.box, content, title, {
+      held: () => c.proving,
       onClose: () => {
         c.asking = false;
         c.askButtons = [];
@@ -113,7 +114,7 @@ export function anonAsk(c: Ctx, p: Parts): void {
         text: t("admin.settings.anonymity_text"),
         submit: t("admin.settings.anonymity_yes"),
         waiting: (on) => {
-          c.saving = on;
+          c.saving = c.proving = on;
           c.refresh();
         },
         ended: (r) => {
@@ -131,6 +132,8 @@ export function anonAsk(c: Ctx, p: Parts): void {
     const want = p.anon.box.checked;
     p.anon.box.checked = base.anonymity === "true";
     cur.anonymity = base.anonymity;
+    // The switch is off limits meanwhile, but a change can still arrive.
+    if (c.proving) return;
     c.closeAsk(false);
     asks++;
     if (want) void askOn();
@@ -143,7 +146,9 @@ export function anonAsk(c: Ctx, p: Parts): void {
     status.className = "hint";
     status.textContent = t("admin.settings.saving");
     c.refresh();
-    await settle(false, await api.call<undefined>("PUT", "/api/v1/settings/anonymity", { value: false }, true));
+    const r = await api.call<undefined>("PUT", "/api/v1/settings/anonymity", { value: false }, true);
+    if (!r.ok) console.error(`settings: turning anonymity mode off failed: ${r.error.code} (${r.error.status})`);
+    await settle(false, r);
   };
 
   /** What the server's answer `r` to switching to `want` leaves on the page. */
@@ -152,13 +157,15 @@ export function anonAsk(c: Ctx, p: Parts): void {
     c.refresh();
     let on = r.ok ? want : base.anonymity === "true";
     let unknown = false;
-    // The server saves the switch before it clears the old data, so a failed or lost answer may still mean on: ask it.
-    if (!r.ok && want && (r.error.status === 0 || r.error.status >= 500)) {
+    // A lost answer may follow a saved switch, and the server saves "on" before it clears the old data: ask it.
+    if (!r.ok && (r.error.status === 0 || r.error.status >= 500)) {
       const again = await api.call<{ settings?: Record<string, unknown> }>("GET", "/api/v1/settings");
-      if (again.ok && again.value.settings?.["anonymity"] === true) on = true;
+      if (again.ok) on = again.value.settings?.["anonymity"] === true;
       unknown = !again.ok;
-    }
-    c.anonUnknown ||= unknown;
+      c.anonUnknown = unknown;
+    } else if (r.ok) c.anonUnknown = false;
+    // Off has nothing left to finish: stored is done.
+    const done = r.ok || (!want && !on);
     c.saving = false;
     cur.anonymity = base.anonymity = on ? "true" : "false";
     p.paintPlan();
@@ -171,11 +178,11 @@ export function anonAsk(c: Ctx, p: Parts): void {
     }
     p.showTzNote();
     void p.paintClean();
-    setError("anonymity", r.ok ? undefined : unknown ? t("admin.settings.err_anonymity_unknown") : want && on ? t("admin.settings.err_anonymity_unfinished") : explain(r.error, false, "anonymity"));
+    setError("anonymity", done ? undefined : unknown ? t("admin.settings.err_anonymity_unknown") : want && on ? t("admin.settings.err_anonymity_unfinished") : explain(r.error, false, "anonymity"));
     status.className = "hint";
-    status.textContent = r.ok && c.dirty().length === 0 ? t("admin.settings.saved") : "";
+    status.textContent = done && c.dirty().length === 0 ? t("admin.settings.saved") : "";
     c.refresh();
-    if (!r.ok) p.anon.box.focus();
+    if (!done) p.anon.box.focus();
   };
   c.askAnon = askAnon;
 }

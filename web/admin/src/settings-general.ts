@@ -143,7 +143,9 @@ function generalForm(api: Api, me: Me, initial: Values, offline: () => boolean, 
 
   const submit = m.savePart(c, p);
   // The question is about the form as it was: any further edit withdraws it (the anonymity switch opens its own).
-  for (const ev of ["input", "change"]) form.addEventListener(ev, (e) => e.target !== anon.box && !(e.target as Element).closest(".confirm") && c.closeAsk(false));
+  // A text field's `change` is no new edit: it comes as the focus leaves, also when the question takes it to show a refusal.
+  const again = (e: Event): boolean => e.type === "change" && (e.target as Element).matches("textarea, input:not([type=checkbox])");
+  for (const ev of ["input", "change"]) form.addEventListener(ev, (e) => e.target !== anon.box && !again(e) && !(e.target as Element).closest(".confirm") && c.closeAsk(false));
   // Unsaved edits ask before the page is closed (as the editor does), and before a link leaves (settings-leave.ts).
   form.addEventListener("pb-leaving", (e) => void (c.dirty().length > 0 && e.preventDefault()));
   const hold = (e: Event): void => {

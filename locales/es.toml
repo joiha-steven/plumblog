@@ -2306,7 +2306,7 @@ err_multilang_off_over_d1_never = "Sigue activado: no cambió nada. Desactivarlo
 err_multilang_off_over_budget = "Sigue activado: no cambió nada. Desactivarlo reconstruye tus listas de entradas, unas {rows} escrituras en la base de datos, y a este token o cuenta le quedan hoy {left} de sus {limit}. Inténtalo de nuevo después de las {time} (00:00 UTC) o hazlo con la sesión del propietario."
 err_anonymity_on = "No se guardó: no puedes definir una zona horaria mientras el modo anónimo está activado."
 err_anonymity_unfinished = "El modo anónimo está activado, pero no terminó de borrarse la información anterior. Terminará por sí solo en un día."
-err_anonymity_unknown = "No pudimos saber si se activó el modo anónimo. Recarga la página para comprobarlo."
+err_anonymity_unknown = "No pudimos saber si el modo anónimo está activado. Recarga la página para comprobarlo."
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "Aún no se puede desactivar: estas entradas compartirían una dirección. Cambia un slug en cada pareja y vuelve a intentarlo."

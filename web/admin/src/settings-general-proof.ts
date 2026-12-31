@@ -15,7 +15,7 @@ export interface AnonProof {
   title: string;
   text: string;
   submit: string;
-  /** A save is running (true) or not any more (false). */
+  /** The proof is being made or checked (true), or not any more (false). */
   waiting: (on: boolean) => void;
   /** The server answered, or its answer was lost: the caller finds out what is stored. */
   ended: (r: Result<undefined>) => void;
@@ -27,7 +27,7 @@ const maySaved = (e: ApiError): boolean => (e.status === 0 ? e.code !== "cancell
 
 /** The form: a refused or dismissed proof is said in it and it stays open; the switch stays off. */
 export function anonProofForm(api: Api, o: AnonProof): HTMLFormElement {
-  return reauthForm({
+  const form: HTMLFormElement = reauthForm({
     api,
     me: o.me,
     kind: "token",
@@ -40,15 +40,24 @@ export function anonProofForm(api: Api, o: AnonProof): HTMLFormElement {
     run: async (how) => {
       if (o.offline()) return fail("network", 0);
       o.waiting(true);
+      let sent = false;
+      // Making the proof takes a moment: the page may have been left, or the connection lost, meanwhile.
+      const gate = (): Result<undefined> => {
+        if (!form.isConnected) return fail("cancelled", 0);
+        if (o.offline()) return fail("network", 0);
+        sent = true;
+        return { ok: true, value: undefined };
+      };
       // `withProof` never throws: what goes wrong comes back as an error.
-      const r = await withProof<undefined>(api, "PUT", "/api/v1/settings/anonymity", { value: true }, how);
+      const r = await withProof<undefined>(api, "PUT", "/api/v1/settings/anonymity", { value: true }, how, gate);
       o.waiting(false);
       if (!r.ok) console.error(`settings: turning anonymity mode on failed: ${r.error.code} (${r.error.status})`);
-      if (r.ok || maySaved(r.error)) o.ended(r);
+      if (r.ok || (sent && maySaved(r.error))) o.ended(r);
       return r;
     },
     // `ended` closed the question already.
     done: () => undefined,
     cancel: o.cancel,
   });
+  return form;
 }

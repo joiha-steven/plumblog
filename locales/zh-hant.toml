@@ -2306,7 +2306,7 @@ err_multilang_off_over_d1_never = "仍為開啟：沒有任何變更。關閉它
 err_multilang_off_over_budget = "仍為開啟：沒有任何變更。關閉它會重建你的文章列表，約需 {rows} 次資料庫寫入，而這個權杖或帳號今天的 {limit} 次額度只剩 {left} 次。請在 {time}（UTC 00:00）之後再試，或以擁有者身分登入後進行。"
 err_anonymity_on = "未儲存：匿名模式開啟時，無法設定時區。"
 err_anonymity_unfinished = "匿名模式已開啟，但舊資料尚未清除完畢。它會在一天內自行完成。"
-err_anonymity_unknown = "我們無法確認匿名模式是否已開啟。請重新載入頁面查看。"
+err_anonymity_unknown = "我們無法確認匿名模式目前是否開啟。請重新載入頁面查看。"
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "暫時無法關閉：這些文章會共用同一個網址。請修改每一組中其中一篇的代稱，再試一次。"

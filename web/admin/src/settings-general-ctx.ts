@@ -45,7 +45,7 @@ export type Field = { input: HTMLElement; err: HTMLElement; hintId: string };
 export type Toggle = { box: HTMLInputElement; hint: HTMLElement; field: HTMLElement };
 
 /**
- * What the form's parts share. The plain members are fixed at start; `saving`, `asking`, `anonUnknown`
+ * What the form's parts share. The plain members are fixed at start; `saving`, `asking`, `proving`, `anonUnknown`
  * and `askButtons` change over time; the functions marked "set later" are filled in by the part that owns them.
  */
 export interface Ctx {
@@ -67,7 +67,9 @@ export interface Ctx {
   save: HTMLButtonElement;
   saving: boolean;
   asking: boolean;
-  /** A switch-on whose answer and re-read were both lost: the mode may be on, so the zone stays locked until a reload tells. */
+  /** The open question's proof is being made or checked: the question stays until the answer, which is read in it. */
+  proving: boolean;
+  /** A switch whose answer and re-read were both lost: the mode may be on, so the zone stays locked until a later answer or a reload tells. */
   anonUnknown: boolean;
   /** The open question's buttons: nothing to press while a save runs. */
   askButtons: HTMLButtonElement[];
@@ -95,6 +97,7 @@ export function makeCtx(api: Api, me: Me, initial: Values, offline: () => boolea
     api, me, offline, canEdit, initial, plan, img, icons, base, cur, fields, status, save,
     saving: false,
     asking: false,
+    proving: false,
     anonUnknown: false,
     askButtons: [],
     // Anonymity mode (saved value): the site is on UTC, the zone cannot be set, and this admin uses the browser's own.

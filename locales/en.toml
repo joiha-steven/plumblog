@@ -2307,7 +2307,7 @@ err_multilang_off_over_d1_never = "Still on: nothing changed. Turning this off r
 err_multilang_off_over_budget = "Still on: nothing changed. Turning this off rebuilds your post lists, about {rows} database writes, and this token or account has {left} of its {limit} left today. Try again after {time} (00:00 UTC), or do it signed in as the owner."
 err_anonymity_on = "Not saved: you can't set a time zone while anonymity mode is on."
 err_anonymity_unfinished = "Anonymity mode is on, but clearing the old data didn't finish. It finishes on its own within a day."
-err_anonymity_unknown = "We couldn't tell whether anonymity mode turned on. Reload the page to see."
+err_anonymity_unknown = "We couldn't tell whether anonymity mode is on. Reload the page to see."
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "Can't turn off yet: these posts would share one address. Change one slug in each pair, then try again."

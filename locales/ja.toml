@@ -2306,7 +2306,7 @@ err_multilang_off_over_d1_never = "オンのままです。何も変更されて
 err_multilang_off_over_budget = "オンのままです。何も変更されていません。オフにすると投稿一覧が再構築され、約{rows}回のデータベース書き込みが発生します。このトークンまたはアカウントの1日の上限{limit}のうち、本日の残りは{left}です。{time}（UTCの00:00）以降にもう一度お試しいただくか、オーナーとしてログインして操作してください。"
 err_anonymity_on = "保存されませんでした。匿名モードがオンの間は、タイムゾーンを設定できません。"
 err_anonymity_unfinished = "匿名モードはオンですが、古いデータの消去が完了していません。1日以内に自動で完了します。"
-err_anonymity_unknown = "匿名モードがオンになったかどうか確認できませんでした。ページを再読み込みして確認してください。"
+err_anonymity_unknown = "匿名モードがオンかオフか確認できませんでした。ページを再読み込みして確認してください。"
 # Turning multiple languages off, or changing the main language while it is off, was refused:
 # pairs of posts would share one address (shown under it, each linking to its post).
 err_multilang_slug_clash = "まだオフにできません。次の投稿は同じアドレスになってしまいます。各組のどちらか一方のスラッグを変更してから、もう一度お試しください。"

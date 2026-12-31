@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 
 import { r2File, seedSample, startWorker } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 import { DAILY, assertWithinBudget, cron, jobRuns } from "./subreq.mjs";
 
 const DAY = 86_400_000;
@@ -31,7 +32,7 @@ before(async () => {
   w.exec(
     [
       `INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES
-        (101, 'mc-olga', 'mc-olga', 'Olga', 'owner', NULL, NULL, ${T}, ${T}),
+        (101, 'mc-olga', 'mc-olga', 'Olga', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T}),
         (102, 'mc-will', 'mc-will', 'Will', 'writer', NULL, NULL, ${T}, ${T}),
         (103, 'mc-ann', 'mc-ann', 'Ann', 'writer', NULL, NULL, ${T}, ${T});`,
       `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (${sq(sha256hex(OWNER))}, 101, ${T}, ${T + DAY});`,
@@ -70,7 +71,7 @@ async function api(method, path, { as = TOK.writer, cookie, body, raw } = {}) {
 }
 const owner = { cookie: OWNER };
 const setting = (key, value) =>
-  value === null ? api("DELETE", `/api/v1/settings/${key}`, owner) : api("PUT", `/api/v1/settings/${key}`, { ...owner, body: { value } });
+  value === null ? api("DELETE", `/api/v1/settings/${key}`, owner) : api("PUT", `/api/v1/settings/${key}`, { ...owner, body: withProof(`/settings/${key}`, { value }) });
 
 /** `n` bytes starting with `magic`, the rest random (so a lost or swapped part shows). */
 function file(magic, n) {
