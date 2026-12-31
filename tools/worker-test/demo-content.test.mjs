@@ -12,7 +12,7 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
 const token = `plb_${randomBytes(32).toString("base64url")}`;
 let w;
 
-// The seed: 50 posts and 3 pages; 10 groups with translations and the languages of each.
+// The seed: 54 posts and 3 pages; 11 groups with translations and the languages of each.
 const GROUPS = {
   welcome: ["en", "ja", "vi"],
   tour: ["en", "fr"],
@@ -24,6 +24,7 @@ const GROUPS = {
   "not-2": ["en", "pt-br"],
   "night-train": ["de", "en"],
   letterpress: ["en", "zh-hant"],
+  "three-styles": ["en", "ja", "vi"],
 };
 
 before(async () => {
@@ -58,9 +59,9 @@ const all = async (path) => {
 // Async on purpose: spawnSync froze this process for the whole import, so the sockets the test
 // had pooled to the Worker were closed by it unseen, and the next fetch reused a dead one
 // ("fetch failed" after the import's length). Awaiting lets node see each close first.
-const run = (extra = []) =>
+const run = (extra = [], { yes = true } = {}) =>
   new Promise((done) => {
-    const child = spawn("node", ["scripts/demo-import", "--site", w.url, "--yes", ...extra], {
+    const child = spawn("node", ["scripts/demo-import", "--site", w.url, ...(yes ? ["--yes"] : []), ...extra], {
       env: { ...process.env, PLUMBLOG_TOKEN: token },
     });
     let stdout = "";
@@ -108,15 +109,27 @@ test(`a live ${other} post at a seed slug stops the import before any write, nam
 test("without --yes it prints the plan and writes nothing", async () => {
   const r = spawnSync("node", ["scripts/demo-import", "--site", w.url], { encoding: "utf8", env: { ...process.env, PLUMBLOG_TOKEN: token } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /will create 53 of 53 posts/);
+  assert.match(r.stdout, /will create 57 of 57 posts/);
+  assert.match(r.stdout, /list_layout: undefined -> "grid-large"/);
   assert.match(r.stdout, /Nothing written/);
   assert.equal((await all("/api/v1/tags")).length, 0);
+  assert.deepEqual((await get("/api/v1/themes/spring/options")).json.options, {});
+});
+
+test("--only sends the pictures of those posts alone, and --no-settings leaves the theme options", async () => {
+  // A writer cannot see the owner's pictures, so each one it need not send would be a duplicate.
+  const only = ["--only=one-blog-three-styles", "--no-settings"];
+  const r = await run(only, { yes: false });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /will create 1 of 57 posts .* images 7 /);
+  assert.match(r.stdout, /settings: no change\ntheme options: no change\n/);
+  assert.match(r.stdout, /Nothing written/);
 });
 
 test("import fills the site exactly, and running it again adds nothing", async () => {
   const first = await run();
   assert.equal(first.status, 0, first.stdout + first.stderr);
-  assert.match(first.stdout, /created: posts 53, tags 20, series 3, media 24/);
+  assert.match(first.stdout, /created: posts 57, tags 20, series 3, media 31/);
   assert.ok(!first.stdout.includes(token) && !first.stderr.includes(token));
 
   // The list is one row per translation group; each row names every version in `langs`.
@@ -125,14 +138,14 @@ test("import fills the site exactly, and running it again adds nothing", async (
   const byId = new Map();
   for (const r of rows) for (const l of r.langs) byId.set(l.id, { ...l, translation_group: r.translation_group });
   const posts = [...byId.values()];
-  assert.equal(posts.length, 53);
+  assert.equal(posts.length, 57);
   assert.equal(posts.filter((p) => p.status === "draft").length, 3);
   const scheduled = rows.filter((p) => p.status === "scheduled");
   assert.equal(scheduled.length, 1);
   assert.ok(scheduled[0].published_at > Date.now(), "the scheduled post is in the future");
   assert.equal((await all("/api/v1/tags")).length, 20);
   assert.equal((await all("/api/v1/series")).length, 3);
-  assert.equal((await all("/api/v1/media")).length, 24);
+  assert.equal((await all("/api/v1/media")).length, 31);
   assert.equal((await all("/api/v1/media?missing_alt=true")).length, 0);
 
   // Each translation group shares one translation_group, with the right languages.
@@ -150,6 +163,21 @@ test("import fills the site exactly, and running it again adds nothing", async (
   const settings = (await cfg.json()).settings;
   assert.equal(settings.multilang, "off");
   assert.equal(settings.site_title, "Marrow & Quill");
+  assert.deepEqual((await get("/api/v1/themes/spring/options")).json.options, { list_layout: "grid-large" });
+});
+
+test("the home page opens on pictures: the three styles first, no card without one (#958)", async () => {
+  const html = await (await fetch(`${w.url}/`)).text();
+  const cards = html.slice(html.indexOf('<ol class="posts cards grid-large">'), html.indexOf("</main>")).split("<li>").slice(1);
+  assert.ok(cards.length >= 9, `${cards.length} cards`);
+  assert.match(cards[0], /href="\/one-blog-three-styles"/);
+  // The importer makes the 480 and 960 px sizes only where cwebp is installed, which CI's runner is not.
+  const sizes = spawnSync("cwebp", ["-version"]).status === 0;
+  assert.match(cards[0], sizes ? /three-styles-960-/ : /three-styles\.webp/);
+  for (const c of cards) assert.ok(!c.includes("is-empty"), `a card has no picture: ${c.slice(0, 200)}`);
+  // The first picture is the largest paint: it must not wait. Those past the first row do.
+  assert.match(cards[0], /loading="eager" fetchpriority="high"/);
+  for (const c of cards.slice(3)) assert.match(c, /loading="lazy"/);
 });
 
 test("a trashed seed post stops the import before any write, naming its slug", async () => {
