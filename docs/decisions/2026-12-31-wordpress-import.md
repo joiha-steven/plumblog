@@ -1,0 +1,110 @@
+# WordPress import: core, read in the browser
+
+Status: Accepted
+
+Replaces the import part of `2026-11-27-import-export-backup-translation.md` for WordPress. Issue #955.
+
+**Question.** Moving from WordPress needs an AI and a terminal (`guides/import.md`). Someone with
+neither cannot move. Where does an import in the admin live, and where is the export (WXR, often
+hundreds of MB) read?
+
+**Answer (2026-12-31).**
+- Core, as an admin chunk loaded only when the import is opened: other screens pay nothing.
+- The browser reads the export; the file is never uploaded. Posts go through the normal API.
+- Two steps (`web/admin/src/import/`). `scan.ts` walks the file's bytes and gives the byte range of
+  the header and of each `<item>`, holding only the current chunk. `wxr.ts` reads one range back and
+  parses that slice with the browser's `DOMParser`. No new dependency.
+- Limits: 16 MiB for an item, 16 MiB for the header. A larger item is reported and skipped; a larger
+  header stops the read.
+- Bad input ends in a code, never an exception; what was read before a cut or a cancel stays usable.
+
+**Broken exports: one damaged spot costs the posts it touches, each reported.** Limits are listed below.
+- Items do not nest, so a new `<item>` inside an open one means the first lost its end tag. That one
+  is reported (`item_broken`) and reading goes on. So is anything between two items that is neither
+  blank nor a comment.
+- A damaged start tag on the first item costs that item only: the header ends where a tag only items
+  have (`wp:post_id`, `wp:post_type`, `content:encoded`) or a stray `</item>` shows the item began.
+- Unclosed CDATA can join two posts into one valid record, a private body under a public status. A
+  section that holds another `<![CDATA[` and an `</item>` followed by `<item` is never imported:
+  `item_merged` gives the number of items in the range and the post ids seen. An honest post that
+  quotes all of that is reported too. The range is not searched for posts, which would invent some
+  from a post that quotes an export. A section holding a CDATA opening and just an `<item` is
+  reported the same way, but only when the item does not parse.
+- With the tags between two items gone, their fields mix in one valid item. An item with two of its
+  own `wp:post_id`, `wp:status`, `wp:post_type`, `wp:post_password` or `content:encoded` elements is
+  `item_merged` too. Parsed children are counted, so a quote in a body raises nothing.
+- `<!` after the root element and `<?` without a name are plain text. A comment or instruction that
+  held an `<item`, inside an item or between two, proves unclosed in one of these ways: an illegal
+  `--` in a comment; after it, a `]]>` in plain text (it ended inside a later item's CDATA) or an
+  item tag out of place (an `</item>` with none open, an `<item` inside one); or the end of a file
+  whose `</rss>` it swallowed. Reading then goes back to the first `<item` in it, and what led up to
+  that is one `item_broken`. A well-formed file does none of these, so its comments go on hiding
+  what they quote; one inside an item that quotes `</item><item>` is reported as `item_merged`. A
+  kind of part found unclosed up to some offset is not trusted again before it, so the scan stays
+  linear.
+- Characters XML 1.0 forbids, and references to them, are dropped before parsing: WordPress exports
+  them as they are, and one makes a browser refuse the whole post.
+- An item without an id, a type, a status or a password field is reported (`item_malformed`): a
+  private post must not turn public. An empty password field means no password. Bytes that are not
+  UTF-8 are reported, not replaced.
+
+**Accepted limits.**
+- When one post lost its `]]>` and the next lost its `<![CDATA[`, the second sits inside a valid
+  section and cannot be told from a post that quotes an export: the first is imported with the
+  second in its body, and no issue. The same goes for an unclosed CDATA section whose item also lost
+  its `</item>`, when the result still parses.
+- An unclosed comment or instruction that happens to end at the close of another one between items is
+  well-formed: what lies between stays hidden.
+- With two damaged spots, an issue may stand for more posts than it counts.
+- Unclosed CDATA that nothing closes before the end of the file ends the read as `truncated`.
+- A status is handed over as written, damage included: only known ones may ever be made public.
+
+**A body to Markdown (`html.ts`): the post reads the same, and what cannot is an issue.**
+- It goes through the paste converter (`editor/paste-md.ts`) with rules passed in; paste passes none
+  and is unchanged. The result is only syntax `crates/markdown` reads, and a test renders it there.
+- Text outside every `<!-- wp:x -->` block (all of it when there are none; `wp:freeform` counts as
+  outside) is the classic editor's: a blank line is a paragraph, a newline a break. Text in a block
+  is plain HTML. So a mixed body gets each part's own rule. A block comment without its partner
+  counts for nothing: one never closed must not take the breaks from the rest of the post.
+- The highest heading becomes `##`, whatever its level, and the others keep their distance to it.
+- Shortcodes are read before parsing, since `[code]` holds raw `<`. An unknown one counts only with a
+  closing tag or a `name=value`, else it is text; it keeps its content and is reported. `[[x]]` is
+  `[x]` only for the names WordPress registers itself, else it is somebody's wiki link or C++.
+  Letter case counts, as in WordPress: `[Gallery]` is a word in brackets.
+- `[gallery]` never guesses: another post's `id`, or an `exclude` that cannot be matched to a picture,
+  shows none and is reported, so a picture held back does not become public.
+- Styles are placed knowing the whole paragraph and checked against the renderer's own pairing
+  rules. One that would be misread (`==` inside a word) goes and is reported; the text never does.
+  A style on or around blocks goes onto each line in them: `<del><p>` must not turn into a claim.
+  `font-weight:400` or `font-style:normal` inside ends bold or italic there. `text-decoration:none`
+  does not end the line of an element around it: browsers still draw that.
+- What the source hides (`hidden`, `display:none`, `visibility:hidden`) stays out, and is reported.
+- A link around a picture goes in silence only when it opens that picture: `rel="attachment"`, an
+  attachment page of the old site, the same file in any size. Any other stays, or is reported.
+- A cover's background is its picture and is kept; behind other blocks it is decoration, reported.
+  A cover showing the featured image has no picture in the body: reported.
+- Pictures are the same when their whole path is, sizes aside; the host may differ (relative, CDN).
+- The renderer's players take no start time and no key of an unlisted Vimeo video: reported.
+- A caption is the picture's title. In a list it is a paragraph, because the renderer draws no
+  caption in a tight list. A captioned picture cannot also be a link: the link is reported.
+- Lost without an issue, because nearly every post has some: colours, font sizes, alignment, the
+  `title` of a link or picture, a closed `<details>` (its text shows), a `<th>` inside a table body.
+  The import screen says so once.
+- Issues are codes with a count and a sample, no sentences: the screen that shows them has the words.
+- More than 5,000 elements open at once: the tags go, the text stays, reported. Browsers cap a
+  tree's depth, but the time to parse such a body grows with the square of it.
+
+**Also decided.**
+- Pictures come from the owner's own copy of the uploads folder. No server-side picture fetch for
+  now: the Worker would have to fetch addresses taken from a file.
+
+**Planned, not built.** Progress and resume state in IndexedDB (a later PR), so a closed tab or the
+daily write limit pauses the import. Ranges and item numbers are the same on every read of the same
+file, which is what a resume needs.
+
+**Rejected.**
+- A plugin: someone moving in needs it before knowing what a plugin is, and it needs the
+  admin's own editor code to make Markdown.
+- Parsing on the server: the upload and CPU limits of the Free plan are far below a large export.
+- `DOMParser` on the whole file: it needs the file as one string plus its tree, several times its
+  size, and one bad character loses every post.

@@ -11,8 +11,8 @@ import { chunkFailed, loadingRows, secHeader } from "./ui";
 export function usersSection(content: HTMLElement, api: Api, o: SettingsOptions): void {
   const load = (): void => {
     content.replaceChildren(loadingRows(3));
-    Promise.all([import("./users"), loadArea("users")]).then(
-      ([m]) => m.mountUsers(content, api, { me: o.userId, offline: o.offline, head: o.head }),
+    Promise.all([import("./users"), loadArea("users"), loadArea("account"), loadArea("auth")]).then(
+      ([m]) => m.mountUsers(content, api, { me: o.me, offline: o.offline, head: o.head }),
       // A chunk that failed to load (offline, new deploy): say so instead of a blank screen.
       (e: unknown) => content.replaceChildren(chunkFailed("people", e, load, o.offline)),
     );

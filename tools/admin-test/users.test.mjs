@@ -1,6 +1,6 @@
 // The Users section of Settings (web/admin/src/users.ts) in happy-dom against a fake Api: people
-// list, role/disable/delete with confirms, the server's refusals in plain words, invites (create,
-// link shown once, revoke), offline and paging.
+// list, role/disable/enable/delete and invites, each asking for the password or a passkey first,
+// the server's refusals in plain words, the link shown once, revoke, offline and paging.
 import assert from "node:assert/strict";
 import { helpProblems } from "./help-check.mjs";
 import { readFileSync } from "node:fs";
@@ -22,6 +22,8 @@ Object.defineProperty(globalThis, "navigator", {
   writable: true,
 });
 document.documentElement.lang = "en";
+// The real stretch is 600k PBKDF2 rounds; a constant keeps these tests fast (stretch.ts has its own tests).
+Object.defineProperty(globalThis.crypto.subtle, "deriveBits", { value: async () => new Uint8Array(32).fill(7).buffer, configurable: true });
 
 const en = {};
 {
@@ -69,6 +71,8 @@ const invite = (id, role, expires_at) => ({ id, role, created_by: 1, created_at:
 // Newest first: the live writer invite is 2, the expired owner invite 1.
 const INVITES = () => [invite(2, "writer", Date.now() + 3 * DAY), invite(1, "owner", Date.now() - DAY)];
 
+const ME = { id: 1, login: "lan", slug: "lan", display_name: "Lan", bio: "", role: "owner" };
+
 /** `refuse["METHOD /path"]` answers that call with an error, `boom[...]` makes it throw; `pages` serves users in pages of that size. */
 function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, refuse = {}, boom = {}, hold = false, pages } = {}) {
   m.initI18n({ nonce: "", site: "S", lang: "en", langs: ["en", "vi"] }, { messages: en, fallback: en }, allLoaded);
@@ -82,6 +86,7 @@ function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, 
     call: async (method, path, body) => {
       calls.push({ method, path, body });
       const key = `${method} ${path}`;
+      if (path === "/api/auth/params") return { ok: true, value: { site_id: "S", stretch_iterations: 600000, turnstile_site_key: null } };
       if (refuse[key]) return { ok: false, error: refuse[key] };
       if (boom[key]) throw new Error("boom");
       if (method !== "GET" && hold) await gate;
@@ -106,14 +111,24 @@ function setup({ users = USERS(), invites: seeded = INVITES(), offline = false, 
   const box = document.createElement("div");
   page.append(head, box);
   document.body.append(page);
-  m.mountUsers(box, api, { me: 1, offline: () => off, head });
+  m.mountUsers(box, api, { me: ME, offline: () => off, head });
   return {
     box: page,
     head,
     calls,
     release,
     api,
-    writes: () => calls.filter((c) => c.method !== "GET"),
+    refuse,
+    /** What was sent, each with its proof checked and left out. */
+    writes: () =>
+      calls
+        .filter((c) => c.method !== "GET")
+        .map((c) => {
+          if (c.path.startsWith("/api/v1/invites/")) return c;
+          const { current_password, ...body } = c.body ?? {};
+          assert.ok(current_password && current_password !== PW, `${c.method} ${c.path}: the stretched password goes out, never the typed one`);
+          return { ...c, body };
+        }),
     go: (v) => {
       off = v;
       win.dispatchEvent(new win.Event(v ? "offline" : "online"));
@@ -134,13 +149,21 @@ const act = (box, login, text) => {
   more(box, login).click();
   btn(document.querySelector(".pop"), text).click();
 };
-/** Changes a role through the menu: Change role, pick, Save. */
+/** Picks a role through the menu: Change role, pick, Save; the question that follows is open then. */
 const chooseRole = (box, login, v) => {
   act(box, login, T("change_role"));
   const select = $(document.querySelector(".pop"), "select");
   select.value = v;
   btn(document.querySelector(".pop"), T("role_save")).click();
 };
+const PW = "hunter2";
+/** Types the password into an open question (or the invite form) and submits it. */
+const confirm = (form = pop(), pw = PW) => {
+  const input = $(form, "input[type=password]");
+  input.value = pw;
+  form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+};
+const alertOf = (form) => $(form, ".auth-alert").textContent;
 const ready = async (o) => {
   const s = setup(o);
   await settle();
@@ -194,10 +217,13 @@ test("keyboard: the menu opens on the button, arrows move between items, Escape 
 test("a role change sends PUT and updates the row; promoting leaves invites alone", async () => {
   const s = await ready();
   chooseRole(s.box, "minh", "owner");
+  assert.match(pop().textContent, new RegExp(T("role_title", { name: "Minh Tr\u1ea7n", role: T("role_owner") }).replace("?", "\\?")));
+  assert.equal(s.writes().length, 0, "nothing goes out before the proof");
+  confirm();
   await settle();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/users/2/role", body: { role: "owner" } }]);
   assert.equal($(row(s.box, "minh"), ".usr-badges").textContent, T("role_owner"));
-  assert.equal(document.querySelector(".pop"), null, "the menu closed");
+  assert.equal(pop(), null, "the question closed");
   assert.equal(document.activeElement, more(s.box, "minh"), "focus is back on the button");
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/invites").length, 1);
 });
@@ -206,6 +232,7 @@ test("demoting an owner reloads the invites list (the server drops their unused 
   const users = [user(1, "lan", "Lan", "owner"), user(2, "minh", "Minh", "owner")];
   const s = await ready({ users });
   chooseRole(s.box, "minh", "writer");
+  confirm();
   await settle();
   assert.equal(s.writes()[0].path, "/api/v1/users/2/role");
   assert.equal(s.calls.filter((c) => c.path === "/api/v1/invites").length, 2);
@@ -238,16 +265,20 @@ test("disable asks first and names the person; then sends PUT and the row turns 
   act(s.box, "minh", T("disable"));
   assert.match(pop().textContent, new RegExp("Minh Tr\u1ea7n"));
   assert.equal(s.writes().length, 0);
-  btn(pop(), T("disable_submit")).click();
+  assert.ok(btn(pop(), T("disable_submit")));
+  confirm();
   await settle();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/users/2/disabled", body: { disabled: true } }]);
   assert.match($(row(s.box, "minh"), ".usr-badges").textContent, new RegExp(T("state_disabled")));
   assert.equal(pop(), null);
 });
 
-test("enabling needs no confirm", async () => {
+test("enabling gives access back, so it asks for proof too", async () => {
   const s = await ready();
   act(s.box, "bao", T("enable"));
+  assert.match(pop().textContent, new RegExp(T("enable_hint")));
+  assert.equal(s.writes().length, 0);
+  confirm();
   await settle();
   assert.deepEqual(s.writes(), [{ method: "PUT", path: "/api/v1/users/3/disabled", body: { disabled: false } }]);
   assert.equal($(row(s.box, "bao"), ".usr-badges").textContent, T("role_writer"), "the Disabled badge is gone");
@@ -258,9 +289,10 @@ test("delete asks first, sends DELETE and removes the row", async () => {
   act(s.box, "minh", T("delete"));
   assert.match(pop().textContent, new RegExp("Minh Tr\u1ea7n"));
   assert.equal(s.writes().length, 0);
-  btn(pop(), T("delete_submit")).click();
+  assert.ok(btn(pop(), T("delete_submit")));
+  confirm();
   await settle();
-  assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/users/2", body: undefined }]);
+  assert.deepEqual(s.writes(), [{ method: "DELETE", path: "/api/v1/users/2", body: {} }]);
   assert.equal(row(s.box, "minh"), undefined);
   assert.equal(s.box.querySelectorAll(".usr").length, 2);
 });
@@ -280,32 +312,35 @@ test("the last owner refusal is said in plain words and the row is unchanged", a
   const refuse = { "PUT /api/v1/users/2/role": { code: "user.last_owner", status: 409 }, "DELETE /api/v1/users/2": { code: "user.last_owner", status: 409 } };
   const s = await ready({ users, refuse });
   chooseRole(s.box, "minh", "writer");
+  confirm();
   await settle();
-  const alert = $(s.box, "[role=alert]");
-  assert.equal(alert.textContent, T("err_last_owner"));
+  assert.equal(alertOf(pop()), T("err_last_owner"));
   assert.equal($(row(s.box, "minh"), ".usr-badges").textContent, T("role_owner"), "the row is unchanged");
+  btn(pop(), en["admin.common.cancel"]).click();
   act(s.box, "minh", T("delete"));
-  btn(pop(), T("delete_submit")).click();
+  confirm();
   await settle();
-  assert.equal(alert.textContent, T("err_last_owner"));
+  assert.equal(alertOf(pop()), T("err_last_owner"));
   assert.ok(row(s.box, "minh"));
+  btn(pop(), en["admin.common.cancel"]).click();
   assert.equal(pop(), null);
 });
 
 test("deleting someone who still has posts says so, and keeps the row", async () => {
   const s = await ready({ refuse: { "DELETE /api/v1/users/2": { code: "store.conflict", status: 409 } } });
   act(s.box, "minh", T("delete"));
-  btn(pop(), T("delete_submit")).click();
+  confirm();
   await settle();
-  assert.equal($(s.box, "[role=alert]").textContent, T("err_has_posts"));
+  assert.equal(alertOf(pop()), T("err_has_posts"));
   assert.ok(row(s.box, "minh"));
 });
 
 test("a person who is already gone: 404 says so and reloads the list", async () => {
   const s = await ready({ refuse: { "PUT /api/v1/users/2/disabled": { code: "user.not_found", status: 404 } } });
   act(s.box, "minh", T("disable"));
-  btn(pop(), T("disable_submit")).click();
+  confirm();
   await settle();
+  assert.equal(pop(), null, "there is nobody left to ask about");
   assert.equal($(s.box, "[role=alert]").textContent, T("err_gone"));
   assert.equal(s.calls.filter((c) => c.method === "GET" && c.path.startsWith("/api/v1/users")).length, 2);
 });
@@ -313,25 +348,27 @@ test("a person who is already gone: 404 says so and reloads the list", async () 
 test("403 and a lost connection get their own messages", async () => {
   const s = await ready({ refuse: { "PUT /api/v1/users/2/role": { code: "auth.forbidden", status: 403 }, "DELETE /api/v1/users/2": { code: "network", status: 0 } } });
   chooseRole(s.box, "minh", "owner");
+  confirm();
   await settle();
-  assert.equal($(s.box, "[role=alert]").textContent, T("err_forbidden"));
+  assert.equal(alertOf(pop()), T("err_forbidden"));
   assert.equal($(row(s.box, "minh"), ".usr-badges").textContent, T("role_writer"));
+  btn(pop(), en["admin.common.cancel"]).click();
   act(s.box, "minh", T("delete"));
-  btn(pop(), T("delete_submit")).click();
+  confirm();
   await settle();
-  assert.equal($(s.box, "[role=alert]").textContent, T("err_network"));
+  assert.equal(alertOf(pop()), T("err_network"));
 });
 
 test("while a change is in flight the buttons are off; the confirm button says it is busy", async () => {
   const s = await ready({ hold: true });
   act(s.box, "minh", T("delete"));
   const go = btn(pop(), T("delete_submit"));
-  go.click();
+  confirm();
   await settle();
   assert.equal(go.disabled, true);
   assert.equal(go.textContent, T("delete_busy"));
   assert.equal(more(s.box, "bao").disabled, true);
-  go.click();
+  confirm();
   assert.equal(s.writes().length, 1, "a second click sends nothing");
   s.release();
   await settle();
@@ -347,7 +384,7 @@ test("an invite is created with the role and an expiry in UTC ms; the link shows
   assert.equal(exp.value, "7", "7 days by default");
   assert.deepEqual([...exp.options].map((o) => o.textContent), [T("inv_exp_1"), T("inv_exp_7"), T("inv_exp_30")]);
   const before = Date.now();
-  form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  confirm(form);
   await settle();
   const post = s.writes()[0];
   assert.equal(post.path, "/api/v1/invites");
@@ -395,7 +432,7 @@ test("an owner invite shows a warning; a writer invite does not; 30 days stays i
   assert.match($(form, ".inv-warn").textContent, new RegExp(T("inv_owner_warning")));
   choose($(form, "select"), "30");
   const before = Date.now();
-  form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  confirm(form);
   await settle();
   const post = s.writes()[0];
   assert.equal(post.body.role, "owner");
@@ -456,6 +493,23 @@ test("offline: the list stays, every action is off with the reason shown, and it
   assert.equal(shown(), false);
 });
 
+test("back online: a list that could not load is asked for again, and one on screen is not", async () => {
+  const lost = { code: "network", status: 0 };
+  const refuse = { "GET /api/v1/users": lost, "GET /api/v1/invites": lost };
+  const s = await ready({ offline: true, refuse });
+  assert.equal(s.box.querySelectorAll("[role=alert] .empty").length, 2);
+  for (const k of Object.keys(refuse)) delete s.refuse[k];
+  s.go(false);
+  await settle();
+  assert.equal(s.box.querySelectorAll("[role=alert] .empty").length, 0);
+  assert.ok(row(s.box, "lan"));
+  const reads = s.calls.length;
+  s.go(true);
+  s.go(false);
+  await settle();
+  assert.equal(s.calls.length, reads);
+});
+
 test("more people load on request with the cursor, and the button goes when there are no more", async () => {
   const users = Array.from({ length: 5 }, (_, i) => user(i + 1, `u${i + 1}`, `U ${i + 1}`, i === 0 ? "owner" : "writer"));
   const s = await ready({ users, pages: 2 });
@@ -470,12 +524,63 @@ test("more people load on request with the cursor, and the button goes when ther
   assert.equal(btn(s.box, T("more")), undefined);
 });
 
+test("more people, loaded or refused, leave an open question and what was typed alone", async () => {
+  const users = Array.from({ length: 5 }, (_, i) => user(i + 1, `u${i + 1}`, `U ${i + 1}`, i === 0 ? "owner" : "writer"));
+  const s = await ready({ users, pages: 2 });
+  act(s.box, "u2", T("disable"));
+  const form = pop();
+  $(form, "input[type=password]").value = PW;
+  const kept = (n) => {
+    assert.ok(form.isConnected, "still open");
+    assert.equal($(form, "input[type=password]").value, PW);
+    assert.equal(s.box.querySelectorAll(".usr").length, n);
+  };
+  s.refuse["GET /api/v1/users?cursor=2"] = { code: "network", status: 0 };
+  btn(s.box, T("more")).click();
+  await settle();
+  kept(2);
+  delete s.refuse["GET /api/v1/users?cursor=2"];
+  btn(s.box, T("more")).click();
+  await settle();
+  kept(4);
+  confirm(form);
+  await settle();
+  assert.match($(row(s.box, "u2"), ".usr-badges").textContent, new RegExp(T("state_disabled")));
+});
+
+test("a refused invitation frees the rest of the page; Cancel gives focus back to the row's button", async () => {
+  const s = await ready();
+  s.refuse[KEY.invite] = { code: "auth.invalid_credentials", status: 401 };
+  confirm(ASKS.invite(s));
+  await settle();
+  assert.equal(more(s.box, "minh").disabled, false);
+  assert.equal(btn(s.head, T("inv_add")).disabled, false);
+  const form = ASKS.disable(s);
+  btn(form, en["admin.common.cancel"]).click();
+  assert.ok(!form.isConnected);
+  assert.equal(document.activeElement, more(s.box, "minh"));
+});
+
+test("only the questions that take something away look dangerous; after a delete focus is on the heading", async () => {
+  const s = await ready();
+  for (const [name, danger] of [["role", false], ["enable", false], ["disable", true], ["delete", true]]) {
+    const submit = $(ASKS[name](s), "button[type=submit]");
+    assert.equal(submit.classList.contains("danger"), danger, name);
+    assert.equal(submit.classList.contains("primary"), !danger, name);
+    m.closePop(false);
+  }
+  confirm(ASKS.delete(s));
+  await settle();
+  assert.equal(row(s.box, "minh"), undefined);
+  assert.equal(document.activeElement, $(s.box, "#usr-h"));
+});
+
 test("Settings lists People for an owner at /admin/settings/users and draws it", async () => {
   const s = setup();
   const box = document.createElement("div");
   document.body.append(box);
   const head = document.createElement("header");
-  m.mountSettings(box, s.api, { role: "owner", userId: 1, section: "users", offline: () => false, head });
+  m.mountSettings(box, s.api, { role: "owner", me: ME, section: "users", offline: () => false, head });
   await settle();
   await settle();
   assert.equal($(box, ".subnav a[aria-current=page]").textContent, en["admin.settings.users"]);
@@ -488,7 +593,10 @@ test("help: the invite form's role and expiry are described and say more than a 
   const s = await ready();
   btn(s.head, T("inv_add")).click();
   const form = $(s.box, "form");
-  assert.deepEqual(helpProblems(form), []);
+  // The proof below them is the shared form (auth/reauth.ts), the same everywhere it is asked.
+  const fields = [...form.querySelectorAll(".field.half")];
+  assert.equal(fields.length, 2);
+  for (const f of fields) assert.deepEqual(helpProblems(f), []);
   assert.equal(form.querySelectorAll("button.help-btn").length, 2);
   assert.equal($(form, "#inv-exp").getAttribute("aria-describedby"), "inv-exp-help");
 });
@@ -506,16 +614,17 @@ test("a people list whose read throws shows the failure with Try again, never lo
   }
 });
 
-test("a confirmed delete whose call throws closes the question instead of leaving it busy", async () => {
+test("a confirmed delete whose call throws says so in the question, which is free to try again", async () => {
   const errs = console.error;
   console.error = () => undefined;
   try {
     const s = await ready({ boom: { "DELETE /api/v1/users/2": true } });
     act(s.box, "minh", T("delete"));
     await settle();
-    btn(pop(), T("delete_submit")).click();
+    confirm();
     await settle();
-    assert.equal(pop(), null, "the question closed");
+    assert.equal(alertOf(pop()), en["admin.auth.err_bad_response"]);
+    assert.equal(btn(pop(), T("delete_submit")).disabled, false, "not left busy");
     assert.ok(row(s.box, "minh"), "the person is still listed");
   } finally {
     console.error = errs;
@@ -531,4 +640,104 @@ test("Change role: Cancel sends nothing; keeping the same role sends nothing", a
   await settle();
   assert.equal(s.writes().length, 0);
   assert.equal(document.activeElement, more(s.box, "minh"), "focus back on the actions button");
+});
+
+/** Every write that asks: opens it, and gives the open form back. */
+const ASKS = {
+  invite: (s) => {
+    btn(s.head, T("inv_add")).click();
+    const form = $(s.box, ".usr-add form");
+    [...form.querySelectorAll(".seg button")].find((b) => b.textContent === T("role_owner")).click();
+    choose($(form, "select"), "30");
+    return form;
+  },
+  role: (s) => (chooseRole(s.box, "minh", "owner"), pop()),
+  disable: (s) => (act(s.box, "minh", T("disable")), pop()),
+  enable: (s) => (act(s.box, "bao", T("enable")), pop()),
+  delete: (s) => (act(s.box, "minh", T("delete")), pop()),
+};
+const KEY = { invite: "POST /api/v1/invites", role: "PUT /api/v1/users/2/role", disable: "PUT /api/v1/users/2/disabled", enable: "PUT /api/v1/users/3/disabled", delete: "DELETE /api/v1/users/2" };
+
+for (const [name, open] of Object.entries(ASKS)) {
+  test(`${name}: no password sends nothing; a wrong one and a lost connection keep the form and its choices, and the next try goes through`, async () => {
+    const s = await ready();
+    const form = open(s);
+    confirm(form, "");
+    await settle();
+    assert.equal(alertOf(form), en["admin.account.err_password_empty"]);
+    assert.equal(s.writes().length, 0);
+    for (const [error, said] of [
+      [{ code: "auth.invalid_credentials", status: 401 }, en["admin.account.err_wrong_password"]],
+      [{ code: "network", status: 0 }, T("err_network")],
+      [{ code: "auth.locked", status: 429 }, en["admin.auth.err_locked"]],
+      [{ code: "auth.turnstile_required", status: 429 }, en["admin.auth.err_locked"]],
+      [{ code: "auth.reauth_required", status: 403 }, en["admin.account.err_reauth"]],
+    ]) {
+      s.refuse[KEY[name]] = error;
+      confirm(form);
+      await settle();
+      assert.equal(alertOf(form), said, error.code);
+      assert.ok(form.isConnected, "still open");
+      assert.equal($(form, "input[type=password]").value, PW, "what was typed is kept");
+    }
+    delete s.refuse[KEY[name]];
+    // Offline: nothing leaves the browser.
+    const sent = s.writes().length;
+    s.go(true);
+    confirm(form);
+    await settle();
+    assert.equal(alertOf(form), T("err_network"));
+    assert.equal(s.writes().length, sent);
+    s.go(false);
+    await settle();
+    assert.ok(form.isConnected, "coming back keeps the form");
+    assert.equal($(form, "input[type=password]").value, PW);
+    confirm(form);
+    await settle();
+    assert.ok(!form.isConnected, "done, so the form is gone");
+    const last = s.writes().at(-1);
+    assert.equal(`${last.method} ${last.path}`, KEY[name]);
+    if (name === "invite") {
+      assert.equal(last.body.role, "owner");
+      assert.ok(last.body.expires_at > Date.now() + 29 * DAY, "30 days, as chosen before the refusals");
+    } else assert.deepEqual(last.body, { role: { role: "owner" }, disable: { disabled: true }, enable: { disabled: false }, delete: {} }[name]);
+  });
+}
+
+test("the passkey choice is offered; a browser without passkeys says so plainly and sends nothing", async () => {
+  const s = await ready();
+  const form = ASKS.role(s);
+  const [password, passkey] = form.querySelectorAll(".reauth .seg button");
+  assert.deepEqual([password.textContent, passkey.textContent], [en["admin.account.confirm_password"], en["admin.account.confirm_passkey"]]);
+  passkey.click();
+  form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  // happy-dom has no passkeys: the refusal is plain, and nothing was sent.
+  assert.ok(alertOf(form).length > 0 && !/unsupported|\{/.test(alertOf(form)), alertOf(form));
+  assert.equal(s.writes().length, 0);
+  assert.ok(form.isConnected);
+});
+
+test("a change that had already landed (204, no body) still updates the row", async () => {
+  const s = await ready();
+  const call = s.api.call;
+  s.api.call = async (method, path, body) => {
+    const r = await call(method, path, body);
+    return method === "PUT" ? { ok: true, value: undefined } : r;
+  };
+  confirm(ASKS.role(s));
+  await settle();
+  assert.equal($(row(s.box, "minh"), ".usr-badges").textContent, T("role_owner"));
+  confirm(ASKS.disable(s));
+  await settle();
+  assert.match($(row(s.box, "minh"), ".usr-badges").textContent, new RegExp(T("state_disabled")));
+});
+
+test("revoking an invitation only takes access away: no proof is asked", async () => {
+  const s = await ready();
+  $(s.box, ".inv [data-act=revoke]").click();
+  assert.equal($(pop(), "input[type=password]"), null);
+  btn(pop(), T("inv_revoke_submit")).click();
+  await settle();
+  assert.deepEqual(s.writes().map((c) => `${c.method} ${c.path}`), ["DELETE /api/v1/invites/2"]);
 });

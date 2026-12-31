@@ -3,8 +3,8 @@
 use super::super::{
     Access, BY_ID, Body, ICON_PUT_NOTE, ID, INVITE_CREATE, LOG, MAX_ICON_PNG_BODY, Method,
     PAGE_FILTERS, Permission, Route, RouteId, SESSION_ONLY_SETTINGS, SETTINGS, STATS_POST,
-    STATS_RANGE, TZ_RESOLVE, Type, USER_DISABLED, USER_ROLE, VALUE, opt, path, path_name,
-    query_req, req, route, user_admin,
+    STATS_RANGE, TZ_RESOLVE, Type, USER_DELETE, USER_DISABLED, USER_ROLE, VALUE, opt, path,
+    path_name, query_req, req, route, user_admin,
 };
 
 pub(super) const ROUTES: &[Route] = &[
@@ -71,7 +71,7 @@ pub(super) const ROUTES: &[Route] = &[
         RouteId::UserDelete,
         Method::Delete,
         "/api/v1/users/{id}",
-        ID,
+        USER_DELETE,
         204,
         "none",
     ),

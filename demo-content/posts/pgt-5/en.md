@@ -9,6 +9,7 @@ status: published
 published_at: 2026-05-07T09:00:00Z
 pinned: false
 kind: post
+cover: press-detail
 comments: true
 ---
 ## The shelf

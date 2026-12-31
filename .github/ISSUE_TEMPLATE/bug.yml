@@ -1,0 +1,42 @@
+name: Something is broken
+description: A bug in the blog, the admin, the blog command or the bundled theme
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Leave out tokens, passwords and your .env file. This page is public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. Paste the exact message if there was one.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: plumblog version
+      description: Settings > Update shows it, or run blog --version.
+      placeholder: 0.1.4
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - The blog command
+        - The Deploy to Cloudflare button
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Browser or system
+      placeholder: Safari on iPhone, or Windows 11 for the blog command
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Pictures, a link to the page, or lines from Settings > System log.

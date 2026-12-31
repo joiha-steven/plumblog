@@ -68,6 +68,21 @@ const answered = (page) => page.waitForFunction(() => document.querySelector(".a
 const SIGN = { login: "lan", password: "correct horse battery" };
 const ACCOUNT = { login: "lan", slug: "lan", "display-name": "Lan Nguyen", password: "correct horse battery", "password-repeat": "correct horse battery" };
 const RESET = { login: "lan", password: "correct horse battery", "password-repeat": "correct horse battery" };
+// A change to a person: pick an item of the row's menu, then (with a password) answer the question it opens.
+const personAsk = (id, item, { role, password } = {}) => async (page) => {
+  await page.locator(`.usr[data-id="${id}"] [data-act=more]`).click();
+  await page.getByRole("menuitem").nth(item).click();
+  if (role) {
+    await page.locator(".usr-pick").selectOption(role);
+    await page.locator(".usr-pick-act .primary").click();
+  }
+  await page.waitForSelector(".confirm.inline");
+  if (password) {
+    await page.fill("#usr-ask-password", password);
+    await page.locator(".confirm.inline button[type=submit]").click();
+    await page.waitForSelector(".confirm.inline .auth-alert:not(:empty)");
+  }
+};
 const submitWith = (values, click = "button[type=submit]") => async (page) => {
   await typed(page, values);
   await page.click(click);
@@ -552,24 +567,16 @@ const STATES = [
     "users-confirm-delete",
     "/admin/settings/users",
     ".usr",
-    async (page) => {
-      await page.locator('.usr[data-id="4"] [data-act=more]').click();
-      await page.locator(".usr-del").click();
-      await page.waitForSelector(".confirm");
-      await settle(page, ".pop");
-    },
+    personAsk(4, 2),
   ],
+  ["users-confirm-role", "/admin/settings/users", ".usr", personAsk(4, 0, { role: "owner" })],
+  ["users-locked", "/admin/settings/users?auth=locked", ".usr", personAsk(7, 2, { password: "correct horse battery" })],
+  ["users-wrong-password", "/admin/settings/users?auth=reauth_wrong", ".usr", personAsk(4, 1, { password: "not my password" })],
   [
     "users-last-owner",
     "/admin/settings/users?users=last_owner",
     ".usr",
-    async (page) => {
-      await page.locator('.usr[data-id="2"] [data-act=more]').click();
-      await page.getByRole("menuitem").first().click();
-      await page.locator(".usr-pick").selectOption("writer");
-      await page.locator(".usr-pick-act .primary").click();
-      await page.waitForSelector(".auth-alert:not(:empty)");
-    },
+    personAsk(2, 0, { role: "writer", password: "correct horse battery" }),
   ],
   [
     "users-invites",
@@ -596,6 +603,7 @@ const STATES = [
     ".inv",
     async (page) => {
       await page.evaluate(() => document.querySelector("button.btn.primary[aria-expanded]").click());
+      await page.fill("#inv-ask-password", "correct horse battery");
       await page.locator(".usr-add button[type=submit]").click();
       await page.waitForSelector("input[readonly]");
       await page.locator("#inv-h").scrollIntoViewIfNeeded();
@@ -1018,6 +1026,14 @@ const STATES = [
     await page.waitForFunction(() => !document.querySelector(".pk-list button:disabled"));
   }, PKG_PLUGINS + " [data-pkg^='acme/lightbox@1.1.0']")],
   ["plugin-packages-empty", "/admin/settings/plugins?packages=plugins-empty", PKG_PLUGINS + " .pk-list p.hint", toPkg()],
+  ["plugin-packages-trust", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg(async (page) => {
+    await page.locator(PKG_PLUGINS + " > .btn-row > .btn").click();
+    await page.waitForSelector(".confirm.inline");
+  }, ".confirm")],
+  ["themes-trust", "/admin/settings/appearance", "#th-p-installed section:has(input[type=file]) [data-pkg]", toPkg(async (page) => {
+    await page.locator("#th-p-installed section:has(input[type=file]) > .btn-row > .btn").click();
+    await page.waitForSelector(".confirm.inline");
+  }, ".confirm")],
   ["plugin-packages-warning", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg(async (page) => {
     await page.locator(PKG_PLUGINS + " [data-pkg^='studio/'] .pk-end button").first().click();
     await page.waitForSelector(".confirm");

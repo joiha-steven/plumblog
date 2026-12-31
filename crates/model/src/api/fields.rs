@@ -14,9 +14,9 @@ pub(super) const POST_LIST_NOTE: &str = "`q` (1-100 characters) searches title a
 
 /// The language rules of a post save (decision 2026-12-01-multilang-switch, "Off: writing
 /// posts"): what an AI client must know before it picks `lang`.
-pub(super) const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). Any `lang` is allowed while `multilang` is off too: a translation (`translation_of`) is read at `/<lang>/<slug>` and keeps its own slug, while a post that is its group's own (no other live version in the main language or with a smaller id) is served at `/<slug>`, so publishing one at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`. A translation takes the `kind` of its translation group's first row (a translation of a page is a page): leave `kind` out; another one is refused with 400 `field` `kind`. A group has one version per language: a second one in the same `lang` is refused with 409 `store.conflict`, `field` `lang` and the existing version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
+pub(super) const POST_CREATE_NOTE: &str = "`lang` is optional: without it the post is in the site's main language (`site_lang`). Any `lang` is allowed while `multilang` is off too: a translation (`translation_of`) is read at `/<lang>/<slug>` and keeps its own slug, while a post that is its group's own (no other live version in the main language or with a smaller id) is served at `/<slug>`, so publishing one at a `/<slug>` another listed post or page already has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`. A translation takes the `kind` of its translation group's first row (a translation of a page is a page): leave `kind` out; another one is refused with 400 `field` `kind`, and 409 `field` `translation_of` means the group just changed kind: send it again. A group has one version per language: a second one in the same `lang` is refused with 409 `store.conflict`, `field` `lang` and the existing version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
 
-pub(super) const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
+pub(super) const POST_UPDATE_NOTE: &str = "Without `lang` the post keeps its language. Any `lang` is allowed while `multilang` is off; publishing, or changing the slug, language or kind of a live post, so that it is its group's own post at a `/<slug>` another listed post or page has is refused with 409 `store.conflict`, `field` `slug` and the other post's `post_id`; moving it to a `lang` its group already has is refused with 409 `store.conflict`, `field` `lang` and that version's `post_id`. Changing `kind` changes the whole translation group in the same write (every other version, drafts and trashed ones too), and the answer says how many as `translations_changed`. `markdown` holds at most 163,840 bytes of UTF-8 text once decoded (413 `api.body_too_large`, `field` `markdown`, with `max_bytes` and `bytes`); the request may be up to three times that, so JSON with escaped letters (`\\u1ea1`) fits, and a request over that is 413 `api.body_too_large` unread.";
 
 pub(super) const TAG_UPDATE_NOTE: &str = "`section` needs `settings.manage` (sections are site-wide navigation like the menu): a body carrying it from a role without it is 403 `auth.forbidden` and nothing is written. The call is all or nothing: flagging the 13th section is 409 `section.limit_reached` and a `name` or `slug` in the same body is not applied.";
 
@@ -169,10 +169,38 @@ pub(super) const STATS_POST: &[Field] =
     &[path("id"), query("from", Type::Str), query("to", Type::Str)];
 pub(super) const VALUE: &[Field] = &[path_name("key"), req("value", Type::Json)];
 pub(super) const USERS: Access = Access::Require(Permission::ManageUsers);
-pub(super) const USER_ROLE: &[Field] = &[path("id"), req("role", Type::Str)];
-pub(super) const USER_DISABLED: &[Field] = &[path("id"), req("disabled", Type::Bool)];
+/// Re-authentication, exactly as adding a passkey asks it (`crates/worker/src/api/passkey.rs`
+/// `REAUTH_FIELDS`, a test pins the two): the stretched current password, or an assertion by one
+/// of the owner's passkeys, and a Turnstile token after too many wrong proofs.
+pub(super) const REAUTH: [Field; 7] = [
+    opt("current_password", Type::Str),
+    opt("reauth_credential_id", Type::Str),
+    opt("reauth_client_data_json", Type::Str),
+    opt("reauth_authenticator_data", Type::Str),
+    opt("reauth_signature", Type::Str),
+    opt("reauth_user_handle", Type::Str),
+    opt("turnstile_token", Type::Str),
+];
+/// `own`, then [`REAUTH`]: `N` is `own`'s length plus seven (checked when compiled).
+pub(super) const fn with_reauth<const O: usize, const N: usize>(own: [Field; O]) -> [Field; N] {
+    assert!(N == O + REAUTH.len());
+    let mut all = [REAUTH[0]; N];
+    let mut i = 0;
+    while i < N {
+        all[i] = if i < O { own[i] } else { REAUTH[i - O] };
+        i += 1;
+    }
+    all
+}
+/// Every write that changes who has an account, or what it may do, asks for proof (decision
+/// 2026-12-31-account-changes-ask); without it `auth.reauth_required`.
+pub(super) const USER_ROLE: &[Field] = &with_reauth::<2, 9>([path("id"), req("role", Type::Str)]);
+pub(super) const USER_DISABLED: &[Field] =
+    &with_reauth::<2, 9>([path("id"), req("disabled", Type::Bool)]);
+pub(super) const USER_DELETE: &[Field] = &with_reauth::<1, 8>([path("id")]);
 /// `expires_at`: UTC ms; absent = [`INVITE_TTL_MS`] from now, at most [`INVITE_MAX_TTL_MS`].
-pub(super) const INVITE_CREATE: &[Field] = &[req("role", Type::Str), opt("expires_at", Type::Int)];
+pub(super) const INVITE_CREATE: &[Field] =
+    &with_reauth::<2, 9>([req("role", Type::Str), opt("expires_at", Type::Int)]);
 
 /// A user-admin route: owner only and session only.
 pub(super) const fn user_admin(

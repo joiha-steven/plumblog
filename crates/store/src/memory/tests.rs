@@ -268,3 +268,24 @@ fn without_a_stale_row_a_trailing_slash_means_the_live_row() {
         "replaces /old/ replaces the live /old"
     );
 }
+
+/// A group a version before #911 left mixed takes a translation of either kind, as D1's insert
+/// guard does (tools/worker-test/group-kind.test.mjs). The store API cannot make one.
+#[test]
+fn a_mixed_group_takes_a_translation_of_any_kind_it_holds() {
+    let s = MemoryStore::default();
+    let alice = user(&s, "alice");
+    let mut first = post(alice, "a", PostStatus::Published);
+    first.lang = "en".into();
+    let en = run(s.save_post(first)).unwrap();
+    let of = |lang: &str, kind: PostKind| SavePost {
+        lang: lang.into(),
+        kind,
+        translation_group: Some(en),
+        ..post(alice, "b", PostStatus::Published)
+    };
+    let vi = run(s.save_post(of("vi", PostKind::Post))).unwrap();
+    s.state.borrow_mut().posts.get_mut(&vi).unwrap().kind = PostKind::Page;
+    run(s.save_post(of("fr", PostKind::Page))).unwrap();
+    run(s.save_post(of("de", PostKind::Post))).unwrap();
+}

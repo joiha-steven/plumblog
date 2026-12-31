@@ -81,6 +81,13 @@ test("only the sign-in, setup and invite pages admit Turnstile in their CSP", as
   }
 });
 
+test("every admin page is in its own window group; reader pages and the API are left alone", async () => {
+  const coop = async (path) => (await fetch(worker.url + path, { redirect: "manual" })).headers.get("cross-origin-opener-policy");
+  for (const path of ["/admin", "/admin/", "/admin/signin", "/admin/setup", "/admin/invite?code=x", "/admin/posts/1", "/admin/no/such/screen"]) assert.equal(await coop(path), "same-origin", path);
+  // Pages that both send the header on one origin share a window group again: a reader page must not.
+  for (const path of ["/", "/administrator", "/no-such-post", "/api/v1/me"]) assert.equal(await coop(path), null, path);
+});
+
 test("/admin redirects to /admin/", async () => {
   const res = await fetch(`${worker.url}/admin`, { redirect: "manual" });
   assert.equal(res.status, 301);

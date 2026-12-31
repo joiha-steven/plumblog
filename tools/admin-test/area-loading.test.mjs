@@ -194,7 +194,7 @@ test("offline in a Settings section: that section says it could not load, the re
   const box = document.createElement("div");
   document.body.append(box);
   await quiet(async () => {
-    m.mountSettings(box, api, { role: "owner", userId: 1, section: "users", offline: () => offline, head: document.createElement("header") });
+    m.mountSettings(box, api, { role: "owner", me: { id: 1, login: "o" }, section: "users", offline: () => offline, head: document.createElement("header") });
     await settle();
   });
   const alert = box.querySelector("[role=alert] > .empty");
