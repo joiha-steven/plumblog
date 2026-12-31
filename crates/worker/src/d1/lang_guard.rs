@@ -85,7 +85,7 @@ const CLASH_POSTS: &str = "SELECT id AS c0, title AS c1, slug AS c2, lang AS c3 
 
 /// The post or page another post would share `/?1` with while multilang is off: any live
 /// (published or scheduled) post or page with slug ?1 outside the saved post's own group and
-/// kind (?3, ?4; the saved post has id ?2, 0 for a new one), a translation too. A translation is
+/// kind (?3, ?4, [`ANY_KIND`] for the whole group; the saved post has id ?2, 0 for a new one), a translation too. A translation is
 /// not served at `/<slug>` now, but trashing or unpublishing its group's main makes it the
 /// group's post there, and nothing checks at that moment: so no live post of another group may
 /// share its slug, whichever of the two is saved first. Scheduled posts count as live so that the
@@ -101,7 +101,7 @@ const POST_SLUG_CLASH: &str = "WITH RECURSIVE langs(l) AS ( \
              SELECT o.id AS c0 FROM langs CROSS JOIN posts o INDEXED BY posts_lang_slug \
                ON o.lang = langs.l AND o.slug = ?1 \
              WHERE o.id <> ?2 AND o.status IN ('published', 'scheduled') \
-               AND o.kind IN ('post', 'page') AND NOT (o.translation_group = ?3 AND o.kind = ?4) \
+               AND o.kind IN ('post', 'page') AND NOT (o.translation_group = ?3 AND ?4 IN (o.kind, 'any')) \
              ORDER BY o.id LIMIT 1";
 
 /// The stored `multilang` is `by_lang` (as the listing triggers read it; anything else is off).
@@ -134,6 +134,10 @@ const RESERVED_LIVE: &str = "WITH RECURSIVE langs(l) AS ( \
 fn reserved_json() -> worker::wasm_bindgen::JsValue {
     text(&serde_json::to_string(RESERVED).unwrap_or_else(|_| "[]".to_owned()))
 }
+
+/// [`SlugProbe::kind`] of a save that changes the kind: it takes the whole group along (#911), so
+/// no version of the group clashes with it, whatever kind each has now.
+pub(crate) const ANY_KIND: &str = "any";
 
 /// A post as it will be saved, for [`D1Store::post_slug_clash`].
 #[derive(Clone, Copy, Debug)]

@@ -3728,6 +3728,7 @@ copied = "Bản chép của bài {name}. Dịch tiêu đề và nội dung rồi
 copied_open = "Mở bài gốc"
 exists_err = "Ngôn ngữ này đã có một bản."
 exists_open = "Mở bản đó"
+kind_err = "Bài này vừa được đổi giữa bài viết và trang. Thử lại nhé."
 slug_err = "Đường dẫn này đã được dùng."
 failed = "Chưa thêm được bản dịch. Thử lại nhé."
 offline = "Bạn đang ngoại tuyến. Có mạng lại thì thêm bản dịch được."

@@ -1,0 +1,6 @@
+# why: the group-wide kind change (#911), its log entry and the one retry of a racing create; measured 1931264 by CI on a merge with main c31df7f78
+wasm-gzip 3151
+# why: same as above; measured 4962473 by CI on a merge with main c31df7f78
+wasm-raw 7678
+# why: the write guide says a kind change takes every translation, the post fields name the new 409; measured 49863 by CI on a merge with main c31df7f78
+guides-js 102

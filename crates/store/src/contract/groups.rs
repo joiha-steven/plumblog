@@ -7,8 +7,9 @@
 
 use plumblog_model::{PostId, SeriesId, TagId, UserId};
 
-use super::kit::{Check, Got, eq, ok, post, save, user};
+use super::kit::{Check, Got, T0, eq, fails, ok, post, save, update, user};
 use crate::{PostKind, PostStatus, ReaderFilter, SavePost, Store};
+use plumblog_model::ErrorCode;
 
 /// `(total, ids)` of a listing page.
 async fn ids<S: Store>(
@@ -302,5 +303,133 @@ async fn searches<S: Store>(db: &S, g: &Groups) -> Check {
             .map(|r| r.post.lang.as_str())
             .collect::<Vec<_>>(),
         vec!["en", "vi", "en", "vi"]
+    )
+}
+
+/// The kind group: published en, draft vi, scheduled fr and trashed de, in that order.
+async fn kind_group<S: Store>(db: &S, alice: UserId) -> Got<[PostId; 4]> {
+    let en = save(db, post(alice, "en", "trip", PostStatus::Published)).await?;
+    let mut ids = [en; 4];
+    for (i, (lang, slug, status)) in [
+        ("vi", "chuyen", PostStatus::Draft),
+        ("fr", "voyage", PostStatus::Scheduled),
+        ("de", "reise", PostStatus::Published),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p = post(alice, lang, slug, status);
+        p.translation_group = Some(en);
+        ids[i + 1] = save(db, p).await?;
+    }
+    ok("trash_post de", db.trash_post(ids[3], T0 + 1).await)?;
+    Ok(ids)
+}
+
+/// Kind, status and version of each post.
+async fn states<S: Store>(db: &S, ids: &[PostId]) -> Got<Vec<(PostKind, PostStatus, i64)>> {
+    let mut out = Vec::new();
+    for id in ids {
+        let p = ok(&format!("get_post {}", id.0), db.get_post(*id).await)?;
+        out.push((p.kind, p.status, p.version));
+    }
+    Ok(out)
+}
+
+/// A post's kind belongs to its whole translation group (#911): a save that changes it on one
+/// version changes every other, whatever its status, bumps their versions and moves the content
+/// version (the cache key). A group of one changes alone, and other groups never do.
+pub async fn a_kind_change_takes_the_whole_group<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
+    let alice = user(db, "alice").await?;
+    let ids = kind_group(db, alice).await?;
+    let alone = save(db, post(alice, "en", "alone", PostStatus::Published)).await?;
+    let mut want = states(db, &ids).await?;
+    let mut cached = super::kit::version(db).await?;
+    for kind in [PostKind::Page, PostKind::Post] {
+        let mut p = post(alice, "en", "trip", PostStatus::Published);
+        p.kind = kind;
+        save(db, update(db, ids[0], p).await?).await?;
+        for w in &mut want {
+            *w = (kind, w.1, w.2 + 1);
+        }
+        eq!("the group after the change", states(db, &ids).await?, want)?;
+        cached += 1;
+        super::kit::version_is(db, "a kind change", cached).await?;
+        let (_, home) = self::ids(db, ReaderFilter::Home("en"), 0, 10).await?;
+        eq!(
+            "the home lists it only as a post",
+            home.contains(&ids[0]),
+            kind == PostKind::Post
+        )?;
+    }
+    // Edited on its draft: readers see the published version move, so the cache key does too.
+    for kind in [PostKind::Page, PostKind::Post] {
+        let mut p = post(alice, "vi", "chuyen", PostStatus::Draft);
+        p.kind = kind;
+        save(db, update(db, ids[1], p).await?).await?;
+        for w in &mut want {
+            *w = (kind, w.1, w.2 + 1);
+        }
+        cached += 1;
+        super::kit::version_is(db, "a kind change made on the draft", cached).await?;
+    }
+    let mut p = post(alice, "en", "alone", PostStatus::Published);
+    p.kind = PostKind::Page;
+    save(db, update(db, alone, p).await?).await?;
+    eq!(
+        "a post with no translations",
+        states(db, &[alone]).await?,
+        vec![(PostKind::Page, PostStatus::Published, 2)]
+    )?;
+    eq!("the other group", states(db, &ids).await?, want)
+}
+
+/// A refused kind change (a taken address, or a version its group's change made stale) leaves
+/// every version of the group as it was (#911).
+pub async fn a_refused_kind_change_changes_nothing<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
+    let alice = user(db, "alice").await?;
+    let ids = kind_group(db, alice).await?;
+    save(db, post(alice, "en", "taken", PostStatus::Published)).await?;
+    let mut stale = update(db, ids[1], post(alice, "vi", "chuyen", PostStatus::Draft)).await?;
+    "From an old editor".clone_into(&mut stale.title);
+
+    let before = states(db, &ids).await?;
+    let cached = super::kit::version(db).await?;
+    let mut p = post(alice, "en", "taken", PostStatus::Published);
+    p.kind = PostKind::Page;
+    let p = update(db, ids[0], p).await?;
+    fails("a taken slug", db.save_post(p).await, ErrorCode::Conflict)?;
+    eq!("after a taken slug", states(db, &ids).await?, before)?;
+    super::kit::version_is(db, "a refused kind change", cached).await?;
+
+    let mut p = post(alice, "en", "trip", PostStatus::Published);
+    p.kind = PostKind::Page;
+    save(db, update(db, ids[0], p).await?).await?;
+    let before = states(db, &ids).await?;
+    fails(
+        "a sibling's save from before the change",
+        db.save_post(stale).await,
+        ErrorCode::Conflict,
+    )?;
+    eq!("after a stale save", states(db, &ids).await?, before)
+}
+
+/// A translation saved with a kind its group no longer has (the group changed after the caller
+/// read it) is refused, so a racing create cannot leave a group half page, half post (#911).
+pub async fn a_translation_with_a_stale_kind_is_refused<S: Store>(db: &S) -> Check {
+    super::kit::site_languages(db).await?;
+    let alice = user(db, "alice").await?;
+    let en = save(db, post(alice, "en", "trip", PostStatus::Published)).await?;
+    let mut page = post(alice, "en", "trip", PostStatus::Published);
+    page.kind = PostKind::Page;
+    save(db, update(db, en, page).await?).await?;
+    let mut vi = post(alice, "vi", "chuyen", PostStatus::Draft);
+    vi.translation_group = Some(en);
+    fails(
+        "a post-kind translation of a page group",
+        db.save_post(vi).await,
+        ErrorCode::Conflict,
     )
 }
