@@ -7,6 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import { seedSample, startWorker } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const T = Date.now();
@@ -20,7 +21,7 @@ describe("mail_replies setting", () => {
   const owner = { cookie: OWNER_SESSION };
   const auth = (as) => (as.cookie ? { cookie: `__Host-plumblog_session=${as.cookie}` } : { authorization: `Bearer ${as.bearer}` });
   const put = (key, value, as = owner) =>
-    fetch(`${w.url}/api/v1/settings/${key}`, { method: "PUT", headers: { "content-type": "application/json", origin: w.url, ...auth(as) }, body: JSON.stringify({ value }) });
+    fetch(`${w.url}/api/v1/settings/${key}`, { method: "PUT", headers: { "content-type": "application/json", origin: w.url, ...auth(as) }, body: JSON.stringify(withProof(`/settings/${key}`, { value })) });
   const del = (key) => fetch(`${w.url}/api/v1/settings/${key}`, { method: "DELETE", headers: { origin: w.url, ...auth(owner) } });
   const replies = async () => (await (await fetch(`${w.url}/api/v1/comments/setup`, { headers: auth(owner) })).json()).replies;
   const stored = () => w.query("SELECT value_json v FROM settings WHERE key = 'mail_replies'")[0]?.v;
@@ -41,6 +42,7 @@ describe("mail_replies setting", () => {
     const ownerId = w.query("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")[0].id;
     w.exec(`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(OWNER_SESSION)}', ${ownerId}, ${T}, ${T + 86_400_000})`);
     w.exec(`INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (11, ${ownerId}, 'boss', '${sha(OWNER_TOKEN)}', 'owner', ${T}, NULL, NULL)`);
+    w.exec(`UPDATE users SET password_hash = ${PASSWORD_HASH} WHERE role = 'owner'`);
     w.exec(`INSERT INTO users (id, login, slug, display_name, role, password_hash, disabled_at, created_at, updated_at) VALUES (77, 'wr', 'wr', 'Writer', 'writer', 'x', NULL, ${T}, ${T})`);
     w.exec(`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(WRITER_SESSION)}', 77, ${T}, ${T + 86_400_000})`);
     post = w.query("SELECT id FROM posts WHERE status = 'published' ORDER BY id LIMIT 1")[0];

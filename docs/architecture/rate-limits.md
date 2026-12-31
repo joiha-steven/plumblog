@@ -121,7 +121,7 @@
 | DELETE | `/api/v1/invites/{id}` | session, `user.manage` | write counter |
 | PUT | `/api/v1/redirects` | token or session, `settings.manage` | write counter |
 | DELETE | `/api/v1/redirects` | token or session, `settings.manage` | write counter |
-| PUT | `/api/v1/settings/{key}` | token or session, `settings.manage` | write counter |
+| PUT | `/api/v1/settings/{key}` | token or session, `settings.manage` | write counter + re-auth |
 | DELETE | `/api/v1/settings/{key}` | token or session, `settings.manage` | write counter |
 | PUT | `/api/v1/site/icons/{size}` | token or session, `settings.manage` | write counter |
 | PUT | `/api/v1/themes/{name}/options/{key}` | token or session, `theme.manage` | write counter |

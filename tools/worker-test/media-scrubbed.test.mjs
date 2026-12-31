@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 
 import { startWorker } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 
 const DAY = 86_400_000;
 const T = Date.now();
@@ -22,7 +23,7 @@ before(async () => {
   w = await startWorker({
     seedSql: [
       `INSERT INTO users (id, login, slug, display_name, bio, role, password_hash, disabled_at, created_at, updated_at) VALUES
-        (1, 'olga', 'olga', 'Olga', '', 'owner', NULL, NULL, ${T}, ${T}),
+        (1, 'olga', 'olga', 'Olga', '', 'owner', ${PASSWORD_HASH}, NULL, ${T}, ${T}),
         (2, 'wren', 'wren', 'Wren', '', 'writer', NULL, NULL, ${T}, ${T});`,
       `INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('${sha(SESSION)}', 1, ${T}, ${T + DAY}), ('${sha(WRITER)}', 2, ${T}, ${T + DAY});`,
       `INSERT INTO api_tokens (id, user_id, name, token_hash, scope, created_at, expires_at, revoked_at) VALUES (1, 1, 'boss', '${sha(TOKEN)}', 'owner', ${T}, NULL, NULL);`,
@@ -142,7 +143,7 @@ test("the old path without the flag still scrubs on the server (an old admin tab
 });
 
 test("with anonymity mode on, scrubbed is refused 409 and nothing is stored; the file then goes the full path", async () => {
-  const on = await fetch(`${w.url}/api/v1/settings/anonymity`, { method: "PUT", headers: { ...headers("session"), "content-type": "application/json" }, body: JSON.stringify({ value: true }) });
+  const on = await fetch(`${w.url}/api/v1/settings/anonymity`, { method: "PUT", headers: { ...headers("session"), "content-type": "application/json" }, body: JSON.stringify(withProof("/settings/anonymity", { value: true })) });
   assert.equal(on.status, 204, await on.text());
   const body = Buffer.concat([fixture("photo.jpg"), Buffer.from("a")]);
   const before = rows();

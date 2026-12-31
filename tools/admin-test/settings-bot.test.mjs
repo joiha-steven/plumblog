@@ -419,3 +419,29 @@ test("a missing piece on a blog deployed from a terminal: blog setup is named to
   }
   assert.ok(!(await setup({ first: now({ turnstile: "ready", deployed_by_cli: true }) })).text().includes(T("cli_too")));
 });
+
+test("while a press waits, Escape and another question leave it open; left before it is sent, it is never sent", async () => {
+  const g = gate();
+  const s = await setup({ answer: () => g.shut.then(() => ({ error: { code: "auth.invalid_credentials", status: 401 } })) });
+  const form = await s.confirm(T("turn_on"));
+  for (const b of form.querySelectorAll("button")) b.disabled = false; // not what holds it
+  document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  const other = document.createElement("div");
+  assert.equal(s.m.openPop(s.box, other, "other"), undefined);
+  assert.ok(form.isConnected && !other.isConnected);
+  g.open();
+  await settle();
+  assert.equal(form.querySelector("[role=alert]").textContent, en["admin.account.err_wrong_password"]);
+  document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.ok(!form.isConnected, "answered: it closes again");
+
+  const left = await setup();
+  left.button(T("turn_on")).click();
+  await settle();
+  const ask = document.querySelector("#set-bot-ask-password");
+  ask.value = PW;
+  ask.closest("form").dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+  const back = await setup({ m: left.m });
+  await settle();
+  assert.deepEqual([left.presses().length, back.buttons(), back.button(T("turn_on")).disabled], [0, [T("turn_on")], false]);
+});

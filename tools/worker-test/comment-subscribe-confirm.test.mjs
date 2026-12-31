@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 
 import { d1Sql, startWorker } from "./harness.mjs";
+import { PASSWORD_HASH, withProof } from "./owner-proof.mjs";
 import { NORMAL, assertWithinBudget, cron, gate, gateRuns, jobRuns } from "./subreq.mjs";
 
 const POST = "/first-post";
@@ -25,7 +26,7 @@ const setting = (key, json) => sql(`INSERT OR REPLACE INTO settings (key, value_
 const subs = () => sql("SELECT id, comment_id, email, status, confirm_sent_at, created_at FROM comment_subscriptions ORDER BY id");
 const row = (id) => subs().find((s) => s.id === id);
 const put = (key, value) =>
-  fetch(`${w.url}/api/v1/settings/${key}`, { method: "PUT", headers: { "content-type": "application/json", origin: w.url, ...owner }, body: JSON.stringify({ value }) });
+  fetch(`${w.url}/api/v1/settings/${key}`, { method: "PUT", headers: { "content-type": "application/json", origin: w.url, ...owner }, body: JSON.stringify(withProof(`/settings/${key}`, { value })) });
 
 /** Posts a comment with the box ticked for `email`; returns the new subscription row's id. */
 async function subscribe(email) {
@@ -83,6 +84,8 @@ before(async () => {
   box = await mailbox();
   w = await startWorker({ vars: { TURNSTILE_SECRET: "stub", TURNSTILE_VERIFY_URL: `http://127.0.0.1:${stub.address().port}/verify`, PLUMBLOG_TEST_MAIL_URL: box.url } });
   assert.equal((await fetch(`${w.url}/__seed`, { method: "POST" })).status, 200);
+  // Turning anonymity on asks for the password.
+  w.exec(`UPDATE users SET password_hash = ${PASSWORD_HASH} WHERE role = 'owner'`);
   sql(
     "INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES ('site_comments', 'true', 0), " +
       `('origin', '"${w.url}"', 0), ('turnstile_site_key', '"1x00000000000000000000AA"', 0), ('site_title', '"Plum Test Site"', 0), ` +

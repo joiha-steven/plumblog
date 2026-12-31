@@ -153,11 +153,14 @@ export function expanded(anchor: Element, open: boolean): void {
   if (anchor.matches("button, [aria-haspopup]")) anchor.setAttribute("aria-expanded", String(open));
 }
 
-let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined; replaced?: HTMLElement } | undefined;
+let pop: { el: HTMLElement; anchor: HTMLElement; onClose?: (() => void) | undefined; held?: (() => boolean) | undefined; replaced?: HTMLElement } | undefined;
+/** The open popover waits for an answer that is read in it. One whose page was redrawn holds nothing. */
+const held = (): boolean => !!pop?.held?.() && pop.el.isConnected;
 /** A question waiting for the part that places it; any later open or close drops it. */
 let waiting: HTMLElement | undefined;
 
 export function closePop(refocus = true): void {
+  if (held()) return;
   waiting = undefined;
   if (!pop) return;
   const { el, anchor, onClose, replaced } = pop;
@@ -182,7 +185,7 @@ function onKey(e: KeyboardEvent): void {
     const live = pop?.el.isConnected;
     if (live) e.preventDefault();
     closePop(live);
-  } else if (e.key === "Tab" && pop?.el.contains(document.activeElement)) {
+  } else if (e.key === "Tab" && !held() && pop?.el.contains(document.activeElement)) {
     extra?.popTab(e, pop.el, closePop);
   }
 }
@@ -199,6 +202,8 @@ export interface PopOptions {
   below?: boolean;
   /** Called once it has closed, however that happened. */
   onClose?: () => void;
+  /** While true nothing closes it and no other popover opens. */
+  held?: () => boolean;
   /**
    * Ask in the page instead of over it: the content stands in place of the anchor's
    * row of actions (else the anchor). A question (`.confirm`) is always asked this way, because a popover
@@ -209,6 +214,7 @@ export interface PopOptions {
 }
 
 export function openPop(anchor: HTMLElement, content: HTMLElement, label: string, o: PopOptions = {}): HTMLElement | undefined {
+  if (held()) return undefined;
   // An inline question is placed by the lazy part (in memory a moment after the first paint). One asked before it has
   // arrived waits for it, since a popover covers the row it is about; if it cannot load, it is asked as a popover.
   const asks = o.inline ?? content.classList.contains("confirm");

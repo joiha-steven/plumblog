@@ -90,13 +90,23 @@ export function askBot(api: Api, o: BotAsk): void {
     : o.on
       ? [t("admin.comments.bot.ask_again_title"), t("admin.comments.bot.ask_again_body"), t("admin.comments.bot.again")]
       : [t("admin.comments.bot.ask_on_title"), t("admin.comments.bot.ask_on_body"), t("admin.comments.bot.turn_on")];
-  let asked = false;
-  const send = async (how: Reauth): Promise<Result<UpdateTurnstile>> => {
-    if (o.offline()) return fail("network", 0);
-    asked = true;
-    return withProof<UpdateTurnstile>(api, "POST", PATH, o.replace ? { replace: true } : {}, how);
+  /** A press waits for its answer: nothing closes the question meanwhile. */
+  let waiting = false;
+  const press = async (how: Reauth): Promise<{ r: Result<UpdateTurnstile>; sent: boolean }> => {
+    if (o.offline()) return { r: fail("network", 0), sent: false };
+    let sent = false;
+    // Making the proof takes a moment: the page may have been left, or the connection lost, meanwhile.
+    const gate = (): Result<undefined> => {
+      if (!form.isConnected) return fail("cancelled", 0);
+      if (o.offline()) return fail("network", 0);
+      sent = true;
+      return { ok: true, value: undefined };
+    };
+    // `withProof` never throws: what goes wrong comes back as an error.
+    const r = await withProof<UpdateTurnstile>(api, "POST", PATH, o.replace ? { replace: true } : {}, how, gate);
+    return { r, sent };
   };
-  const form = reauthForm({
+  const form: HTMLFormElement = reauthForm({
     api,
     me: o.me,
     kind: "token",
@@ -108,19 +118,17 @@ export function askBot(api: Api, o: BotAsk): void {
     danger: o.replace,
     explain: (e) => (e.code === "network" ? t("admin.comments.bot.err_network") : limitText(e)),
     run: async (how) => {
-      asked = false;
+      waiting = true;
       o.sent();
-      const r = await send(how).catch((e: unknown) => {
-        console.error("admin settings: the bot check threw", e);
-        return fail("bad_response", 0) as Result<UpdateTurnstile>;
-      });
+      const { r, sent } = await press(how);
+      waiting = false;
       if (!r.ok) console.error(`admin settings: the bot check failed: ${r.error.code} (${r.error.status})`);
       // The owner may have left: then this question is gone, and the one open now is not ours to close.
       const here = form.isConnected;
       const kept = !r.ok && here && stays(r.error);
       o.answered(r, kept);
       if (kept) {
-        if (asked && r.error.code === "network") o.unsure();
+        if (sent && r.error.code === "network") o.unsure();
         return r;
       }
       if (here) closePop(false);
@@ -130,5 +138,5 @@ export function askBot(api: Api, o: BotAsk): void {
     done: () => undefined,
     cancel: () => closePop(),
   });
-  openPop(o.at, form, title, { onClose: o.closed });
+  openPop(o.at, form, title, { held: () => waiting, onClose: o.closed });
 }
