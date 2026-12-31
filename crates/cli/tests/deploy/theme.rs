@@ -647,6 +647,34 @@ fn default_push_removes_the_theme_and_later_deploys_keep_it_removed() {
     assert_eq!(tag_binding(&fake, V4), None);
 }
 
+/// The token stored after a push makes a version of its own; the theme on it is the push's.
+#[test]
+fn a_secret_changed_after_a_push_keeps_the_theme_known() {
+    let deploy = Cmd::Deploy {
+        theme_default: false,
+    };
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let theme = paper(&dir);
+    ok(&run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme))));
+    let hash = served_doc(&fake, V2).hash;
+    super::secrets::sync(&fake, &dir);
+    let secret = active(&fake);
+    assert_ne!(secret, V2);
+    let r = run(&fake, &dir, &bundle, 2, deploy);
+    ok(&r);
+    assert!(r.out.contains("from this folder's copy"), "{}", r.out);
+
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    let theme = paper(&dir);
+    ok(&run(&fake, &dir, &bundle, 1, Cmd::Push(Some(&theme))));
+    super::secrets::sync(&fake, &dir);
+    ok(&run(&fake, &dir, &bundle, 2, Cmd::Push(Some(&theme))));
+    let r = run(&fake, &dir, &bundle, 3, Cmd::Rollback(None));
+    ok(&r);
+    assert_eq!(active(&fake), secret);
+    assert!(r.out.contains(&hash[..16]), "{}", r.out);
+}
+
 #[test]
 fn theme_rollback_goes_back_one_push_or_to_a_chosen_one_and_says_which_theme() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());

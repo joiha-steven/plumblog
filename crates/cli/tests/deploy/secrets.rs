@@ -40,7 +40,7 @@ fn deploy_command(
     String::from_utf8(out).unwrap()
 }
 
-fn sync(fake: &Fake, dir: &TempDir) -> String {
+pub(super) fn sync(fake: &Fake, dir: &TempDir) -> String {
     sync_as(fake, dir, GOOD)
 }
 

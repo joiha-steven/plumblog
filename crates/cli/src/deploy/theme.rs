@@ -48,10 +48,7 @@ pub(super) fn carry_theme(
     }
     let expected = run
         .state
-        .deploys
-        .iter()
-        .rev()
-        .find(|d| d.version.as_deref() == Some(active.as_str()))
+        .deploy_of(&active)
         .and_then(|d| d.theme.clone())
         .filter(|t| t.name == name)
         .map(|t| t.hash);
