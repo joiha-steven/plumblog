@@ -16,12 +16,13 @@ test("header and items come out typed", async (t) => {
   assert.match(namespaces, / xmlns:wp="http:\/\/wordpress.org\/export\/1.2\/"/);
   assert.deepEqual(header, {
     version: "1.2",
+    link: "https://lanterns.example/blog",
     siteUrl: "https://lanterns.example",
     blogUrl: "https://lanterns.example/blog",
     language: "en-US",
-    categories: [{ domain: "category", slug: "how-to", name: "How & why" }],
-    tags: [{ domain: "post_tag", slug: "gi\u1ea5y", name: `gi${WIDE}y` }],
-    terms: [{ domain: "craft", slug: "gi\u1ea5y-do", name: "Do & fold" }],
+    categories: [{ domain: "category", slug: "how-to", name: "How & why", id: 3, parent: "craft\u00e9", described: true }],
+    tags: [{ domain: "post_tag", slug: "gi\u1ea5y", name: `gi${WIDE}y`, id: 5, parent: "", described: false }],
+    terms: [{ domain: "craft", slug: "gi\u1ea5y-do", name: "Do & fold", id: 7, parent: "", described: false }],
   });
   const [post, page, picture] = got.slice(1, 4).map((e) => e.item);
   assert.deepEqual(post, {
@@ -42,13 +43,23 @@ test("header and items come out typed", async (t) => {
     ],
     thumbnailId: 13,
     attachmentUrl: null,
+    alt: "",
+    footnotes: '[{"content":"A note","id":"n1"}]',
+    menuOrder: 4,
+    sticky: true,
+    creator: "mira",
+    comments: 2,
+    commentsOpen: true,
+    customFields: 1,
   });
+  assert.ok(!JSON.stringify(got).includes("mail.example"), "nothing of a comment is kept but the count");
   assert.deepEqual(
     [page.title, page.type, page.status, page.slug, page.date, page.hasPassword, page.parent, page.thumbnailId, page.terms],
     ["Draft & locked", "page", "draft", "100%-paper", null, true, 11, null, []],
   );
   assert.ok(!JSON.stringify(page).includes("lamp"), "the password is not kept");
   // 30 February is no date.
+  assert.deepEqual([page.sticky, page.commentsOpen, page.comments, page.footnotes, picture.alt], [false, false, 0, "", "A lit lantern"]);
   assert.deepEqual([picture.type, picture.date, picture.parent], ["attachment", null, 11]);
   assert.equal(picture.attachmentUrl, "https://lanterns.example/blog/wp-content/uploads/2020/01/lantern.jpg");
   // An item can be read again from its range alone.

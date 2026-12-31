@@ -10,17 +10,19 @@ export const sample = readFileSync(new URL("import-sample.xml", import.meta.url)
 export function fileOf(text, size = 65536) {
   const bytes = typeof text === "string" ? new TextEncoder().encode(text) : text;
   const blob = new Blob([bytes]);
-  let at = 0;
   return {
     size: bytes.length,
     slice: (a, b) => blob.slice(a, b),
-    stream: () =>
-      new ReadableStream({
+    // From the start each time, as a File does: a run reads its export again.
+    stream: () => {
+      let at = 0;
+      return new ReadableStream({
         pull(c) {
           if (at >= bytes.length) return c.close();
           c.enqueue(bytes.slice(at, (at += size)));
         },
-      }),
+      });
+    },
   };
 }
 
@@ -50,6 +52,7 @@ export function useDom(t) {
   const window = new Window();
   globalThis.DOMParser = class {
     parseFromString(xml, type) {
+      if (type === "text/html") return new window.DOMParser().parseFromString(xml, type);
       const plain = xml.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, text) => escape(text ?? ""));
       const control = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|&#(?:8|x8|xD800|xFFFF);/.test(plain);
       const undeclared = [...plain.matchAll(/<([a-z]+):/g)].some((m) => !plain.includes(`xmlns:${m[1]}=`));
