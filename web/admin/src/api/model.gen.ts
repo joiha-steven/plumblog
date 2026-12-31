@@ -103,6 +103,7 @@ export const ERROR_CODES = [
   "update.cannot_rollback",
   "update.probe_refused",
   "update.rollback_first",
+  "update.newest_not_live",
   "update.admin_disabled",
   "update.partial",
   "setup.secret_weak",

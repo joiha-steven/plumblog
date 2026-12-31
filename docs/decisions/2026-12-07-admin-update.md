@@ -11,7 +11,7 @@ Date: 2026-12-07. Issue #457; measurements in `2026-12-07-self-update-drill.md`,
   Cloudflare's secrets API builds a version from the newest upload and deploys it; when that
   upload is not the deployed version (a failed or rolled back canary, or a split deployment) it
   refuses with error 10215 (drill on a throwaway Worker). The switch checks the same first and
-  answers `update.rollback_first`, a plain sentence instead of a Cloudflare error.
+  answers `update.newest_not_live`, a plain sentence instead of a Cloudflare error.
 - **One step per request, the browser driving.** The free plan gives a request 10 ms of CPU.
   Measured on a real Cloudflare **paid** account (the #499 drill), CPU per step:
   `upload_version` 75-77 ms, `start` 22-27, `assets_session` 14-16, each asset batch 12-24,

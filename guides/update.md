@@ -31,9 +31,9 @@ A blog deployed before one-click updates needs one `blog deploy` from the comput
 
 - `update.rollback_first`: a failed update still holds its test version. Roll back if the page
   offers it, then press "Done, start over" and start again.
-- Cloudflare error 10215 when saving or forgetting the token: Cloudflare refuses secret changes
-  while the last uploaded version is not live, even after a rollback. Change the token after the
-  next update (or `blog deploy`) finishes.
+- `update.newest_not_live` (Cloudflare error 10215): Cloudflare refuses token and bot check changes
+  while the last uploaded version is not live, even after a rollback. Try again after the next
+  update (or `blog deploy`) finishes.
 - `health_timeout`: the new version did not come online within 3 minutes. The old version is back.
   Database changes stay; to undo them use the restore point shown on the page (ask the owner
   first; it rewinds posts written since):

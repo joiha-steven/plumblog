@@ -322,7 +322,7 @@ test("a spent completion JWT, then a canary that answers 5xx: health_failed and 
   // would refuse a secret change (10215): remembering the token is refused first, in words.
   const secretWrites = () => fake.calls.filter((c) => c.path.endsWith("/secrets") && c.method === "PUT").length;
   const writes = secretWrites();
-  refused(await call("PUT", "/update/token", { token: CF_TOKEN, remember: true }), 409, "update.rollback_first");
+  refused(await call("PUT", "/update/token", { token: CF_TOKEN, remember: true }), 409, "update.newest_not_live");
   assert.equal(secretWrites(), writes, "no secret written over a broken newest upload");
 });
 

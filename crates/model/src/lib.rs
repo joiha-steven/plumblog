@@ -261,9 +261,10 @@ stable_codes! {
         // back; `cannot_rollback`: no new version was deployed, so there is nothing to roll
         // back; `probe_refused`: the health probe reached a version or run it was not issued
         // for (an old version still answering, a wrong nonce, no run at `health`);
-        // `rollback_first`: a finished run still holds its rollback or restore point, or the
-        // newest uploaded version is not the live one (a secret change would deploy it), so
-        // a start or token change waits until the owner rolls back or dismisses the run.
+        // `rollback_first`: a finished run still holds its rollback or restore point, so a start or
+        // token change waits until the owner rolls back or dismisses the run. `newest_not_live`:
+        // no such run, but the newest uploaded version is not the one live at 100% (uploaded and
+        // never deployed, a split, a cleared canary): Cloudflare refuses secret changes until it is.
         UpdateTokenMissing => "update.token_missing",
         UpdateTokenInvalid => "update.token_invalid",
         UpdateTokenRejected => "update.token_rejected",
@@ -295,6 +296,7 @@ stable_codes! {
         UpdateCannotRollback => "update.cannot_rollback",
         UpdateProbeRefused => "update.probe_refused",
         UpdateRollbackFirst => "update.rollback_first",
+        UpdateNewestNotLive => "update.newest_not_live",
         // The owner's switch "Allow updates from the admin" is off (`api::ADMIN_UPDATES_SETTING`):
         // a start, or storing the token, is refused until it is turned on in Settings > Update.
         UpdateAdminDisabled => "update.admin_disabled",
@@ -824,6 +826,7 @@ mod tests {
         (ErrorCode::UpdateCannotRollback, "update.cannot_rollback"),
         (ErrorCode::UpdateProbeRefused, "update.probe_refused"),
         (ErrorCode::UpdateRollbackFirst, "update.rollback_first"),
+        (ErrorCode::UpdateNewestNotLive, "update.newest_not_live"),
         (ErrorCode::UpdateAdminDisabled, "update.admin_disabled"),
         (ErrorCode::UpdatePartial, "update.partial"),
         (ErrorCode::SetupSecretWeak, "setup.secret_weak"),

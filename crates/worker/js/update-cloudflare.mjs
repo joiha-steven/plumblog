@@ -25,7 +25,7 @@ export function site(env) {
   return /^[0-9a-fA-F]{32}$/.test(account) && /^[a-z0-9_-]{1,63}$/.test(script) ? { account, script } : null;
 }
 
-/** A refused call. `code`: token_rejected, account_mismatch, rollback_first or cloudflare_error; `detail` is scrubbed; `cfCodes`: Cloudflare's own error codes. */
+/** A refused call. `code`: token_rejected, account_mismatch, newest_not_live or cloudflare_error; `detail` is scrubbed; `cfCodes`: Cloudflare's own error codes. */
 export class CfError extends Error {
   constructor(code, detail, status = 0, cfCodes = []) {
     super(detail);
@@ -44,7 +44,7 @@ export function classify(status, doc, ...hide) {
   const codes = errors.map(([c]) => c);
   if (status === 401 || codes.some((c) => REJECTED_CODES.includes(c))) return new CfError("token_rejected", detail, status, codes);
   if (status === 403 || status === 404) return new CfError("account_mismatch", detail, status, codes);
-  if (status === 400 && codes.includes(NOT_DEPLOYED)) return new CfError("rollback_first", detail, status, codes);
+  if (status === 400 && codes.includes(NOT_DEPLOYED)) return new CfError("newest_not_live", detail, status, codes);
   return new CfError("cloudflare_error", detail, status, codes);
 }
 

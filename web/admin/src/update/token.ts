@@ -70,8 +70,8 @@ function refusal(code: string): string {
   if (code === "update.token_needs_analytics") return t("admin.update.token_needs_analytics");
   // R2 did not answer (the lease, the run, or the stats marker a save must read): nothing changed.
   if (code === "update.state_unreadable") return t("admin.update.token_state_unreadable");
-  // A failed or rolled back canary is the newest upload: Cloudflare would deploy it with the secret.
   if (code === "update.rollback_first") return t("admin.update.token_rollback_first");
+  if (code === "update.newest_not_live") return t("admin.update.err_not_live");
   return t("admin.update.err_call", { code });
 }
 

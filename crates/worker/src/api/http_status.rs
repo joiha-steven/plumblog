@@ -75,6 +75,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::UpdateCannotRollback
         | ErrorCode::UpdateProbeRefused
         | ErrorCode::UpdateRollbackFirst
+        | ErrorCode::UpdateNewestNotLive
         | ErrorCode::UpdateTurnstileAmbiguous
         | ErrorCode::UpdateTurnstileElsewhere
         | ErrorCode::PackageIncomplete

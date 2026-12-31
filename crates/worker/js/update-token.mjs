@@ -83,7 +83,7 @@ export async function guarded(c, refuse, work) {
 /** `refuse`'s answer when the newest upload (`cf`) is not the version live alone at 100%, else null. Call it just before the first write. */
 export async function unserved(cf, refuse) {
   const v = await cf.versions();
-  return v.newest !== null && v.newest === v.live ? null : refuse("rollback_first", `newest upload ${v.newest ?? "unknown"} is not the version live at 100% (${v.live ?? "split or unknown"})`);
+  return v.newest !== null && v.newest === v.live ? null : refuse("newest_not_live", `newest upload ${v.newest ?? "unknown"} is not the version live at 100% (${v.live ?? "split or unknown"})`);
 }
 
 /**

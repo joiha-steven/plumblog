@@ -52,6 +52,8 @@ export function explainBot(e: ApiError, replace: () => HTMLElement): Problem {
       return { why: t("admin.comments.bot.err_switch"), way: update() };
     case "update.rollback_first":
       return { why: t("admin.comments.bot.err_rollback"), way: update() };
+    case "update.newest_not_live":
+      return { why: t("admin.comments.bot.err_not_live") };
     case "update.run_busy":
       return { why: t("admin.comments.bot.err_busy") };
     case "update.turnstile_ambiguous":

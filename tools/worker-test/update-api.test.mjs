@@ -292,16 +292,16 @@ test("a secret change is refused while the newest upload is not the version live
   fake.state.cf.versions.push({ id: "0bad0bad-0000-4000-8000-0000000000aa" });
   try {
     const remember = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
-    assert.deepEqual([remember.status, remember.json], [409, { error: "update.rollback_first" }], remember.text);
+    assert.deepEqual([remember.status, remember.json], [409, { error: "update.newest_not_live" }], remember.text);
     fake.state.cf.token = STORED_TOKEN;
     const forget = await call("PUT", "/update/token", { on: remembered, body: { remember: false } });
     fake.state.cf.token = CF_TOKEN;
-    assert.deepEqual([forget.status, forget.json], [409, { error: "update.rollback_first" }], forget.text);
+    assert.deepEqual([forget.status, forget.json], [409, { error: "update.newest_not_live" }], forget.text);
     // A split deployment (a canary at 0% next to the live version) is refused the same way.
     fake.state.cf.versions.pop();
     fake.state.cf.deployments.push({ strategy: "percentage", versions: [{ percentage: 100, version_id: fake.state.cf.baseVersionId }, { percentage: 0, version_id: "c" }] });
     const split = await call("PUT", "/update/token", { body: { token: CF_TOKEN, remember: true } });
-    assert.deepEqual([split.status, split.json], [409, { error: "update.rollback_first" }], split.text);
+    assert.deepEqual([split.status, split.json], [409, { error: "update.newest_not_live" }], split.text);
     assert.equal(secretWrites(), before.writes, "no secret written or deleted");
     assert.deepEqual(fake.state.cf.secrets, before.secrets);
   } finally {

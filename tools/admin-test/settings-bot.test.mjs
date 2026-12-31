@@ -240,6 +240,7 @@ test("each refusal of the setup says why on the page, with the one way on", asyn
     ["update.too_many_workers", "err_many", TOKEN_PAGE],
     ["update.admin_disabled", "err_switch", TOKEN_PAGE],
     ["update.rollback_first", "err_rollback", TOKEN_PAGE],
+    ["update.newest_not_live", "err_not_live"],
     ["update.run_busy", "err_busy"],
     ["update.turnstile_ambiguous", "err_ambiguous", WIDGETS],
     ["update.needs_deploy", "err_deploy"],
