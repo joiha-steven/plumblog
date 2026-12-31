@@ -1,7 +1,7 @@
 /** What an import sends for one item: its tags, its post, the redirects to it. The answers are the truth, never the plan. */
 import type { JsonBody, Result } from "../api/client.ts";
-import { mainPath, pathOf, samePost, type SitePost } from "./addresses.ts";
-import { MAX_EXCERPT, MAX_TITLE, plain, standing, tooLarge, type Standing } from "./fields.ts";
+import { mainPath, normalPath, pathOf, samePost, spellings, type SitePost } from "./addresses.ts";
+import { MAX_EXCERPT, MAX_TITLE, fitSlug, plain, standing, tooLarge, type Standing } from "./fields.ts";
 import type { PictureStep } from "./picture-step.ts";
 import { ROWS, clientId, converted, hash, isFolder, postRows, type Convert } from "./plan.ts";
 import type { ExportFile } from "./scan.ts";
@@ -16,6 +16,8 @@ interface Answer extends SitePost {
   author_id: number;
 }
 type Row = { from: string; to: string };
+/** Where a redirect is to lead now, or the code to list when it can lead nowhere. */
+type Target = { to: string } | { code: string; what?: string };
 export interface Work {
   wire: Wire;
   store: ImportStore;
@@ -42,31 +44,14 @@ export class Steps {
   /** The site's tags, by slug. */
   private tags = new Map<string, number>();
   private readonly badTags = new Set<string>();
-  /** The site's redirects under their short names, and its folder rules. */
-  private readonly rows = new Map<string, string>();
-  private readonly folders = new Map<string, string>();
   /** Every address the plan gives out, so that a post which has to move takes none of them. */
   private readonly planned: Set<string>;
-  /** Old addresses this import redirects itself. */
-  private readonly ours: Set<string>;
   private readonly byId: Map<number, StoredItem>;
   constructor(w: Work) {
     this.w = w;
-    const { items, rest, head } = w.saved;
+    const { items } = w.saved;
     this.planned = new Set(items.map((i) => i.slug));
-    this.ours = new Set([...rest.redirects, ...items.flatMap((i) => i.redirects)].map((r) => mainPath(head.lang, r.from)));
     this.byId = new Map(items.map((i) => [i.id, i]));
-  }
-
-  /** What the site has now: it may have changed since the dry run, or while the tab was closed. */
-  async look(): Promise<void> {
-    await this.listTags();
-    for (let cursor: string | null = "", first = true; cursor !== null; first = false) {
-      const got: { redirects: Row[]; folders?: Row[]; next_cursor: string | null } = await this.read(`/api/v1/redirects?limit=100${first ? "" : `&cursor=${encodeURIComponent(cursor)}`}`);
-      for (const r of got.redirects) this.rows.set(this.main(r.from), this.main(r.to));
-      for (const f of got.folders ?? []) this.folders.set(f.from, f.to);
-      cursor = got.next_cursor;
-    }
   }
 
   private main(path: string): string {
@@ -80,7 +65,8 @@ export class Steps {
     return got.value;
   }
 
-  private async listTags(): Promise<void> {
+  /** The tags the site has now: they may have changed since the dry run, or while the tab was closed. */
+  async listTags(): Promise<void> {
     const tags = new Map<string, number>();
     for (let cursor: string | null = "", first = true; cursor !== null; first = false) {
       const got: { tags: { id: number; slug: string }[]; next_cursor: string | null } = await this.read(`/api/v1/tags?limit=100${first ? "" : `&cursor=${encodeURIComponent(cursor)}`}`);
@@ -88,6 +74,14 @@ export class Steps {
       cursor = got.next_cursor;
     }
     this.tags = tags;
+  }
+
+  /** Where links to the item lead from now on; none to a post in the trash. */
+  place(item: StoredItem): void {
+    const { links, link } = this.w.source;
+    const { outcome } = item;
+    const slug = outcome ? (outcome.post === null || outcome.status === "trashed" ? null : outcome.slug) : item.slug;
+    links.put({ id: item.id, link: link.get(item.index) ?? "", slug, status: outcome?.status ?? item.planned });
   }
 
   save(item: StoredItem): Promise<null> {
@@ -121,8 +115,8 @@ export class Steps {
     if (item.already !== null) {
       const got = await this.w.wire.ask<Answer>(0, "GET", `/api/v1/posts/${item.already}`);
       if (got.ok) return end(this.settled(item, got.value, issues, true));
-      // Deleted for good since the dry run: then it is not here, and is made.
-      if (got.error.status !== 404) return end(ended("failed", refusal(got.error)));
+      // Deleted for good since the dry run: its owner does not want it back.
+      return end(got.error.status === 404 ? ended("skipped", "post_deleted") : ended("failed", refusal(got.error)));
     }
     const text = await this.text(item);
     if ("as" in text) return end(text);
@@ -212,22 +206,18 @@ export class Steps {
     };
     for (;;) {
       if (n > MAX_TRIES) return ended("failed", "slug_taken");
-      // Publishing there would delete the owner's redirect.
-      const led = await this.rowAt(pathOf(slug));
-      if (led !== null && !this.ours.has(pathOf(slug))) {
-        if (move("slug_redirect")) continue;
-        return ended("skipped", "slug_taken");
-      }
       const now = this.standing(item, read, flipped);
       const cost = postRows({ kind: item.kind, status: now.status, tags: item.tags }, saved.head.webhooks);
-      const got: Result<Answer> = await wire.ask<Answer>(
+      const got: Result<Answer> | null = await wire.write<Answer>(
         cost,
+        // Publishing there would delete the owner's redirect.
+        async () => (await this.rowAt(pathOf(slug))) === null,
         "POST",
         "/api/v1/posts",
         (): JsonBody => {
           const { status, publishedAt } = this.standing(item, read, flipped);
           return {
-            client_id: clientId(saved.head.site, item.id),
+            client_id: this.clientId(item),
             lang: saved.head.lang,
             kind: item.kind,
             title,
@@ -244,7 +234,14 @@ export class Steps {
         },
         true,
       );
-      if (got.ok) return this.settled(item, got.value, issues, false);
+      if (!got) {
+        // Perhaps the post's own, made when it was sent before and moved by its owner since.
+        const own = await this.sentBefore(item);
+        if (own) return this.answered(item, read, own, issues);
+        if (move("slug_redirect")) continue;
+        return ended("skipped", "slug_taken");
+      }
+      if (got.ok) return this.answered(item, read, got.value, issues);
       const { status, field } = got.error;
       if (status === 409 && field === "slug") {
         const there = got.error.post_id === undefined ? null : await this.twin(got.error.post_id, { kind: item.kind, title, publishedAt: now.publishedAt, slug });
@@ -276,7 +273,33 @@ export class Steps {
     return got.ok && samePost(got.value, want) ? got.value : null;
   }
 
-  /** `found`: seen on the site. Else the answer to a request, which is an older post's when the `client_id` was known. */
+  private clientId(item: StoredItem): string {
+    return clientId(this.w.saved.head.site, item.id);
+  }
+
+  /**
+   * The post the site has under this item's `client_id`, or null. A known one is answered before the
+   * rest of the body is read; for an unknown one the address, which no post can have, is refused.
+   */
+  private async sentBefore(item: StoredItem): Promise<Answer | null> {
+    const got = await this.w.wire.ask<Answer>(1, "POST", "/api/v1/posts", () => ({ client_id: this.clientId(item), slug: "/", title: "", markdown: "" }));
+    return got.ok ? got.value : null;
+  }
+
+  /** The answer to a request: the new post, or the one that has the item's `client_id` already. */
+  private answered(item: StoredItem, read: WxrItem, a: Answer, issues: StoredIssue[]): Outcome {
+    if (a.id > this.w.saved.head.floor) return this.settled(item, a, issues, false);
+    // Two blogs exported from one address (`localhost`) number their posts alike. An owner edits a
+    // title or a date, hardly both; a draft has no date, so its address counts instead.
+    const { publishedAt } = this.standing(item, read, false);
+    const title = plain(read.title, MAX_TITLE).text;
+    const dated = a.published_at !== null && publishedAt !== null;
+    const { slug } = fitSlug(read.slug, title);
+    const same = a.title === title || (dated ? a.published_at === publishedAt : a.slug.startsWith(slug) && /^(?:-\d+)?$/.test(a.slug.slice(slug.length)));
+    return same ? this.settled(item, a, issues, false) : ended("skipped", "client_id_taken");
+  }
+
+  /** `found`: seen on the site. */
   private settled(item: StoredItem, a: Answer, issues: StoredIssue[], found: boolean): Outcome {
     const already = found || a.id <= this.w.saved.head.floor;
     if (already) {
@@ -292,39 +315,82 @@ export class Steps {
   }
   stranger = false;
 
-  /** The target of the redirect at `from` on the site, read fresh: an owner may add one at any time. */
-  private async rowAt(from: string): Promise<string | null> {
-    // The listing starts after its cursor: the last path that sorts before `from`.
-    const last = from.charCodeAt(from.length - 1);
-    const cursor = btoa(`${from.slice(0, -1)}${String.fromCharCode(last - 1)}\x7f`).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-    const got = await this.read<{ redirects: Row[] }>(`/api/v1/redirects?limit=1&cursor=${cursor}`);
-    const row = got.redirects[0];
-    return row?.from === from ? this.main(row.to) : (this.rows.get(this.main(from)) ?? null);
-  }
-
-  /** Makes one redirect, unless the owner has one there. */
-  private async lead(row: Row, issues: StoredIssue[]): Promise<void> {
-    const folder = isFolder(row.from);
-    if (folder) {
-      const page = await this.read<{ folders?: Row[] }>("/api/v1/redirects?limit=1");
-      for (const f of page.folders ?? []) this.folders.set(f.from, f.to);
+  /** The target of the redirect at `path` on the site, read fresh: an owner may add one at any time. */
+  private async rowAt(path: string): Promise<string | null> {
+    for (const from of spellings(this.w.saved.head.lang, path)) {
+      // The listing starts after its cursor: the last path that sorts before `from`.
+      const last = from.charCodeAt(from.length - 1);
+      const cursor = btoa(`${from.slice(0, -1)}${String.fromCharCode(last - 1)}\x7f`).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+      const [row] = (await this.read<{ redirects: Row[] }>(`/api/v1/redirects?limit=1&cursor=${cursor}`)).redirects;
+      if (row?.from === from) return this.main(row.to);
     }
-    const there = folder ? (this.folders.get(row.from) ?? null) : await this.rowAt(row.from);
-    if (there === row.to) return;
-    // The site deletes a redirect at the new one's target.
-    if (there !== null || this.rows.has(row.to)) return addIssue(issues, "redirect_exists");
-    const got = await this.w.wire.ask(folder ? ROWS.folder : ROWS.redirect, "PUT", "/api/v1/redirects", () => ({ from: row.from, to: row.to }));
-    if (!got.ok) return addIssue(issues, "redirect_failed", refusal(got.error));
-    if (!folder) this.rows.set(this.main(row.from), row.to);
+    return null;
+  }
+  private async folderAt(from: string): Promise<string | null> {
+    const { folders = [] } = await this.read<{ folders?: Row[] }>("/api/v1/redirects?limit=1");
+    return folders.find((f) => f.from === from)?.to ?? null;
   }
 
-  /** The redirects to an item's post, where readers can open it now. */
+  /** Makes one redirect to where `target` says, unless the owner has one there or nothing is. */
+  private async lead(from: string, target: () => Promise<Target>, issues: StoredIssue[]): Promise<void> {
+    const folder = isFolder(from);
+    let to = "";
+    let why: StoredIssue | null = null;
+    const look = async (): Promise<boolean> => {
+      const at = await target();
+      why = "code" in at ? { code: at.code, what: at.what ?? "", count: 1 } : null;
+      if ("code" in at) return false;
+      ({ to } = at);
+      if (this.main(from) === to) return false;
+      const there = folder ? await this.folderAt(from) : await this.rowAt(from);
+      if (there === to) return false;
+      // The site deletes a redirect at the new one's target. None can be at the front page's.
+      if (there === null && (folder || to === "/" || (await this.rowAt(to)) === null)) return true;
+      why = { code: "redirect_exists", what: "", count: 1 };
+      return false;
+    };
+    const got = await this.w.wire.write(folder ? ROWS.folder : ROWS.redirect, look, "PUT", "/api/v1/redirects", () => ({ from, to }));
+    if (why) addIssue(issues, (why as StoredIssue).code, (why as StoredIssue).what);
+    else if (got && !got.ok) addIssue(issues, "redirect_failed", refusal(got.error));
+  }
+
+  /** Where readers can open the item's post now; what its owner did to it since goes into its outcome. */
+  private async postNow(item: StoredItem): Promise<Target> {
+    const got = await this.w.wire.ask<Answer>(0, "GET", `/api/v1/posts/${item.outcome?.post}`);
+    if (!got.ok && got.error.status !== 404) return { code: "redirect_failed", what: refusal(got.error) };
+    if (!got.ok) item.outcome = ended("skipped", "post_deleted");
+    else if (item.outcome) item.outcome = { ...item.outcome, slug: got.value.slug, status: got.value.status };
+    this.place(item);
+    if (got.ok && got.value.status === "published") return { to: pathOf(got.value.slug) };
+    return { code: item.outcome?.status === "scheduled" ? "redirect_not_yet" : "redirect_no_target" };
+  }
+
+  /** Where a redirect of the whole site leads: a tag's page while the tag is there, as an old address must not lead to nothing. */
+  private async restNow({ to, tags }: Rest["redirects"][number]): Promise<Target> {
+    if (tags) {
+      await this.listTags();
+      if (tags.some((slug) => this.tags.has(slug))) return { to };
+      return { code: "redirect_no_target", what: to };
+    }
+    const slug = Array.from(this.tags.keys()).find((one) => normalPath(`/tag/${one}`) === to);
+    if (slug === undefined) return to.startsWith("/tag/") ? { code: "redirect_no_target", what: to } : { to };
+    const got = await this.w.wire.ask<{ slug: string }>(0, "GET", `/api/v1/tags/${this.tags.get(slug)}`);
+    if (got.ok) return { to: normalPath(`/tag/${got.value.slug}`) };
+    return got.error.status === 404 ? { code: "redirect_no_target", what: to } : { code: "redirect_failed", what: refusal(got.error) };
+  }
+
+  /** The redirects to an item's post, once readers can open it. */
   async leadTo(item: StoredItem): Promise<void> {
-    const to = item.outcome?.status === "published" ? pathOf(item.outcome.slug) : null;
-    while (to && item.led < item.redirects.length) {
-      const row = item.redirects[item.led];
+    if (item.outcome?.status === "published") await this.leadRows(item);
+  }
+  /** At the end: those to a post the site held back because its clock is behind, or a word that they are missing. */
+  async leadLate(item: StoredItem): Promise<void> {
+    if (item.outcome?.status === "scheduled") await this.leadRows(item);
+  }
+  private async leadRows(item: StoredItem): Promise<void> {
+    while (item.led < item.redirects.length && item.outcome?.post) {
       const issues = structuredClone(item.issues);
-      if (row && this.main(row.from) !== to) await this.lead({ from: row.from, to }, issues);
+      await this.lead(item.redirects[item.led]?.from ?? "", () => this.postNow(item), issues);
       item.led++;
       item.issues = issues;
       await this.save(item);
@@ -335,7 +401,7 @@ export class Steps {
     while (rest.led < rest.redirects.length) {
       const row = rest.redirects[rest.led];
       const issues = structuredClone(rest.issues);
-      if (row) await this.lead(row, issues);
+      if (row) await this.lead(row.from, () => this.restNow(row), issues);
       rest.led++;
       rest.issues = issues;
       await this.w.wire.save(() => this.w.store.saveRest(rest));

@@ -5,6 +5,8 @@ import { DAILY_ROWS } from "../../web/admin/src/import/plan.ts";
 const no = (status, code, extra = {}) => ({ ok: false, error: { code, status, ...extra } });
 const yes = (value) => ({ ok: true, value });
 const key = (from) => from.replace(/\/+$/, "") || "/";
+/** The other spelling of a post's or tag's path in the main language: `/en/x` is `/x`. */
+const spellings = (path) => (/^\/[^/]+$|^\/tag\/[^/]+$/.test(path) ? [path, `/en${path}`] : [path]);
 
 export function fakeSite({ clock, user = 1 }) {
   const site = {
@@ -37,8 +39,10 @@ export function fakeSite({ clock, user = 1 }) {
     },
   };
   const post = (b) => {
+    for (const field of ["slug", "title", "markdown"]) if (typeof b[field] !== "string") return no(400, "input.invalid", { field });
     const twin = b.client_id && site.posts.find((p) => p.client_id === b.client_id && p.author_id === site.user);
     if (twin) return yes({ ...twin });
+    if (b.slug.includes("/")) return no(400, "input.invalid", { field: "slug" });
     const now = clock.now();
     if (b.status === "draft" && b.published_at !== undefined) return no(400, "input.invalid", { field: "published_at" });
     if (b.status === "published" && b.published_at > now) return no(400, "post.published_in_future", { field: "published_at" });
@@ -46,7 +50,7 @@ export function fakeSite({ clock, user = 1 }) {
     if ((b.tags ?? []).some((t) => !site.tags.some((x) => x.id === t))) return no(400, "input.invalid", { field: "tags" });
     const other = site.posts.find((p) => p.slug === b.slug);
     if (other) return no(409, "store.conflict", { field: "slug", post_id: other.id });
-    if (b.status === "published") site.redirects.delete(`/${encodeURIComponent(b.slug)}`);
+    if (b.status === "published") for (const p of spellings(`/${encodeURIComponent(b.slug)}`)) site.redirects.delete(p);
     const made = site.add({ ...b, published_at: b.published_at ?? null });
     site.made.push(`post:${b.client_id}`);
     return yes({ ...made });
@@ -58,6 +62,11 @@ export function fakeSite({ clock, user = 1 }) {
     if (one && method === "GET") {
       const p = site.posts.find((x) => x.id === Number(one[1]));
       return p ? yes({ ...p }) : no(404, "post.not_found");
+    }
+    const term = /^\/api\/v1\/tags\/(\d+)$/.exec(url.pathname);
+    if (term && method === "GET") {
+      const found = site.tags.find((x) => x.id === Number(term[1]));
+      return found ? yes({ ...found }) : no(404, "store.not_found");
     }
     if (url.pathname === "/api/v1/tags" && method === "GET") return yes({ tags: site.tags.map((t) => ({ ...t, posts: 0 })), next_cursor: null });
     if (url.pathname === "/api/v1/tags") {
@@ -80,7 +89,7 @@ export function fakeSite({ clock, user = 1 }) {
       const rows = b.from.endsWith("/*") ? site.folders : site.redirects;
       const was = rows.get(key(b.from));
       // No loops: the target of a redirect leads nowhere else.
-      site.redirects.delete(b.to);
+      for (const p of [...spellings(b.to), ...spellings(key(b.from)).slice(1)]) site.redirects.delete(p);
       (b.from.endsWith("/*") ? site.folders : site.redirects).set(key(b.from), b.to);
       if (was !== b.to) site.made.push(`redirect:${key(b.from)}`);
       return yes(undefined);

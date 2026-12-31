@@ -5,7 +5,7 @@
  * read from the file again. Losing all of it is safe, since `client_id` finds what was sent.
  */
 import type { Json } from "../api/client.ts";
-import type { PlanItem, PlanTag, Skip } from "./plan.ts";
+import type { Plan, PlanItem, PlanTag, Skip } from "./plan.ts";
 
 export const DB_NAME = "plumblog-import";
 /** An older version's import is dropped, not converted: started again it finds its posts. */
@@ -15,9 +15,9 @@ const STORES = ["run", "items"] as const;
 /**
  * `state_unavailable`: this browser keeps nothing (private window, storage off). `state_blocked`:
  * another tab holds an older version open. `state_newer`: another tab runs a newer admin.
- * `state_damaged`: part of it is gone. `state_failed`: any other refusal.
+ * `state_failed`: any other refusal.
  */
-export type StateCode = "state_unavailable" | "state_blocked" | "state_newer" | "state_full" | "state_damaged" | "state_failed";
+export type StateCode = "state_unavailable" | "state_blocked" | "state_newer" | "state_full" | "state_failed";
 export type Stored<T> = { ok: true; value: T } | { ok: false; code: StateCode };
 
 export interface StoredIssue {
@@ -64,17 +64,16 @@ export interface Head {
 }
 /** The redirects of the whole site, made last. */
 export interface Rest {
-  redirects: { from: string; to: string }[];
+  redirects: Plan["redirects"];
   led: number;
   /** The dry run's issues over all items are not here, only those of the redirects. */
   issues: StoredIssue[];
   /** What the dry run left out. */
   skipped: Omit<Skip, "title">[];
 }
-/** Rows written on a UTC day (days since 1970). */
+/** Rows written on each UTC day (days since 1970), the one written on last at the end. */
 export interface Rows {
-  day: number;
-  used: number;
+  days: { day: number; used: number }[];
 }
 export interface Saved {
   head: Head;
@@ -84,7 +83,7 @@ export interface Saved {
 }
 
 export interface ImportStore {
-  /** The unfinished import, or null. */
+  /** The unfinished import; null when there is none, or none this version can read. */
   load(): Promise<Stored<Saved | null>>;
   /** Replaces whatever is there, all or nothing. */
   begin(saved: Saved): Promise<Stored<null>>;
@@ -99,6 +98,41 @@ export interface ImportStore {
   clear(): Promise<Stored<null>>;
   close(): void;
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** Whether `v` has these fields: a `typeof`, or a check of its own. */
+const has = (v: unknown, fields: Record<string, string | ((x: unknown) => boolean)>): boolean =>
+  isObject(v) && Object.entries(fields).every(([key, is]) => (typeof is === "string" ? typeof v[key] === is : is(v[key])));
+const listOf = (is: (x: unknown) => boolean) => (v: unknown) => Array.isArray(v) && v.every(is);
+const isRow = (v: unknown): boolean => has(v, { from: "string", to: "string" });
+const isText = (v: unknown): boolean => typeof v === "string";
+const isNumber = (v: unknown): boolean => typeof v === "number";
+const orNull = (is: (x: unknown) => boolean) => (v: unknown) => v === null || is(v);
+const isIssue = (v: unknown): boolean => has(v, { code: "string", what: "string", count: "number" });
+const HEAD = { file: (v: unknown) => has(v, { size: "number", hash: "string" }), site: "string", user: "number", lang: "string", onTaken: "string", webhooks: "number", perDay: "number", floor: "number", total: "number" };
+const REST = { redirects: listOf((v) => isRow(v) && has(v, { tags: (x) => x === undefined || listOf(isText)(x) })), led: "number", issues: listOf(isIssue), skipped: listOf((v) => has(v, { index: "number", code: "string", what: "string", count: "number" })) };
+const ITEM = {
+  index: "number",
+  range: (v: unknown) => has(v, { start: "number", end: "number" }),
+  hash: "string",
+  id: "number",
+  kind: "string",
+  slug: "string",
+  tags: listOf(isText),
+  pinned: "boolean",
+  commentsEnabled: "boolean",
+  redirects: listOf(isRow),
+  already: orNull(isNumber),
+  planned: "string",
+  outcome: orNull((v) => has(v, { as: "string", code: "string", post: orNull(isNumber), slug: "string", status: "string" })),
+  led: "number",
+  issues: listOf(isIssue),
+  refs: listOf(isNumber),
+  pictures: (v: unknown) => v !== undefined,
+};
+/** Whole, and written by a version that keeps the same things. */
+const readable = (s: Partial<Saved>): s is Saved =>
+  has(s.head, HEAD) && listOf((v) => has(v, { key: "string", slug: "string", name: "string" }))(s.tags) && has(s.rest, REST) && listOf((v) => has(v, ITEM))(s.items) && s.items?.length === s.head?.total;
 
 const codeOf = (e: unknown): StateCode => {
   const name = e instanceof Error || (typeof e === "object" && e !== null && "name" in e) ? String((e as { name: unknown }).name) : "";
@@ -122,7 +156,7 @@ export function openState(): Promise<{ ok: true; store: ImportStore } | { ok: fa
       done(r);
     };
     try {
-      if (!globalThis.indexedDB) return answer({ ok: false, code: "state_unavailable" });
+      if (typeof indexedDB === "undefined" || !indexedDB) return answer({ ok: false, code: "state_unavailable" });
       req = indexedDB.open(DB_NAME, DB_VERSION);
     } catch (e) {
       return answer(failed("opening the database", e));
@@ -162,12 +196,12 @@ function storeOf(db: IDBDatabase): ImportStore {
   const put = (doing: string, name: Name, value: unknown, key: IDBValidKey): Promise<Stored<null>> => work<null>(doing, "readwrite", [name], (s) => void s(name).put(value, key), null);
   return {
     async load() {
-      const got = await work<{ head?: Head; tags?: Saved["tags"]; rest?: Rest; items?: StoredItem[] }>(
+      const got = await work<Partial<Saved>>(
         "reading the import",
         "readonly",
         ["run", "items"],
         (s, give) => {
-          const parts: { head?: Head; tags?: Saved["tags"]; rest?: Rest; items?: StoredItem[] } = {};
+          const parts: Partial<Saved> = {};
           give(parts);
           const [head, tags, rest, items] = [s("run").get("head"), s("run").get("tags"), s("run").get("rest"), s("items").getAll()];
           head.onsuccess = () => void (parts.head = head.result as Head);
@@ -178,10 +212,10 @@ function storeOf(db: IDBDatabase): ImportStore {
         {},
       );
       if (!got.ok) return got;
-      const { head, tags, rest, items = [] } = got.value;
-      if (!head && !items.length) return { ok: true, value: null };
-      if (!head || !tags || !rest || items.length !== head.total) return { ok: false, code: "state_damaged" };
-      return { ok: true, value: { head, tags, rest, items } };
+      if (readable(got.value)) return { ok: true, value: got.value };
+      // Nothing to go on with, then: the posts made are found by a new import.
+      if (got.value.head || got.value.items?.length) console.warn("import: the saved import is damaged or of another version, and is left out");
+      return { ok: true, value: null };
     },
     begin: ({ head, tags, rest, items }) =>
       work<null>(
@@ -204,9 +238,12 @@ function storeOf(db: IDBDatabase): ImportStore {
         ["run"],
         (s, give) => {
           const req = s("run").get("rows");
-          req.onsuccess = () => give((req.result as Rows | undefined) ?? { day: 0, used: 0 });
+          req.onsuccess = () => {
+            const rows: unknown = req.result;
+            if (has(rows, { days: listOf((d) => has(d, { day: "number", used: "number" })) })) give(rows as Rows);
+          };
         },
-        { day: 0, used: 0 },
+        { days: [] },
       ),
     saveRows: (rows) => put("saving the row count", "run", rows, "rows"),
     clear: () =>

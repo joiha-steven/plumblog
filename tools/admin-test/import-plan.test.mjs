@@ -242,7 +242,7 @@ test("redirects: only from an address that was public and is not the same", asyn
   const listed = Object.fromEntries(got.items.map((i) => [i.id, codes(i).filter((c) => /address|link|redirect/.test(c)).join()]).filter(([, c]) => c));
   assert.deepEqual(listed, { 3: "address_query", 4: "link_elsewhere", 7: "address_live", 8: "redirect_exists", 10: "address_home", 12: "link_missing", 13: "redirect_duplicate" });
   // A nested or renamed category by its own row, the others by the folder; `/tag/same` stays.
-  assert.deepEqual(got.redirects, [{ from: "/category/craft/fold", to: "/tag/fold" }, { from: "/category/x_y", to: "/tag/x-y" }, { from: "/feed", to: "/feed.xml" }, { from: "/category/*", to: "/tag/*" }]);
+  assert.deepEqual(got.redirects, [{ from: "/category/craft/fold", to: "/tag/fold" }, { from: "/category/x_y", to: "/tag/x-y" }, { from: "/feed", to: "/feed.xml" }, { from: "/category/*", to: "/tag/*", tags: ["fold", "x-y"] }]);
 });
 
 test("a blog in a folder, and a site with folder rules of its own", async (t) => {
@@ -252,7 +252,7 @@ test("a blog in a folder, and a site with folder rules of its own", async (t) =>
   const text = blog([post(1, { link: `${url}/s1/`, terms })], { url, site: OLD, head: category(2, "c") + tag(3, "g") });
   const got = await plan(text);
   assert.deepEqual(got.items[0].redirects, [{ from: "/blog/s1", to: "/s1" }]);
-  assert.deepEqual(got.redirects, [{ from: "/blog", to: "/" }, { from: "/blog/feed", to: "/feed.xml" }, { from: "/blog/category/*", to: "/tag/*" }, { from: "/blog/tag/*", to: "/tag/*" }]);
+  assert.deepEqual(got.redirects, [{ from: "/blog", to: "/" }, { from: "/blog/feed", to: "/feed.xml" }, { from: "/blog/category/*", to: "/tag/*", tags: ["c"] }, { from: "/blog/tag/*", to: "/tag/*", tags: ["g"] }]);
   const folders = Array.from({ length: 49 }, (_, i) => ({ from: `/f${i}/*`, to: "/x" }));
   const full = await plan(text, { site: { folders } });
   assert.equal(issue(full.issues, "folder_limit").what, "/blog/tag/*");

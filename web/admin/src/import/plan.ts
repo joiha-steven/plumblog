@@ -176,7 +176,7 @@ export interface Plan {
   items: PlanItem[];
   tags: PlanTag[];
   /** Redirects of the whole site: folders, renamed or nested categories, the feed. */
-  redirects: { from: string; to: string }[];
+  redirects: { from: string; to: string; tags?: string[] }[];
   attachments: PlanAttachment[];
   skipped: Skip[];
   /** Over all items, and those that belong to none. */
@@ -549,7 +549,7 @@ function eventsOf(items: PlanItem[], site: SiteFacts): Plan["events"] {
 
 /** The dry run. Nothing is thrown for a bad file; a cut one gives a plan of what came before the cut. */
 export async function buildPlan(file: ExportFile, opts: PlanOptions): Promise<PlanResult> {
-  if (!globalThis.crypto?.subtle) return { ok: false, code: "no_crypto" };
+  if (typeof crypto === "undefined" || !crypto.subtle) return { ok: false, code: "no_crypto" };
   const { site } = opts;
   const choices: Choices = { onTaken: "suffix", defaultCategory: "drop", ...opts.choices };
   const read = await readAll(file, opts, opts.now ?? Date.now());

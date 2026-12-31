@@ -122,6 +122,16 @@ hundreds of MB) read?
 - Links already sent to an address that changed are listed, not rewritten: the owner may be editing
   that post.
 - A scheduled post whose time passes while the import is paused is published with its date.
+- Before each write that could undo something of the owner's, its rows are counted first, then source
+  and target are read, then it is sent; after any wait it looks again.
+- A post deleted since does not come back, and nothing leads to it. It cannot be known once the
+  browser has forgotten the import.
+- An older post with the same `client_id` is another blog's when title and date both differ (for a
+  draft: title and address): listed, never linked to.
+- The API has no read by `client_id`: the engine asks with a create whose address is not valid, which
+  answers with the post that has the id or refuses, and never makes one.
+- Rows are counted per day; a clock set back keeps the count of the day it left.
+- A saved import this version cannot read counts as none.
 
 **Rejected.**
 - A plugin: someone moving in needs it before knowing what a plugin is, and it needs the

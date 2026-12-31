@@ -1,97 +1,12 @@
 // The import's engine (web/admin/src/import/run.ts) against a site, a browser storage and a clock
-// that can each fail at any step. What the real Worker answers is in worker-test/import-engine.test.mjs.
+// that can each fail at any step. What the real Worker answers is in worker-test/import-engine.test.mjs,
+// what an owner changes meanwhile in import-changes.test.mjs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildPlan, ROWS } from "../../web/admin/src/import/plan.ts";
-import { startRun } from "../../web/admin/src/import/run.ts";
-import { openState } from "../../web/admin/src/import/state.ts";
 import { AHEAD, OLD, PAST, at, blog, category, convert, post, tag } from "./import-blog.mjs";
-import { fileOf, useDom } from "./import-help.mjs";
-import { fakeIdb, fakeLocks } from "./import-idb.mjs";
-import { fakeClock, fakeSite } from "./import-site.mjs";
-
-const NOW = Date.UTC(2026, 0, 1, 12);
-const DAY = 86_400_000;
-const paper = [["category", "fold"], ["post_tag", "paper"]];
-const HEAD = category(2, "craft") + category(3, "fold", "Fold", "craft") + tag(5, "paper", "Paper");
-const ITEMS = [
-  post(1, { title: "Secret title", body: "Private words", link: `${OLD}/2020/01/s1/`, terms: paper, excerpt: "Hidden excerpt" }),
-  post(2, { type: "page" }),
-  post(3, { status: "draft", terms: [["post_tag", "paper"]] }),
-  post(4, { status: "future", date: AHEAD }),
-  post(5, { status: "private", title: "Diary" }),
-  post(6, { slug: "tag", body: `see [one](${OLD}/2020/01/s1/)` }),
-  post(7, { status: "trash" }),
-];
-const TEXT = blog(ITEMS, { head: HEAD });
-
-/** A browser with one export, a site, and nothing imported yet. */
-function world(t, { text = TEXT, now = NOW } = {}) {
-  useDom(t);
-  const clock = fakeClock(now);
-  const w = { clock, site: fakeSite({ clock }), idb: fakeIdb(), locks: fakeLocks(), file: fileOf(text), runs: [] };
-  globalThis.indexedDB = w.idb;
-  t.mock.method(console, "error", () => undefined);
-  t.mock.method(console, "warn", () => undefined);
-  t.after(() => delete globalThis.indexedDB);
-  return w;
-}
-async function start(w, { fresh = true, file = w.file, convertWith = convert, choices, plan, ...rest } = {}) {
-  const site = w.site.facts();
-  let begin;
-  if (fresh) {
-    const got = plan ?? (await buildPlan(file, { convert: convertWith, site, now: w.clock.now(), ...(choices && { choices }) }));
-    assert.ok(got.ok, JSON.stringify(got));
-    begin = { plan: got.plan, site, ...(choices && { choices }) };
-  }
-  const opened = await openState();
-  assert.ok(opened.ok, opened.code);
-  const run = startRun({ api: w.site.api, file, store: opened.store, convert: convertWith, locks: w.locks, now: w.clock.now, sleep: w.clock.sleep, ...(begin && { start: begin }), ...rest });
-  w.runs.push(run);
-  return run;
-}
-/** Starts and waits for the run to end or pause. */
-async function settle(run) {
-  return Promise.race([
-    run.done,
-    new Promise((done) => {
-      const look = (p) => p.phase === "paused" && done(p);
-      look(run.progress());
-      run.onChange(look);
-    }),
-    new Promise((_, no) => setTimeout(() => no(new Error(`stuck: ${JSON.stringify(run.progress())}`)), 20_000).unref()),
-  ]);
-}
-const go = async (w, o) => settle(await start(w, o));
-/** The tab went away: nothing of its run goes on, and its lock is free. */
-const closed = (w) => {
-  w.site.before = w.site.after = null;
-  w.idb.dieAt = null;
-  w.locks.drop();
-};
-/** Opened again: goes on with what is saved, or starts over when nothing is. */
-async function reopen(w, o) {
-  const end = await go(w, { fresh: false, ...o });
-  return end.code === "nothing_saved" ? go(w, o) : end;
-}
-const shown = (site) => ({
-  posts: site.posts
-    .map((p) => [p.client_id, p.kind, p.slug, p.status, p.published_at, p.markdown, p.tags.map((id) => site.tags.find((t) => t.id === id)?.slug)])
-    .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-  tags: site.tags.map((t) => [t.slug, t.name]).sort(),
-  redirects: [...site.redirects].sort(),
-  folders: [...site.folders].sort(),
-});
-const twice = (site) => site.made.filter((m, i) => site.made.indexOf(m) !== i);
-const states = (w) => JSON.stringify([...w.idb.dbs].map(([n, d]) => [n, d.version, [...d.stores].map(([s, m]) => [s, [...m]])]));
-
-/** The run nothing interrupts, which every other must equal. */
-async function whole(t, o) {
-  const w = world(t, o);
-  const end = await go(w);
-  assert.equal(end.phase, "done", JSON.stringify(end));
-  return { w, end, shown: shown(w.site), requests: w.site.asked.length, saves: w.idb.landed };
-}
+import { fileOf } from "./import-help.mjs";
+import { NOW, DAY, paper, HEAD, ITEMS, world, start, settle, go, closed, reopen, shown, twice, states, whole } from "./import-world.mjs";
 
 test("an import makes each post once, as planned, and forgets itself", async (t) => {
   const { w, end, shown: got } = await whole(t);
@@ -111,7 +26,7 @@ test("an import makes each post once, as planned, and forgets itself", async (t)
   assert.ok(!/wp-|s1|paper/.test(states(w)), states(w));
   assert.equal(w.locks.held, false);
   // Reading never costs a write, and the engine never changes or deletes anything.
-  assert.deepEqual([...new Set(w.site.asked.map(([m, p]) => `${m} ${p.replace(/\?.*|\d+$/, "")}`))].sort(), ["GET /api/auth/me", "GET /api/v1/redirects", "GET /api/v1/tags", "POST /api/v1/posts", "POST /api/v1/tags", "PUT /api/v1/redirects"]);
+  assert.deepEqual([...new Set(w.site.asked.map(([m, p]) => `${m} ${p.replace(/\?.*|\d+$/, "")}`))].sort(), ["GET /api/auth/me", "GET /api/v1/posts/", "GET /api/v1/redirects", "GET /api/v1/tags", "GET /api/v1/tags/", "POST /api/v1/posts", "POST /api/v1/tags", "PUT /api/v1/redirects"]);
 });
 
 test("a tab closed before or after any request, or any save, costs nothing", async (t) => {
@@ -266,7 +181,7 @@ test("the ceiling stops before the request that would cross it, and a new UTC da
 
 test("rows are counted before the request: a tab that dies never writes more than it counted", async (t) => {
   const w = world(t);
-  const counted = () => w.idb.dbs.get("plumblog-import").stores.get("run").get("rows")?.used ?? 0;
+  const counted = () => w.idb.dbs.get("plumblog-import").stores.get("run").get("rows")?.days.at(-1).used ?? 0;
   let sent = 0;
   w.site.before = (_n, m, p, b) => {
     if (m === "GET") return;
@@ -499,7 +414,7 @@ test("nothing written, no title, text, excerpt or picture address is stored", as
   assert.match(most, /paper/);
   assert.doesNotMatch(most, /Secret|Private words|Hidden|Diary|lamp|cover\.jpg|mira|old\.example/);
   const keys = new Set([...most.matchAll(/"(\w+)":/g)].map((m) => m[1]));
-  assert.deepEqual([...keys].sort(), ["already", "as", "code", "commentsEnabled", "count", "day", "end", "file", "floor", "from", "hash", "id", "index", "issues", "key", "kind", "lang", "led", "name", "onTaken", "outcome", "perDay", "pictures", "pinned", "planned", "post", "range", "redirects", "refs", "site", "size", "skipped", "slug", "start", "status", "tags", "to", "total", "used", "user", "webhooks", "what"]);
+  assert.deepEqual([...keys].sort(), ["already", "as", "code", "commentsEnabled", "count", "day", "days", "end", "file", "floor", "from", "hash", "id", "index", "issues", "key", "kind", "lang", "led", "name", "onTaken", "outcome", "perDay", "pictures", "pinned", "planned", "post", "range", "redirects", "refs", "site", "size", "skipped", "slug", "start", "status", "tags", "to", "total", "used", "user", "webhooks", "what"]);
 });
 
 test("pause and cancel answer within one request; cancel keeps what was made", async (t) => {
@@ -594,7 +509,9 @@ test("posts found by the dry run are looked at again: moved, or gone for good", 
   w.site.posts[0].slug = "moved";
   w.site.posts.pop();
   const end = await go(w, { plan });
-  assert.deepEqual([end.counts.already, end.counts.created, w.site.redirects.get("/2020/s1"), w.site.posts[1].title], [1, 1, "/moved", "T2"]);
+  // The one gone for good was somebody's decision: it does not come back.
+  assert.deepEqual([end.counts.already, end.counts.created, w.site.redirects.get("/2020/s1"), w.site.posts.length], [1, 0, "/moved", 1]);
+  assert.deepEqual([end.items[1].outcome.as, end.items[1].outcome.code, end.counts.skipped], ["skipped", "post_deleted", 1]);
 });
 
 test("a redirect the owner adds at a planned address after the dry run stays", async (t) => {

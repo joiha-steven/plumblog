@@ -183,11 +183,18 @@ export function siteName(url: string): string | null {
   return u && host(u) + (normalPath(u.pathname) === "/" ? "" : normalPath(u.pathname));
 }
 
+const TWO_NAMES = /^\/[^/]+$|^\/(?:tag|series|author)\/[^/]+$/;
 /** A path under its short name: `/en/x` is `/x` and `/en/tag/x` is `/tag/x` where English is the main language. */
 export function mainPath(lang: string, path: string): string {
   const p = normalPath(path);
   const rest = p.startsWith(`/${lang}/`) ? p.slice(lang.length + 1) : p;
-  return /^\/[^/]+$|^\/(?:tag|series|author)\/[^/]+$/.test(rest) || served(rest) ? rest : p;
+  return TWO_NAMES.test(rest) || served(rest) ? rest : p;
+}
+
+/** Every name a redirect at this path may be listed under, the one the server looks at first in front (`other_spelling`). */
+export function spellings(lang: string, path: string): string[] {
+  const p = mainPath(lang, path);
+  return TWO_NAMES.test(p) ? [p, `/${lang}${p}`] : [p];
 }
 
 /** Pages and files the site answers itself (`route` in crates/worker/src/pages/routes.rs): no redirect fires there. */

@@ -13,10 +13,12 @@ import type { ExportFile } from "./scan.ts";
 import { fingerprint, readSource, type Source } from "./source.ts";
 import type { ImportStore, Rest, Saved, StoredItem } from "./state.ts";
 import { addIssue, Steps } from "./steps.ts";
-import { Halt, sleepReal, Wire, type Moment, type Sleep } from "./wire.ts";
+import { Halt, sleepReal, Wire, type Moment, type RunCode, type Sleep } from "./wire.ts";
 
 /** One name for every import on this admin: two tabs never run together. */
 const LOCK = "plumblog-import";
+/** Null where the browser has none: only a page served over https has them. */
+const locksOf = (o: Pick<RunOptions, "locks">): Pick<LockManager, "request"> | null => (o.locks !== undefined ? o.locks : typeof navigator === "undefined" ? null : (navigator.locks ?? null));
 /** Items in a row that only got server errors: then it is the site, not the items. */
 const STREAK = 3;
 
@@ -42,7 +44,11 @@ export interface RunEnd extends Progress {
 export interface Run {
   /** Takes hold after the request that is on its way. */
   pause(): void;
-  resume(): void;
+  /**
+   * Goes on. A screen that goes on by itself sets a timer for `until` and calls this with that very
+   * `until`: too early, too late or twice, it does no harm, and it never ends a person's own pause.
+   */
+  resume(due?: number): void;
   /** Stops for good; the posts, tags and redirects made so far stay on the site. */
   cancel(): void;
   progress(): Progress;
@@ -103,7 +109,8 @@ function kept({ plan, site, choices }: NonNullable<RunOptions["start"]>, file: {
   };
 }
 
-const failedByServer = (i: StoredItem): boolean => i.outcome?.code === "server_error";
+const SERVER = "server_error";
+const failedByServer = (i: StoredItem): boolean => i.outcome?.code === SERVER;
 
 function count(saved: Saved | null): Counts {
   const counts: Counts = { total: 0, created: 0, already: 0, skipped: 0, failed: 0, left: 0 };
@@ -144,10 +151,7 @@ export function startRun(o: RunOptions): Run {
 
   /** The saved import, or a new one, once it is sure to be this file's and this person's. */
   const open = async (): Promise<Saved> => {
-    const old = await o.store.load();
-    // Damaged: a new import finds the posts of the old one.
-    if (!old.ok && !(old.code === "state_damaged" && o.start)) throw new Halt("stopped", old.code);
-    const was = old.ok ? old.value : null;
+    const was = await wire.kept(o.store.load());
     if (!was && !o.start) throw new Halt("stopped", "nothing_saved");
     let file: Awaited<ReturnType<typeof fingerprint>> | null = null;
     while (!(file = await fingerprint(o.file).catch(() => null))) await wire.park({ code: "file_unreadable", until: null });
@@ -175,29 +179,33 @@ export function startRun(o: RunOptions): Run {
   };
 
   const work = async (s: Saved): Promise<void> => {
+    // One or two posts the site failed on last time: once more in this run.
+    for (const i of s.items) if (failedByServer(i)) i.outcome = null;
     const source = await read(s);
     const steps = new Steps({ wire, store: o.store, saved: s, file: o.file, source, convert: o.convert, pictures: o.pictures ?? noPictures, now });
-    await steps.look();
+    await steps.listTags();
     const settle = async (item: StoredItem, got: Pick<StoredItem, "outcome" | "issues" | "refs">): Promise<void> => {
       Object.assign(item, got);
       await steps.save(item);
-      source.links.put({ id: item.id, link: source.link.get(item.index) ?? "", slug: item.outcome?.post ? item.outcome.slug : item.outcome ? null : item.slug, status: item.outcome?.status ?? item.planned });
+      steps.place(item);
       counts = count(s);
       tell();
     };
     let limit = STREAK;
-    let streak: { item: StoredItem; before: Pick<StoredItem, "issues" | "refs"> }[] = [];
+    let streak: StoredItem[] = [];
     for (let n = 0; n < s.items.length; n++) {
       const item = s.items[n];
       if (!item) continue;
       if (!item.outcome) {
-        const before = { issues: item.issues, refs: item.refs };
-        await settle(item, await steps.make(item));
+        const { issues, refs } = item;
+        const got = await steps.make(item);
+        // Sent again later, it meets the same things again.
+        await settle(item, got.outcome.code === SERVER ? { outcome: got.outcome, issues, refs } : got);
         if (steps.stranger) throw new Halt("stopped", "other_user");
         if (!failedByServer(item)) streak = [];
-        else if (streak.push({ item, before }) >= limit) {
+        else if (streak.push(item) >= limit) {
           // All of them, one after the other: they are not to blame, and are sent again later.
-          for (const f of streak) await settle(f.item, { outcome: null, ...f.before });
+          for (const f of streak) await settle(f, { outcome: null, issues: f.issues, refs: f.refs });
           n = s.items.findIndex((i) => !i.outcome) - 1;
           streak = [];
           // Should they be to blame after all, the next round gets past them.
@@ -210,6 +218,8 @@ export function startRun(o: RunOptions): Run {
       await steps.leadTo(item);
     }
     await steps.leadAll(s.rest);
+    for (const item of s.items) await steps.leadLate(item);
+    counts = count(s);
   };
 
   const finish = async (phase: RunEnd["phase"], code: Moment["code"]): Promise<RunEnd> => {
@@ -241,13 +251,39 @@ export function startRun(o: RunOptions): Run {
     }
   };
 
-  const locks = o.locks === undefined ? (globalThis.navigator?.locks ?? null) : o.locks;
+  const locks = locksOf(o);
   const done = new Promise<RunEnd>((end) => {
     if (!locks) return void finish("stopped", "lock_unavailable").then(end);
-    locks
-      .request(LOCK, { ifAvailable: true }, async (lock) => end(await (lock ? go() : finish("stopped", "busy"))))
-      // Taken by another tab; `go` ends by itself at its next step.
-      .catch(() => wire.loseLock());
+    let begun = false;
+    const use = async (lock: Lock | null): Promise<void> => {
+      begun = true;
+      end(await (lock ? go() : finish("stopped", "busy")));
+    };
+    // In a promise, so that a browser that throws is one that refuses.
+    Promise.resolve()
+      .then(() => locks.request(LOCK, { ifAvailable: true }, use))
+      .catch((e: unknown) => {
+        // Taken by another tab: `go` ends by itself at its next step.
+        if (begun) return wire.loseLock();
+        console.error("import: no lock", e instanceof Error ? e.name : "");
+        void finish("stopped", "lock_unavailable").then(end);
+      });
   });
-  return { pause: () => wire.pause(), resume: () => wire.resume(), cancel: () => wire.cancel(), progress, onChange: (hear) => void hearers.push(hear), done };
+  return { pause: () => wire.pause(), resume: (due) => wire.resume(due), cancel: () => wire.cancel(), progress, onChange: (hear) => void hearers.push(hear), done };
+}
+
+/** Forgets the saved import, whatever state it is in: the way out of `other_file` and `other_user`. The blog keeps what was made. */
+export async function forget(o: Pick<RunOptions, "store" | "locks">): Promise<{ ok: true } | { ok: false; code: RunCode }> {
+  const locks = locksOf(o);
+  if (!locks) return { ok: false, code: "lock_unavailable" };
+  try {
+    return await locks.request(LOCK, { ifAvailable: true }, async (lock): Promise<{ ok: true } | { ok: false; code: RunCode }> => {
+      if (!lock) return { ok: false, code: "busy" };
+      const got = await o.store.clear();
+      return got.ok ? { ok: true } : got;
+    });
+  } catch (e) {
+    console.error("import: no lock", e instanceof Error ? e.name : "");
+    return { ok: false, code: "lock_unavailable" };
+  }
 }

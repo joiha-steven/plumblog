@@ -8,6 +8,8 @@ import type { ImportStore, Rows, StateCode, Stored } from "./state.ts";
  * `other_user`: the saved import is of another export or person. `nothing_saved`: nothing to go on with.
  */
 export type RunCode = StateCode | "nothing_saved" | "busy" | "lock_unavailable" | "lock_lost" | "other_file" | "other_user" | "unexpected";
+/** Days whose rows are kept: a clock that jumps comes back to one of them. */
+const DAYS_KEPT = 10;
 /** `asked`: the person paused it. */
 export type Phase = "running" | "waiting" | "paused" | "done" | "cancelled" | "stopped";
 export interface Moment {
@@ -63,7 +65,11 @@ export class Wire {
   /** Aborted by a pause, a cancel and a lost lock. */
   poke = new AbortController();
   private readonly o: WireOptions;
-  private rows: Rows = { day: 0, used: 0 };
+  private rows: Rows = { days: [] };
+  /** Rows counted for a write that then had nothing to do: the day's next writes use them up first. */
+  private spare = { day: 0, rows: 0 };
+  /** Pauses and waits so far: what was read before one is not to be relied on after it. */
+  private waits = 0;
   private want: "pause" | "cancel" | null = null;
   private lost = false;
   private wake: (() => void) | null = null;
@@ -82,11 +88,15 @@ export class Wire {
     this.wake?.();
   }
   pause(): void {
-    if (this.want || this.wake) return;
+    // Paused already, until tomorrow or by a fault: now it is the person's to end, not a timer's.
+    if (this.wake && this.moment.phase === "paused") return this.set({ phase: "paused", code: "asked", until: null });
+    if (this.want) return;
     this.want = "pause";
     this.poke.abort();
   }
-  resume(): void {
+  /** `due`: from a timer set for that `until`; nothing happens unless the run still waits for it. */
+  resume(due?: number): void {
+    if (due !== undefined && (this.moment.phase !== "paused" || this.moment.until !== due)) return;
     if (this.want === "pause") this.want = null;
     if (!this.wake) return;
     // At once, so that whoever pressed it sees it.
@@ -116,12 +126,14 @@ export class Wire {
   /** Waits until told to go on. */
   async park(stop: Stop | { code: "asked"; until: null }): Promise<void> {
     if (this.lost || this.want === "cancel") return this.gate();
+    this.waits++;
     // Before anybody hears of it, so that who resumes at once is heard too.
     const woken = new Promise<void>((done) => (this.wake = done));
-    this.set({ phase: "paused", ...stop });
+    // The person's pause counts for more: only they end it.
+    this.set({ phase: "paused", ...(this.want === "pause" ? { code: "asked", until: null } : stop) });
+    this.want = null;
     await woken;
     this.wake = null;
-    if (this.want === "pause") this.want = null;
     this.stale = true;
     await this.gate();
   }
@@ -143,20 +155,32 @@ export class Wire {
     this.rows = await this.kept(this.o.store.rows());
   }
 
+  private async saveRows(day: number, used: number): Promise<void> {
+    const rows = { days: [...this.rows.days.filter((d) => d.day !== day), { day, used }].slice(-DAYS_KEPT) };
+    await this.save(() => this.o.store.saveRows(rows));
+    this.rows = rows;
+  }
+
   /** Counts rows against the day's ceiling and saves that first; pauses until tomorrow when they do not fit. */
   async reserve(cost: number): Promise<number> {
     for (;;) {
       const now = this.o.now();
       const day = Math.floor(now / DAY_MS);
-      // A clock set back a little keeps the count; one that was years ahead does not block for years.
-      const used = day > this.rows.day || this.rows.day > day + 1 ? 0 : this.rows.used;
+      const spare = this.spare.day === day ? Math.min(this.spare.rows, cost) : 0;
+      const more = cost - spare;
+      const known = this.rows.days.find((d) => d.day === day);
+      const last = this.rows.days.at(-1);
+      // The clock was set back, and this may still be the day it left: that day's count comes along.
+      // Only once, so a clock that was years ahead costs a day at most.
+      const used = known?.used ?? (last && last.day > day ? last.used : 0);
       // One request over the whole ceiling could never go: it has a day of its own.
-      if (used + cost <= this.ceiling || used === 0) {
-        const rows = { day, used: used + cost };
-        await this.save(() => this.o.store.saveRows(rows));
-        this.rows = rows;
+      if (used + more <= this.ceiling || used === 0) {
+        if (more) await this.saveRows(day, used + more);
+        this.spare.rows -= spare;
         return day;
       }
+      // The next jump is measured from here.
+      if (last?.day !== day) await this.saveRows(day, used);
       await this.park({ code: "day_ceiling", until: nextDay(now) });
     }
   }
@@ -184,15 +208,43 @@ export class Wire {
     return this.loop(cost, () => this.o.api.call<T>(method, path, body?.(), true), false, giveUp);
   }
 
-  private async loop<T>(cost: number, send: () => Promise<Result<T>>, isMe: boolean, giveUp = false): Promise<Result<T>> {
+  /**
+   * A write that could undo something of the owner's. Its rows are counted first, as that can take
+   * until tomorrow; then `look` reads what it would touch; then it is sent, with no wait in between:
+   * after any wait it looks again. Null when `look` says no: nothing was sent.
+   */
+  async write<T>(cost: number, look: () => Promise<boolean>, method: Method, path: string, body: () => JsonBody, giveUp = false): Promise<Result<T> | null> {
+    let free = true;
+    const got = await this.loop<T | null>(
+      cost,
+      () => (free ? this.o.api.call<T>(method, path, body(), true) : Promise.resolve({ ok: true, value: null })),
+      false,
+      giveUp,
+      async () => void (free = await look()),
+    );
+    if (free) return got as Result<T>;
+    const day = this.today();
+    this.spare = { day, rows: cost + (this.spare.day === day ? this.spare.rows : 0) };
+    return null;
+  }
+  private today(): number {
+    return Math.floor(this.o.now() / DAY_MS);
+  }
+
+  private async loop<T>(cost: number, send: () => Promise<Result<T>>, isMe: boolean, giveUp = false, look?: () => Promise<void>): Promise<Result<T>> {
     let tries = 0;
     let paid: number | null = null;
     for (;;) {
       await this.gate();
       if (this.stale && !isMe) await this.verify();
-      if (cost && paid !== Math.floor(this.o.now() / DAY_MS)) paid = await this.reserve(cost);
+      if (cost && paid !== this.today()) paid = await this.reserve(cost);
       // A pause in there: from the top.
       if ((this.stale && !isMe) || this.want || this.lost) continue;
+      if (look) {
+        const { waits } = this;
+        await look();
+        if (this.waits !== waits || this.want || this.lost || paid !== this.today()) continue;
+      }
       const got = await send();
       if (got.ok) return got;
       const verdict = judge(got.error, this.o.now());
@@ -215,6 +267,7 @@ export class Wire {
   }
 
   private async rest(code: PauseCode, until: number): Promise<void> {
+    this.waits++;
     if (this.lost || this.want) return;
     this.set({ phase: "waiting", code, until });
     await this.o.sleep(Math.max(0, until - this.o.now()), this.poke.signal);

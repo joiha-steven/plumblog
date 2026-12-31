@@ -1,6 +1,6 @@
 /** Where the old addresses lead after an import: redirects, folder rules and the links between posts. */
 import { OldSite, mainPath, normalPath, pathOf, served, type Site } from "./addresses.ts";
-import type { Draft, PlanItem, Reading, SiteFacts, Tally, Terms } from "./plan.ts";
+import type { Draft, Plan, PlanItem, Reading, SiteFacts, Tally, Terms } from "./plan.ts";
 
 type Row = { from: string; to: string };
 
@@ -106,7 +106,7 @@ export class Redirects {
 const isPublic = (d: Draft): boolean => (d.already ? d.already.status : d.standing.status) === "published";
 
 /** Redirects from each public post's old address, then those of the whole site. */
-export function redirects(read: Reading, old: OldSite, site: SiteFacts, found: Terms): { items: Map<Draft, PlanItem["redirects"]>; all: Row[] } {
+export function redirects(read: Reading, old: OldSite, site: SiteFacts, found: Terms): { items: Map<Draft, PlanItem["redirects"]>; all: Plan["redirects"] } {
   const items = new Map<Draft, PlanItem["redirects"]>();
   // What was not public had no address anybody could have kept.
   for (const d of read.drafts) if (isPublic(d)) items.set(d, []);
@@ -131,7 +131,7 @@ export function redirects(read: Reading, old: OldSite, site: SiteFacts, found: T
     else if (at.path === (old.base || "/")) d.found.add("address_home");
     else add(at.path, pathOf(d.slug), own, d.found);
   }
-  const all: Row[] = [];
+  const all: Plan["redirects"] = [];
   if (!items.size) return { items, all };
   read.found.add("attachment_address", "", read.attachments.size);
   const pages = found.moved.filter((m) => shown.has(m.key));
@@ -146,7 +146,7 @@ export function redirects(read: Reading, old: OldSite, site: SiteFacts, found: T
   }
   if (old.base) add(old.base, "/", all, read.found);
   add(`${old.base}/feed`, "/feed.xml", all, read.found);
-  for (const rule of folders.values()) if (rule && typeof rule === "object") all.push(rule);
+  for (const [kind, rule] of folders) if (rule && typeof rule === "object") all.push({ ...rule, tags: pages.filter((m) => kindOf(m.from) === kind).map((m) => slugs.get(m.key) ?? "") });
   return { items, all };
 }
 
