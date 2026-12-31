@@ -126,11 +126,21 @@ hundreds of MB) read?
   and target are read, then it is sent; after any wait it looks again.
 - A post deleted since does not come back, and nothing leads to it. It cannot be known once the
   browser has forgotten the import.
-- An older post with the same `client_id` is another blog's when title and date both differ (for a
-  draft: title and address): listed, never linked to.
+- An older post with the same `client_id` is the item only when kind and date match and so does title
+  or address; without two dates to compare, kind, title and address. An empty title matches nothing.
+  Title and address do not outweigh two dates that differ: every new WordPress has a "Hello world!"
+  at the same address, and blogs exported from one address (`localhost`) share its `client_id`.
+- Short of that it is left out and listed, with no redirect: `already_unsure` when something matches,
+  `client_id_taken` when nothing does. The second is another blog's post, or this one after its
+  owner changed title, date and address: the screen says both.
+- The site knows a `client_id` per author. When another person imports the same file, posts with a
+  date are found by the plan; drafts are made a second time, marked `already_unsure` when one here
+  has the same kind, title and address, unmarked when it has no title or its owner changed one.
+- When a day's limit ends is the site's to say, in seconds (`Retry-After`): this clock may be wrong.
+  Without that, a pause lasts a minute at least, twice as long each time, up to an hour.
 - The API has no read by `client_id`: the engine asks with a create whose address is not valid, which
   answers with the post that has the id or refuses, and never makes one.
-- Rows are counted per day; a clock set back keeps the count of the day it left.
+- Rows are counted per day; a clock set back keeps the count of the day it left, also on a day counted before.
 - A saved import this version cannot read counts as none.
 
 **Rejected.**

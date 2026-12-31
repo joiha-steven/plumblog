@@ -26,8 +26,28 @@ export interface Wanted {
  */
 export const samePost = (site: SitePost, w: Wanted): boolean => w.publishedAt !== null && site.published_at === w.publishedAt && site.kind === w.kind && site.title === w.title;
 
+/** The address wanted, with or without a number behind it. */
+const isAt = (slug: string, want: string): boolean => slug === want || (slug.startsWith(`${want}-`) && /^-\d{1,9}$/.test(slug.slice(want.length)));
+
+/**
+ * Whether a post with the item's `client_id` is the item. Two blogs exported from one address
+ * (`localhost`) number their posts alike, and WordPress gives every new blog the same first post:
+ * so a title and an address prove nothing against two dates that differ.
+ */
+export function sameId(site: SitePost, w: Wanted): "same" | "unsure" | "other" {
+  const title = w.title !== "" && site.title === w.title;
+  const dated = site.published_at !== null && w.publishedAt !== null;
+  const date = dated && site.published_at === w.publishedAt;
+  const place = isAt(site.slug, w.slug);
+  if (site.kind === w.kind && ((date && (title || place)) || (title && place && !dated))) return "same";
+  return title || date || place ? "unsure" : "other";
+}
+
 export type Taken = "slug_reserved" | "slug_duplicate" | "slug_taken" | "slug_redirect";
-/** `already_unsure`: several posts share kind, title and date, and fewer are here, so which ones are is a guess. */
+/**
+ * `already_unsure`: several posts share kind, title and date, and fewer are here, so which ones are is
+ * a guess; or, for one without a date, a post here has its kind, title and address.
+ */
 export type Known = "already_here" | "already_unsure" | "already_trashed" | "already_draft";
 export interface Claim {
   /** Null when another post or a redirect of the site's holds the address and none other may be taken. */
@@ -134,6 +154,7 @@ export function address(wants: Wanted[], site: Site, suffix: boolean): Claim[] {
   const { found, unsure } = match(wants, site.posts);
   const held = new Set(site.posts.map((p) => p.slug));
   const matched = new Set(Array.from(found.values(), (p) => p.slug));
+  const others = new Set(site.posts.filter((p) => p.title !== "" && !matched.has(p.slug)).flatMap((p) => [p.slug, base(p.slug)].map((slug) => `${p.kind} ${slug} ${p.title}`)));
   const led = new Set(site.redirects.map((r) => mainPath(site.lang, r.from)));
   const claimed = new Set<string>();
   /** The first number not known to be used, per slug: 10,000 posts called the same stay cheap. */
@@ -154,7 +175,9 @@ export function address(wants: Wanted[], site: Site, suffix: boolean): Claim[] {
     upTo.set(w.slug, n);
     const slug = nth(w.slug, n);
     claimed.add(slug);
-    return { slug, codes: n === 1 ? [] : [code], already: null };
+    const codes: Claim["codes"] = n === 1 ? [] : [code];
+    if (w.publishedAt === null && others.has(`${w.kind} ${w.slug} ${w.title}`)) codes.push("already_unsure");
+    return { slug, codes, already: null };
   });
 }
 

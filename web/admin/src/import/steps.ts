@@ -1,6 +1,6 @@
 /** What an import sends for one item: its tags, its post, the redirects to it. The answers are the truth, never the plan. */
 import type { JsonBody, Result } from "../api/client.ts";
-import { mainPath, normalPath, pathOf, samePost, spellings, type SitePost } from "./addresses.ts";
+import { mainPath, normalPath, pathOf, sameId, samePost, spellings, type SitePost } from "./addresses.ts";
 import { MAX_EXCERPT, MAX_TITLE, fitSlug, plain, standing, tooLarge, type Standing } from "./fields.ts";
 import type { PictureStep } from "./picture-step.ts";
 import { ROWS, clientId, converted, hash, isFolder, postRows, type Convert } from "./plan.ts";
@@ -289,14 +289,11 @@ export class Steps {
   /** The answer to a request: the new post, or the one that has the item's `client_id` already. */
   private answered(item: StoredItem, read: WxrItem, a: Answer, issues: StoredIssue[]): Outcome {
     if (a.id > this.w.saved.head.floor) return this.settled(item, a, issues, false);
-    // Two blogs exported from one address (`localhost`) number their posts alike. An owner edits a
-    // title or a date, hardly both; a draft has no date, so its address counts instead.
-    const { publishedAt } = this.standing(item, read, false);
+    // Not proven the same: left out, with no redirect. `client_id_taken` is another blog's post, or
+    // this one after its owner changed title, date and address: the screen has to say both.
     const title = plain(read.title, MAX_TITLE).text;
-    const dated = a.published_at !== null && publishedAt !== null;
-    const { slug } = fitSlug(read.slug, title);
-    const same = a.title === title || (dated ? a.published_at === publishedAt : a.slug.startsWith(slug) && /^(?:-\d+)?$/.test(a.slug.slice(slug.length)));
-    return same ? this.settled(item, a, issues, false) : ended("skipped", "client_id_taken");
+    const is = sameId(a, { kind: item.kind, title, publishedAt: this.standing(item, read, false).publishedAt, slug: fitSlug(read.slug, title).slug });
+    return is === "same" ? this.settled(item, a, issues, false) : ended("skipped", is === "unsure" ? "already_unsure" : "client_id_taken");
   }
 
   /** `found`: seen on the site. */
@@ -304,7 +301,7 @@ export class Steps {
     const already = found || a.id <= this.w.saved.head.floor;
     if (already) {
       // The dry run took the item's own older post for somebody else's.
-      const kept = issues.filter((i) => !i.code.startsWith("slug_"));
+      const kept = issues.filter((i) => !i.code.startsWith("slug_") && (item.already !== null || i.code !== "already_unsure"));
       issues.splice(0, issues.length, ...kept);
       const codes = a.status === "trashed" ? ["already_trashed"] : a.status !== "published" && item.planned === "published" ? ["already_here", "already_draft"] : ["already_here"];
       for (const code of codes) if (!issues.some((i) => i.code === code)) addIssue(issues, code);
