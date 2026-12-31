@@ -69,6 +69,16 @@ const answered = (page) => page.waitForFunction(() => document.querySelector(".a
 const SIGN = { login: "lan", password: "correct horse battery" };
 const ACCOUNT = { login: "lan", slug: "lan", "display-name": "Lan Nguyen", password: "correct horse battery", "password-repeat": "correct horse battery" };
 const RESET = { login: "lan", password: "correct horse battery", "password-repeat": "correct horse battery" };
+// The bot check's one button; with a password, its question answered, until `until` shows.
+const botAsk = ({ password } = {}, until = "#set-bot-ask-password") => async (page) => {
+  await page.locator("[aria-labelledby=set-bot] .btn-row button").click();
+  await page.waitForSelector("#set-bot-ask-password");
+  if (password) {
+    await page.fill("#set-bot-ask-password", password);
+    await page.press("#set-bot-ask-password", "Enter");
+  }
+  await page.waitForSelector(until, { timeout: 20_000 });
+};
 // A change to a person: pick an item of the row's menu, then (with a password) answer the question it opens.
 const personAsk = (id, item, { role, password } = {}) => async (page) => {
   await page.locator(`.usr[data-id="${id}"] [data-act=more]`).click();
@@ -1015,6 +1025,17 @@ const STATES = [
       await settle(page, ".sw");
     },
   ],
+  ["bot-off", "/admin/settings/comments?bot=off", "#set-bot"],
+  ["bot-no-token", "/admin/settings/comments?bot=neither", "#set-bot"],
+  ["bot-no-switch", "/admin/settings/comments?bot=noswitch", "#set-bot"],
+  ["bot-on", "/admin/settings/comments?bot=on", "#set-bot"],
+  ["bot-origin", "/admin/settings/comments?bot=origin", "#set-bot"],
+  ["bot-ask", "/admin/settings/comments?bot=off", "#set-bot", botAsk()],
+  ["bot-busy", "/admin/settings/comments?bot=off&botslow", "#set-bot", botAsk({ password: "correct horse battery" }, "[aria-labelledby=set-bot] [role=status]:not([hidden])")],
+  ["bot-done", "/admin/settings/comments?bot=off", "#set-bot", botAsk({ password: "correct horse battery" }, "[aria-labelledby=set-bot] .st.published")],
+  ["bot-elsewhere", "/admin/settings/comments?bot=on&botfail=update.turnstile_elsewhere", "#set-bot", botAsk({ password: "correct horse battery" }, "[aria-labelledby=set-bot] .err")],
+  ["bot-needs-permission", "/admin/settings/comments?bot=off&botfail=update.token_needs_turnstile", "#set-bot", botAsk({ password: "correct horse battery" }, "[aria-labelledby=set-bot] .err")],
+  ["update-for-comments", "/admin/settings/update?for=comments", "#upd-h"],
   [
     "settings-comments-replies",
     "/admin/settings/comments",

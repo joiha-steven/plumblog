@@ -2,16 +2,25 @@
  * request) and how comments work, as plain read-only rows: they cannot be changed here, so they
  * are text, not disabled fields. The switch saves as it is flipped and goes back if the save fails. */
 
-import { type Api, type ApiError, waitSecs } from "./api/client";
+import { type Api, type ApiError, type Me, waitSecs } from "./api/client";
 import { h } from "./dom";
 import { getOnce } from "./early";
 import { t } from "./i18n";
 import { GUIDES } from "./help";
+import { follow } from "./network";
 import { failed, limitText, toast } from "./ui";
+import { botSection } from "./settings-bot";
 import { mailSection, mailStart } from "./settings-comments-mail";
 
 export interface Setup {
   turnstile: "ready" | "site_key" | "secret" | "origin";
+  /** A Cloudflare token is stored, and "Allow updates from the admin" is on: both are needed to set the bot check up from here. */
+  token_stored: boolean;
+  admin_updates: boolean;
+  /** The Worker version that answered; null outside Cloudflare. */
+  version_id: string | null;
+  /** `blog deploy` put this blog here, so `blog setup` can repair it. */
+  deployed_by_cli: boolean;
   edit_minutes: number;
   rate_count: number;
   rate_minutes: number;
@@ -58,7 +67,7 @@ export function readComments(api: Api): Reads {
   return Promise.all([readSettings(api), readSetup(api)]);
 }
 
-export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLElement, offline: () => boolean, first: Reads): void {
+export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLElement, me: Me, offline: () => boolean, first: Reads): void {
   let reads: Reads | undefined = first;
   const load = (): void => {
     const now = reads ?? readComments(api);
@@ -98,18 +107,16 @@ export function mountCommentsSettings(content: HTMLElement, api: Api, top: HTMLE
         }
         sync();
       });
+      follow(box, sync);
       const row = h("div", { class: "field" }, h("div", { class: "lab between" }, h("div", { class: "lab" }, h("label", { class: "opt", for: "set-site_comments" }, t("admin.settings.comments"))), h("label", { class: "sw-hit", for: "set-site_comments" }, box)), h("span", { class: "hint", id: "set-site_comments-hint" }, t("admin.settings.comments_hint")), h("span", { class: "hint", id: "set-site_comments-help" }, t("admin.settings.help_site_comments")), err);
       const sv = su.value;
-      // i18n: admin.comments.turnstile.ready admin.comments.turnstile.site_key admin.comments.turnstile.secret admin.comments.turnstile.origin
-      const spam = t(`admin.comments.turnstile.${sv.turnstile}`);
       const more: [string, string][] = [
         [t("admin.comments.rule_name.edit"), t("admin.comments.rule.edit", { n: String(sv.edit_minutes) })],
         [t("admin.comments.rule_name.rate"), t("admin.comments.rule.rate", { n: String(sv.rate_count), m: String(sv.rate_minutes) })],
-        [t("admin.comments.rule_name.turnstile"), spam],
       ];
       const notify = h("section", { class: "sec cols", "aria-labelledby": "set-comments-notify" }, h("h3", { class: "grp", id: "set-comments-notify" }, t("admin.comments.notify_title")), h("p", { class: "hint" }, t("admin.comments.notify_webhook")), h("div", {}, h("a", { class: "linkbtn flush-start", href: "/admin/settings/webhooks" }, t("admin.comments.notify_webhook_open"))), h("p", { class: "hint" }, t("admin.comments.notify_hint")), h("div", {}, h("a", { class: "linkbtn flush-start", href: `${GUIDES}setup.md`, target: "_blank", rel: "noopener" }, t("admin.settings.help_more"))));
       const all = h("dl", { class: "kv fit" }, ...commentsRules(), ...more.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
-      content.replaceChildren(top, h("section", { class: "sec cols" }, row), h("section", { class: "sec cols" }, h("h3", { class: "grp" }, t("admin.settings.comments_rules")), all), notify, ...mailSection(api, mailStart(r.value.settings, sv.mail, sv.replies), offline, saveFailed));
+      content.replaceChildren(top, h("section", { class: "sec cols" }, row), botSection(api, sv, { me, offline }), h("section", { class: "sec cols" }, h("h3", { class: "grp" }, t("admin.settings.comments_rules")), all), notify, ...mailSection(api, mailStart(r.value.settings, sv.mail, sv.replies), offline, saveFailed));
     });
   };
   load();

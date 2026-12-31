@@ -146,12 +146,17 @@ pub(super) const COMMENT_QUEUE_ITEM: &[Prop] = &[
 ];
 
 /// `GET /api/v1/comments/setup`: `turnstile` is `ready`, or the first missing piece (`site_key`,
-/// `secret`, `origin`); `mail` is the owner digest's state word and `mail_last_sent` when it last
+/// `secret`, `origin`), as the version `version_id` runs it; `token_stored` and `admin_updates`
+/// say whether `POST /api/v1/update/turnstile` can set it up, `deployed_by_cli` whether `blog setup` can; `mail` is the owner digest's state word and `mail_last_sent` when it last
 /// went out (ms, 0 never); `replies` is the readers' reply subscriptions' word (`anonymity`,
 /// `plan`, `address`, `binding`: what stands in the way; else `off` or `on`); the limits are the
 /// ones the Worker enforces.
 pub(super) const COMMENT_SETUP: &[Prop] = &[
     p("turnstile", Ty::Str),
+    p("token_stored", Ty::Bool),
+    p("admin_updates", Ty::Bool),
+    nullable("version_id", Ty::Str),
+    p("deployed_by_cli", Ty::Bool),
     p("mail", Ty::Str),
     p("mail_last_sent", Ty::Int),
     p("replies", Ty::Str),

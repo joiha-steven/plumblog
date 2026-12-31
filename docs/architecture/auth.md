@@ -22,7 +22,7 @@
   is stored. No other request writes `origin`; `site_id` is the random one the setup page's `GET
   /api/auth/params` made (`ensure_site_id`, never overwritten). The secret is never logged, stored
   or returned.
-  Turnstile stays off until the owner adds it with `blog setup`: setup and sign-in work without `TURNSTILE_SECRET` or a widget.
+  Turnstile stays off until the owner adds it with `blog setup`, or with a stored Cloudflare token and `POST /api/v1/update/turnstile` (owner session only): setup and sign-in work without `TURNSTILE_SECRET` or a widget.
 - Generated keys (`crates/worker/src/generated_keys.rs`, table `generated_keys`, migration 0035): when the `WEBHOOK_KEY` or `LIMIT_KEY` secret is missing or blank, the Worker makes a key of the same form on first need (`WEBHOOK_KEY` when a webhook is created or its secret rotated, never by the delivery cron; `LIMIT_KEY` on the first limited request), with one insert-if-absent and read-back batch,
   so concurrent first requests end with one key, and reads it from there (cached per isolate). With
   the secret set, the table is never read or written, except that a stored `LIMIT_KEY` row beats the

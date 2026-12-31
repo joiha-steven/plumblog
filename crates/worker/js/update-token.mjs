@@ -12,7 +12,8 @@
 
 import { activeId, FORGOTTEN_SECRETS, mintedUpdaterName, oldUpdater, STATS_SECRET, TOKEN_SECRET, pasted, remembered, tokenShaped } from "./update-cf-token.mjs";
 import { cleanUp } from "./update-token-cleanup.mjs";
-import { api, CfError, site } from "./update-cloudflare.mjs";
+import { api, CfError } from "./update-cloudflare.mjs";
+import { locatable, locate } from "./update-site.mjs";
 import { busy, dropLease, holdsRestore, loadRun, takeLease } from "./update-state.mjs";
 
 // The account id the stats SQL API needs beside the token (crates/model STATS_ACCOUNT_ID).
@@ -49,7 +50,7 @@ export async function token(c) {
 }
 
 /**
- * Runs `work()` only where a secret change is safe from the run (the header): under the run's
+ * Runs `work(lease)` only where a secret change is safe from the run (the header): under the run's
  * lease, with no run going and no failed run holding its rollback; else `refuse(code, detail)`'s
  * answer. The cron's old token cleanup (update-old-token.mjs) goes through here too.
  */
@@ -73,7 +74,7 @@ export async function guarded(c, refuse, work) {
     // A failed run leaves its canary as the newest upload until the owner rolls back and dismisses it.
     const held = stored?.run;
     if (held && !held.dismissed && (held.status === "failed" || holdsRestore(held))) return refuse("rollback_first", `${held.status} run at ${held.step}: roll back or dismiss it first`);
-    return await work();
+    return await work(lease);
   } finally {
     await dropLease(bucket, lease).catch((e) => console.error(`${c.log} update: lease not dropped: ${e}`));
   }
@@ -82,7 +83,7 @@ export async function guarded(c, refuse, work) {
 /** `refuse`'s answer when the newest upload (`cf`) is not the version live alone at 100%, else null. Call it just before the first write. */
 export async function unserved(cf, refuse) {
   const v = await cf.versions();
-  return v.newest !== null && v.newest === v.live ? null : refuse("rollback_first", `newest upload ${v.newest ?? "unknown"} is not the version live at 100% (${v.live ?? "split or unknown"})`);
+  return v.newest !== null && v.newest === v.live ? null : refuse("newest_not_live", `newest upload ${v.newest ?? "unknown"} is not the version live at 100% (${v.live ?? "split or unknown"})`);
 }
 
 /**
@@ -108,8 +109,7 @@ async function lacking(c, s, cf, stats) {
 /** The token change itself, `guarded`. */
 async function change(c, refuse) {
   const remember = c.fields.remember === true;
-  const s = site(c.env);
-  if (!s) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME");
+  if (!locatable(c)) return refuse("needs_deploy", "no CF_ACCOUNT_ID/CF_SCRIPT_NAME and no version id");
   const given = pasted(c.fields);
   if (given && !tokenShaped(given)) return refuse("token_invalid", "not a token's shape");
   const done = (on, { kept, left } = { kept: [], left: null }, stopped = false) => ({
@@ -120,6 +120,7 @@ async function change(c, refuse) {
   try {
     if (remember) {
       if (!given) return refuse("token_missing", "remember without token");
+      const s = await locate(c, given);
       const cf = api(c.bases.cloudflare, s, given);
       const names = await cf.secretNames();
       const ownId = await activeId(cf.call, c.bases.cloudflare, s.account);
@@ -137,7 +138,7 @@ async function change(c, refuse) {
       await cf.putSecret(TOKEN_SECRET, given);
       return done(true, await cleanUp(c, s, cf, given, ownId, names));
     }
-    return await forget(c, s, given, done, unsafe);
+    return await forget(c, given, done, unsafe);
   } catch (e) {
     if (!(e instanceof CfError)) throw e;
     return refuse(e.code, e.message);
@@ -154,11 +155,12 @@ async function change(c, refuse) {
  * cron gate (cf-secrets.mjs hasStatsToken) closes. The marker is not read: forgetting must work
  * while R2 does not answer.
  */
-async function forget(c, s, given, done, unsafe) {
+async function forget(c, given, done, unsafe) {
   const using = given || remembered(c.env);
   // No token to ask with: nothing this Worker can delete.
   if (!using) return done(false);
   const base = c.bases.cloudflare;
+  const s = await locate(c, using);
   const cf = api(base, s, using);
   const no = await unsafe(cf);
   if (no) return no;

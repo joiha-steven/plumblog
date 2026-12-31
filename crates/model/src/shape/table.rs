@@ -319,6 +319,7 @@ pub const SHAPES: &[Shape] = &[
     update::TOKEN,
     update::TOKEN_VIEW,
     update::TOKEN_NEED,
+    update::TURNSTILE,
     backup::STATUS,
     backup::PROGRESS,
     backup::OK,

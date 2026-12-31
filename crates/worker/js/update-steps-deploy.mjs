@@ -177,7 +177,7 @@ const SPENT_JWT = [10200, 10201, 100312];
  */
 const refusedForGood = (e) =>
   e instanceof CfError && e.status >= 400 && e.status < 500 && ![401, 403, ...TRANSIENT_4XX].includes(e.status) &&
-  !["token_rejected", "rollback_first"].includes(e.code) && !e.cfCodes.some((c) => SPENT_JWT.includes(c));
+  !["token_rejected", "newest_not_live"].includes(e.code) && !e.cfCodes.some((c) => SPENT_JWT.includes(c));
 
 /** One multipart POST with the owner's token, the body streamed at its exact length; the answer's `result`. Throws CfError. */
 async function streamJson(c, url, plan, blobKey) {

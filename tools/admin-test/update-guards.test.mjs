@@ -166,6 +166,15 @@ test("rollback_first: a refused start and a refused token change each say so in 
   assert.match(t.box.textContent, new RegExp(T("remembered")), "the token is still remembered");
 });
 
+test("newest_not_live: a refused token change names the version nobody deployed, not a failed update", async () => {
+  const s = await ready({ refuse: "update.newest_not_live", i: info({ remember_token: true }) });
+  btn(s.box, T("forget")).click();
+  await settle();
+  await confirmIt();
+  const said = document.querySelector("form.reauth-pop .auth-alert").textContent;
+  assert.ok(said.includes(T("err_not_live")), said);
+});
+
 test("Allow updates from the admin: off hides the token and the start button and says why; the switch saves alone", async () => {
   const s = await ready({ i: info({ admin_updates: false }) });
   const sw = $(s.box, "#upd-allow");

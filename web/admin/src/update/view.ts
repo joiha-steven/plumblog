@@ -85,6 +85,8 @@ export function errorText(code: string): string {
       return t("admin.update.err_cannot_rollback");
     case "rollback_first":
       return t("admin.update.err_rollback_first");
+    case "newest_not_live":
+      return t("admin.update.err_not_live");
     case "admin_disabled":
       return t("admin.update.err_admin_disabled");
     default:

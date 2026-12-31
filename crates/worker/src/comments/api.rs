@@ -295,6 +295,29 @@ pub async fn setup(ctx: &Ctx, _p: &Principal, _input: &Input) -> Result<Reply> {
         200,
         object(&[
             ("turnstile", Out::Str(state.to_owned())),
+            // What the admin's "Turn on the bot check" needs, and which version said all this: a
+            // stored secret runs only from the next version on.
+            (
+                "token_stored",
+                Out::Bool(crate::cf_token::remembered(&ctx.env).is_some()),
+            ),
+            (
+                "admin_updates",
+                Out::Bool(crate::api::v1::update::admin_updates_on(ctx).await?),
+            ),
+            (
+                "version_id",
+                crate::version_id(&ctx.env).map_or(Out::Null, Out::Str),
+            ),
+            // Only `blog deploy` says which Worker this is.
+            (
+                "deployed_by_cli",
+                Out::Bool(
+                    ["CF_ACCOUNT_ID", "CF_SCRIPT_NAME"]
+                        .iter()
+                        .all(|n| ctx.env.var(n).is_ok_and(|v| !v.to_string().is_empty())),
+                ),
+            ),
             ("mail", Out::Str(mail.0.to_owned())),
             ("mail_last_sent", Out::Int(mail.1)),
             ("replies", Out::Str(replies.to_owned())),

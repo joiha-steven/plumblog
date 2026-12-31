@@ -202,6 +202,8 @@ export async function startFake() {
       return res.end(file);
     }
     if (probeRoutes(state.cf, req, url, json)) return;
+    if (findRoutes(state.cf, req, p, json)) return;
+    if (widgetRoutes(state.cf, req, url, body, json)) return;
     if (tokenRoutes(state.cf, req, p, json)) return;
     if (permissionRoutes(state.cf, req, p, body, json)) return;
     if (assetsRoutes(state.cf, req, url, body, json)) return;
@@ -339,6 +341,58 @@ function refused(cf, req, account, script, json) {
   if (account !== cf.account) return json(403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] }), true;
   if (script !== cf.script) return json(404, { success: false, errors: [{ code: 10007, message: "workers.api.error.script_not_found" }] }), true;
   return false;
+}
+
+/**
+ * What a Worker without its account and script asks to find itself (update-site.mjs): `GET /accounts`
+ * (`cf.accounts`, ids; default the one account; `cf.noAccounts` answers 403 9109), an account's
+ * scripts and `GET .../versions/<id>`. `cf.scripts` maps `<account>/<script>` to its version ids; without
+ * it these are left to the other routes. `cf.scriptsDown` answers 500 to both reads.
+ */
+function findRoutes(cf, req, p, json) {
+  const m = p.match(/^\/client\/v4\/accounts(?:\/([^/]+)\/workers\/scripts(?:\/([^/]+)\/versions\/([^/]+))?)?$/);
+  if (!m || req.method !== "GET" || (m[1] && !cf.scripts)) return false;
+  if (req.headers.authorization !== `Bearer ${cf.token}`) return json(400, { success: false, errors: [{ code: 1000, message: "Invalid API Token" }] }), true;
+  if (!m[1]) {
+    if (cf.noAccounts) return json(403, { success: false, errors: [{ code: 9109, message: "Unauthorized to access requested resource" }] }), true;
+    return json(200, { success: true, result: (cf.accounts ?? [cf.account]).map((id) => ({ id, name: "x" })) }), true;
+  }
+  if (cf.scriptsDown) return json(500, { success: false, errors: [{ code: 10013, message: "internal" }] }), true;
+  if (!m[2]) return json(200, { success: true, result: Object.keys(cf.scripts).filter((k) => k.startsWith(`${m[1]}/`)).map((k) => ({ id: k.split("/")[1] })) }), true;
+  const versions = cf.scripts[`${m[1]}/${m[2]}`];
+  if (!versions?.includes(m[3])) return json(404, { success: false, errors: [{ code: versions ? 10092 : 10007, message: "not found" }] }), true;
+  return json(200, { success: true, result: { id: m[3], resources: { bindings: cf.bindings } } }), true;
+}
+
+/**
+ * Turnstile widgets (`cf.widgets`, stateful once set): list (paged, without secrets, as Cloudflare),
+ * one with its secret, create and update (a field left out is reset, as a PUT does). `cf.noTurnstile`:
+ * true refuses everything (403 10000), "write" only changes. `cf.failWidget` ("GET", "POST", "PUT"): that
+ * method answers 500; "POST-LATE": the widget is made, then 500.
+ */
+function widgetRoutes(cf, req, url, body, json) {
+  const m = url.pathname.match(/^\/client\/v4\/accounts\/([^/]+)\/challenges\/widgets(?:\/([^/]+))?$/);
+  if (!m || !cf.widgets) return false;
+  const no = (status, code, message) => (json(status, { success: false, errors: [{ code, message }] }), true);
+  if (req.headers.authorization !== `Bearer ${cf.token}`) return no(400, 1000, "Invalid API Token");
+  if (m[1] !== cf.account || cf.noTurnstile === true || (cf.noTurnstile === "write" && req.method !== "GET")) return no(403, 10000, "Authentication error");
+  if (cf.failWidget === req.method) return no(500, 10013, "internal");
+  if (req.method === "GET" && !m[2]) {
+    const size = Number(url.searchParams.get("per_page"));
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const items = cf.widgets.slice((page - 1) * size, page * size).map(({ secret: _, ...w }) => w);
+    return json(200, { success: true, result: items, result_info: { page, per_page: size, total_pages: Math.ceil(cf.widgets.length / size) } }), true;
+  }
+  if (req.method === "POST" && !m[2]) {
+    const id = randomBytes(6).toString("hex");
+    const made = { sitekey: `0x4AAA${id}`, secret: `0x4AAAsecret${randomBytes(12).toString("hex")}`, ...JSON.parse(body) };
+    cf.widgets.push(made);
+    return cf.failWidget === "POST-LATE" ? no(500, 10013, "internal") : (json(200, { success: true, result: made }), true);
+  }
+  const at = cf.widgets.findIndex((w) => w.sitekey === m[2]);
+  if (at < 0) return no(404, 10404, "widget not found");
+  if (req.method === "PUT") cf.widgets[at] = { sitekey: m[2], secret: cf.widgets[at].secret, ...JSON.parse(body) };
+  return json(200, { success: true, result: cf.widgets[at] }), true;
 }
 
 /** The parts of a multipart body: `[{ name, type, data }]` (text). */

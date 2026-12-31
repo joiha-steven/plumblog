@@ -333,6 +333,7 @@ pub enum RouteId {
     UpdateStatus,
     UpdateToken,
     UpdateTokenView,
+    UpdateTurnstile,
     UpdateRun,
     UpdateProbe,
     BackupStatus,

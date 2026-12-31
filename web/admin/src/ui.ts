@@ -118,7 +118,7 @@ export function loadingRows(n = 5): HTMLElement {
 }
 
 /**
- * A network change. The account page and Settings > People ("people") hold what a redraw would lose
+ * A network change. The account page and Settings > People and > Comments ("people") hold what a redraw would lose
  * (an API token or invitation link shown once, a half-filled question), so there only the offline banner (the main's first child) follows; any other screen redraws. The editor
  * is redrawn too: that is how a post created while the network was down opens as saved.
  */

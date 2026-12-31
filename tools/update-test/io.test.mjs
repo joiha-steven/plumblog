@@ -53,9 +53,9 @@ test("Cloudflare errors never carry the token, and are sorted", () => {
   assert.equal(classify(404, { errors: [{ code: 10007, message: "script_not_found" }] }, "x").code, "account_mismatch");
   assert.equal(classify(403, null, "x").code, "account_mismatch");
   assert.equal(classify(502, null, "x").code, "cloudflare_error");
-  // The secrets API after a rolled back canary (drill 2026-12-07): roll back and dismiss first.
+  // The secrets API while the newest upload is not live (drill 2026-12-07).
   const notDeployed = { success: false, errors: [{ code: 10215, message: "latest version isn't currently deployed" }] };
-  assert.equal(classify(400, notDeployed, "x").code, "rollback_first");
+  assert.equal(classify(400, notDeployed, "x").code, "newest_not_live");
   assert.equal(classify(500, notDeployed, "x").code, "cloudflare_error", "only Cloudflare's 400 means that");
   assert.equal(scrub("a".repeat(400), "").length, 300);
   assert.equal(redact(`${"x".repeat(400)} first-token`, "first-token"), `${"x".repeat(400)} [token]`, "an internal error keeps its whole stack");

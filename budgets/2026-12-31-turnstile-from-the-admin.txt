@@ -1,0 +1,15 @@
+# why: the bot check set up from the admin: its route, its state and its error codes; measured 1936766 by CI on a merge with main 2230d3c08 (1932818 before)
+wasm-gzip 3951
+# why: same code, uncompressed; measured 4975027 by CI (4966551 before)
+wasm-raw 8479
+# why: the bot check's Turnstile calls, next to the updater's Cloudflare calls they share; measured 49320 by CI (45751 before)
+update-js 3572
+# why: the comments guide says how to turn the bot check on from the admin; measured 50292 by CI (50009 before)
+guides-js 286
+# why: the admin's shared parts carry the bot check's network rule, its focus rule and its labels; measured by CI on a merge with main 872b29c4c
+chunk 4
+shell 12
+frame 6
+editor-load 17
+css 4
+appjs 16

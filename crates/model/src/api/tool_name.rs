@@ -50,6 +50,7 @@ pub const fn tool_name(id: RouteId) -> Option<&'static str> {
         | RouteId::UpdateStatus
         | RouteId::UpdateToken
         | RouteId::UpdateTokenView
+        | RouteId::UpdateTurnstile
         | RouteId::UpdateRun
         | RouteId::UpdateProbe => None,
         RouteId::Me => Some("me"),

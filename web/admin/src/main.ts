@@ -237,8 +237,9 @@ if (isAuth(first)) {
     const signedIn = me?.ok === true;
     const at = current();
     // People, once its part has loaded (its heading is there); a part that failed is redrawn like any screen.
-    const people = at.section === "users" && document.getElementById("usr-h") !== null;
-    followNetwork(signedIn ? document.getElementById("main") : null, people ? "people" : at.screen, forceOffline || !navigator.onLine, render);
+    // Settings > Comments the same: a question with a typed password, and addresses not saved yet.
+    const kept = document.getElementById(at.section === "users" ? "usr-h" : at.section === "comments" ? "set-bot" : "") !== null;
+    followNetwork(signedIn ? document.getElementById("main") : null, kept ? "people" : at.screen, forceOffline || !navigator.onLine, render);
   };
   addEventListener("online", network);
   addEventListener("offline", network);

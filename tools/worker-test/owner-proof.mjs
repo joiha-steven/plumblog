@@ -21,9 +21,9 @@ export const withUserProof = (method, path, body) =>
     ? { current_password: PASSWORD, ...body }
     : body;
 
-const asksProof = (path, body) => /\/update\/token(\/view)?$/.test(path) || (/\/settings\/anonymity$/.test(path) && body.value === true);
+const asksProof = (path, body) => /\/update\/(token(\/view)?|turnstile)$/.test(path) || (/\/settings\/anonymity$/.test(path) && body.value === true);
 
-/** `body` with the proof added when the call asks for one (a token route, anonymity on) and the body carries none. */
+/** `body` with the proof added when the call asks for one (a token or bot-check route, anonymity on) and the body carries none. */
 export function withProof(path, body) {
   if (!body || typeof body !== "object" || !asksProof(path, body)) return body;
   return "current_password" in body || "reauth_credential_id" in body ? body : { ...body, current_password: PASSWORD };

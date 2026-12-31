@@ -1,5 +1,5 @@
-// A network change on Settings > People, through the real entry (web/admin/src/main.ts): the page is not
-// redrawn, so an invitation link shown once stays. boot.ts is replaced, as update-early.test.mjs does.
+// A network change on Settings > People and > Comments, through the real entry (web/admin/src/main.ts): the page is not
+// redrawn, so an invitation link shown once and a half-filled question stay. boot.ts is replaced, as update-early.test.mjs does.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { build } from "esbuild";
@@ -49,6 +49,8 @@ globalThis.fetch = async (path, init) => {
   const p = String(path);
   if (p === "/api/auth/me") return reply(200, { user: ME });
   if (p === "/api/auth/params") return reply(200, { site_id: "S", stretch_iterations: 600000, turnstile_site_key: null });
+  if (p === "/api/v1/settings") return reply(200, { settings: {} });
+  if (p === "/api/v1/comments/setup") return reply(200, { turnstile: "site_key", token_stored: true, admin_updates: true, version_id: "v1", deployed_by_cli: false, edit_minutes: 15, rate_count: 5, rate_minutes: 10, mail: "off", replies: "off" });
   if (p === "/api/v1/users") return reply(200, { users: [ME], next_cursor: null });
   if (p === "/api/v1/invites" && init?.method === "POST") return reply(200, { id: 1, role: "writer", created_at: 0, expires_at: 1, code: "CODE-ABC_123" });
   if (p === "/api/v1/invites") return reply(200, { invites: [] });
@@ -107,6 +109,32 @@ test("offline and back: the invitation link shown once is still there, with only
       await settle();
     });
     assert.ok(link.isConnected, onLine ? "back online" : "offline");
+    assert.equal(document.querySelectorAll("#main > .banner").length, onLine ? 0 : 1);
+  }
+});
+
+test("the same on Settings > Comments: a typed password and an address not saved yet stay, and nothing can be pressed offline", async () => {
+  for (const [type, fn] of listeners.splice(0)) win.removeEventListener(type, fn);
+  page.path = "/admin/settings/comments";
+  document.body.replaceChildren();
+  await quiet(async () => {
+    await import(`data:text/javascript;base64,${Buffer.from(`${code}\n//2`).toString("base64")}`);
+    await settle();
+    document.querySelector("[aria-labelledby=set-bot] .btn-row button").click();
+    await settle();
+  });
+  const pw = document.querySelector("#set-bot-ask-password");
+  const mail = document.querySelector("#set-mail_to");
+  pw.value = "typed";
+  mail.value = "me@example.com";
+  for (const onLine of [false, true]) {
+    navigator.onLine = onLine;
+    await quiet(async () => {
+      win.dispatchEvent(new win.Event(onLine ? "online" : "offline"));
+      await settle();
+    });
+    assert.deepEqual([pw.isConnected, pw.value, mail.isConnected, mail.value], [true, "typed", true, "me@example.com"]);
+    assert.deepEqual([mail.disabled, document.querySelector("#set-site_comments").disabled], [!onLine, !onLine]);
     assert.equal(document.querySelectorAll("#main > .banner").length, onLine ? 0 : 1);
   }
 });

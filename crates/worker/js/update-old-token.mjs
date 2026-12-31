@@ -35,7 +35,7 @@ const MAX_WAIT_MS = 24 * 3_600_000;
 function failed(e, error = null) {
   if (!(e instanceof CfError)) return { outcome: "failed", error: error ?? "cloudflare_error", reason: "unexpected", lasting: false };
   const codes = e.cfCodes.length ? ` (${e.cfCodes.join(",")})` : "";
-  const known = ["token_rejected", "account_mismatch", "rollback_first"].includes(e.code);
+  const known = ["token_rejected", "account_mismatch", "newest_not_live"].includes(e.code);
   const lasting = e.status === 401 || e.status === 403 || ["token_rejected", "account_mismatch"].includes(e.code);
   return { outcome: "failed", error: error ?? (known ? e.code : "cloudflare_error"), reason: `${e.code}${e.status ? ` HTTP ${e.status}` : ""}${codes}`, lasting };
 }

@@ -121,6 +121,7 @@ const ROUTES = [
   "GET /api/v1/update",
   "PUT /api/v1/update/token",
   "POST /api/v1/update/token/view",
+  "POST /api/v1/update/turnstile",
   "POST /api/v1/update/run",
   "POST /api/v1/update/probe",
 ];
