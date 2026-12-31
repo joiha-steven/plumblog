@@ -85,6 +85,8 @@ impl Recorded {
     }
 }
 
+pub type Change = Box<dyn FnOnce(&mut State) + Send>;
+
 /// A Worker script.
 #[derive(Clone, Debug, Default)]
 pub struct Script {
@@ -116,6 +118,16 @@ pub struct Version {
     pub id: String,
     pub metadata: Value,
     pub modules: Vec<String>,
+}
+
+/// What Cloudflare keeps with a version besides its upload; none for one a test pushed itself.
+#[derive(Clone, Debug, Default)]
+pub struct Kept {
+    pub secrets: HashMap<String, String>,
+    /// Of the modules: two uploads of one code share it.
+    pub etag: String,
+    /// `annotations["workers/triggered_by"]`.
+    pub trigger: Option<String>,
 }
 
 /// The smoke target the fake serves at `/healthz` and `/` (no auth, like a public site).
@@ -274,6 +286,10 @@ pub struct State {
     /// `(pattern, action)`: before answering the first request whose `METHOD /path` contains
     /// `pattern`, run `action` once (e.g. someone editing site.local.toml meanwhile).
     pub on_request: Vec<(String, Box<dyn FnOnce() + Send>)>,
+    /// As `on_request`, changing the account itself: somebody else's deploy landing between two
+    /// requests.
+    pub meanwhile: Vec<(String, Change)>,
+    pub kept: HashMap<String, Kept>,
     /// `(pattern, database, sql)`: before answering the first request whose body contains
     /// `pattern`, run `sql` in `database` once (an edit landing between a read and a write).
     pub sql_on_body: Vec<(String, String, String)>,
@@ -728,6 +744,7 @@ fn serve_one(stream: &TcpStream, state: &Mutex<State>, req: &Recorded) -> bool {
         let (_, action) = st.on_request.remove(i);
         action();
     }
+    change_meanwhile(&mut st, &line);
     sql_on_body(&mut st, req);
     if failure.is_none()
         && let Some(i) = st
@@ -1515,12 +1532,19 @@ fn route_workers(
 /// Secret delete and the deployed version's bindings (script settings).
 fn script_meta(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value) {
     match (req.method.as_str(), segs) {
+        ("DELETE", ["accounts", _, "workers", "scripts", name, "secrets", _])
+        | ("PUT", ["accounts", _, "workers", "scripts", name, "secrets"])
+            if st.scripts[*name].versions.last() != st.scripts[*name].deployments.first() =>
+        {
+            // As seen on Cloudflare: no version is made.
+            err(400, 10215, "the latest version isn't currently deployed")
+        }
         ("DELETE", ["accounts", _, "workers", "scripts", name, "secrets", secret]) => {
             let script = st.scripts.get_mut(*name).unwrap();
             if script.secrets.remove(*secret).is_none() {
                 return err(404, 10056, "secret not found");
             }
-            secret_version(st, name);
+            secret_version(st, name, Some("secret"));
             ok(&json!(null))
         }
         ("PUT", ["accounts", _, "workers", "scripts", name, "secrets"]) => {
@@ -1532,26 +1556,15 @@ fn script_meta(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value) {
             ) else {
                 return err(400, 10021, "secret needs name, text and type secret_text");
             };
-            let script = st.scripts.get_mut(*name).unwrap();
-            script.secrets.insert(n.to_string(), t.to_string());
-            secret_version(st, name);
+            // As seen on Cloudflare: the same value makes no version.
+            if st.scripts[*name].secrets.get(n).map(String::as_str) != Some(t) {
+                put_secret_as(st, name, (n, t), Some("secret"));
+            }
             ok(&json!({"name": n, "type": "secret_text"}))
         }
         // `result.resources.bindings`, as wrangler's `versions view` reads it.
         ("GET", ["accounts", _, "workers", "scripts", name, "versions", id]) => {
-            if !st.scripts[*name].versions.iter().any(|v| v == id) {
-                return err(404, 10007, "version not found");
-            }
-            let meta = st
-                .versions
-                .iter()
-                .find(|v| v.id == *id)
-                .map(|v| v.metadata.clone())
-                .unwrap_or_default();
-            let bindings = Some(meta["bindings"].clone())
-                .filter(Value::is_array)
-                .unwrap_or_else(|| json!([]));
-            ok(&json!({"id": id, "resources": {"bindings": bindings}}))
+            version_detail(st, name, id)
         }
         // The bindings of the version uploaded last, deployed or not, as the API reports them.
         ("GET", ["accounts", _, "workers", "scripts", name, "settings"]) => {
@@ -1583,7 +1596,7 @@ fn upload_id(st: &State) -> String {
 
 /// A secret change makes a new version from the active one (same bindings) and deploys it,
 /// as Cloudflare does. Its own id series, so upload ids stay `...8000-<n>`.
-fn secret_version(st: &mut State, name: &str) {
+fn secret_version(st: &mut State, name: &str, trigger: Option<&str>) {
     let n = st
         .versions
         .iter()
@@ -1603,9 +1616,53 @@ fn secret_version(st: &mut State, name: &str) {
         metadata,
         modules,
     });
+    let etag = active.and_then(|a| st.kept.get(&a).map(|k| k.etag.clone()));
     let script = st.scripts.get_mut(name).unwrap();
+    let kept = Kept {
+        secrets: script.secrets.clone(),
+        etag: etag.unwrap_or_default(),
+        trigger: trigger.map(str::to_string),
+    };
+    st.kept.insert(id.clone(), kept);
     script.versions.push(id.clone());
     script.deployments.insert(0, id);
+}
+
+/// A secret put by anyone, as Cloudflare marks who asked in `trigger`.
+pub fn put_secret_as(
+    st: &mut State,
+    script: &str,
+    (name, value): (&str, &str),
+    trigger: Option<&str>,
+) {
+    let s = st.scripts.get_mut(script).unwrap();
+    s.secrets.insert(name.into(), value.into());
+    secret_version(st, script, trigger);
+}
+
+fn etag(parts: &[(String, String)]) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    for (head, body) in parts.iter().filter(|(h, _)| h.contains("filename=")) {
+        (head.split("filename=").nth(1), body).hash(&mut h);
+    }
+    format!("{:x}", h.finish())
+}
+
+/// The secrets both versions have with other values: Cloudflare asks before going there.
+fn other_values(st: &State, a: Option<&String>, b: &str) -> bool {
+    let of = |v: &str| st.kept.get(v).map(|k| &k.secrets);
+    let (Some(a), Some(b)) = (a.and_then(|a| of(a)), of(b)) else {
+        return false;
+    };
+    a.iter().any(|(n, v)| b.get(n).is_some_and(|w| w != v))
+}
+
+fn change_meanwhile(st: &mut State, line: &str) {
+    if let Some(i) = (st.meanwhile.iter()).position(|(p, _)| fail_matches(line, p)) {
+        let (_, change) = st.meanwhile.remove(i);
+        change(st);
+    }
 }
 
 /// `pattern` as [`Fake::fail_on`] reads it.
@@ -1734,10 +1791,19 @@ fn new_version(st: &mut State, req: &Recorded, name: &str) -> (u16, Value) {
     if query(&req.query, "bindings_inherit") != Some("strict") {
         return err(400, 10021, "expected bindings_inherit=strict");
     }
+    let mut inherited = Vec::new();
     for b in meta["bindings"].as_array().into_iter().flatten() {
         let n = b["name"].as_str().unwrap_or("");
-        if b["type"] == "inherit" && !st.scripts[name].secrets.contains_key(n) {
-            return err(400, 10021, &format!("binding {n} could not be inherited"));
+        if b["type"] == "inherit" {
+            // From the newest upload, or from the version it names.
+            let found = match b["version_id"].as_str() {
+                Some(v) => st.kept.get(v).and_then(|k| k.secrets.get(n)).cloned(),
+                None => st.scripts[name].secrets.get(n).cloned(),
+            };
+            let Some(value) = found else {
+                return err(400, 10021, &format!("binding {n} could not be inherited"));
+            };
+            inherited.push((n.to_string(), value));
         }
         // As Cloudflare refuses a service binding to a Worker that does not exist.
         let service = b["service"].as_str().unwrap_or("");
@@ -1780,6 +1846,13 @@ fn new_version(st: &mut State, req: &Recorded, name: &str) -> (u16, Value) {
     if !keep {
         script.secrets.clear();
     }
+    script.secrets.extend(inherited);
+    let kept = Kept {
+        secrets: script.secrets.clone(),
+        etag: etag(&parts),
+        trigger: Some("version_upload".into()),
+    };
+    st.kept.insert(id.clone(), kept);
     ok(&json!({"id": id, "number": script.versions.len()}))
 }
 
@@ -1854,6 +1927,55 @@ fn script_switches(st: &mut State, req: &Recorded, name: &str, op: &str) -> (u16
 }
 
 /// Assets upload sessions, versions, deployments and cron schedules of a script.
+fn version_detail(st: &State, name: &str, id: &str) -> (u16, Value) {
+    if !st.scripts[name].versions.iter().any(|v| v == id) {
+        return err(404, 10007, "version not found");
+    }
+    let meta = st
+        .versions
+        .iter()
+        .find(|v| v.id == id)
+        .map(|v| v.metadata.clone())
+        .unwrap_or_default();
+    let mut bindings = Some(meta["bindings"].clone())
+        .filter(Value::is_array)
+        .unwrap_or_else(|| json!([]));
+    let mut all = json!({"id": id});
+    if let Some(k) = st.kept.get(id) {
+        let list = bindings.as_array_mut().unwrap();
+        list.retain(|b| b["type"] != "inherit");
+        list.extend((k.secrets.keys()).map(|n| json!({"type": "secret_text", "name": n})));
+        all["resources"]["script"]["etag"] = json!(k.etag);
+        if let Some(t) = &k.trigger {
+            all["annotations"]["workers/triggered_by"] = json!(t);
+        }
+    }
+    all["resources"]["bindings"] = bindings;
+    ok(&all)
+}
+
+fn deployment_list(st: &State, name: &str) -> (u16, Value) {
+    if let Some(v) = &st.deployments_override {
+        return ok(v);
+    }
+    let script = &st.scripts[name];
+    let mut list: Vec<Value> = script
+        .deployments
+        .iter()
+        .map(|v| {
+            json!({"id": format!("dep-{v}"), "strategy": "percentage",
+                                "versions": [{"version_id": v, "percentage": 100.0}]})
+        })
+        .collect();
+    if let Some(other) = &script.also_live {
+        list[0]["versions"] = json!([
+            {"version_id": other, "percentage": 40.0},
+            {"version_id": script.deployments[0], "percentage": 60.0},
+        ]);
+    }
+    ok(&json!({"deployments": list}))
+}
+
 fn route_versions(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value) {
     match (req.method.as_str(), segs) {
         (
@@ -1910,29 +2032,16 @@ fn route_versions(st: &mut State, req: &Recorded, segs: &[&str]) -> (u16, Value)
             ok(&json!({"items": items}))
         }
         ("GET", ["accounts", _, "workers", "scripts", name, "deployments"]) => {
-            if let Some(v) = &st.deployments_override {
-                return ok(v);
-            }
-            let script = &st.scripts[*name];
-            let mut list: Vec<Value> = script
-                .deployments
-                .iter()
-                .map(|v| {
-                    json!({"id": format!("dep-{v}"), "strategy": "percentage",
-                                "versions": [{"version_id": v, "percentage": 100.0}]})
-                })
-                .collect();
-            if let Some(other) = &script.also_live {
-                list[0]["versions"] = json!([
-                    {"version_id": other, "percentage": 40.0},
-                    {"version_id": script.deployments[0], "percentage": 60.0},
-                ]);
-            }
-            ok(&json!({"deployments": list}))
+            deployment_list(st, name)
         }
         ("POST", ["accounts", _, "workers", "scripts", name, "deployments"]) => {
             let body: Value = serde_json::from_str(&req.body).unwrap_or_default();
             let v = body["versions"][0]["version_id"].as_str().unwrap_or("");
+            let live = st.scripts[*name].deployments.first();
+            let forced = query(&req.query, "force") == Some("true");
+            if !forced && other_values(st, live, v) {
+                return err(400, 10220, "secrets have changed since this version");
+            }
             let script = st.scripts.get_mut(*name).unwrap();
             if body["strategy"] != "percentage"
                 || body["versions"][0]["percentage"] != 100

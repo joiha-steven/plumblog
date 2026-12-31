@@ -1,0 +1,1 @@
+- `blog deploy` no longer gets stuck when an uploaded version was never put live and the Worker lacks one of its keys: it deploys first, then stores the key. Webhooks you already made keep working (#978).

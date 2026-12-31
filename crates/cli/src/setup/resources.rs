@@ -6,6 +6,7 @@ use super::{
     NamedBucket, NamedD1, ORIGIN_KEY, Options, PLACEHOLDER_JS, R2State, Run, SCRIPT_NOT_FOUND,
     SecretName, SiteState, Store, d1, migrations, new_marker, normalize_domain, printable, region,
 };
+use crate::deploy::noting;
 use plumblog_i18n::key;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -520,7 +521,7 @@ pub(crate) fn delete_secret(run: &mut Run, script: &str, name: &str) -> Result<(
     let call = Call::new(Endpoint::SecretDelete)
         .param("script_name", script.to_string())
         .param("secret_name", name.to_string());
-    run.client.call(&call).map(drop).map_err(|e| run.api(&e))
+    noting(run, script, name, |c| c.call(&call).map(drop))
 }
 
 /// `PUT .../secrets {name, text, type: "secret_text"}`; the value is hidden in every error
@@ -545,7 +546,11 @@ pub(crate) fn put_secret(
         .param("script_name", script.to_string())
         .json(json!({"name": name, "text": value, "type": "secret_text"}))
         .secret(hidden()?);
-    let kept = hidden()?;
-    run.secrets.push(kept);
-    run.client.call(&call).map(drop).map_err(|e| run.api(&e))
+    // The account id is no secret and is in the state file by design (statistics read it as a
+    // Worker secret); kept out, it would stop every later write of that file.
+    if run.state.account_id.as_deref() != Some(value) {
+        let kept = hidden()?;
+        run.secrets.push(kept);
+    }
+    noting(run, script, name, |c| c.call(&call).map(drop))
 }

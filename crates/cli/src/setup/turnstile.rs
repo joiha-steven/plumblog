@@ -1,3 +1,4 @@
+use super::resources::delete_secret;
 use super::{
     ApiError, Call, Client, Code, Database, Endpoint, Failure, Run, TURNSTILE_SECRET,
     TURNSTILE_SITE_KEY, Value, WidgetItem, WidgetSecret, d1, json, key, printable, put_secret,
@@ -222,13 +223,7 @@ pub(super) fn turnstile_off(
         d1::delete_setting(db, TURNSTILE_SITE_KEY).map_err(|e| run.api(&e))?;
     }
     if secrets.iter().any(|s| s == TURNSTILE_SECRET) {
-        run.client
-            .call(
-                &Call::new(Endpoint::SecretDelete)
-                    .param("script_name", worker.to_string())
-                    .param("secret_name", TURNSTILE_SECRET.to_string()),
-            )
-            .map_err(|e| run.api(&e))?;
+        delete_secret(run, worker, TURNSTILE_SECRET)?;
     }
     if run.state.turnstile_site_key.is_some() {
         run.update(|s| s.turnstile_site_key = None)?;

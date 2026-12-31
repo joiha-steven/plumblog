@@ -43,11 +43,11 @@ blog rollback --db <bookmark> --yes
 
 `blog rollback` returns to the version before the last deploy; `--to` picks a recent one. A version whose bundle
 lacked migrations the database has run, or that `blog` did not deploy from this folder, is refused (`rollback.older`)
-unless `--allow-older` is added; one that used another database or bucket needs `--to`. `--db` overwrites the whole database with its state at the bookmark and cancels
-running queries, so it needs `--yes`; it prints the bookmark that undoes it. After a failed migration every deploy
-refuses until `blog rollback --db` to that migration's own bookmark (printed with the failure) has run; another
-bookmark also needs `--clear-failed-migration`. `cf.network_write_uncertain` means the change may already be applied:
-look before you retry.
+unless `--allow-older` is added; one that used another database or bucket needs `--to`; one with older Worker secrets
+needs `--allow-old-keys` (then check the keys it names). `--db` overwrites the whole database with its state at the bookmark and cancels
+running queries, so it needs `--yes`; it prints the bookmark that undoes it. After a failed migration every deploy refuses until
+`blog rollback --db` to that migration's own bookmark (printed with the failure) has run; another also needs
+`--clear-failed-migration`. `cf.network_write_uncertain`: the change may already be applied; look before you retry.
 
 ## Updating
 

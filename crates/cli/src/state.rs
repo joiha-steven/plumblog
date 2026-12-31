@@ -98,6 +98,17 @@ pub struct DeployRecord {
     /// Cloudflare's refusal of those bindings (status, codes, messages; secrets hidden).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_limits_refusal: Option<String>,
+    /// Versions that run this version's code with other secrets: Cloudflare makes one each time
+    /// a secret changes (`deploy::same_code`). Newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub same_code: Vec<String>,
+}
+
+impl DeployRecord {
+    /// Whether `version` is this deploy's code: its own upload, or a secret changed on it since.
+    pub(crate) fn runs(&self, version: &str) -> bool {
+        self.version.as_deref() == Some(version) || self.same_code.iter().any(|v| v == version)
+    }
 }
 
 /// A pushed theme as a deploy record names it. Its files are kept in

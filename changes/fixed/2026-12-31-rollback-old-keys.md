@@ -1,0 +1,1 @@
+- When some of the Worker's keys have changed since a version, `blog rollback` now says that going back brings the old ones back, instead of showing Cloudflare's error. Add `--allow-old-keys` to do it. It then lists the keys to check (#978).

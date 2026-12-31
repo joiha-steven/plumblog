@@ -26,15 +26,16 @@ pub const UPDATE_SECRET: &str = "UPDATE_TOKEN";
 /// Stores the token. Never stops a deploy: a failure is one warning line that says why. A
 /// folder with no site, or a blog that lost a resource, is left to the command that follows.
 pub fn sync(client: &mut Client, account_id: Option<&str>, cx: &Context, out: &mut dyn Write) {
-    if store(client, account_id, cx, out) == Stored::Unmarked {
-        let _ = writeln!(out, "{}", cx.text.t(key!("cli.one_token.unmarked"), &[]));
+    if let Stored::AfterDeploy(line) = store(client, account_id, cx, out) {
+        let _ = writeln!(out, "{line}");
     }
 }
 
 /// [`sync`] around `deploy`, which runs once whatever the token's step says. Before the upload,
 /// which keeps the secrets: after it is one more version. But a Worker with no marker (just
 /// taken over, or deployed again by the button's copy) gets no secret until the deploy has
-/// marked it and the version is live, so there it comes after. A failed deploy stores nothing.
+/// marked it and the version is live, so there it comes after; likewise while the newest upload
+/// is not live (after a rollback), when Cloudflare refuses secrets. A failed deploy stores nothing.
 ///
 /// # Errors
 /// `deploy`'s own.
@@ -47,16 +48,16 @@ pub fn around(
 ) -> Result<(), Failure> {
     let first = store(client, account_id, cx, out);
     deploy(client, out)?;
-    if first == Stored::Unmarked {
+    if matches!(first, Stored::AfterDeploy(_)) {
         sync(client, account_id, cx, out);
     }
     Ok(())
 }
 
-#[derive(PartialEq, Eq)]
 enum Stored {
-    /// The Worker has no marker, so nothing proves yet that the token may go there.
-    Unmarked,
+    /// Only a deploy makes it possible: the Worker has no marker, so nothing proves yet that the
+    /// token may go there, or its newest upload is not live. With the line that says so.
+    AfterDeploy(String),
     /// Stored, or the reason it was not is said.
     Said,
 }
@@ -97,7 +98,13 @@ fn store(
     match kept {
         Ok(None) => {}
         Ok(Some(p)) => run.line(key!("cli.one_token.needs"), &[("permission", p.label())]),
-        Err(f) if f.code == Code::AdminResetUnmarked => return Stored::Unmarked,
+        Err(f) if f.code == Code::AdminResetUnmarked => {
+            return Stored::AfterDeploy(cx.text.t(key!("cli.one_token.unmarked"), &[]));
+        }
+        Err(f) if f.code == Code::SecretNotLive => {
+            let why = [("reason", f.message)];
+            return Stored::AfterDeploy(cx.text.t(key!("cli.one_token.skipped"), &why));
+        }
         Err(f) => run.line(key!("cli.one_token.skipped"), &[("reason", f.message)]),
     }
     Stored::Said

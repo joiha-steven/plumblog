@@ -6,6 +6,7 @@ use super::adopt::TABLES;
 use super::known::{d1_binding, database_by_id, marker_binding};
 use super::live::Live;
 use super::{Code, Database, Failure, MARKER_BINDING, Run, d1};
+use crate::deploy::{CURRENT_OUTCOMES, recent_versions};
 use crate::migrations;
 use plumblog_i18n::key;
 use plumblog_store::SITE_ID_KEY;
@@ -78,8 +79,28 @@ pub(super) fn whose(run: &Run, worker: &str, live: &Live) -> Result<Whose, Failu
     Ok(unproven)
 }
 
+/// The blog's last version, when this Worker still has it: then the name was not taken, only
+/// another version deployed. An unread list is no proof of it.
+fn own_version(run: &Run, worker: &str) -> Option<String> {
+    let mine = (run.state.deploys.iter().rev())
+        .filter(|d| CURRENT_OUTCOMES.contains(&d.outcome.as_str()))
+        .flat_map(|d| d.same_code.iter().rev().chain(&d.version));
+    let all = recent_versions(run.client, worker).ok()?;
+    mine.into_iter().find(|v| all.contains(v)).cloned()
+}
+
 /// Why a Worker that is not this folder's is left alone, and the way out.
 pub(super) fn refused(run: &Run, worker: &str, whose: Whose) -> Failure {
+    if whose != Whose::OtherBlog
+        && let Some(version) = own_version(run, worker)
+    {
+        return Failure::new(
+            Code::ScriptForeign,
+            run.cx.text,
+            key!("cli.error.script_stray"),
+            &[("name", worker.to_string()), ("version", version)],
+        );
+    }
     let k = match whose {
         Whose::OtherBlog => key!("cli.error.script_other_blog"),
         Whose::Unproven => key!("cli.error.script_unproven"),

@@ -4,7 +4,8 @@
 
 use super::{WORKERS, code, deploy, en, ok, set_up};
 use crate::fake_cf::Failure;
-use crate::setup::secret;
+use crate::setup::{ok as setup_ok, secret};
+use plumblog_cli::text::Code;
 use plumblog_cli::{migrations, state};
 
 const WEBHOOK: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -438,4 +439,115 @@ fn a_move_that_was_never_recorded_keeps_the_row_and_says_so() {
         &[("name", "LIMIT_KEY".to_string())],
     );
     assert!(r.out.contains(&kept), "{}", r.out);
+}
+
+/// An upload somebody left undeployed that has neither key; Cloudflare takes no secret until
+/// the newest upload is live. `live`: whether the version that serves has the webhook key.
+fn stuck(live: bool) -> (crate::fake_cf::Fake, super::TempDir, std::path::PathBuf) {
+    let (fake, dir, bundle) = set_up(&migrations::bundled());
+    ok(&deploy(&fake, &dir, &bundle));
+    let mut st = fake.state();
+    let serves = active_of(&st);
+    let mut v = (st.versions.iter())
+        .find(|v| v.id == serves)
+        .unwrap()
+        .clone();
+    v.id = "stray".into();
+    st.versions.push(v);
+    let kept = st.kept.get_mut(&serves).unwrap();
+    kept.secrets.remove("LIMIT_KEY");
+    if live {
+        kept.secrets.insert("WEBHOOK_KEY".into(), WEBHOOK.into());
+    } else {
+        kept.secrets.remove("WEBHOOK_KEY");
+    }
+    let s = st.scripts.get_mut("plumblog").unwrap();
+    s.secrets.remove("WEBHOOK_KEY");
+    s.secrets.remove("LIMIT_KEY");
+    let left = crate::fake_cf::Kept {
+        secrets: s.secrets.clone(),
+        ..Default::default()
+    };
+    s.versions.push("stray".into());
+    st.kept.insert("stray".into(), left);
+    drop(st);
+    (fake, dir, bundle)
+}
+
+fn active_of(st: &crate::fake_cf::State) -> String {
+    st.scripts["plumblog"].deployments[0].clone()
+}
+
+/// The keys wait in the database, where the Worker reads them, until the deploy is live.
+#[test]
+fn a_deploy_gets_out_when_cloudflare_takes_no_secret() {
+    for made in [true, false] {
+        let (fake, dir, bundle) = stuck(false);
+        if made {
+            // The Worker sealed webhooks with this one.
+            fake.exec(
+                "db-1",
+                &format!(
+                    "INSERT INTO generated_keys (name, value, created_at) VALUES ('WEBHOOK_KEY', '{WEBHOOK}', 1)"
+                ),
+            );
+        }
+        // `blog setup` cannot; what it says is true.
+        let e = setup_again(&fake, &dir).result.unwrap_err();
+        assert_eq!(e.code, Code::SecretNotLive);
+        assert!(e.message.contains("blog deploy"), "{}", e.message);
+        assert_eq!(rows(&fake).len(), usize::from(made), "setup makes no key");
+
+        let r = deploy(&fake, &dir, &bundle);
+        ok(&r);
+        assert!(r.out.contains("WEBHOOK_KEY, LIMIT_KEY"), "{}", r.out);
+        rows_equal_secrets(&fake);
+        if made {
+            assert_eq!(secret(&fake, "WEBHOOK_KEY").as_deref(), Some(WEBHOOK));
+        }
+        // The version uploaded without them was live only while both rows were there.
+        let all = fake.requests();
+        let live = (all.iter())
+            .rposition(|r| r.method == "POST" && r.path.ends_with("/plumblog/deployments"));
+        let row = all
+            .iter()
+            .position(|r| r.body.contains("INSERT INTO generated_keys"));
+        let put = (all.iter()).rposition(|r| r.method == "PUT" && r.body.contains("\"LIMIT_KEY\""));
+        assert!(row < live && live < put, "{row:?} {live:?} {put:?}");
+        setup_ok(&setup_again(&fake, &dir));
+        ok(&deploy(&fake, &dir, &bundle));
+        rows_equal_secrets(&fake);
+    }
+}
+
+/// The new version failed its check: the same keys serve the next try.
+#[test]
+fn a_failed_deploy_on_the_way_out_makes_no_second_key() {
+    let (fake, dir, bundle) = stuck(false);
+    let next = "00000000-0000-4000-8000-000000000003";
+    fake.state().site.home_status = Some((next.into(), 503));
+    assert_eq!(
+        super::code(&deploy(&fake, &dir, &bundle)),
+        Code::SmokeFailed
+    );
+    let keys = fake.sql("db-1", "SELECT * FROM generated_keys ORDER BY name");
+    assert_eq!(keys.len(), 2);
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(
+        fake.sql("db-1", "SELECT * FROM generated_keys ORDER BY name"),
+        keys
+    );
+    rows_equal_secrets(&fake);
+}
+
+/// The version that serves has the key and the newest upload lost it: that key goes along, for
+/// no other opens the webhooks sealed with it.
+#[test]
+fn a_key_only_the_live_version_has_is_taken_from_it() {
+    let (fake, dir, bundle) = stuck(true);
+    let e = setup_again(&fake, &dir).result.unwrap_err();
+    assert_eq!(e.code, Code::SecretNotLive);
+    ok(&deploy(&fake, &dir, &bundle));
+    assert_eq!(secret(&fake, "WEBHOOK_KEY").as_deref(), Some(WEBHOOK));
+    assert_eq!(rows(&fake), ["LIMIT_KEY"], "no second webhook key");
 }

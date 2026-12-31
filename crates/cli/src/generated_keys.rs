@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::cloudflare::ApiError;
 use crate::d1::Database;
+use crate::deploy::{newest_not_live, secret_not_live, version_bindings};
 use crate::setup::{self, Failure, LIMIT_KEY, Run, WEBHOOK_KEY, new_limit_key, new_webhook_key};
 use crate::state::MovedKey;
 use crate::text::Code;
@@ -30,6 +31,7 @@ fn clock_ms() -> i64 {
     crate::media_clean::now_ms()
 }
 
+const TABLE_MIGRATION: &str = "0035_generated_keys.sql";
 const TABLE_SQL: &str =
     "SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'generated_keys'";
 
@@ -146,42 +148,139 @@ pub(crate) fn put_keys(
     secrets: &[String],
     (live, say_set): (bool, bool),
 ) -> Result<(), Failure> {
+    // Before a key is made: it would be a second one if only the live version has the first.
+    if live
+        && let Some(name) = KEYS.iter().find(|k| !secrets.iter().any(|s| s == *k))
+        && newest_not_live(run, worker)?.is_some()
+    {
+        return Err(secret_not_live(run, name));
+    }
     let mut fresh = Vec::new();
-    for name in [WEBHOOK_KEY, LIMIT_KEY] {
+    for name in KEYS {
         if secrets.iter().any(|s| s == name) {
             if say_set {
                 setup::secret_line(run, name, false);
             }
             continue;
         }
-        let value = if name == WEBHOOK_KEY {
-            run.random(new_webhook_key())?
-        } else {
-            run.random(new_limit_key())?
-        };
+        let value = new_key(run, name)?;
         if !live {
             setup::put_secret(run, worker, name, &value)?;
             setup::secret_line(run, name, true);
             continue;
         }
-        db.query(
-            "INSERT INTO generated_keys (name, value, created_at) VALUES (?, ?, ?) \
-             ON CONFLICT (name) DO NOTHING",
-            &[name, &value, &run.cx.now_ms.to_string()],
-        )
-        .map_err(|e| run.api(&e))?;
+        insert_absent(run, db, name, &value)?;
         fresh.push((name, value));
     }
     move_rows(run, worker, db, secrets, &fresh)
 }
 
+const KEYS: [&str; 2] = [WEBHOOK_KEY, LIMIT_KEY];
+
+fn new_key(run: &Run, name: &str) -> Result<String, Failure> {
+    if name == WEBHOOK_KEY {
+        run.random(new_webhook_key())
+    } else {
+        run.random(new_limit_key())
+    }
+}
+
+/// The Worker's own insert: the key made first stays the only one.
+fn insert_absent(run: &Run, db: &Database, name: &str, value: &str) -> Result<(), Failure> {
+    db.query(
+        "INSERT INTO generated_keys (name, value, created_at) VALUES (?, ?, ?) \
+         ON CONFLICT (name) DO NOTHING",
+        &[name, value, &run.cx.now_ms.to_string()],
+    )
+    .map(drop)
+    .map_err(|e| run.api(&e))
+}
+
+/// The keys the next upload cannot inherit from the newest one.
+#[derive(Clone, Default)]
+pub(crate) struct Missing {
+    /// In `generated_keys`, where the Worker reads them until [`after_deploy`] stores them.
+    pub(crate) later: Vec<&'static str>,
+    /// Only the version that serves has them: `(name, version)`.
+    pub(crate) from: Vec<(&'static str, String)>,
+}
+
+/// The way out when the newest upload is not live (a deploy that stopped, another tool) and
+/// lacks a key: Cloudflare takes no secret then, and no upload can inherit it. A key the live
+/// version has is taken from there, since nothing else opens what it sealed. One nobody has
+/// waits in the database, as on a button install, so the new version and the one before it read
+/// the same key. The bundle must know that table; else the refusal's advice (a plain `blog
+/// deploy`) is right.
+fn around_undeployed(
+    run: &mut Run,
+    worker: &str,
+    db: &Database,
+    (newest, live): (String, String),
+) -> Result<Missing, Failure> {
+    let secrets = |v: &str| {
+        let all = version_bindings(run.client, worker, v).map_err(|e| run.api(&e))?;
+        let names = all.iter().filter(|b| b["type"] == "secret_text");
+        Ok(names
+            .filter_map(|b| b["name"].as_str().map(str::to_string))
+            .collect::<Vec<_>>())
+    };
+    let (in_newest, in_live) = (secrets(&newest)?, secrets(&live)?);
+    let mut out = Missing::default();
+    for name in KEYS
+        .into_iter()
+        .filter(|k| !in_newest.iter().any(|n| n == k))
+    {
+        if in_live.iter().any(|n| n == name) {
+            out.from.push((name, live.clone()));
+        } else {
+            out.later.push(name);
+        }
+    }
+    let Some(first) = out.later.first() else {
+        return Ok(out);
+    };
+    if !run.cx.migrations.iter().any(|m| m.name == TABLE_MIGRATION) {
+        return Err(secret_not_live(run, first));
+    }
+    for name in &out.later {
+        insert_absent(run, db, name, &new_key(run, name)?)?;
+    }
+    run.line(
+        key!("cli.deploy.keys_wait"),
+        &[("names", out.later.join(", "))],
+    );
+    Ok(out)
+}
+
+/// Stores what waited. The deploy stands whatever happens here, and the site works with the
+/// keys in its database: a failure is said, and the next deploy tries again.
+pub(crate) fn after_deploy(run: &mut Run, worker: &str, db: &Database, keys: &Missing) {
+    if keys.later.is_empty() {
+        return;
+    }
+    let done = setup::script_secrets(run.client, worker)
+        .map_err(|e| run.api(&e))
+        .and_then(|s| put_keys(run, worker, db, &s.unwrap_or_default(), (true, false)));
+    if let Err(f) = done {
+        let names = ("names", keys.later.join(", "));
+        run.line(
+            key!("cli.deploy.keys_wait_failed"),
+            &[names, ("reason", f.message)],
+        );
+    }
+}
+
 /// `blog deploy`, after its migrations and before the upload that inherits `WEBHOOK_KEY`:
 /// [`put_keys`] on the live Worker, quiet about secrets already set.
-pub(crate) fn for_deploy(run: &mut Run, worker: &str, db: &Database) -> Result<(), Failure> {
+pub(crate) fn for_deploy(run: &mut Run, worker: &str, db: &Database) -> Result<Missing, Failure> {
+    if let Some(versions) = newest_not_live(run, worker)? {
+        return around_undeployed(run, worker, db, versions);
+    }
     let secrets = setup::script_secrets(run.client, worker)
         .map_err(|e| run.api(&e))?
         .unwrap_or_default();
-    put_keys(run, worker, db, &secrets, (true, false))
+    put_keys(run, worker, db, &secrets, (true, false))?;
+    Ok(Missing::default())
 }
 
 /// A restore's import: `drops`, the `dump`, then the rows. A dump never holds them
@@ -200,7 +299,7 @@ pub(crate) fn restore_sql(db: &Database, drops: String, dump: &[u8]) -> Result<V
     }
     let create = crate::migrations::bundled()
         .into_iter()
-        .find(|m| m.name == "0035_generated_keys.sql")
+        .find(|m| m.name == TABLE_MIGRATION)
         .map(|m| m.sql)
         .unwrap_or_default();
     let mut out = format!("\n-- plumblog restore: the site's own keys\n{create}\n");

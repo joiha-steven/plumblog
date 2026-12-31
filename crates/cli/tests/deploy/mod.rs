@@ -11,6 +11,7 @@ mod move_site;
 mod package;
 mod plugins;
 mod release;
+mod secrets;
 mod theme;
 
 use super::{GOOD, TempDir, client};
@@ -322,7 +323,9 @@ fn check_version(fake: &Fake, reqs: &[Recorded], marker: &str) {
         .unwrap()
         .clone();
     assert_eq!(version.modules, ["index.js", "index_bg.wasm"]);
-    let vreq = reqs.iter().find(|r| r.path.ends_with("/versions")).unwrap();
+    let vreq = (reqs.iter())
+        .find(|r| r.method == "POST" && r.path.ends_with("/versions"))
+        .unwrap();
     assert!(
         vreq.body
             .contains("Content-Type: application/javascript+module")
@@ -374,6 +377,16 @@ fn deploy_uploads_the_entry_and_the_stats_module_as_es_module_parts() {
     );
 }
 
+fn manifest_paths(reqs: &[Recorded]) -> Vec<String> {
+    let session = (reqs.iter())
+        .find(|r| r.path.ends_with("/assets-upload-session"))
+        .unwrap();
+    let manifest = body_json(session)["manifest"].as_object().unwrap().clone();
+    let mut paths: Vec<String> = manifest.keys().cloned().collect();
+    paths.sort_unstable();
+    paths
+}
+
 #[test]
 fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
@@ -402,6 +415,9 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
             // The serving version's pushed theme, if any (none here).
             format!("GET {WORKERS}/deployments"),
             format!("GET {WORKERS}/versions/{P}"),
+            // Cloudflare takes a secret only while the newest upload is live.
+            format!("GET {WORKERS}/deployments"),
+            format!("GET {WORKERS}/versions"),
             // The key secrets the upload inherits exist (a button install may lack them).
             format!("GET {WORKERS}/secrets"),
             // Plugin markers reconciled from D1: only `embeds` and `lightbox` are on
@@ -431,15 +447,8 @@ fn happy_deploy_runs_the_steps_in_order_with_the_documented_shapes() {
         ]
     );
     // Manifest: every asset but the root _headers, 32-hex hashes.
-    let session = reqs
-        .iter()
-        .find(|r| r.path.ends_with("/assets-upload-session"))
-        .unwrap();
-    let manifest = body_json(session)["manifest"].as_object().unwrap().clone();
-    let mut paths: Vec<&str> = manifest.keys().map(String::as_str).collect();
-    paths.sort_unstable();
     assert_eq!(
-        paths,
+        manifest_paths(&reqs),
         [
             "/admin/app.js",
             "/admin/index.html",
@@ -1222,7 +1231,7 @@ fn a_missing_secret_fails_the_version_upload() {
     let v = fake
         .requests()
         .into_iter()
-        .find(|r| r.path.ends_with("/versions"))
+        .find(|r| r.method == "POST" && r.path.ends_with("/versions"))
         .unwrap();
     assert_eq!(v.query, "bindings_inherit=strict");
 }
