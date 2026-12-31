@@ -1330,15 +1330,18 @@ fn a_failed_retry_without_ratelimits_fails_the_deploy() {
     assert_eq!(load(&dir).deploys.last().unwrap().outcome, "failed");
 }
 
+/// Judged by the outcome and the calls the site saw, never by how long the test took: a busy
+/// machine stretches that. The reply is due inside the 10 s a call may take but long after the
+/// 1 s budget, so a call that is not cut at what is left would succeed, and a call whose time
+/// did not count would leave room for a second one.
 #[test]
 fn slow_calls_count_against_the_smoke_budget() {
     let (fake, dir, bundle) = set_up(&migrations::bundled());
-    fake.state().site.delay = Duration::from_secs(3);
+    fake.state().site.delay = Duration::from_secs(8);
     let opts = Options {
         bundle: Some(bundle),
         ..Options::default()
     };
-    let started = std::time::Instant::now();
     let r = deploy_budget(
         &fake,
         &dir,
@@ -1347,14 +1350,14 @@ fn slow_calls_count_against_the_smoke_budget() {
         &en(),
         Duration::from_secs(1),
     );
-    assert_eq!(code(&r), Code::SmokeFailed);
-    // One call, cut at the 1 s left, and no retry after the budget is spent.
-    assert!(
-        started.elapsed() < Duration::from_millis(2500),
-        "{:?}",
-        started.elapsed()
-    );
-    assert!(r.clock < Duration::from_millis(2500), "{:?}", r.clock);
+    assert_eq!(code(&r), Code::SmokeFailed, "the call was not cut");
+    let asked = fake
+        .requests()
+        .iter()
+        .filter(|q| q.path.ends_with("/healthz"))
+        .count();
+    assert_eq!(asked, 1, "no retry once the budget is spent");
+    assert_eq!(r.waited, Duration::ZERO, "no wait for a retry either");
     assert_eq!(active(&fake), P, "rolled back");
 }
 

@@ -969,7 +969,7 @@ const STATES = [
   ["themes", "/admin/settings/appearance", "section[aria-label] .pk-list"],
   // The Remove question on an installed uploaded theme (packages/index.ts, kind theme).
   ["themes-remove", "/admin/settings/appearance", "#th-p-installed section:has(input[type=file]) [data-pkg]", toPkg(async (page) => {
-    await page.locator("#th-p-installed section:has(input[type=file]) [data-pkg^='studio/'] .btn.quiet").click();
+    await page.locator("#th-p-installed section:has(input[type=file]) [data-pkg^='studio/'] .btn.danger").click();
     await page.waitForSelector(".confirm");
   }, ".confirm")],
   // Before a package's code first runs (packages/consent.ts): the first Use of a theme, an uploaded plugin's switch, an update.
@@ -1058,12 +1058,12 @@ const STATES = [
   // Uploaded plugins (packages/index.ts, kind plugin): under the switch list, so each state scrolls to the block.
   ["plugin-packages", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg()],
   // The automatic update switch (packages/auto.ts) on the plugin in use, turned on: its toast and the saved switch.
-  ["plugin-packages-auto", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg^='acme/lightbox@1.1.0'] input.sw", toPkg(async (page) => {
-    await page.locator(PKG_PLUGINS + " [data-pkg^='acme/lightbox@1.1.0'] label.sw-hit").click();
+  ["plugin-packages-auto", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg^='acme/mailer@1.1.0'] input.sw", toPkg(async (page) => {
+    await page.locator(PKG_PLUGINS + " [data-pkg^='acme/mailer@1.1.0'] label.sw-hit").click();
     // Saved (the mock answers after 300 ms): the switch is on and the block is unlocked again.
-    await page.waitForSelector(PKG_PLUGINS + " [data-pkg^='acme/lightbox@1.1.0'] input.sw:checked");
+    await page.waitForSelector(PKG_PLUGINS + " [data-pkg^='acme/mailer@1.1.0'] input.sw:checked");
     await page.waitForFunction(() => !document.querySelector(".pk-list button:disabled"));
-  }, PKG_PLUGINS + " [data-pkg^='acme/lightbox@1.1.0']")],
+  }, PKG_PLUGINS + " [data-pkg^='acme/mailer@1.1.0']")],
   ["plugin-packages-empty", "/admin/settings/plugins?packages=plugins-empty", PKG_PLUGINS + " .pk-list p.hint", toPkg()],
   ["plugin-packages-trust", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg(async (page) => {
     await page.locator(PKG_PLUGINS + " > .btn-row > .btn").click();
@@ -1078,7 +1078,7 @@ const STATES = [
     await page.waitForSelector(".confirm");
   }, ".confirm")],
   ["plugin-packages-remove", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg(async (page) => {
-    await page.locator(PKG_PLUGINS + " [data-pkg^='acme/seo'] .btn.quiet").click();
+    await page.locator(PKG_PLUGINS + " [data-pkg^='acme/digest'] .btn.danger").click();
     await page.waitForSelector(".confirm");
   }, ".confirm")],
   ["plugin-packages-uploaded", "/admin/settings/plugins", PKG_PLUGINS + " [data-pkg]", toPkg((page) => pkgUpload(page, "notes-plugin-unsigned.zip", ".confirm-q"), PKG_PLUGINS + " [role=status]")],
