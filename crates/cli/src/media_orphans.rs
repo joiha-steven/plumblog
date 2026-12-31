@@ -67,7 +67,7 @@ pub fn run(
     yes: bool,
 ) -> Result<Summary, Failure> {
     let _lock = Lock::take(cx)?;
-    let (state, site) = deploy::start(client, account_id, cx)?;
+    let (state, site) = deploy::open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut run = Run {
         client,

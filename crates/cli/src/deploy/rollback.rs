@@ -1,8 +1,9 @@
+use super::open::record;
 use super::{
     ApiError, Call, Client, Code, Context, Database, Endpoint, Event, EventKind, Failure, Lock,
     RollbackOptions, RollbackRecord, Run, Runtime, Site, ThemeWant, Value, Write, active_version,
-    at_ms, deploy_version, key, log_events, malformed, migrations, printable, push_capped,
-    request_id, smoke, smoke_url, start, state, str_at, targets, utc,
+    at_ms, deploy_version, key, log_events, malformed, migrations, open, printable, push_capped,
+    request_id, setup, smoke, smoke_url, state, str_at, targets, utc,
 };
 
 /// Deployable versions, newest first (wrangler `fetchDeployableVersions`:
@@ -48,7 +49,7 @@ pub fn rollback(
         ));
     }
     let _lock = Lock::take(cx)?;
-    let (st, site) = start(client, account_id, cx)?;
+    let (st, site) = open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut run = Run {
         client,
@@ -69,7 +70,13 @@ pub(crate) const CURRENT_OUTCOMES: &[&str] =
 
 /// `--to` (one of the script's recent versions) or the previous version of the newest record
 /// that may be serving; never the setup placeholder.
-pub(super) fn rollback_target(run: &Run, site: &Site, to: Option<&str>) -> Result<String, Failure> {
+/// With the target, where it keeps its data when that is not where the blog's is now; only an
+/// explicit `--to` may go there.
+fn rollback_target(
+    run: &Run,
+    site: &Site,
+    to: Option<&str>,
+) -> Result<(String, Option<Site>), Failure> {
     let cx = run.cx;
     let client = run.client;
     let target = match to {
@@ -84,7 +91,8 @@ pub(super) fn rollback_target(run: &Run, site: &Site, to: Option<&str>) -> Resul
                     &[("version", printable(v)), ("list", shown.join(", "))],
                 ));
             }
-            v.to_string()
+            let other = version_data(run, site, v)?;
+            return Ok((v.to_string(), other));
         }
         None => run
             .state
@@ -103,41 +111,79 @@ pub(super) fn rollback_target(run: &Run, site: &Site, to: Option<&str>) -> Resul
             })?,
     };
     refuse_placeholder(run, site, &target)?;
-    Ok(target)
+    Ok((target, None))
 }
 
-/// Never the setup placeholder: every secret put or delete makes a new version of its code,
-/// so the recorded id is not enough; any version without `DB` is a placeholder.
+/// Never the setup placeholder, nor a version bound to another database or bucket than the
+/// blog's: it would show that one's posts, or none, and pass its check.
 pub(crate) fn refuse_placeholder(run: &Run, site: &Site, target: &str) -> Result<(), Failure> {
-    let placeholder = run.state.placeholder_version.as_deref() == Some(target)
-        || !has_db_binding(run.client, &site.worker, target).map_err(|e| run.api(&e))?;
-    if placeholder {
+    let Some(other) = version_data(run, site, target)? else {
+        return Ok(());
+    };
+    Err(Failure::new(
+        Code::RollbackOtherData,
+        run.cx.text,
+        key!("cli.error.rollback_other_data"),
+        &other_data(site, &other, target),
+    ))
+}
+
+fn other_data(site: &Site, other: &Site, target: &str) -> [(&'static str, String); 3] {
+    let names = |s: &Site| printable(&format!("{}, {}", s.db_id, s.bucket));
+    [
+        ("version", target.to_string()),
+        ("theirs", names(other)),
+        ("ours", names(site)),
+    ]
+}
+
+/// The site with the version's own database and bucket, if they are not the blog's. Refuses the
+/// setup placeholder: every secret put or delete makes a new version of its code, so the
+/// recorded id is not enough; any version without `DB` is one (`blog deploy` always binds it).
+fn version_data(run: &Run, site: &Site, target: &str) -> Result<Option<Site>, Failure> {
+    let bindings = version_bindings(run.client, &site.worker, target).map_err(|e| run.api(&e))?;
+    let placeholder = run.state.placeholder_version.as_deref() == Some(target);
+    let Some(db_id) = setup::d1_binding(&bindings).filter(|_| !placeholder) else {
         return Err(Failure::new(
             Code::RollbackPlaceholder,
             run.cx.text,
             key!("cli.error.rollback_placeholder"),
             &[("version", target.to_string())],
         ));
+    };
+    let bucket = setup::bucket_binding(&bindings).unwrap_or_else(|| site.bucket.clone());
+    if db_id == site.db_id && bucket == site.bucket {
+        return Ok(None);
     }
-    Ok(())
+    let mut other = Site {
+        bucket,
+        ..site.clone()
+    };
+    if db_id != site.db_id {
+        let found = setup::database_by_id(run.client, &db_id).map_err(|e| run.api(&e))?;
+        let Some(found) = found else {
+            return Err(data_gone(run, target, &db_id));
+        };
+        other.db_name = found.name;
+        other.db_id = db_id;
+    }
+    if other.bucket != site.bucket && !setup::bucket_exists(run, &other.bucket)? {
+        return Err(data_gone(run, target, &other.bucket));
+    }
+    Ok(Some(other))
 }
 
-/// Whether the version binds the database: every version `blog deploy` uploads does, the
-/// setup placeholder and the versions secret changes make from it do not. Shape from
-/// wrangler 4.160.0 (`fetchUploadedVersion`; `versions view` reads `resources.bindings`).
-pub(super) fn has_db_binding(
-    client: &Client,
-    worker: &str,
-    version: &str,
-) -> Result<bool, ApiError> {
-    Ok(version_bindings(client, worker, version)?.iter().any(|b| {
-        b.get("type").and_then(Value::as_str) == Some("d1")
-            && b.get("name").and_then(Value::as_str) == Some("DB")
-    }))
+fn data_gone(run: &Run, target: &str, id: &str) -> Failure {
+    Failure::new(
+        Code::RollbackOtherData,
+        run.cx.text,
+        key!("cli.error.rollback_data_gone"),
+        &[("version", target.to_string()), ("id", printable(id))],
+    )
 }
 
 /// A version's bindings (`result.resources.bindings`).
-pub(super) fn version_bindings(
+pub(crate) fn version_bindings(
     client: &Client,
     worker: &str,
     version: &str,
@@ -218,8 +264,17 @@ pub(super) fn rollback_code(
     rt: &Runtime,
 ) -> Result<(), Failure> {
     smoke_url(&site.origin, rt, run.cx.text)?;
-    let target = rollback_target(run, site, opts.to.as_deref())?;
-    rollback_to(run, site, target, opts.allow_older, rt)
+    let (target, other) = rollback_target(run, site, opts.to.as_deref())?;
+    let Some(other) = other else {
+        return rollback_to(run, site, target, opts.allow_older, rt);
+    };
+    run.line(
+        key!("cli.rollback.other_data_allowed"),
+        &other_data(site, &other, &target),
+    );
+    // Its migrations and its log are in its own database, the blog's from now on.
+    rollback_to(run, &other, target, opts.allow_older, rt)?;
+    record(run, &other)
 }
 
 /// Deploys `target` (an earlier version, not a placeholder) after deploy's migration guard,

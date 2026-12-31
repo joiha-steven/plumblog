@@ -409,23 +409,35 @@ pub(super) fn uploaded_theme_tag(
 /// # Errors
 /// The API error, or `Malformed`.
 pub(crate) fn active_version(client: &Client, worker: &str) -> Result<String, ApiError> {
+    Ok(live_versions(client, worker)?.swap_remove(0))
+}
+
+/// Every version the newest deployment sends traffic to, the largest share first; never empty.
+///
+/// # Errors
+/// As [`active_version`].
+pub(crate) fn live_versions(client: &Client, worker: &str) -> Result<Vec<String>, ApiError> {
     let r = client
         .call(&Call::new(Endpoint::DeploymentList).param("script_name", worker.to_string()))?;
-    let best = r
+    let share = |v: &Value| v.get("percentage").and_then(Value::as_f64).unwrap_or(0.0);
+    let mut versions: Vec<&Value> = r
         .get("deployments")
         .and_then(Value::as_array)
         .and_then(|d| d.first())
         .and_then(|d| d.get("versions"))
         .and_then(Value::as_array)
-        .and_then(|vs| {
-            vs.iter().max_by(|a, b| {
-                let p = |v: &Value| v.get("percentage").and_then(Value::as_f64).unwrap_or(0.0);
-                p(a).total_cmp(&p(b))
-            })
-        })
-        .and_then(|v| str_at(v, "version_id"))
-        .map(str::to_string);
-    best.ok_or_else(|| {
+        .into_iter()
+        .flatten()
+        .collect();
+    versions.sort_by(|a, b| share(b).total_cmp(&share(a)));
+    // The first one stays whatever its share: something serves.
+    let ids: Option<Vec<String>> = versions
+        .iter()
+        .enumerate()
+        .filter(|(i, v)| *i == 0 || share(v) > 0.0)
+        .map(|(_, v)| str_at(v, "version_id").map(str::to_string))
+        .collect();
+    ids.filter(|v| !v.is_empty()).ok_or_else(|| {
         malformed(
             Endpoint::DeploymentList,
             "no deployments[0].versions[].version_id",

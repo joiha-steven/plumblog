@@ -4,15 +4,14 @@ use super::{
     secret_line,
 };
 
-pub(super) fn turnstile(
-    run: &mut Run,
+/// Every host that serves pages: the origin, and a kept workers.dev address (aliases and a
+/// redirected workers.dev never show a form).
+pub(super) fn turnstile_hosts(
+    run: &Run,
     worker: &str,
     host: &str,
     subdomain: Option<&str>,
-    secrets: &[String],
-) -> Result<(), Failure> {
-    // Every host that serves pages: the origin, and a kept workers.dev address (aliases and a
-    // redirected workers.dev never show a form).
+) -> Vec<String> {
     let mut hosts = vec![host.to_string()];
     if let Some(sub) = subdomain.filter(|_| run.state.keep_workers_dev) {
         let dev = format!("{worker}.{sub}.workers.dev");
@@ -20,13 +19,49 @@ pub(super) fn turnstile(
             hosts.push(dev);
         }
     }
+    hosts
+}
+
+/// The widget and its secret, always of one widget: Cloudflare never shows a Worker's secret, so
+/// only this folder's record says which one it came from. That widget is the blog's, whatever
+/// the site stores now (a restore brings another site's key; [`super::write_settings`] puts
+/// this one back). Without it: the listed widget whose key the site stores, whatever it is
+/// called. A key this account does not list (made in another account, or deleted) is kept and
+/// reported. Without any key: `plumblog-<worker>`, found or created.
+pub(super) fn turnstile(
+    run: &mut Run,
+    worker: &str,
+    db: &Database,
+    hosts: &[String],
+    secrets: &[String],
+) -> Result<(), Failure> {
+    let stored: Option<String> = d1::settings(db, &[TURNSTILE_SITE_KEY])
+        .map_err(|e| run.api(&e))?
+        .into_iter()
+        .next()
+        .and_then(|(_, v)| serde_json::from_str(&v).ok())
+        .filter(|k: &String| !k.is_empty());
     let widget_name = format!("plumblog-{worker}");
     let all: Vec<WidgetItem> = run
         .client
         .call_all_as(&Call::new(Endpoint::TurnstileList), 50, None)
         .map_err(|e| run.api(&e))?;
+    let recorded = run.state.turnstile_site_key.clone();
+    let listed = |k: &Option<String>| all.iter().find(|w| Some(&w.sitekey) == k.as_ref());
+    let kept = listed(&recorded).or_else(|| listed(&stored));
+    let trusted = kept.is_some_and(|w| {
+        Some(&w.sitekey) == recorded.as_ref() && stored.as_ref().is_none_or(|k| *k == w.sitekey)
+    });
+    let has = secrets.iter().any(|s| s == TURNSTILE_SECRET);
+    let widget_name = match (kept, recorded.clone().or(stored)) {
+        (Some(w), _) => printable(&w.name),
+        (None, Some(sitekey)) => return unlisted(run, sitekey, has),
+        (None, None) => widget_name,
+    };
+    let sitekey = kept.map(|w| w.sitekey.clone());
     let same: Vec<String> = all
         .into_iter()
+        .filter(|_| sitekey.is_none())
         .filter(|w| w.name == widget_name)
         .map(|w| printable(&w.sitekey))
         .collect();
@@ -41,7 +76,10 @@ pub(super) fn turnstile(
     }
     let find = |c: &Client| -> Result<Option<WidgetItem>, ApiError> {
         let all: Vec<WidgetItem> = c.call_all_as(&Call::new(Endpoint::TurnstileList), 50, None)?;
-        Ok(all.into_iter().find(|w| w.name == widget_name))
+        Ok(all.into_iter().find(|w| match &sitekey {
+            Some(k) => w.sitekey == *k,
+            None => w.name == widget_name,
+        }))
     };
     // Created: the reply carries the secret. Found: read it from GET widget.
     let (widget, created) = run.find_or_create(
@@ -59,9 +97,9 @@ pub(super) fn turnstile(
         |c, ()| {
             let made: WidgetSecret = c.call_as(
                 &Call::new(Endpoint::TurnstileCreate)
-                    .json(json!({"name": widget_name, "domains": &hosts, "mode": "managed"})),
+                    .json(json!({"name": widget_name, "domains": hosts, "mode": "managed"})),
             )?;
-            Ok((made, hosts.clone()))
+            Ok((made, hosts.to_vec()))
         },
     )?;
     let (w, domains) = widget;
@@ -78,15 +116,37 @@ pub(super) fn turnstile(
     if !missing.is_empty() {
         add_hosts(run, &w.sitekey, widget_name, &missing);
     }
-    // A newly created widget has a new secret, so an existing TURNSTILE_SECRET is stale.
-    let has = secrets.iter().any(|s| s == TURNSTILE_SECRET);
-    if has && !created {
+    // Set again unless the record vouches for it: a new widget has a new secret, and one set
+    // by a run that stopped, or by hand, may be any widget's.
+    if has && trusted {
         secret_line(run, TURNSTILE_SECRET, false);
     } else {
+        // A stop between the two writes must not leave a record of the widget before.
+        if recorded.is_some_and(|k| k != w.sitekey) {
+            run.update(|s| s.turnstile_site_key = None)?;
+        }
         put_secret(run, worker, TURNSTILE_SECRET, &w.secret)?;
         secret_line(run, TURNSTILE_SECRET, true);
     }
     run.update(|s| s.turnstile_site_key = Some(w.sitekey))
+}
+
+/// A site key no widget of this account has: nothing is created, and what it needs is said.
+fn unlisted(run: &mut Run, sitekey: String, has_secret: bool) -> Result<(), Failure> {
+    let k = if has_secret {
+        key!("cli.setup.turnstile_unlisted")
+    } else {
+        key!("cli.setup.turnstile_unlisted_no_secret")
+    };
+    run.line(
+        k,
+        &[
+            ("sitekey", printable(&sitekey)),
+            ("secret", TURNSTILE_SECRET.to_string()),
+        ],
+    );
+    // On record with no secret, every later version would inherit one the Worker does not have.
+    run.update(|s| s.turnstile_site_key = has_secret.then_some(sitekey))
 }
 
 /// The fields of a widget an update may send back; a `PUT` without one resets it.

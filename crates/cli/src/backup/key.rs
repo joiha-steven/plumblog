@@ -4,7 +4,7 @@
 
 use crate::cloudflare::Client;
 use crate::d1::{self, Database};
-use crate::deploy::{Lock, start};
+use crate::deploy::{Lock, open};
 use crate::seal::{PublicKey, SecretKey};
 use crate::setup::{Context, Failure, Run};
 use crate::text::Code;
@@ -155,7 +155,7 @@ pub fn push(
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let _lock = Lock::take(cx)?;
-    let (st, site) = start(client, account_id, cx)?;
+    let (st, site) = open(client, account_id, cx, out)?;
     let client: &Client = client;
     let mut run = Run {
         client,

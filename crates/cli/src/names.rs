@@ -21,6 +21,8 @@ pub struct Names {
 /// ([`crate::setup::valid_name`]), so no blog's resources are another blog's.
 pub const PLUGIN_WORKER_SUFFIX: &str = "-jobs";
 pub const PLUGIN_WORKER_BINDING: &str = "JOBS";
+/// Starts the tag of every blog's Workers, whichever the blog.
+pub(crate) const TAG_PREFIX: &str = "plumblog:";
 
 impl Names {
     /// The names of the blog called `name` (already checked by [`crate::setup::valid_name`]).
@@ -32,7 +34,7 @@ impl Names {
             media: format!("{name}-media"),
             jobs_worker: format!("{name}{PLUGIN_WORKER_SUFFIX}"),
             jobs_d1: format!("{name}{PLUGIN_WORKER_SUFFIX}"),
-            tag: format!("plumblog:{name}"),
+            tag: format!("{TAG_PREFIX}{name}"),
         }
     }
 }

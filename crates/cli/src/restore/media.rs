@@ -14,7 +14,7 @@ use crate::backup::{
 use crate::cloudflare::s3::{self, Keys, PartsError, Step};
 use crate::cloudflare::{ApiError, ApiErrorKind, Call, Endpoint, ObjectError, Permission};
 use crate::d1::Database;
-use crate::deploy::{Lock, Site, start};
+use crate::deploy::{Lock, Site, open};
 use crate::migrations;
 use crate::setup::{self, Context, Failure, Run};
 use crate::text::Code;
@@ -550,7 +550,7 @@ pub fn run(
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let _lock = Lock::take(cx)?;
-    let (st, site) = start(client, account_id, cx)?;
+    let (st, site) = open(client, account_id, cx, out)?;
     let client: &crate::cloudflare::Client = client;
     let mut run = Run {
         client,
