@@ -1,8 +1,8 @@
 use super::{
     Bundle, CRON, Call, Code, Context, Database, DeployRecord, Endpoint, Event, EventKind, Failure,
     Injected, RequestId, Run, Runtime, SMOKE_CALL_TIMEOUT, Seen, Site, ThemeWant, active_version,
-    deploy_version, json, key, plain_agent, printable, put_record, setup, smoke_once, smoke_url,
-    state, store, upload_assets, upload_version,
+    deploy_with_its_secrets, json, key, plain_agent, printable, put_record, setup, smoke_once,
+    smoke_url, state, store, upload_assets, upload_version,
 };
 
 /// What the smoke check looks at.
@@ -142,7 +142,7 @@ pub(super) fn ship(
         version,
         refusal,
         plan,
-    } = upload_version(run, site, b, &assets_jwt, theme.as_ref(), optional)?;
+    } = upload_version(run, site, b, &assets_jwt, theme.as_ref(), &optional)?;
     rec.version = Some(version.clone());
     rec.rate_limits_off = refusal.is_some();
     rec.rate_limits_refusal = refusal;
@@ -165,7 +165,7 @@ pub(super) fn switch(
     rec: &mut DeployRecord,
     version: &str,
 ) -> Result<(), Failure> {
-    let Err(sent) = deploy_version(run.client, &site.worker, version) else {
+    let Err(sent) = deploy_with_its_secrets(run, &site.worker, version) else {
         run.line(
             key!("cli.deploy.deployed"),
             &[("version", version.to_string())],
@@ -214,7 +214,7 @@ pub(super) fn settle(
     let seen_theme = matches!(seen, super::smoke::Seen::Theme(_));
     rec.smoke = Some(seen.record());
     let words = seen.words(cx.text, version);
-    if let Err(e) = deploy_version(run.client, &site.worker, previous) {
+    if let Err(e) = deploy_with_its_secrets(run, &site.worker, previous) {
         rec.outcome = "deploy_uncertain".into();
         return Err(Failure::new(
             Code::SmokeFailed,

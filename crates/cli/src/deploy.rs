@@ -7,6 +7,7 @@
 
 use crate::bundle::{self, Bundle, Part};
 use crate::cloudflare::{ApiError, ApiErrorKind, ApiToken, Call, Client, Endpoint};
+use crate::generated_keys::Missing;
 use crate::setup::{self, Context, Failure, Run, printable};
 use crate::smoke_theme::ThemeWant;
 use crate::state::{self, DeployRecord, RollbackRecord, SiteState, ThemeRecord, push_capped};
@@ -28,22 +29,27 @@ pub(crate) mod jobs;
 mod open;
 mod plugins;
 mod rollback;
+mod same_code;
 mod smoke;
 mod stages;
 mod theme;
 mod upload;
 pub(crate) use self::open::{Site, open, start, start_bucket_only};
 pub use self::rollback::rollback;
-pub(crate) use self::rollback::version_bindings;
 pub(crate) use self::rollback::{CURRENT_OUTCOMES, refuse_placeholder, rollback_to};
+pub(crate) use self::rollback::{recent_versions, version_bindings};
+use self::same_code::code_of;
+pub(crate) use self::same_code::{newest_not_live, noting, secret_not_live};
 use self::smoke::{Injected, Seen, smoke, smoke_once, smoke_url, warn_injected};
 pub(crate) use self::stages::{Targets, at_ms, log_events, request_id, targets};
 use self::stages::{check_domain, check_not_older, cron, log_run, settle, ship, switch};
 use self::theme::carry_theme;
 pub(crate) use self::theme::{attach_theme, theme_binding, theme_unwritable};
 pub use self::upload::ratelimit_namespace;
+use self::upload::{
+    OLD_SECRETS, deploy_version, deploy_with_its_secrets, upload_assets, upload_version,
+};
 pub(crate) use self::upload::{active_version, live_versions};
-use self::upload::{deploy_version, upload_assets, upload_version};
 #[cfg(test)]
 use self::upload::{ratelimit_refused, uploaded_theme_tag};
 
@@ -145,6 +151,14 @@ pub enum ThemeCarry {
     Drop,
 }
 
+/// What a rollback does where the version's Worker secrets have other values than the live ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OldKeys {
+    #[default]
+    Refuse,
+    BringBack,
+}
+
 /// `blog rollback`.
 #[derive(Clone, Debug, Default)]
 pub struct RollbackOptions {
@@ -156,6 +170,8 @@ pub struct RollbackOptions {
     /// Go back to a version that lacks migrations the database ran, or whose migrations are
     /// unknown (not deployed by `blog` from this folder).
     pub allow_older: bool,
+    /// Go back to a version some of whose Worker secrets had other values: they come back too.
+    pub old_keys: OldKeys,
 }
 
 /// What deploy needs besides the API and the setup context.
@@ -378,9 +394,10 @@ fn steps(
         .collect();
     migrated.inspect_err(|_| rec.outcome = "migration_failed".into())?;
     put_record(run, rec)?;
-    crate::generated_keys::for_deploy(run, &site.worker, db)?;
+    let keys = crate::generated_keys::for_deploy(run, &site.worker, db)?;
     crate::markers::reconcile_with(run, site, &flow.plugins_on);
-    release(run, site, b, rec, flow)?;
+    release_with(run, site, b, rec, flow, &keys)?;
+    crate::generated_keys::after_deploy(run, &site.worker, db, &keys);
     // After the site is switched, so the hint is the last thing the owner reads.
     crate::rerender::hint(run, db);
     Ok(())
@@ -395,6 +412,17 @@ pub(crate) fn release(
     rec: &mut DeployRecord,
     flow: &Flow,
 ) -> Result<(), Failure> {
+    release_with(run, site, b, rec, flow, &Missing::default())
+}
+
+fn release_with(
+    run: &mut Run,
+    site: &Site,
+    b: &Bundle,
+    rec: &mut DeployRecord,
+    flow: &Flow,
+    keys: &Missing,
+) -> Result<(), Failure> {
     let stats = flow
         .plugins_on
         .iter()
@@ -403,6 +431,7 @@ pub(crate) fn release(
         stats,
         jobs: flow.jobs != PluginWorker::BindOnly,
         quiet_logs: flow.jobs == PluginWorker::MakeQuiet,
+        keys: keys.clone(),
     };
     let (version, previous, plan) = ship(run, site, b, rec, optional)?;
     // Before the switch: the new version reads the plan from its first request.

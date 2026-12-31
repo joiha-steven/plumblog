@@ -134,6 +134,8 @@ codes! {
     VerifyPackInvalid => "verify.pack_invalid",
     ScriptForeign => "setup.script_foreign",
     VersionsDisagree => "setup.versions_disagree",
+    RollbackOldKeys => "rollback.old_keys",
+    SecretNotLive => "setup.secret_not_live",
     AdoptUnconfirmed => "setup.adopt_unconfirmed",
     AdoptNotFound => "setup.adopt_not_found",
     AdoptBinding => "setup.adopt_binding",

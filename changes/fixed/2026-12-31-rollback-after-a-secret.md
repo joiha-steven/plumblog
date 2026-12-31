@@ -1,0 +1,1 @@
+- `blog rollback` works again after a Worker secret changed, such as your Cloudflare token or a key you set in the admin. Cloudflare makes a new version for that, and `blog` did not recognize it, so it asked for `--allow-older`. It now knows the version runs the same code (#978).

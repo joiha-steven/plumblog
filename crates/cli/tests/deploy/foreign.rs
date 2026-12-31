@@ -634,3 +634,35 @@ fn nothing_of_the_first_blog_stays_in_the_record() {
     assert_eq!(s.backup_recipient.as_deref(), Some("the-owners-key"));
     assert_eq!(s.account_id, old.account_id);
 }
+
+/// Somebody deployed a version on another database to the blog's own Worker: `--adopt` would
+/// take that database, so the advice is the version to go back to.
+#[test]
+fn a_stray_version_on_the_blogs_worker_is_undone_not_adopted() {
+    for id in ["db-blog2", "db-shop"] {
+        let (fake, dir, bundle) = blog();
+        let good = load(&dir).deploys[0].version.clone().unwrap();
+        {
+            let mut st = fake.state();
+            st.versions.push(Version {
+                id: "stray".into(),
+                metadata: json!({"bindings": [db(id), media("plumblog-media")]}),
+                modules: vec![],
+            });
+            let s = st.scripts.get_mut("plumblog").unwrap();
+            s.versions.push("stray".into());
+            s.deployments.insert(0, "stray".into());
+        }
+        for (what, e) in commands(&fake, &dir, &bundle) {
+            assert_eq!(e.code, Code::ScriptForeign, "{what}");
+            assert!(e.message.contains(&good), "{what}: {}", e.message);
+            assert!(!e.message.contains("--adopt"), "{what}: {}", e.message);
+        }
+        // The way it names.
+        {
+            let s = &mut fake.state().scripts;
+            s.get_mut("plumblog").unwrap().deployments.insert(0, good);
+        }
+        ok(&deploy(&fake, &dir, &bundle));
+    }
+}

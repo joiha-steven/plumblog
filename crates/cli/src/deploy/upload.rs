@@ -3,6 +3,7 @@ use super::{
     Failure, KEEP_BINDINGS, Part, Run, Site, THEME_BINDING, THEME_TAG_BINDING, Text, ThemeRecord,
     VERSION_BINDING, Value, bundle, fs, json, key, malformed, setup, str_at,
 };
+use crate::generated_keys::Missing;
 use crate::plan::Probe;
 use plumblog_model::plan::Plan;
 
@@ -122,7 +123,7 @@ pub(super) struct Uploaded {
 }
 
 /// Bindings a version carries only sometimes.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Optional {
     /// The stats plugin is on: bind Analytics Engine.
     pub(super) stats: bool,
@@ -131,6 +132,7 @@ pub(super) struct Optional {
     pub(super) jobs: bool,
     /// Anonymity mode is on: a plugin Worker made now keeps no log from its first request.
     pub(super) quiet_logs: bool,
+    pub(super) keys: Missing,
 }
 
 /// A new version, not deployed: multipart with `metadata` and every module (part name and
@@ -143,7 +145,7 @@ pub(super) fn upload_version(
     b: &Bundle,
     assets_jwt: &ApiToken,
     theme: Option<&ThemeRecord>,
-    optional: Optional,
+    optional: &Optional,
 ) -> Result<Uploaded, Failure> {
     // Every version carries the marker, so setup keeps recognising the script; a site set up
     // before markers gets one now.
@@ -175,6 +177,8 @@ pub(super) fn upload_version(
     // Secrets the Worker needs, inherited by name: with `bindings_inherit=strict` a missing
     // one fails the upload instead of shipping a version without it.
     let mut secrets = vec![setup::WEBHOOK_KEY];
+    let keys = &optional.keys;
+    secrets.retain(|n| !keys.later.contains(n) && !keys.from.iter().any(|(k, _)| k == n));
     if site.turnstile {
         secrets.push(setup::TURNSTILE_SECRET);
     }
@@ -227,6 +231,10 @@ pub(super) fn upload_version(
         }
         for name in secrets {
             list.push(json!({"type": "inherit", "name": name}));
+        }
+        // From another version than the newest upload, which is the default.
+        for (name, version) in &keys.from {
+            list.push(json!({"type": "inherit", "name": name, "version_id": version}));
         }
     }
     let Accepted { r, refusal, plan } = send_accepted(run, site, b, assets_jwt, metadata)?;
@@ -447,10 +455,42 @@ pub(crate) fn live_versions(client: &Client, worker: &str) -> Result<Vec<String>
 
 /// `{strategy: "percentage", versions: [{version_id, percentage: 100}]}`.
 /// <https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/create/>
-pub(super) fn deploy_version(client: &Client, worker: &str, version: &str) -> Result<(), ApiError> {
-    let call = Call::new(Endpoint::DeploymentCreate)
+pub(super) fn deploy_version(
+    client: &Client,
+    worker: &str,
+    version: &str,
+    force: bool,
+) -> Result<(), ApiError> {
+    let mut call = Call::new(Endpoint::DeploymentCreate)
         .param("script_name", worker.to_string())
         .json(json!({"strategy": "percentage",
                      "versions": [{"version_id": version, "percentage": 100}]}));
+    if force {
+        call = call.query("force", "true");
+    }
     client.call(&call).map(drop)
+}
+
+/// Cloudflare's refusal to deploy a version one of whose secrets has another value than the
+/// live version's, unless asked with `force`.
+pub(super) const OLD_SECRETS: i64 = 10220;
+
+/// [`deploy_version`] for a version whose secret values are the ones wanted: a new upload has
+/// the newest, and going back after a failed check returns to what served a moment ago. So it
+/// goes through where only they differ, and says it.
+pub(super) fn deploy_with_its_secrets(
+    run: &mut Run,
+    worker: &str,
+    version: &str,
+) -> Result<(), ApiError> {
+    match deploy_version(run.client, worker, version, false) {
+        Err(e) if e.has_code(OLD_SECRETS) => {}
+        done => return done,
+    }
+    deploy_version(run.client, worker, version, true)?;
+    run.line(
+        key!("cli.deploy.other_secrets"),
+        &[("version", version.to_string())],
+    );
+    Ok(())
 }

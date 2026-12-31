@@ -1,14 +1,15 @@
 use super::open::record;
 use super::{
     ApiError, Call, Client, Code, Context, Database, Endpoint, Event, EventKind, Failure, Lock,
-    RollbackOptions, RollbackRecord, Run, Runtime, Site, ThemeWant, Value, Write, active_version,
-    at_ms, deploy_version, key, log_events, malformed, migrations, open, printable, push_capped,
-    request_id, setup, smoke, smoke_url, state, str_at, targets, utc,
+    OLD_SECRETS, OldKeys, RollbackOptions, RollbackRecord, Run, Runtime, Site, ThemeWant, Value,
+    Write, active_version, at_ms, code_of, deploy_version, deploy_with_its_secrets, key,
+    log_events, malformed, migrations, open, printable, push_capped, request_id, setup, smoke,
+    smoke_url, state, str_at, targets, utc,
 };
 
 /// Deployable versions, newest first (wrangler `fetchDeployableVersions`:
 /// `GET .../versions?deployable=true`, `result.items[].id`).
-pub(super) fn recent_versions(client: &Client, worker: &str) -> Result<Vec<String>, ApiError> {
+pub(crate) fn recent_versions(client: &Client, worker: &str) -> Result<Vec<String>, ApiError> {
     let r = client.call(
         &Call::new(Endpoint::VersionList)
             .param("script_name", worker.to_string())
@@ -48,9 +49,8 @@ pub fn rollback(
             &[("bookmark", printable(b))],
         ));
     }
-    let _lock = Lock::take(cx)?;
+    let lock = Lock::take(cx)?;
     let (st, site) = open(client, account_id, cx, out)?;
-    let client: &Client = client;
     let mut run = Run {
         client,
         cx,
@@ -58,10 +58,17 @@ pub fn rollback(
         state: st,
         secrets: Vec::new(),
     };
-    match &opts.db {
-        Some(b) => restore_db(&mut run, &site, b, opts.clear_failed_migration),
+    let old_keys = match &opts.db {
+        Some(b) => restore_db(&mut run, &site, b, opts.clear_failed_migration).map(|()| false),
         None => rollback_code(&mut run, &site, opts, rt),
+    }?;
+    drop(lock);
+    if old_keys {
+        // The version's own token may be revoked by now. Cloudflare may take none before the
+        // next `blog deploy`: then that is said.
+        crate::one_token::sync(client, account_id, cx, out);
     }
+    Ok(())
 }
 
 /// Records that may be what serves now: their `previous` is the default rollback target.
@@ -201,7 +208,7 @@ pub(crate) fn version_bindings(
 }
 
 /// deploy's `--allow-older` guard for a rollback target: the migrations its bundle had (from
-/// its deploy record) must include every one the database ran. No record: unknown, so
+/// its deploy record, or of the one whose code it runs) must include every one the database ran. No record: unknown, so
 /// refused too. With `allow`, a warning instead.
 pub(super) fn check_target_not_older(
     run: &mut Run,
@@ -210,13 +217,9 @@ pub(super) fn check_target_not_older(
     allow: bool,
 ) -> Result<(), Failure> {
     let cx = run.cx;
-    let known = run
-        .state
-        .deploys
-        .iter()
-        .rev()
-        .find(|d| d.version.as_deref() == Some(target))
-        .and_then(|d| d.bundle_migrations.clone());
+    let known = code_of(run, &site.worker, target)
+        .map_err(|e| run.api(&e))?
+        .and_then(|d| d.bundle_migrations);
     let (k, args): (_, Vec<(&str, String)>) = match known {
         None => (
             if allow {
@@ -262,23 +265,23 @@ pub(super) fn rollback_code(
     site: &Site,
     opts: &RollbackOptions,
     rt: &Runtime,
-) -> Result<(), Failure> {
+) -> Result<bool, Failure> {
     smoke_url(&site.origin, rt, run.cx.text)?;
     let (target, other) = rollback_target(run, site, opts.to.as_deref())?;
     let Some(other) = other else {
-        return rollback_to(run, site, target, opts.allow_older, rt);
+        return go_back(run, site, target, opts, rt);
     };
     run.line(
         key!("cli.rollback.other_data_allowed"),
         &other_data(site, &other, &target),
     );
     // Its migrations and its log are in its own database, the blog's from now on.
-    rollback_to(run, &other, target, opts.allow_older, rt)?;
-    record(run, &other)
+    let old_keys = go_back(run, &other, target, opts, rt)?;
+    record(run, &other)?;
+    Ok(old_keys)
 }
 
-/// Deploys `target` (an earlier version, not a placeholder) after deploy's migration guard,
-/// checks it, and goes back to the version from before if the check fails.
+/// [`go_back`] for a theme's rollback, which never brings old secret values back.
 pub(crate) fn rollback_to(
     run: &mut Run,
     site: &Site,
@@ -286,12 +289,83 @@ pub(crate) fn rollback_to(
     allow_older: bool,
     rt: &Runtime,
 ) -> Result<(), Failure> {
+    let opts = RollbackOptions {
+        allow_older,
+        ..RollbackOptions::default()
+    };
+    go_back(run, site, target, &opts, rt).map(drop)
+}
+
+/// Deploys the target of a rollback. True when its secrets have other values than the live
+/// ones, which only `--allow-old-keys` accepts.
+fn switch_back(
+    run: &mut Run,
+    site: &Site,
+    target: &str,
+    current: &str,
+    opts: &RollbackOptions,
+) -> Result<bool, Failure> {
+    let refused = match deploy_version(run.client, &site.worker, target, false) {
+        Err(e) if e.has_code(OLD_SECRETS) => e,
+        done => return done.map(|()| false).map_err(|e| run.api(&e)),
+    };
+    if opts.old_keys == OldKeys::Refuse {
+        let older = if opts.allow_older {
+            " --allow-older"
+        } else {
+            ""
+        };
+        let command = format!("blog rollback --to {target} --allow-old-keys{older}");
+        return Err(Failure::new(
+            Code::RollbackOldKeys,
+            run.cx.text,
+            key!("cli.error.rollback_old_keys"),
+            &[("version", target.to_string()), ("command", command)],
+        ));
+    }
+    let names = |v: &str| {
+        let all = version_bindings(run.client, &site.worker, v).map_err(|e| run.api(&e))?;
+        let secrets = all.iter().filter(|b| b["type"] == "secret_text");
+        Ok(secrets
+            .filter_map(|b| str_at(b, "name").map(str::to_string))
+            .collect::<Vec<_>>())
+    };
+    let now = names(current)?;
+    let mut both = names(target)?;
+    // The token is stored again right after, or said not to be.
+    both.retain(|n| now.contains(n) && n != plumblog_model::CLOUDFLARE_TOKEN);
+    // Cloudflare may name the ones that differ.
+    let said = refused.message(run.cx.text);
+    if both.iter().any(|n| said.contains(n.as_str())) {
+        both.retain(|n| said.contains(n.as_str()));
+    }
+    deploy_version(run.client, &site.worker, target, true).map_err(|e| run.api(&e))?;
+    let names = both.iter().map(|n| printable(n)).collect::<Vec<_>>();
+    if !names.is_empty() {
+        run.line(
+            key!("cli.rollback.old_keys"),
+            &[("version", target.to_string()), ("names", names.join(", "))],
+        );
+    }
+    Ok(true)
+}
+
+/// Deploys `target` (an earlier version, not a placeholder) after deploy's migration guard,
+/// checks it, and goes back to the version from before if the check fails. True as
+/// [`switch_back`].
+fn go_back(
+    run: &mut Run,
+    site: &Site,
+    target: String,
+    opts: &RollbackOptions,
+    rt: &Runtime,
+) -> Result<bool, Failure> {
     let cx = run.cx;
     let client = run.client;
-    check_target_not_older(run, site, &target, allow_older)?;
+    check_target_not_older(run, site, &target, opts.allow_older)?;
     let targets = targets(run, site, rt)?;
     let current = active_version(client, &site.worker).map_err(|e| run.api(&e))?;
-    deploy_version(client, &site.worker, &target).map_err(|e| run.api(&e))?;
+    let old_keys = switch_back(run, site, &target, &current, opts)?;
     run.line(
         key!("cli.rollback.deployed"),
         &[("version", target.clone()), ("previous", current.clone())],
@@ -301,7 +375,7 @@ pub(crate) fn rollback_to(
     let restored = smoked
         .as_ref()
         .err()
-        .map(|_| deploy_version(client, &site.worker, &current));
+        .map(|_| deploy_with_its_secrets(run, &site.worker, &current));
     let (at, _) = utc(cx.now_ms);
     let record = RollbackRecord {
         at,
@@ -326,7 +400,7 @@ pub(crate) fn rollback_to(
     .field("smoke", if smoked.is_ok() { "passed" } else { "failed" });
     log_events(run, &db, &[event]);
     let Err(seen) = smoked else {
-        return saved;
+        return saved.map(|()| old_keys);
     };
     let words = seen.words(cx.text, &target);
     Err(match restored {

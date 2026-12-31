@@ -56,6 +56,30 @@ struct Cli {
     command: Option<Command>,
 }
 
+/// `blog rollback`.
+#[derive(clap::Args)]
+struct RollbackArgs {
+    #[arg(long, conflicts_with = "db")]
+    to: Option<String>,
+    #[arg(long)]
+    db: Option<String>,
+    #[arg(long, requires = "db")]
+    yes: bool,
+    #[arg(long, requires = "db")]
+    clear_failed_migration: bool,
+    #[command(flatten)]
+    allow: RollbackAllow,
+}
+
+/// What a rollback does only when asked.
+#[derive(clap::Args)]
+struct RollbackAllow {
+    #[arg(long, conflicts_with = "db")]
+    allow_older: bool,
+    #[arg(long, conflicts_with = "db")]
+    allow_old_keys: bool,
+}
+
 #[derive(Subcommand)]
 enum Command {
     Guide {
@@ -166,18 +190,7 @@ enum Command {
         #[arg(long, conflicts_with_all = ["to", "check", "allow_older"])]
         verify: Option<std::path::PathBuf>,
     },
-    Rollback {
-        #[arg(long, conflicts_with = "db")]
-        to: Option<String>,
-        #[arg(long)]
-        db: Option<String>,
-        #[arg(long, requires = "db")]
-        yes: bool,
-        #[arg(long, requires = "db")]
-        clear_failed_migration: bool,
-        #[arg(long, conflicts_with = "db")]
-        allow_older: bool,
-    },
+    Rollback(RollbackArgs),
     Theme {
         #[command(subcommand)]
         action: ThemeAction,
@@ -395,6 +408,9 @@ fn command(text: &Text) -> clap::Command {
                 .mut_arg("allow_older", |a| {
                     a.help(t(key!("cli.rollback.allow_older_help")))
                 })
+                .mut_arg("allow_old_keys", |a| {
+                    a.help(t(key!("cli.rollback.allow_old_keys_help")))
+                })
         })
 }
 
@@ -573,6 +589,25 @@ enum Outcome {
     Fail(Code, String),
 }
 
+fn rollback(text: &Text, a: RollbackArgs) -> Result<String, (Code, String)> {
+    let old_keys = if a.allow.allow_old_keys {
+        deploy::OldKeys::BringBack
+    } else {
+        deploy::OldKeys::Refuse
+    };
+    deploy_or_rollback(
+        text,
+        Versions::Rollback(deploy::RollbackOptions {
+            to: a.to,
+            db: a.db,
+            yes: a.yes,
+            clear_failed_migration: a.clear_failed_migration,
+            allow_older: a.allow.allow_older,
+            old_keys,
+        }),
+    )
+}
+
 fn run(text: &Text, args: &[String]) -> Outcome {
     let has = |flags: &[&str]| args.iter().skip(1).any(|a| flags.contains(&a.as_str()));
     let cmd = command(text);
@@ -645,22 +680,7 @@ fn run(text: &Text, args: &[String]) -> Outcome {
             allow_older,
             verify: None,
         }) => update(text, to.as_deref(), check, allow_older),
-        Some(Command::Rollback {
-            to,
-            db,
-            yes,
-            clear_failed_migration,
-            allow_older,
-        }) => deploy_or_rollback(
-            text,
-            Versions::Rollback(deploy::RollbackOptions {
-                to,
-                db,
-                yes,
-                clear_failed_migration,
-                allow_older,
-            }),
-        ),
+        Some(Command::Rollback(a)) => rollback(text, a),
         Some(c @ (Command::Theme { .. } | Command::Plugin { .. })) => theme_command(text, c),
         Some(Command::Admin { action }) => admin_reset(text, action),
         Some(Command::Token { action }) => token_command(text, action),

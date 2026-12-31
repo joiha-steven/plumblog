@@ -181,13 +181,7 @@ pub fn rollback(
     deploy::refuse_placeholder(&run, &site, &target)?;
     deploy::rollback_to(&mut run, &site, target.clone(), opts.allow_older, rt)?;
     let name = deploy::theme_binding(client, &site.worker, &target).map_err(|e| run.api(&e))?;
-    let rec = run
-        .state
-        .deploys
-        .iter()
-        .rev()
-        .find(|d| d.version.as_deref() == Some(target.as_str()))
-        .and_then(|d| d.theme.clone());
+    let rec = run.state.deploy_of(&target).and_then(|d| d.theme.clone());
     match name {
         Some(name) => {
             let (version, hash) = rec.filter(|t| t.name == name).map_or_else(
