@@ -24,6 +24,10 @@ notes, asks (`--yes` skips only the question), downloads the zip here, holds it 
 and checksum, then installs it like `install`, same pinned key and `--accept-` rules. An unsigned
 update needs `--accept-unsigned`; a version not in use is installed but not switched on.
 
+A plugin may run its own code on the blog, which can read and change what the owner and readers
+see. `on`, and `install` or `use` of a new version while it is on, say so and ask. With no terminal
+they stop, changing nothing; so does `update`. Tell the owner first: `--yes` only after they agree.
+
 `install` says the outside hosts the plugin declares and who signed it, and warns when it is
 unsigned: tell the owner both. A signed plugin pins its key: a later zip of that id signed by
 another key, or unsigned, is refused (`package.key_changed`).

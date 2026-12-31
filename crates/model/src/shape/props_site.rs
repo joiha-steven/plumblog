@@ -49,7 +49,8 @@ pub(super) const PLUGIN_LIST: &[Prop] = &[list("plugins", Ty::Shape("plugin_info
 
 /// `available` is false for a stored state whose plugin is no longer bundled; its version,
 /// description and author are then null. `enabled` is false and `updated_at` null for a
-/// bundled plugin that was never switched.
+/// bundled plugin that was never switched. `uploaded` is true for a plugin that came as a
+/// package, so whoever switches it on can be told it is someone else's code.
 pub(super) const PLUGIN_INFO: &[Prop] = &[
     p("name", Ty::Str),
     // `meta.name` from its own locales in `?lang=`; `name` is the id (folder).
@@ -61,6 +62,7 @@ pub(super) const PLUGIN_INFO: &[Prop] = &[
     nullable("disabled_reason", Ty::Str),
     nullable("updated_at", Ty::Int),
     p("available", Ty::Bool),
+    p("uploaded", Ty::Bool),
     // Worker bindings its plugin.toml `requires` that the deployment lacks; any: not active.
     list("missing", Ty::Str),
     // Its server part, for a plugin that has one.

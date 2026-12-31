@@ -132,6 +132,7 @@ Pictures over 20 MiB are scrubbed in the browser and the Worker trusts the flag 
 | Owner only | `crates/worker/src/api/v1/mod.rs` | `tools/worker-test/packages.test.mjs` "only the owner manages packages..." |
 | Zip caps (25 MiB, 500 members, no zip64), safe paths | `crates/worker/js/packages-zip.mjs`, `crates/worker/js/packages-check.mjs` (`safePath`) | `tools/worker-test/packages-zip-js.test.mjs` "a zip that breaks a rule is refused..." |
 | A signed zip pins its key | `crates/worker/js/packages-zip.mjs` | `tools/worker-test/packages-zip-js.test.mjs` "a signed zip pins its key..." |
+| The owner is told what a package's code can do and asked before it first runs | `web/admin/src/packages/consent.ts`, `crates/cli/src/theme/consent.rs` | `tools/admin-test/plugin-server-ui.test.mjs` "switching an uploaded plugin on names it...", `crates/cli/tests/package_consent.rs` |
 | Files served sandboxed from `/_pkg/` | `crates/worker/js/packages.mjs` | `tools/worker-test/packages-js.test.mjs` (header pinned) |
 | Pushed theme files under `/_theme/` served with `Content-Security-Policy: sandbox` (an `.html` or `.svg` opened directly gets no script on the site's origin) | `scripts/assemble-assets` (the `_headers` rule) | `tools/worker-test/theme.test.mjs` "the page renders with the pushed theme and its assets" |
 | CLI theme push refuses secrets and unsafe names | `crates/cli` (`blog theme check`) | `crates/cli` theme tests |

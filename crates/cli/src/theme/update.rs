@@ -5,7 +5,7 @@
 //! plugin's outside hosts are the ones of an install (decision 2026-12-12-cli-package-update).
 //! The site's own update route stays a browser-session call; this never uses it.
 
-use super::install::{Env, activate, failure, open, say, send_zip};
+use super::install::{Env, activate, failure, open, open_zip, say, send_zip};
 use crate::cloudflare::client::base_override_ok;
 use crate::package::pack;
 use crate::release::sha256_hex;
@@ -74,6 +74,7 @@ impl Accepted<'_> {
 struct Offer {
     from: String,
     active: bool,
+    signed: bool,
     version: String,
     size: u64,
     changelog: String,
@@ -129,6 +130,12 @@ pub fn update_to(
             &[("changelog", news)],
         );
     }
+    let code = if offer.signed {
+        key!("cli.package.update.code_signed")
+    } else {
+        key!("cli.package.update.code_unsigned")
+    };
+    say(out, text, code, &[]);
     if !a.yes && !confirmed(text, key!("cli.package.update.ask"), input, out)? {
         say(out, text, key!("cli.package.update.declined"), &[]);
         return Ok(());
@@ -169,7 +176,8 @@ pub fn update_to(
             &[],
         ));
     }
-    let (api, name, _) = send_zip(text, site, env, kind, &zip, out)?;
+    let zip = open_zip(text, site, env, kind, &zip)?;
+    let (api, name, _) = send_zip(text, kind, zip, out)?;
     drop(dir);
     if !offer.active {
         say(out, text, key!("cli.package.update.not_in_use"), &name);
@@ -194,12 +202,7 @@ pub fn run(
     a: &UpdateArgs,
     accepted: Accepted,
 ) -> std::result::Result<String, (Code, String)> {
-    use std::io::IsTerminal;
-    super::install::finish(|out| {
-        let stdin = std::io::stdin();
-        let tty = stdin.is_terminal();
-        let mut lock = stdin.lock();
-        let input = tty.then_some(&mut lock as &mut dyn BufRead);
+    super::install::finish_asking(|input, out| {
         let req = Request {
             kind,
             args: a,
@@ -263,6 +266,7 @@ fn find_offer(text: &Text, listed: &Value, kind: PackageKind, id: &str) -> Resul
     Ok(Offer {
         from: s(row, "version"),
         active: row["status"] == "active",
+        signed: row["signed"] == true,
         version: s(u, "version"),
         size: u["size"].as_u64().unwrap_or(0),
         changelog: s(u, "changelog"),

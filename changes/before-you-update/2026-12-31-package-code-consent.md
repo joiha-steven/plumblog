@@ -1,0 +1,1 @@
+- `blog theme install`, `blog theme use`, `blog plugin install`, `blog plugin use` and `blog plugin on` now ask before someone else's code starts to run. In a script, where nobody can answer, add `--yes` once you agree, or they stop without changing anything.

@@ -4,8 +4,9 @@
 //! ([`super::install`]). Activating does not turn it on: Settings > Plugins does, as for a
 //! bundled plugin, and its options carry over between versions (they are kept by name).
 
-use super::install::{Env, failure, finish, open, say, send_zip};
-use super::switch::{self, RemoveArgs, SwitchArgs};
+use super::consent::{About, Ask, before_use};
+use super::install::{Env, failure, finish, finish_asking, open, open_zip, say, send_zip};
+use super::switch::{self, OnArgs, RemoveArgs, SwitchArgs};
 use super::update::Accepted;
 use crate::help::leak;
 use crate::setup::Failure;
@@ -14,7 +15,7 @@ use crate::text::{Code, Text};
 use plumblog_i18n::{Key, key};
 use plumblog_model::package_store::PackageKind;
 use serde_json::{Value, json};
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
 const ACTIVE: &str = "/api/v1/packages/plugins/active";
@@ -42,6 +43,8 @@ pub struct InstallArgs {
         conflicts_with = "no_activate"
     )]
     pub accept_permissions: Vec<String>,
+    #[arg(long)]
+    pub yes: bool,
 }
 
 // `blog plugin use <id>@<version>` or `--off <id>`.
@@ -65,6 +68,8 @@ pub struct UseArgs {
         conflicts_with = "off"
     )]
     pub accept_permissions: Vec<String>,
+    #[arg(long)]
+    pub yes: bool,
 }
 
 // `blog plugin install | use | installed`, flattened into `blog plugin`.
@@ -74,7 +79,7 @@ pub enum PluginInstall {
     Use(UseArgs),
     Installed,
     Update(super::update::PluginUpdateArgs),
-    On(SwitchArgs),
+    On(OnArgs),
     Off(SwitchArgs),
     Remove(RemoveArgs),
 }
@@ -94,10 +99,15 @@ impl PluginInstall {
         }
         match self {
             Self::On(a) => {
-                return switch::run(text, |c, _, out| switch::switch_to(c, a, true, out));
+                return switch::run(text, |c, input, out| {
+                    let ask = Ask { yes: a.yes, input };
+                    switch::switch_to(c, &a.base, true, ask, out)
+                });
             }
             Self::Off(a) => {
-                return switch::run(text, |c, _, out| switch::switch_to(c, a, false, out));
+                return switch::run(text, |c, _, out| {
+                    switch::switch_to(c, a, false, Ask::default(), out)
+                });
             }
             Self::Remove(a) => {
                 return switch::run(text, |c, input, out| {
@@ -107,12 +117,13 @@ impl PluginInstall {
             _ => {}
         }
         let (site, env) = (Path::new("."), Env::from_process());
-        finish(|out| match self {
-            Self::Install(a) => install_to(text, site, &env, a, out),
-            Self::Use(a) => use_to(text, site, &env, a, out),
-            Self::Installed => installed_to(text, site, &env, out),
-            Self::Update(_) | Self::On(_) | Self::Off(_) | Self::Remove(_) => Ok(()),
-        })
+        match self {
+            Self::Install(a) => {
+                finish_asking(|input, out| install_to(text, site, &env, a, input, out))
+            }
+            Self::Use(a) => finish_asking(|input, out| use_to(text, site, &env, a, input, out)),
+            _ => finish(|out| installed_to(text, site, &env, out)),
+        }
     }
 }
 
@@ -132,6 +143,7 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
             .mut_arg("accept_permissions", |a| {
                 a.help(t(key!("cli.plugin.use.accept_permissions_help")))
             })
+            .mut_arg("yes", |a| a.help(t(key!("cli.package.code.yes_help"))))
     })
     .mut_subcommand("use", |c| {
         c.about(t(key!("cli.plugin.use.about")))
@@ -149,6 +161,7 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
             .mut_arg("accept_permissions", |a| {
                 a.help(t(key!("cli.plugin.use.accept_permissions_help")))
             })
+            .mut_arg("yes", |a| a.help(t(key!("cli.package.code.yes_help"))))
     })
     .mut_subcommand("installed", |c| {
         c.about(t(key!("cli.plugin.installed.about")))
@@ -156,6 +169,7 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
     .mut_subcommand("on", |c| {
         c.about(t(key!("cli.plugin.switch.on_about")))
             .mut_arg("name", |a| a.help(t(key!("cli.plugin.switch.name_help"))))
+            .mut_arg("yes", |a| a.help(t(key!("cli.package.code.yes_help"))))
     })
     .mut_subcommand("off", |c| {
         c.about(t(key!("cli.plugin.switch.off_about")))
@@ -178,8 +192,9 @@ pub fn help(c: clap::Command, text: &Text) -> clap::Command {
 }
 
 /// `blog plugin install <zip>`, with the state folder and environment given: the zip is read
-/// with the Worker's rules first (no call when it fails), then sent; the outside hosts it
-/// declares and its signer are said before it is made active.
+/// with the Worker's rules first (no call when it fails), then sent once the owner agreed to its
+/// code ([`super::consent`]); the outside hosts it declares and its signer are said before it is
+/// made active.
 ///
 /// # Errors
 /// The zip's problem, or a [`Failure`] in plain words.
@@ -188,6 +203,7 @@ pub fn install_to(
     site: &Path,
     env: &Env,
     a: &InstallArgs,
+    input: Option<&mut dyn BufRead>,
     out: &mut dyn Write,
 ) -> Result<()> {
     if a.zip.is_dir() {
@@ -199,7 +215,12 @@ pub fn install_to(
             &[path],
         ));
     }
-    let (api, name, answer) = send_zip(text, site, env, PackageKind::Plugin, &a.zip, out)?;
+    let zip = open_zip(text, site, env, PackageKind::Plugin, &a.zip)?;
+    let ask = Ask { yes: a.yes, input };
+    if !a.no_activate && !before_use(&zip.api, text, PackageKind::Plugin, &zip.about(), ask, out)? {
+        return Ok(());
+    }
+    let (api, name, answer) = send_zip(text, PackageKind::Plugin, zip, out)?;
     let hosts: Vec<&str> = answer
         .get("hosts")
         .and_then(Value::as_array)
@@ -251,7 +272,14 @@ pub fn installed_to(text: &Text, site: &Path, env: &Env, out: &mut dyn Write) ->
 ///
 /// # Errors
 /// As [`install_to`].
-pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Write) -> Result<()> {
+pub fn use_to(
+    text: &Text,
+    site: &Path,
+    env: &Env,
+    a: &UseArgs,
+    input: Option<&mut dyn BufRead>,
+    out: &mut dyn Write,
+) -> Result<()> {
     let (body, done, args) = match (&a.off, a.target.as_deref().map(|t| t.rsplit_once('@'))) {
         (Some(id), _) => (
             json!({"id": id, "off": true}),
@@ -280,7 +308,19 @@ pub fn use_to(text: &Text, site: &Path, env: &Env, a: &UseArgs, out: &mut dyn Wr
             ));
         }
     };
-    activate(&open(text, site, env)?, text, &body)?;
+    let api = open(text, site, env)?;
+    if let (Some(id), Some(version)) = (body["id"].as_str(), body["version"].as_str()) {
+        let ask = Ask { yes: a.yes, input };
+        let v = About {
+            id,
+            version,
+            document: None,
+        };
+        if !before_use(&api, text, PackageKind::Plugin, &v, ask, out)? {
+            return Ok(());
+        }
+    }
+    activate(&api, text, &body)?;
     say(out, text, done, &args);
     Ok(())
 }
@@ -310,6 +350,8 @@ fn asks(text: &Text, body: &Value, hosts: &[String], permissions: &[String]) -> 
         asks.push(text.t(key, &[("list", list.join(", "))]));
         flags.push(format!("{flag} {}", list.join(",")));
     }
+    // Whoever runs it has read what it may do: it also works where no one can answer, and asks nothing twice.
+    flags.push("--yes".to_string());
     let at = format!(
         "{}@{}",
         body["id"].as_str().unwrap_or_default(),

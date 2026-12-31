@@ -86,6 +86,7 @@ test("one switch per package, on the row in use, off by default", async () => {
   const { box } = await mount();
   assert.deepEqual(sw(box).map((s) => [s.closest(".pk").dataset.pkg, s.checked]), [["ink/paper@1.2.0", false]]);
   assert.match(box.textContent, /Update patch versions automatically/);
+  assert.match(box.querySelector(".pk-auto .hint").textContent, /Each one is new code, and it runs without asking you\./);
 });
 
 test("turning it on saves the whole list at once and keeps the switch on", async () => {
