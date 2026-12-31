@@ -154,7 +154,13 @@ hundreds of MB) read?
 - Leaving a screen of the admin does not stop the import, closing the tab does: a service worker that
   writes for hours with nobody looking was not wanted.
 - The report lives in the tab and is not saved: it holds the titles of private posts. The screen asks
-  before it is lost.
+  before it is lost, signing out included: before the session ends, and nothing of the file stays on the
+  page after. A sign-out that fails lets the run go on.
+- The saved import is read again at the press of Import: one begun in another tab meanwhile is shown,
+  not gone on with, for its choices are not the ones on this screen.
+- A pause that ends by itself does so without the owner: at the day's limit by a timer, offline by a try
+  after 30 seconds, then 1, 2 and every 5 minutes. An owner elsewhere in the admin gets one short note.
+- What was noted about the blog as a whole and what stayed behind is told at the end as well.
 - The first question an owner has is whether what is on the blog now is safe, so the preview says it first.
 
 **Rejected.**

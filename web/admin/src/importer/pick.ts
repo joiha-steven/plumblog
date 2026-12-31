@@ -5,21 +5,25 @@ import { failed } from "../ui";
 import { askOver, bar, button, fileButton, heading, hint, section, type View } from "./parts";
 import type { Session, Stage } from "./session";
 
-/** Files dropped anywhere on the screen, and none that would make the browser leave it. */
-function takeDrops(el: HTMLElement, chosen: (file: File) => void): void {
+/** Stops the last `takeDrops`: a screen that is left without a word is not told. */
+let letGo = (): void => undefined;
+/** Files dropped anywhere on the screen, and none that would make the browser leave it. Returns what stops it. */
+function takeDrops(el: HTMLElement, chosen: (file: File) => void): () => void {
+  letGo();
   const claim = (e: DragEvent): void => {
-    if (!el.isConnected) {
-      document.removeEventListener("dragover", claim);
-      document.removeEventListener("drop", claim);
-      return;
-    }
+    if (!el.isConnected) return stop();
     if (!e.dataTransfer?.types.includes("Files")) return;
     e.preventDefault();
     const file = e.type === "drop" ? e.dataTransfer.files[0] : undefined;
     if (file) chosen(file);
   };
+  const stop = (): void => {
+    document.removeEventListener("dragover", claim);
+    document.removeEventListener("drop", claim);
+  };
   document.addEventListener("dragover", claim);
   document.addEventListener("drop", claim);
+  return (letGo = stop);
 }
 
 export function chooseView(s: Session): View {
@@ -39,10 +43,11 @@ export function chooseView(s: Session): View {
     const pick = fileButton(s.saved ? t("admin.import.choose_same") : t("admin.import.choose"), chosen);
     lead.replaceChildren(...(s.saved ? [h("p", {}, t("admin.import.saved", { done: num(s.saved.done), total: num(s.saved.total) })), hint(t("admin.import.saved_hint"))] : [h("p", {}, t("admin.import.how"))]));
     row.replaceChildren(pick.button, pick.input, ...(s.saved ? [button(t("admin.import.over"), (at) => askOver(at, () => void s.startOver()))] : []));
+    // Start over was pressed in this very row.
+    if (s.forgot && el.isConnected) el.querySelector<HTMLElement>("h3")?.focus();
   };
   update();
-  takeDrops(el, chosen);
-  return { el, update };
+  return { el, update, say: () => (s.forgot ? t("admin.import.forgot") : ""), gone: takeDrops(el, chosen) };
 }
 
 const PARTS: Record<Extract<Stage, { at: "reading" }>["part"], () => string> = {

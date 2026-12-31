@@ -66,7 +66,7 @@ export interface Head {
 export interface Rest {
   redirects: Plan["redirects"];
   led: number;
-  /** The dry run's issues over all items are not here, only those of the redirects. */
+  /** What the dry run found that belongs to no item, `truncated` when the file was cut, and what became of the redirects. */
   issues: StoredIssue[];
   /** What the dry run left out. */
   skipped: Omit<Skip, "title">[];

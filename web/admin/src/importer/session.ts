@@ -16,6 +16,14 @@ import { type Facts, readFacts } from "./facts";
 import { type Ended, endReport } from "./report";
 import { fileText, runText } from "./words";
 
+/** Between tries while the blog cannot be reached and the browser does not say why; the last one stays. */
+const RETRY_MS = [30_000, 60_000, 120_000, 300_000];
+/** A try that still runs after this has got through: the engine gives up on a request well before. */
+const THROUGH_MS = 60_000;
+/** No timer sleeps longer: a clock that is put forward or back is noticed within the hour. */
+const LONGEST_MS = 3_600_000;
+const HERE = "/admin/settings/import";
+
 export type Fault = { api: ApiError } | { text: string };
 export interface Preview {
   at: "preview";
@@ -50,6 +58,8 @@ export class Session {
   signedOut = false;
   /** Starting over: the run is on its way out. */
   busy = false;
+  /** An unfinished import was just given up. */
+  forgot = false;
   /** Whether the import's screen is what the owner sees. */
   watched: () => boolean = () => false;
   private readonly o: Deps;
@@ -58,9 +68,17 @@ export class Session {
   private store: ImportStore | null = null;
   private reading: AbortController | null = null;
   private run: Run | null = null;
-  /** The file, and the plan it was started with; null once it only goes on. */
+  /** The file, and the plan to start with until the import is saved: from then on it only goes on. */
   private work: { file: File; start?: RunOptions["start"] } | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Tries to reach the blog since something last got through, and whether one is under way. */
+  private tries = 0;
+  private trying = false;
+  /** The owner has seen or was told of this pause. */
+  private told = false;
+  private starting = false;
+  /** Gives the sign-in hook and the page's events back. */
+  private giveBack: (() => void) | null = null;
   /** The page may go: the owner has said so. */
   private leaving = false;
 
@@ -81,11 +99,11 @@ export class Session {
   private tell(): void {
     const { stage } = this;
     const paused = stage.at === "run" && (this.signedOut || (stage.now.phase !== "running" && stage.now.phase !== "waiting"));
-    if (stage.at !== "run") setImportLive(null);
-    else {
+    const leave = (asks: string) => ({ asks, go: () => this.leave() });
+    if (stage.at === "run") {
       const { done, total } = share(stage.now.counts);
-      setImportLive({ label: paused ? t("admin.import.paused") : t("admin.import.progress", { done: num(done), total: num(total) }), leave: this.run ? () => this.leave() : null });
-    }
+      setImportLive({ label: paused ? t("admin.import.paused") : t("admin.import.progress", { done: num(done), total: num(total) }), leave: this.run ? leave(t("admin.import.out_run")) : null });
+    } else setImportLive(this.untaken() ? { label: "", leave: leave(t("admin.import.out_list")) } : null);
     if (this.holds()) addEventListener("beforeunload", this.hold);
     else removeEventListener("beforeunload", this.hold);
     for (const hear of [...this.hearers]) hear();
@@ -95,18 +113,31 @@ export class Session {
 
   private holds(): boolean {
     if (this.leaving) return false;
-    return this.run !== null || (this.stage.at === "end" && !this.stage.taken && this.stage.report.sections.length > 0);
+    return this.run !== null || this.untaken();
+  }
+  /** The list at the end is nowhere but here. */
+  private untaken(): boolean {
+    return this.stage.at === "end" && !this.stage.taken && this.stage.report.sections.length > 0;
   }
   private readonly hold = (e: BeforeUnloadEvent): void => {
     e.preventDefault();
     e.returnValue = "";
   };
-  private leave(): () => void {
-    this.run?.pause();
+  private leave(): (out: boolean) => void {
+    const phase = this.run?.progress().phase;
+    const going = phase === "running" || phase === "waiting";
+    if (going) this.run?.pause();
     this.leaving = true;
     this.tell();
-    return () => {
+    return (out) => {
+      if (out) {
+        // The page is still there while the sign-in page loads: no title of the file stays on it.
+        this.giveBack?.();
+        this.work = null;
+        return this.set({ at: "choose", fault: null });
+      }
       this.leaving = false;
+      if (going) this.run?.resume();
       this.tell();
     };
   }
@@ -135,6 +166,7 @@ export class Session {
 
   async choose(file: File): Promise<void> {
     if (this.run || this.busy) return;
+    this.forgot = false;
     if (!(await this.opened())) return;
     if (this.saved) this.go({ file });
     else await this.plan(file);
@@ -165,8 +197,11 @@ export class Session {
         return fail({ text: fileText(got.code) });
       }
       const { plan, narrow } = got;
-      // A file with a header and no post in it is a plan of nothing.
-      if (plan.end && !plan.items.length && !plan.skipped.length) return fail({ text: fileText(plan.end) });
+      // A header and no whole post is a plan of nothing; what was skipped in a cut file is the post the cut went through.
+      if (plan.end && !plan.items.length && (plan.end === "truncated" || !plan.skipped.length)) {
+        console.error("import: the file was refused:", plan.end);
+        return fail({ text: fileText(plan.end) });
+      }
       this.set({ at: "preview", file, facts: facts.value, whole: plan, plan, keep: { drafts: true, pages: true, redirects: true }, narrow });
     } catch (e) {
       if (signal.aborted) return;
@@ -179,6 +214,7 @@ export class Session {
   back(): void {
     this.reading?.abort();
     this.work = null;
+    this.forgot = false;
     this.set({ at: "choose", fault: null });
     void this.look();
   }
@@ -190,15 +226,35 @@ export class Session {
 
   // --- the run ---
 
-  start(): void {
-    if (this.stage.at === "preview") this.go({ file: this.stage.file, start: { plan: this.stage.plan, site: this.stage.facts.site } });
+  async start(): Promise<void> {
+    if (this.stage.at !== "preview" || !(await this.free("preview"))) return;
+    // As it is now: a switch may have been turned meanwhile.
+    const { stage } = this;
+    if (stage.at === "preview") this.go({ file: stage.file, start: { plan: stage.plan, site: stage.facts.site } });
+  }
+  /**
+   * Whether no other tab has begun an import since the first look: the engine would go on with
+   * that one, whatever was chosen here. If one has, it is shown instead.
+   */
+  private async free(at: Stage["at"]): Promise<boolean> {
+    if (this.starting || this.run || !this.store) return false;
+    this.starting = true;
+    const got = await this.store.load();
+    this.starting = false;
+    if (this.run || this.stage.at !== at) return false;
+    if (got.ok && !got.value) return true;
+    this.work = null;
+    this.set({ at: "choose", fault: { text: got.ok ? t("admin.import.begun") : runText({ phase: "stopped", code: got.code, until: null }) } });
+    void this.look();
+    return false;
   }
 
   private go(work: NonNullable<Session["work"]>): void {
     const { store } = this;
     if (this.run || !store) return;
     this.work = work;
-    this.signedOut = this.leaving = false;
+    this.signedOut = this.leaving = this.trying = this.told = false;
+    this.tries = 0;
     const { api, locks, now, sleep, ceiling } = this.o;
     // While it runs, being signed out must not load the sign-in page over it: that would lose the
     // file. Any other call that is refused ends up here too, and is told of all the same.
@@ -207,11 +263,12 @@ export class Session {
     signIn.expired = mine;
     const giveBack = (): void => {
       if (signIn.expired === mine) signIn.expired = before;
-      this.run = null;
+      this.run = this.giveBack = null;
       clearTimeout(this.timer);
       for (const on of ["online", "focus", "pageshow"]) removeEventListener(on, this.wake);
       document.removeEventListener("visibilitychange", this.wake);
     };
+    this.giveBack = giveBack;
     try {
       const run = startRun({ api, file: work.file, store, convert: convertBody, ...(work.start && { start: work.start }), ...(locks !== undefined && { locks }), ...(now && { now }), ...(sleep && { sleep }), ...(ceiling !== undefined && { ceiling }) });
       this.run = run;
@@ -233,21 +290,66 @@ export class Session {
     // The engine's last word is told by `done`, with the titles.
     if (!this.run || (this.stage.at === "run" && now.phase !== "running" && now.phase !== "waiting" && now.phase !== "paused")) return;
     const before = this.stage.at === "run" ? this.stage.now.counts.left : now.counts.left;
-    // Something was made since: the blog knows this person again.
-    if (now.phase === "running" && now.counts.left < before) this.signedOut = false;
-    clearTimeout(this.timer);
-    if (now.phase === "paused" && now.until !== null) this.timer = setTimeout(this.wake, Math.max(0, now.until - this.now()));
+    if (now.counts.total && this.work?.start) this.work = { file: this.work.file };
+    if (now.counts.left < before) {
+      // Something was made since: the blog answers, and knows this person again.
+      this.trying = this.told = false;
+      this.tries = 0;
+      if (now.phase === "running") this.signedOut = false;
+    }
+    // A try that may fail like the last one is not shown: the screen would flicker every few minutes.
+    if (this.trying && (now.phase === "running" || (now.phase === "waiting" && now.code !== "rate_limited"))) return;
+    this.trying = false;
+    this.arm(now);
     this.set({ at: "run", now });
-    if (now.phase === "paused" && now.code === "signed_out") this.lostSession();
+    if (now.phase !== "paused" || now.code === "asked") return;
+    if (now.code === "signed_out") this.lostSession();
+    else this.note(t("admin.import.stopped"));
+  }
+  /** Sets the timer a pause ends with, if it ends by itself. */
+  private arm({ phase, code, until }: Progress): void {
+    clearTimeout(this.timer);
+    if (phase !== "paused") return;
+    if (until !== null) this.timer = setTimeout(this.wake, Math.min(LONGEST_MS, Math.max(0, until - this.now())));
+    else if (code === "offline") this.timer = setTimeout(() => this.retry(), RETRY_MS[Math.min(this.tries, RETRY_MS.length - 1)]);
+  }
+  private retry(): void {
+    if (!this.run || this.trying) return;
+    this.trying = true;
+    this.tries++;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.shown(), THROUGH_MS);
+    this.run.resume();
+  }
+  /** Shows the run as it is, a try under way included. */
+  private shown(): void {
+    if (!this.run) return;
+    this.trying = false;
+    const now = this.run.progress();
+    this.arm(now);
+    this.set({ at: "run", now });
   }
   /** A timer sleeps with the computer, so the clock is looked at again when the owner is back. */
   private readonly wake = (): void => {
     if (!this.run || this.stage.at !== "run") return;
     const { phase, code, until } = this.stage.now;
     if (phase !== "paused") return;
-    if (until !== null && this.now() >= until) this.run.resume(until);
-    else if (code === "offline" && navigator.onLine) this.run.resume();
+    if (until !== null) {
+      if (this.now() >= until) this.run.resume(until);
+      // The clock was put back, or the timer came early.
+      else this.arm(this.stage.now);
+    } else if (code === "offline" && navigator.onLine) {
+      this.tries = 0;
+      this.retry();
+    }
   };
+  /** Told once to an owner who is elsewhere in the admin; one who is here sees it. */
+  private note(text: string): void {
+    if (this.told) return;
+    this.told = true;
+    if (this.watched()) return;
+    toast(text, { link: { text: t("admin.import.look"), href: HERE } });
+  }
   private lostSession(): void {
     if (this.signedOut) return;
     this.signedOut = true;
@@ -258,8 +360,9 @@ export class Session {
   private ended(end: RunEnd): void {
     if (end.phase === "done") {
       this.saved = this.work = null;
-      this.signedOut = false;
-      return this.set({ at: "end", end, report: endReport(end), taken: false });
+      this.signedOut = this.told = false;
+      this.set({ at: "end", end, report: endReport(end), taken: false });
+      return this.note(t("admin.import.end"));
     }
     // `startOver` goes on from here.
     if (this.busy) return;
@@ -270,6 +373,7 @@ export class Session {
       return void this.plan(work.file);
     }
     this.set({ at: "run", now: end });
+    this.note(t("admin.import.stopped"));
   }
 
   stop(): void {
@@ -277,11 +381,13 @@ export class Session {
     this.tell();
   }
   goOn(): void {
-    this.signedOut = false;
-    if (this.run) {
-      this.run.resume();
-      this.tell();
-    } else if (this.work) this.go(this.work);
+    this.signedOut = this.told = false;
+    const { run, work } = this;
+    if (run) {
+      run.resume();
+      this.shown();
+    } else if (work?.start) void this.free("run").then((free) => free && this.go(work));
+    else if (work) this.go(work);
   }
   /** Another go at the file of an unfinished import. */
   again(file: File): void {
@@ -308,6 +414,7 @@ export class Session {
     this.work = null;
     this.signedOut = false;
     if (got.ok) this.saved = null;
+    this.forgot = got.ok;
     this.set({ at: "choose", fault: got.ok ? null : { text: runText({ phase: "stopped", code: got.code, until: null }) } });
   }
 

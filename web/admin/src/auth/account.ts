@@ -21,20 +21,20 @@ const MAX_NAME = 64;
 // --- sign-out ---
 
 /**
- * Signs out, after asking when this browser holds drafts that sign-out deletes, or an import runs in this tab. A failure says
+ * Signs out, after asking when this browser holds drafts that sign-out deletes, or an import in this tab would lose something. A failure says
  * so and deletes nothing (flows.signOut clears drafts only after the server ended the session).
  */
 export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void {
   const finish = async (): Promise<boolean> => {
     // Asked once, here: the page then goes without the browser asking again.
-    const back = importLive()?.leave?.();
+    const settle = importLive()?.leave?.go();
     const r = await signOut(o.api, o.me.id);
+    settle?.(r.ok);
     if (r.ok) {
       // A full load: the sign-in page runs under its own CSP.
       location.assign("/admin/signin");
       return true;
     }
-    back?.();
     toast(t("admin.account.err_signout"), 5000);
     return false;
   };
@@ -49,8 +49,8 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
       toast(t("admin.account.err_signout"), 5000);
       return;
     }
-    const importing = !!importLive()?.leave;
-    if (n === 0 && !importing) {
+    const asks = importLive()?.leave?.asks;
+    if (n === 0 && !asks) {
       await finish();
       return;
     }
@@ -70,7 +70,7 @@ export function signOutFlow(o: { anchor: HTMLElement; api: Api; me: Me }): void 
     });
     openPop(
       o.anchor,
-      h("div", { class: "confirm" }, importing ? h("p", { class: "confirm-text" }, t("admin.account.signout_import")) : null, n ? h("p", { class: "confirm-text" }, t("admin.account.signout_drafts", { count: n })) : null, h("div", { class: "btn-row end" }, cancel, go)),
+      h("div", { class: "confirm" }, asks ? h("p", { class: "confirm-text" }, asks) : null, n ? h("p", { class: "confirm-text" }, t("admin.account.signout_drafts", { count: n })) : null, h("div", { class: "btn-row end" }, cancel, go)),
       t("admin.account.signout"),
       // The account button sits in the shell's footer, with no row of its own to stand in for: it stays a popover.
       { inline: false },

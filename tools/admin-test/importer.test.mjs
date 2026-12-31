@@ -39,7 +39,7 @@ test("choose, look, import, read what needs a look", async (t) => {
   assert.match(w.text(), /never uploaded/);
   void w.s.choose(w.file);
   await w.at("preview");
-  assert.match(w.text(), /Nothing has been written yet. The 1 post on your blog now stays as it is/);
+  assert.match(w.text(), /Nothing has been written yet. The 1 post or page on your blog now stays as it is/);
   assert.match(w.text(), /2 posts \u00b7 1 page \u00b7 2 drafts/);
   assert.equal(w.site.made.length, 0, "nothing is written before the button");
   assert.match(w.text(), /1 item that is not a post/);
@@ -49,18 +49,18 @@ test("choose, look, import, read what needs a look", async (t) => {
   assert.equal(leaves(), true, "nothing to lose yet");
   w.press("Import 5 posts and pages");
   await w.at("end");
-  assert.match(w.text(), /5 posts and pages made \u00b7 1 left out/);
+  assert.match(w.text(), /5 posts and pages imported \u00b7 1 left out/);
   assert.equal(w.site.posts.length, 6);
   assert.ok([...document.querySelectorAll(".btn.primary")].some((a) => a.textContent === "See your posts" && a.getAttribute("href") === "/admin/"));
   assert.match(open("Changed to drafts"), /Diary/);
   assert.equal(document.querySelector("img"), null, "a title from the file is text");
   assert.ok(w.givenBack());
-  assert.equal(m.importLive(), null);
+  assert.equal(m.importLive().label, "", "nothing runs");
   // The list is lost with the tab until it is taken along.
   assert.equal(leaves(), false);
   w.press("Copy list");
   await until(() => nav.copied);
-  assert.match(nav.copied, /^Title\tResult/);
+  assert.match(nav.copied, /^"Title"\t"Result"/);
   assert.equal(leaves(), true);
 });
 
@@ -154,7 +154,7 @@ test("Stop, look elsewhere, come back, go on", async (t) => {
   w.show();
   assert.match(w.text(), /Import paused/);
   w.site.after = () => void (w.site.posts.length === 9 && assert.match(row(), /^Import\d+ of 30$/));
-  w.press("Go on");
+  w.press("Resume");
   await w.at("end");
   assert.equal(w.site.posts.length, 30);
   assert.equal(row(), "Import");
@@ -202,7 +202,7 @@ test("signed out while it runs: said here, the page stays, and the same person g
   const link = [...document.querySelectorAll("a")].find((a) => a.textContent === "Sign in in a new tab");
   assert.equal(link.getAttribute("target"), "_blank");
   assert.equal(document.querySelector(".toast"), null, "the screen says it already");
-  w.press("Go on");
+  w.press("Resume");
   await w.at("end");
   assert.equal(w.site.posts.length, 6);
   assert.equal(w.expired, 0);
@@ -216,7 +216,7 @@ test("someone else signs in: it stops before anything is sent", async (t) => {
   await w.phase("paused");
   w.site.user = 2;
   const sent = w.site.asked.length;
-  w.press("Go on");
+  w.press("Resume");
   await w.phase("stopped");
   assert.match(w.text(), /Someone else started this import/);
   assert.deepEqual(w.site.asked.slice(sent).map(([, path]) => path), ["/api/auth/me"]);
@@ -233,7 +233,7 @@ test("a 401 of anything else on the page while it runs is shown, and off this sc
   m.signIn.expired();
   assert.match(w.text(), /You're signed out/);
   assert.equal(w.expired, 0);
-  w.press("Go on");
+  w.press("Resume");
   await w.at("end");
 
   const v = await screen(t, { text: many(6) });
@@ -249,7 +249,7 @@ test("a 401 of anything else on the page while it runs is shown, and off this sc
   assert.equal(notes[0].querySelector("a").getAttribute("href"), "/admin/signin");
   v.show();
   assert.match(v.text(), /You're signed out/);
-  v.press("Go on");
+  v.press("Resume");
   await v.at("end");
 });
 
@@ -261,7 +261,7 @@ test("the sign-in hook is given back after an error, a start over and an engine 
   assert.match(w.text(), /out of storage/);
   assert.ok(w.givenBack());
   w.idb.refuse = null;
-  w.press("Go on");
+  w.press("Resume");
   await w.at("end");
   assert.equal(w.site.posts.length, 6, "nothing twice");
   assert.ok(w.givenBack());
@@ -273,7 +273,7 @@ test("the sign-in hook is given back after an error, a start over and an engine 
   const add = globalThis.addEventListener;
   globalThis.addEventListener = (on, f) => (on === "online" ? assert.fail("boom") : add(on, f));
   try {
-    assert.throws(() => v.s.start());
+    await assert.rejects(async () => v.s.start(), /boom/);
   } finally {
     globalThis.addEventListener = add;
   }
@@ -287,7 +287,7 @@ test("start over asks, forgets, and leaves the blog alone", async (t) => {
   await w.phase("paused");
   w.site.after = null;
   w.press("Start over");
-  assert.match(document.body.textContent, /Posts already made stay on your blog/);
+  assert.match(document.body.textContent, /Posts already imported stay on your blog/);
   assert.equal(w.s.stage.at, "run", "not before it is confirmed");
   [...document.querySelectorAll(".confirm .btn")].at(-1).click();
   await w.at("choose");
@@ -328,7 +328,7 @@ test("open in another tab: says so, and offers no start over", async (t) => {
   assert.match(w.text(), /open in another tab/);
   assert.equal(w.button("Start over"), undefined);
   w.locks.drop();
-  w.press("Go on");
+  w.press("Resume");
   await w.at("end");
 });
 
@@ -344,11 +344,11 @@ test("no storage, no secure page: told before a file is chosen or right at the s
 test("a run that is done has a last look: failed posts, and a list a spreadsheet can take", async (t) => {
   const text = blog([post(1, { title: "=HYPERLINK(1)" }), post(2, { title: 'Two "quoted", words' }), post(3)]);
   const w = await screen(t, { text });
-  breakAt(w, 3, { code: "post.too_long", status: 400 });
+  breakAt(w, 3, { code: "post.brand_new", status: 400 });
   await begun(w);
   await w.at("end");
   assert.match(open("Left out"), /t3|3/);
-  assert.match(w.text(), /did not take it \(post.too_long\)/);
+  assert.match(w.text(), /did not take it \(post.brand_new\)/);
   const csv = m.report.table(w.s.stage.end, true);
   assert.match(csv, /^\ufeff"Title","Result","To check","Address"\r\n"'=HYPERLINK\(1\)","Published"/);
   assert.match(csv, /"Two ""quoted"", words"/);
@@ -366,26 +366,6 @@ test("another file: asks while the list is not kept", async (t) => {
   assert.match(document.querySelector(".confirm").textContent, /gone once you close the tab/);
   [...document.querySelectorAll(".confirm .btn")].at(-1).click();
   await w.at("choose");
-});
-
-test("signing out while it runs asks, pauses, and holds the page again when it fails", async (t) => {
-  const w = await screen(t, { text: many(6) });
-  w.site.after = () => void (w.site.posts.length === 2 && w.s.stop());
-  await begun(w);
-  await w.phase("paused");
-  const anchor = document.createElement("button");
-  document.body.append(anchor);
-  t.after(() => anchor.remove());
-  const calls = [];
-  const api = { call: async (...a) => (calls.push(a), { ok: false, error: { code: "network", status: 0 } }) };
-  globalThis.localStorage ??= win.localStorage;
-  m.signOutFlow({ anchor, api, me: { id: 1, login: "a", role: "owner" } });
-  await until(() => document.querySelector(".confirm"));
-  assert.match(document.querySelector(".confirm").textContent, /An import is running/);
-  assert.equal(calls.length, 0, "not before it is confirmed");
-  [...document.querySelectorAll(".confirm .btn")].at(-1).click();
-  await until(() => calls.length && document.querySelector(".toast"));
-  await until(() => !leaves(), "the page to be held again");
 });
 
 test("a post that may be here already: a warning before, a reason after, both in the list to keep", () => {
@@ -408,9 +388,9 @@ test("a post that may be here already: a warning before, a reason after, both in
   assert.match(got.sections[0].lines[0].why, /^Not imported: it may be the same as a post already on your blog/);
   assert.match(got.sections[0].lines[1].why, /another blog, or by this one after you changed/);
   const list = m.report.table(end, false).split("\n");
-  assert.match(list[1], /T1\tDraft\tMay be here already/);
-  assert.match(list[2], /T2\t.*may be the same/);
-  assert.match(list[3], /T3\t.*another blog/);
+  assert.match(list[1], /"T1"\t"Draft"\t"May be here already"/);
+  assert.match(list[2], /"T2"\t.*may be the same/);
+  assert.match(list[3], /"T3"\t.*another blog/);
 });
 
 test("facts: every page, every translation, the trash; the main language's name", async () => {

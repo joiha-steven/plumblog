@@ -2,11 +2,20 @@
  * An import running in this tab (importer/session.ts), for the parts of the admin that only have
  * to know there is one: its row in the Settings list, and the sign-out.
  */
+export interface Leave {
+  /** What the owner is asked first. */
+  asks: string;
+  /**
+   * Pauses a run and lets the page go without the browser asking. Call what it returns with whether
+   * the session ended: if not, all goes on as before; if so, nothing of the file is left to see.
+   */
+  go: () => (out: boolean) => void;
+}
 export interface Live {
-  /** "340 of 922", or "Paused". */
+  /** "340 of 922", or "Paused"; "" once it is done. */
   label: string;
-  /** Pauses it, and lets the page go without asking. Returns what puts the asking back. Null: nothing runs any more. */
-  leave: (() => () => void) | null;
+  /** For the sign-out; null when nothing is lost by it. */
+  leave: Leave | null;
 }
 
 let live: Live | null = null;

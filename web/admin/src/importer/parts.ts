@@ -11,6 +11,10 @@ import { groupHint, groupName } from "./words";
 export interface View {
   el: HTMLElement;
   update: () => void;
+  /** What a screen reader should hear now; it is told when this changes. */
+  say?: () => string;
+  /** The step is left. */
+  gone?: () => void;
 }
 
 const PAGE = 50;

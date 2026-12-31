@@ -633,6 +633,14 @@ function planOf({ read: whole, header, all, site, choices, name }: Found, keep: 
   };
 }
 
+/** The notes that belong to no post: `plan.issues` counts the posts' own ones too. */
+export function wideIssues(plan: Pick<Plan, "issues" | "items">): Issue[] {
+  const own = new Map<string, number>();
+  const key = (n: Issue): string => `${n.code} ${n.what}`;
+  for (const i of plan.items) for (const n of i.issues) own.set(key(n), (own.get(key(n)) ?? 0) + n.count);
+  return plan.issues.map((n) => ({ ...n, count: n.count - (own.get(key(n)) ?? 0) })).filter((n) => n.count > 0);
+}
+
 /** The dry run. Nothing is thrown for a bad file; a cut one gives a plan of what came before the cut. */
 export async function buildPlan(file: ExportFile, opts: PlanOptions): Promise<PlanResult> {
   if (typeof crypto === "undefined" || !crypto.subtle) return { ok: false, code: "no_crypto" };

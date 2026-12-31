@@ -3,6 +3,7 @@
  * types, so a new code does not compile until it has a place here; one that only turns up at run
  * time (an answer of the server) gets the sentence that names it.
  */
+import type { ApiError } from "../api/client";
 import { lang, t } from "../i18n";
 import type { IssueCode } from "../import/issues.ts";
 import type { PlanCode, PlanResult, SkipCode } from "../import/plan.ts";
@@ -86,9 +87,16 @@ export const LEFT: Record<SkipCode | OutcomeCode, Say> = {
   client_id_taken: () => t("admin.import.d_clash"),
   // As the end of a post. As a note in the preview it is a group: that post is made.
   already_unsure: () => t("admin.import.d_unsure"),
-  server_error: () => refused("server_error"),
+  server_error: () => t("admin.import.d_server"),
 };
-export const whyLeft = (code: string, what: string): string => (Object.hasOwn(LEFT, code) ? LEFT[code as keyof typeof LEFT](what) : refused(code));
+/** What the blog can answer to a post; the answers that pause a run are in RUN. */
+const REFUSED: Partial<Record<ApiError["code"], Say>> = {
+  "api.body_too_large": large,
+  "input.too_complex": large,
+  "input.invalid": () => t("admin.import.d_invalid"),
+  "post.published_in_future": () => t("admin.import.d_early"),
+};
+export const whyLeft = (code: string, what: string): string => (Object.hasOwn(LEFT, code) ? LEFT[code as keyof typeof LEFT](what) : (REFUSED[code as ApiError["code"]]?.(what) ?? refused(code)));
 
 /** The reason shown with a post, where its group does not say it all. */
 export const WHY: Partial<Record<Known, Say>> = {
@@ -109,6 +117,9 @@ export const WHY: Partial<Record<Known, Say>> = {
   "body.failed": () => t("admin.import.d_unread"),
   cover_missing: () => t("admin.import.d_cover"),
   body_empty: () => t("admin.import.d_blank"),
+  tag_merged: () => t("admin.import.d_merged"),
+  tag_changed: () => t("admin.import.d_renamed"),
+  authors: () => t("admin.import.d_authors"),
 };
 export const why = (code: string, what: string): string => (Object.hasOwn(WHY, code) ? (WHY[code as Known]?.(what) ?? "") : "");
 
@@ -141,9 +152,9 @@ export const RUN: Record<NonNullable<Moment["code"]>, (at: At) => string> = {
   state_full: () => t("admin.import.x_full"),
   state_blocked: () => t("admin.import.x_version"),
   state_newer: () => t("admin.import.x_version"),
-  state_failed: other,
-  nothing_saved: other,
-  unexpected: other,
+  state_failed: () => t("admin.import.x_state"),
+  nothing_saved: () => t("admin.import.x_gone"),
+  unexpected: () => t("admin.import.x_crash"),
 };
 export function runText({ phase, code, until }: Moment): string {
   if (phase === "waiting") return t("admin.import.s_wait");
@@ -152,10 +163,12 @@ export function runText({ phase, code, until }: Moment): string {
   return (Object.hasOwn(RUN, code) ? RUN[code] : other)({ code, time: until === null ? "" : clock(until, lang()) });
 }
 
-type FileCode = Extract<PlanResult, { ok: false }>["code"];
+/** `unexpected`: the reading itself broke. No word of progress in any of these: nothing has been written yet. */
+type FileCode = Extract<PlanResult, { ok: false }>["code"] | "unexpected";
+const broke = (): string => t("admin.import.f_failed");
 const notOne = (): string => t("admin.import.f_not");
 /** Why a file could not be read at all. */
-export const FILE: Record<FileCode, (at: At) => string> = {
+export const FILE: Record<FileCode, () => string> = {
   not_xml: notOne,
   not_wxr: notOne,
   header_malformed: notOne,
@@ -163,7 +176,8 @@ export const FILE: Record<FileCode, (at: At) => string> = {
   header_too_large: () => t("admin.import.f_large"),
   unreadable: () => t("admin.import.f_unreadable"),
   no_crypto: insecure,
-  truncated: other,
-  cancelled: other,
+  truncated: () => t("admin.import.f_cut"),
+  cancelled: broke,
+  unexpected: broke,
 };
-export const fileText = (code: string): string => (Object.hasOwn(FILE, code) ? FILE[code as FileCode] : other)({ code, time: "" });
+export const fileText = (code: string): string => (Object.hasOwn(FILE, code) ? FILE[code as FileCode]() : t("admin.import.f_other", { code }));

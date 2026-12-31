@@ -5,12 +5,7 @@ import { askOver, bar, button, fileButton, heading, type View } from "./parts";
 import { type Session, share } from "./session";
 import { runText } from "./words";
 
-export interface Said extends View {
-  /** What a screen reader should hear now; it is told when this changes. */
-  say: () => string;
-}
-
-export function runningView(s: Session): Said {
+export function runningView(s: Session): View {
   const title = heading("imp-run", "");
   const track = bar(t("admin.import.running"));
   const count = h("p", { class: "imp-sum" });

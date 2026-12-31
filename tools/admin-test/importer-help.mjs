@@ -108,7 +108,12 @@ export async function screen(t, o = {}) {
   delete nav.copied;
   w.box = document.createElement("div");
   document.body.append(w.box);
-  w.session = () => new m.Session({ api: w.site.api, locks: w.locks, now: w.clock.now, sleep: w.clock.sleep });
+  const all = [];
+  w.session = () => {
+    const s = new m.Session({ api: w.site.api, locks: w.locks, now: w.clock.now, sleep: w.clock.sleep });
+    all.push(s);
+    return s;
+  };
   w.s = w.session();
   w.show = () => m.mountImport(w.box, w.site.api, w.s);
   w.show();
@@ -119,6 +124,8 @@ export async function screen(t, o = {}) {
   w.at = (at) => until(() => w.s.stage.at === at, at);
   w.phase = (phase) => until(() => w.s.stage.at === "run" && w.s.stage.now.phase === phase, phase);
   t.after(() => {
+    // An unfinished one would hold the page in the next test.
+    for (const s of all) s.leave()(true);
     w.box.remove();
     for (const x of document.querySelectorAll(".toast")) x.remove();
   });
@@ -133,6 +140,27 @@ export async function begun(w) {
   void w.s.choose(w.file);
   await w.at("preview");
   w.press([...document.querySelectorAll("button")].map((b) => b.textContent).find((x) => x.startsWith("Import ")));
+}
+/** Turns a switch of the preview. */
+export const flip = (key, on) => {
+  const box = document.getElementById(`imp-keep-${key}`);
+  box.checked = on;
+  box.dispatchEvent(new win.Event("change"));
+  return box;
+};
+/** Catches the timers of a second and more, which a test then fires by hand: `{ ms, fire }`, the latest last. */
+export function timers(t) {
+  const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+  const held = [];
+  globalThis.setTimeout = (f, ms, ...rest) => {
+    if (!(ms >= 1000)) return real.set(f, ms, ...rest);
+    const one = { ms, fire: () => (held.splice(held.indexOf(one), 1), f()) };
+    held.push(one);
+    return one;
+  };
+  globalThis.clearTimeout = (id) => (held.includes(id) ? void held.splice(held.indexOf(id), 1) : real.clear(id));
+  t.after(() => ((globalThis.setTimeout = real.set), (globalThis.clearTimeout = real.clear)));
+  return held;
 }
 /** Whether the page may go without the browser asking. */
 export const leaves = () => win.dispatchEvent(new win.Event("beforeunload", { cancelable: true }));

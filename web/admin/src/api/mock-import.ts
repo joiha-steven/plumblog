@@ -7,7 +7,7 @@ import { type Api, type JsonBody, type Method, type Result, fail } from "./clien
 import type { PostCreateInput } from "./model.gen";
 
 const BEFORE_FAIL = 5;
-const STATUS: Record<string, number> = { network: 0, "auth.unauthenticated": 401, "auth.forbidden": 403, "demo.read_only": 403, "store.daily_limit": 503, internal: 500 };
+const STATUS: Record<string, number> = { network: 0, "auth.unauthenticated": 401, "auth.forbidden": 403, "demo.read_only": 403, "store.daily_limit": 503, internal: 500, "api.body_too_large": 413 };
 
 export function importMock(params: URLSearchParams, api: Pick<Api, "posts" | "createPost">) {
   const code = params.get("import") as Parameters<typeof fail>[0] | null;

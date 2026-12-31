@@ -1,6 +1,6 @@
 /** What needs a look, before the import (from the plan) and after it (from what happened): groups of posts, and the list to keep. */
 import { t } from "../i18n";
-import type { Plan } from "../import/plan.ts";
+import { type Plan, wideIssues } from "../import/plan.ts";
 import type { RunEnd } from "../import/run.ts";
 import { GROUPS, type Group, groupName, groupOf, why, whyLeft } from "./words";
 
@@ -41,6 +41,13 @@ const isAside = ({ code, what }: { code: string; what: string }): boolean => cod
 const FIRST = ["password", "was_private"];
 const firstOf = (issues: readonly Note[]): number => Math.min(...FIRST.map((c, i) => (issues.some((x) => x.code === c) ? i : FIRST.length)));
 
+/** Sentences of their own: the comments that stay behind, and a file that was cut. */
+const APART = new Set(["comments", "truncated"]);
+const wideLine = (group: Group, code: string, what: string): { title: string; reason: string } => {
+  const reason = why(code, what);
+  return { title: (group === "redirects" && what.startsWith("/")) || (group === "extras" && reason) ? what : "", reason };
+};
+
 class Sections {
   private readonly by = new Map<Group, Section>();
   at(group: Group, code: string): Section {
@@ -62,14 +69,14 @@ class Sections {
     }
     for (const [group, said] of reasons) this.by.get(group)?.lines.push({ title: e.title, why: [...said].filter(Boolean).join(" \u00b7 "), post: e.post });
   }
-  /** A note of the whole blog: an address is worth reading, the rest is a number. */
+  /** A note of the whole blog: an address, a tag or a reason is worth reading, the rest is a number. */
   note({ code, what, count }: Note): void {
     const group = groupOf(code);
-    // How many comments stay behind is a sentence of its own, and authors are one fact, not several.
-    if (!group || code === "comments") return;
+    if (!group || APART.has(code)) return;
     const s = this.at(group, code);
-    if (group === "redirects" && what.startsWith("/")) s.lines.push({ title: what, why: "", post: null });
-    else s.wide += code === "authors" ? 1 : count;
+    const { title, reason } = wideLine(group, code, what);
+    if (title || reason) s.lines.push({ title: title || reason, why: title ? reason : "", post: null });
+    else s.wide += count;
   }
   list(): Section[] {
     return GROUPS.flatMap((g) => this.by.get(g) ?? []).filter((s) => s.lines.length || s.wide);
@@ -92,13 +99,8 @@ const leftOut = (skipped: readonly { code: string; what: string; count: number }
   skipped.flatMap(({ code, what, count }, i) => Array.from({ length: count }, () => ({ title: title(i), post: null, here: false, left: { code, what }, issues: [] })));
 
 export function planReport(plan: Plan): Report {
-  // `plan.issues` counts the posts' own ones too.
-  const own = new Map<string, number>();
-  const key = (n: Note): string => `${n.code} ${n.what}`;
-  for (const i of plan.items) for (const n of i.issues) own.set(key(n), (own.get(key(n)) ?? 0) + n.count);
-  const notes = plan.issues.map((n) => ({ ...n, count: n.count - (own.get(key(n)) ?? 0) })).filter((n) => n.count > 0);
   const entries = [...leftOut(plan.skipped, (i) => plan.skipped[i]?.title ?? ""), ...plan.items.map((i) => ({ title: i.title, post: i.already, here: i.already !== null, left: null, issues: i.issues }))];
-  return report(entries, notes);
+  return report(entries, wideIssues(plan));
 }
 
 const failed = (i: RunEnd["items"][number]): boolean => !i.outcome || i.outcome.as === "failed" || i.outcome.as === "skipped";
@@ -107,13 +109,20 @@ export interface Ended extends Report {
   made: number;
   here: number;
   left: number;
+  /** Comments that stay on the old site. */
+  comments: number;
+  /** The file ended before its end. */
+  cut: boolean;
 }
+const commentsOf = (end: RunEnd): number => [end.rest, ...end.items].flatMap((x) => x.issues).reduce((n, i) => n + (i.code === "comments" ? i.count : 0), 0);
+const isCut = (end: RunEnd): boolean => end.rest.issues.some((n) => n.code === "truncated");
+
 export function endReport(end: RunEnd): Ended {
   const { skipped, issues } = end.rest;
   const items = end.items.map((i): Entry => ({ title: end.titles.get(i.index) ?? "", post: i.outcome?.post ?? null, here: i.outcome?.as === "already", left: failed(i) ? { code: i.outcome?.code || "unexpected", what: "" } : null, issues: i.issues }));
   const got = report([...leftOut(skipped, (i) => end.titles.get(skipped[i]?.index ?? -1) ?? ""), ...items], issues);
   const as = (what: string): number => end.items.filter((i) => i.outcome?.as === what).length;
-  return { ...got, made: as("created"), here: as("already"), left: got.sections.find((s) => s.group === "left")?.lines.length ?? 0 };
+  return { ...got, made: as("created"), here: as("already"), left: got.sections.find((s) => s.group === "left")?.lines.length ?? 0, comments: commentsOf(end), cut: isCut(end) };
 }
 
 /** A cell a spreadsheet would take for a formula starts with an apostrophe instead; no cell breaks its line. */
@@ -139,8 +148,17 @@ export function table(end: RunEnd, csv: boolean): string {
     rows.push([end.titles.get(i.index) ?? "", result, check, failed(i) || !at?.slug ? "" : `/${at.slug}`]);
   }
   for (const s of end.rest.skipped) if (!isAside(s)) rows.push([end.titles.get(s.index) ?? "", groupName("left"), whyLeft(s.code, s.what), ""]);
-  for (const n of end.rest.issues) if (groupOf(n.code) === "redirects" && n.what.startsWith("/")) rows.push(["", "", groupName("redirects"), n.what]);
+  for (const { code, what, count } of end.rest.issues) {
+    const group = groupOf(code);
+    if (!group || APART.has(code)) continue;
+    const { title, reason } = wideLine(group, code, what);
+    const check = title && !reason ? groupName(group) : `${groupName(group)}: ${reason || t("admin.import.wide", { count })}`;
+    rows.push(group === "redirects" ? ["", "", check, title] : [title, "", check, ""]);
+  }
+  const comments = commentsOf(end);
+  if (comments) rows.push(["", "", t("admin.import.comments", { count: comments }), ""]);
+  if (isCut(end)) rows.push(["", "", t("admin.import.cut_note"), ""]);
+  const lines = (between: string): string[] => rows.map((r) => r.map((c) => `"${cell(c).replace(/"/g, '""')}"`).join(between));
   // The mark at the start tells Excel it is UTF-8.
-  if (csv) return `\ufeff${rows.map((r) => r.map((c) => `"${cell(c).replace(/"/g, '""')}"`).join(",")).join("\r\n")}\r\n`;
-  return rows.map((r) => r.map(cell).join("\t")).join("\n");
+  return csv ? `\ufeff${lines(",").join("\r\n")}\r\n` : lines("\t").join("\n");
 }

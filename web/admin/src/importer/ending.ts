@@ -8,7 +8,7 @@ import { table } from "./report";
 import type { Session, Stage } from "./session";
 
 export function endingView(s: Session, { end, report }: Extract<Stage, { at: "end" }>): View {
-  const { made, here, left, sections } = report;
+  const { made, here, left, sections, comments, cut, aside } = report;
   const sum = [t("admin.import.made", { count: made }), ...(here ? [t("admin.import.n_here", { count: num(here) })] : []), ...(left ? [t("admin.import.n_left", { count: num(left) })] : [])].join(" \u00b7 ");
   const copy = button(t("admin.import.copy"), async () => {
     try {
@@ -43,7 +43,14 @@ export function endingView(s: Session, { end, report }: Extract<Stage, { at: "en
       ...(end.cleared ? [] : [hint(t("admin.import.not_cleared"))]),
       h("div", { class: "btn-row" }, h("a", { class: "btn primary", href: HREF.posts }, t("admin.import.see")), another),
     ),
-    sections.length ? section("imp-check", t("admin.import.check"), ...groups(report), hint(t("admin.import.list_note")), h("div", { class: "btn-row" }, copy, save)) : section("imp-check", t("admin.import.all_good"), ...groups(report)),
+    section(
+      "imp-check",
+      sections.length || cut ? t("admin.import.check") : comments || aside ? t("admin.import.stays") : t("admin.import.all_good"),
+      ...(cut ? [h("p", { class: "imp-warn" }, t("admin.import.cut_note"))] : []),
+      ...groups(report),
+      ...(comments ? [hint(t("admin.import.comments", { count: comments }))] : []),
+      ...(sections.length ? [hint(t("admin.import.list_note")), h("div", { class: "btn-row" }, copy, save)] : []),
+    ),
   );
   return { el, update: () => undefined };
 }

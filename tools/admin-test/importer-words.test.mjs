@@ -27,6 +27,17 @@ const left = [...codes("scan.ts", "ScanIssue"), ...codes("wxr.ts", "ItemIssue"),
 const run = [...codes("answers.ts", "PauseCode"), "asked", ...codes("wire.ts", "RunCode"), ...codes("state.ts", "StateCode")];
 const file = [...codes("scan.ts", "ScanEnd"), ...codes("wxr.ts", "ExportEnd"), "no_crypto"];
 
+test("a known code has words of its own, never the sentence that shows a code", () => {
+  for (const c of run) assert.ok(!words.runText({ phase: "stopped", code: c, until: 1e12 }).includes(`(${c})`), `run: ${c}`);
+  for (const c of [...file, "unexpected"]) {
+    const text = words.fileText(c);
+    assert.ok(!text.includes(`(${c})`), `file: ${c}`);
+    assert.doesNotMatch(text, /progress/i, c);
+  }
+  assert.match(words.fileText("truncated"), /not complete.*Export your blog again/);
+  for (const c of [...left, "api.body_too_large", "input.too_complex", "input.invalid", "post.published_in_future"]) assert.ok(!words.whyLeft(c, "").includes(`(${c})`), `left: ${c}`);
+});
+
 test("the engine's codes are all placed", () => {
   assert.ok(notes.length > 70 && left.length > 15 && run.length > 20 && file.length > 7, "the types were read");
   for (const c of notes) assert.ok(Object.hasOwn(words.GROUP_OF, c), `no group for ${c}`);
@@ -48,6 +59,6 @@ for (const lang of LANGS)
     for (const text of [words.runText({ phase: "paused", code: "brand_new", until: null }), words.whyLeft("post.too_many", ""), words.groupHint(words.groupOf("brand_new"), ["brand_new"]), words.fileText("brand_new")]) assert.match(text, /brand_new|post\.too_many/);
     // The same names in every language as in English.
     const names = (s) => [...s.matchAll(/\{\w+\}/g)].map(String).sort().join();
-    for (const [k, v] of Object.entries(texts("en"))) if (/^admin\.(?:import\.|posts\.import|account\.signout_import)/.test(k) && !k.endsWith(".one")) assert.equal(names(all[k] ?? ""), names(v), `${lang} ${k}`);
+    for (const [k, v] of Object.entries(texts("en"))) if (/^admin\.(?:import\.|posts\.import)/.test(k) && !k.endsWith(".one")) assert.equal(names(all[k] ?? ""), names(v), `${lang} ${k}`);
     speak("en");
   });

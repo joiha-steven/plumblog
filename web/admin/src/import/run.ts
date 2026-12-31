@@ -7,7 +7,7 @@
  * there is read again before a tag or a redirect is made.
  */
 import type { Api } from "../api/client.ts";
-import { DAILY_ROWS, type Choices, type Convert, type Plan, type SiteFacts } from "./plan.ts";
+import { DAILY_ROWS, type Choices, type Convert, type Plan, type SiteFacts, wideIssues } from "./plan.ts";
 import { noPictures, type PictureStep } from "./picture-step.ts";
 import type { ExportFile } from "./scan.ts";
 import { fingerprint, readSource, type Source } from "./source.ts";
@@ -88,7 +88,7 @@ function kept({ plan, site, choices }: NonNullable<RunOptions["start"]>, file: {
       total: plan.items.length,
     },
     tags: plan.tags.map(({ key, slug, name }) => ({ key, slug, name })),
-    rest: { redirects: plan.redirects, led: 0, issues: [], skipped: plan.skipped.map(({ index, code, what, count }) => ({ index, code, what, count })) },
+    rest: { redirects: plan.redirects, led: 0, issues: [...wideIssues(plan), ...(plan.end === "truncated" ? [{ code: plan.end, what: "", count: 1 }] : [])], skipped: plan.skipped.map(({ index, code, what, count }) => ({ index, code, what, count })) },
     items: plan.items.map((i) => ({
       index: i.index,
       range: i.range,

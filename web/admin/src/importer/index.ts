@@ -11,10 +11,10 @@ import { endingView } from "./ending";
 import type { View } from "./parts";
 import { chooseView, readingView } from "./pick";
 import { previewView } from "./preview";
-import { type Said, runningView } from "./running";
+import { runningView } from "./running";
 import { importSession, type Session } from "./session";
 
-function viewOf(s: Session): View | Said {
+function viewOf(s: Session): View {
   switch (s.stage.at) {
     case "choose":
       return chooseView(s);
@@ -37,20 +37,24 @@ export function mountImport(box: HTMLElement, api: Api, s: Session = importSessi
   const here = (): boolean => place.isConnected;
   s.watched = here;
   let at = "";
-  let view: View | Said | undefined;
+  let view: View | undefined;
   const draw = (): void => {
-    if (!here()) return stop();
+    if (!here()) {
+      view?.gone?.();
+      return stop();
+    }
     if (view && at === s.stage.at) view.update();
     else {
       const first = !view;
       const { activeElement: on } = document;
       at = s.stage.at;
+      view?.gone?.();
       view = viewOf(s);
       place.replaceChildren(view.el);
       // Whoever pressed a button that is gone now goes on at the new step's heading; nobody is fetched from elsewhere.
       if (!first && (!on || on === document.body || !on.isConnected || place.contains(on))) place.querySelector<HTMLElement>("h3")?.focus({ preventScroll: at === "reading" });
     }
-    const say = "say" in view ? view.say() : "";
+    const say = view.say?.() ?? "";
     if (live.textContent !== say) live.textContent = say;
   };
   const stop = s.onChange(draw);
