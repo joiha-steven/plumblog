@@ -10,25 +10,52 @@ import { mdAlt, mdUrl } from "./md-text.ts";
 export const isRich = (html: string): boolean =>
   /<(b|strong|i|em|h[1-6]|ul|ol|table|a|blockquote|pre|code|del|s|hr)[\s>]|font-weight|font-style:\s*italic|mso-list/i.test(html);
 
+/** What a caller that is not a paste does its own way (`import/html.ts`); with none given nothing here changes. */
+export interface Rules {
+  /** Levels added to every heading. */
+  shift?: number;
+  /** An element written by the caller; undefined leaves it to this converter. `asInline`: it stands inside a line. */
+  element?: (el: Element, walk: Walk, asInline: boolean) => string | undefined;
+  /** Runs the walk over what a block, or an inline element around blocks, holds. */
+  within?: <T>(el: Element, walk: () => T) => T;
+  /** A text node, before `paragraph` or `line` sees it. */
+  text?: (node: Node) => string;
+  /** The finished text of a paragraph, and of a heading or Word list item (one line). */
+  paragraph?: (run: string) => string;
+  line?: (run: string, heading: boolean) => string;
+  /** The text of a subtree nested too deep to walk. */
+  deep?: (el: Node) => string;
+}
+/** The converter's own walk over an element's content, for `Rules.element`. */
+export interface Walk {
+  inline: (el: Element) => string;
+  blocks: (el: Element) => string[];
+}
+
 const SKIP = new Set(["SCRIPT", "STYLE", "META", "TITLE", "HEAD", "LINK", "TEMPLATE", "NOSCRIPT", "SVG", "O:P"]);
-const BLOCK = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "TABLE", "HR", "SECTION", "ARTICLE", "HEADER", "FOOTER", "MAIN", "ASIDE", "FIGURE", "FIGCAPTION", "DL", "DT", "DD", "ADDRESS"]);
+export const BLOCK = new Set(["P", "DIV", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "LI", "BLOCKQUOTE", "PRE", "TABLE", "HR", "SECTION", "ARTICLE", "HEADER", "FOOTER", "MAIN", "ASIDE", "FIGURE", "FIGCAPTION", "DL", "DT", "DD", "ADDRESS"]);
 
 /** Deeper nesting than any real document: the rest of that subtree is taken as plain text. */
 const MAX_DEPTH = 200;
 let level = 0;
+let rules: Rules = {};
 /** Elements with a block somewhere below them, filled by one pass per paste. */
 let withBlock = new WeakSet<Element>();
+/** Not `push(...from)`: a body with some 100,000 children would overflow the stack. */
+function pushAll<T>(to: T[], from: T[]): void {
+  for (const x of from) to.push(x);
+}
 /** Text of a subtree without recursion (a hostile paste can nest deeper than the stack). */
 function text(root: Node): string {
   let out = "";
   for (const todo = [root]; todo.length; ) {
     const n = todo.pop() as Node;
     if (n.nodeType === 3) out += n.nodeValue ?? "";
-    else if (n.nodeType === 1 && !SKIP.has((n as Element).tagName)) todo.push(...Array.from(n.childNodes).reverse());
+    else if (n.nodeType === 1 && !SKIP.has((n as Element).tagName)) pushAll(todo, Array.from(n.childNodes).reverse());
   }
   return out;
 }
-const flat = (n: Node): string => escapeText(text(n).replace(/[\s\u00a0]+/g, " "));
+const flat = (n: Node): string => rules.deep?.(n) ?? escapeText(text(n).replace(/[\s\u00a0]+/g, " "));
 function guard<T>(over: () => T, run: () => T): T {
   if (level >= MAX_DEPTH) return over();
   level++;
@@ -41,7 +68,7 @@ function guard<T>(over: () => T, run: () => T): T {
 const style = (el: Element): string => (el.getAttribute("style") ?? "").toLowerCase().replace(/\s+/g, "");
 
 /** Bold, italic, struck or code by tag or by inline style (Word and Docs use spans). */
-function marks(el: Element): string[] {
+export function marks(el: Element): string[] {
   const tag = el.tagName;
   const s = style(el);
   const out: string[] = [];
@@ -83,7 +110,7 @@ function around(text: string, open: string, close = open): string {
 }
 
 /** One more than the longest run of `ch` in `s`, at least `min`. */
-function fenceLen(s: string, ch: string, min: number): number {
+export function fenceLen(s: string, ch: string, min: number): number {
   let top = 0;
   for (const r of s.match(new RegExp(`${ch}+`, "g")) ?? []) top = Math.max(top, r.length);
   return Math.max(min, top + 1);
@@ -91,11 +118,14 @@ function fenceLen(s: string, ch: string, min: number): number {
 
 function inline(node: Node, pre = false): string {
   if (node.nodeType === 3) {
+    if (rules.text) return rules.text(node);
     const txt = node.textContent ?? "";
     return pre ? txt : escapeText(txt.replace(/[\s\u00a0]+/g, " "));
   }
   if (node.nodeType !== 1) return "";
   const el = node as Element;
+  const own = rules.element?.(el, WALK, true);
+  if (own !== undefined) return own;
   if (SKIP.has(el.tagName) || /mso-list:ignore/.test(style(el))) return "";
   if (el.tagName === "BR") return "\\\n";
   if (el.tagName === "IMG") {
@@ -118,9 +148,14 @@ function inline(node: Node, pre = false): string {
   );
 }
 
-function inlineChildren(el: Element, pre: boolean): string {
+function childText(el: Element, pre: boolean): string {
   let text = "";
   for (const c of Array.from(el.childNodes)) text += BLOCK.has((c as Element).tagName) ? ` ${inline(c, pre)} ` : inline(c, pre);
+  return text;
+}
+
+function inlineChildren(el: Element, pre: boolean): string {
+  let text = childText(el, pre);
   if (el.tagName === "A") {
     const to = href(el.getAttribute("href") ?? "");
     if (to && text.trim()) text = around(text, "[", `](${to})`);
@@ -130,7 +165,7 @@ function inlineChildren(el: Element, pre: boolean): string {
 }
 
 /** Inline content of a block, one line (tables) or with its own line breaks. */
-const line = (el: Node): string => inline(el).replace(/ *\\\n */g, "\\\n").replace(/[^\S\n]+/g, " ").trim();
+const line = (el: Node, heading = false): string => rules.line?.(inline(el), heading) ?? inline(el).replace(/ *\\\n */g, "\\\n").replace(/[^\S\n]+/g, " ").trim();
 
 /** A Word list paragraph: `mso-list:l0 level2 lfo1`, its marker in a hidden span. */
 function wordItem(el: Element): { list: string; level: number; ordered: boolean } | undefined {
@@ -178,11 +213,23 @@ function listItems(el: Element, depth: number): string {
   return items.join("\n");
 }
 
+const within = <T>(el: Element, walk: () => T): T => (rules.within ? rules.within(el, walk) : walk());
+
 const blocks = (root: Element, depth = 0): string[] =>
-  guard(
-    () => [flat(root).trim()].filter(Boolean),
-    () => blockList(root, depth),
+  within(root, () =>
+    guard(
+      () => [rules.paragraph?.(flat(root)) ?? flat(root).trim()].filter(Boolean),
+      () => blockList(root, depth),
+    ),
   );
+
+const WALK: Walk = {
+  inline: (el) => guard(
+    () => flat(el),
+    () => childText(el, false),
+  ),
+  blocks: (el) => blocks(el),
+};
 
 function blockList(root: Element, depth: number): string[] {
   const out: string[] = [];
@@ -191,7 +238,7 @@ function blockList(root: Element, depth: number): string[] {
   let word: { list: string; n: number[] } | undefined;
   const flush = () => {
     // Paragraph text that happens to begin like a block ("# ", "> ", "1. ", "- ") stays text.
-    const txt = run.replace(/[^\S\n]+/g, " ").trim().replace(/^(#{1,6} |>|[-+] )/, "\\$1").replace(/^(\d+)([.)] )/, "$1\\$2");
+    const txt = rules.paragraph?.(run) ?? run.replace(/[^\S\n]+/g, " ").trim().replace(/^(#{1,6} |>|[-+] )/, "\\$1").replace(/^(\d+)([.)] )/, "$1\\$2");
     if (txt) out.push(depth ? `${"   ".repeat(depth)}${txt}` : txt);
     run = "";
   };
@@ -201,11 +248,17 @@ function blockList(root: Element, depth: number): string[] {
       // An inline element around blocks (Docs wraps a whole paste in one <b>) is only a box.
       if (c.nodeType === 1 && !SKIP.has(el.tagName) && withBlock.has(el)) {
         flush();
-        out.push(...blocks(el, depth));
+        pushAll(out, blocks(el, depth));
       } else run += inline(c);
       continue;
     }
     flush();
+    const own = rules.element?.(el, WALK, false);
+    if (own !== undefined) {
+      word = undefined;
+      if (own) out.push(own);
+      continue;
+    }
     const item = wordItem(el);
     if (item) {
       const same = word?.list === item.list;
@@ -224,7 +277,10 @@ function blockList(root: Element, depth: number): string[] {
     const h = /^H([1-6])$/.exec(tag);
     let b = "";
     // The post's title is its only top heading: document headings start one level down.
-    if (h) b = line(el) && `${"#".repeat(Math.min(6, Number(h[1]) + 1))} ${line(el)}`;
+    if (h) {
+      const title = line(el, true);
+      b = title && `${"#".repeat(Math.min(6, Number(h[1]) + (rules.shift ?? 1)))} ${title}`;
+    }
     else if (tag === "UL" || tag === "OL") b = list(el, depth);
     else if (tag === "BLOCKQUOTE") b = blocks(el).join("\n\n").replace(/^/gm, "> ").replace(/^> $/gm, ">");
     else if (tag === "PRE") {
@@ -244,22 +300,22 @@ function blockList(root: Element, depth: number): string[] {
 }
 
 /** Markdown for pasted HTML, or "" when it holds no text. */
-export function htmlToMarkdown(body: Element): string {
+export function htmlToMarkdown(body: Element, own: Rules = {}): string {
   level = 0;
+  rules = own;
   // Document order without recursion; walked backwards, every element follows its descendants.
   withBlock = new WeakSet();
   const all: Element[] = [];
   for (const todo = [body]; todo.length; ) {
     const e = todo.pop() as Element;
     all.push(e);
-    todo.push(...Array.from(e.children).reverse());
+    pushAll(todo, Array.from(e.children).reverse());
   }
   for (let i = all.length - 1; i >= 0; i--) {
     const e = all[i] as Element;
     if (BLOCK.has(e.tagName) || withBlock.has(e)) if (e.parentElement) withBlock.add(e.parentElement);
   }
-  return blocks(body)
-    .join("\n\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const out = blocks(body).join("\n\n");
+  // Blank lines inside a code block are the author's; an import keeps them.
+  return own.paragraph ? out : out.replace(/\n{3,}/g, "\n\n").trim();
 }
