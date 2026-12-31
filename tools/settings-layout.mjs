@@ -36,20 +36,33 @@ const GAP = 24;
 const ROW_GAP = 16;
 const HALF_MIN = 320;
 
+/** A window `w` wide, without the admin's service worker: on every first visit it downloads the whole admin (over 300
+ * files) while the page is still loading. On a busy machine the page's own last requests waited seconds behind those
+ * (#964), and none of it is layout. webkit-smoke.mjs runs with the worker. */
+const view = (w) => ({ viewport: { width: w, height: 900 }, serviceWorkers: "block" });
+
 const failures = [];
 const check = (ok, what) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
   if (!ok) failures.push(what);
 };
 const near = (a, b) => Math.abs(a - b) < 1.5;
-/** Waits for `step` (a goto or a selector) at most 10 s; a miss is a FAIL named `what`, never a thrown timeout that skips the rest. */
-const ready = async (step, what) => {
+/** The page's requests still without an answer, as text, for a failure's message. */
+const watchRequests = (page) => {
+  const open = new Map();
+  page.on("request", (r) => open.set(r, Date.now()));
+  for (const over of ["requestfinished", "requestfailed"]) page.on(over, (r) => open.delete(r));
+  return () => [...open].map(([r, at]) => `${new URL(r.url()).pathname} for ${Date.now() - at} ms`).join(", ") || "none";
+};
+/** Waits for `step` (a goto or a selector) at most 10 s; a miss is a FAIL named `what`, never a thrown timeout that skips the rest.
+ * `waiting` (watchRequests) adds what the page was still asking for. */
+const ready = async (step, what, waiting) => {
   const why = await step().then(
     () => null,
     // The first lines name the call that gave up and what it waited for.
     (e) => e.message.split("\n").slice(0, 3).map((l) => l.trim()).join(" "),
   );
-  if (why !== null) check(false, `${what}: not ready (${why})`);
+  if (why !== null) check(false, `${what}: not ready (${why})${waiting ? `; unanswered requests: ${waiting()}` : ""}`);
   return why === null;
 };
 const WAIT = { timeout: 10_000 };
@@ -140,7 +153,7 @@ function rules(at, w, secs, pairs = true) {
 async function screens(browser) {
   for (const [name, path, sel, open, pairs] of SCREENS) {
     for (const w of WIDTHS) {
-      const page = await browser.newPage({ viewport: { width: w, height: 900 } });
+      const page = await browser.newPage(view(w));
       const at = `${name} at ${w} px`;
       try {
         if (!(await ready(() => page.goto(base + path, WAIT).then(() => drawn(page, sel)), at))) continue;
@@ -157,7 +170,7 @@ async function screens(browser) {
 
 /** The narrowest viewport from 1024 px at which the upload limit sits in one of two columns, or null. */
 async function narrowestTwo(browser) {
-  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+  const page = await browser.newPage(view(1024));
   try {
     if (!(await ready(() => page.goto(base + "/admin/settings", WAIT).then(() => page.waitForSelector("#set-upload_daily_bytes", WAIT)), "General at 1024 px"))) return null;
     const paired = () =>
@@ -178,7 +191,7 @@ async function narrowestTwo(browser) {
 
 /** Whether the upload limit sits in one of two columns on General at `w` px. */
 async function pairsAt(browser, w) {
-  const page = await browser.newPage({ viewport: { width: w, height: 900 } });
+  const page = await browser.newPage(view(w));
   try {
     const at = `General at ${w} px`;
     if (!(await ready(() => page.goto(base + "/admin/settings", WAIT).then(() => drawn(page, "#set-upload_daily_bytes")), at))) return;
@@ -202,14 +215,15 @@ async function usageHold(browser, w2) {
   for (const w of [w2 + 1, w2 + 3]) await pairsAt(browser, w);
   for (const [w, lang] of [w2, 1100].flatMap((w) => ["vi", "es", "en"].map((l) => [w, l]))) {
     for (const answer of ["error", "off", "ok"]) {
-      const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+      const ctx = await browser.newContext(view(w));
       await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
       const page = await ctx.newPage();
+      const waiting = watchRequests(page);
       const at = `General at ${w} px, ${lang}, today's use "${answer}"`;
       try {
         const shown = answer === "error" ? "#set-upload-usage.act .linkbtn" : "#set-upload-usage:not(.act)";
         const loaded = () => page.waitForFunction(() => !/\u2026/.test(document.querySelector("#set-upload-usage").textContent), null, WAIT);
-        if (!(await ready(() => page.goto(`${base}/admin/settings?usage=${answer}`, WAIT).then(() => page.waitForSelector(shown, WAIT)).then(loaded), at))) continue;
+        if (!(await ready(() => page.goto(`${base}/admin/settings?usage=${answer}`, WAIT).then(() => page.waitForSelector(shown, WAIT)).then(loaded), at, waiting))) continue;
         const m = await page.evaluate(() => {
           const u = document.querySelector("#set-upload-usage");
           const cs = getComputedStyle(u);
@@ -236,7 +250,7 @@ const SHORT = [
 ];
 async function shortHints(browser, w2) {
   for (const [w, lang] of [w2, 375].flatMap((w) => ["en", "vi", "es", "ja", "ko", "zh-hans", "zh-hant"].map((l) => [w, l]))) {
-    const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+    const ctx = await browser.newContext(view(w));
     await ctx.addCookies([{ name: "pb_lang", value: lang, url: base }]);
     const page = await ctx.newPage();
     try {
@@ -260,7 +274,7 @@ async function shortHints(browser, w2) {
 /** Appearance's options in Spanish, the longest labels a theme ships: every rule, and segs wrap rather than clip. */
 async function longLabels(browser) {
   for (const w of [375, 768, 1232]) {
-    const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
+    const ctx = await browser.newContext(view(w));
     await ctx.addCookies([{ name: "pb_lang", value: "es", url: base }]);
     const page = await ctx.newPage();
     const at = `Appearance options at ${w} px, es`;

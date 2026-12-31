@@ -7,7 +7,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -207,6 +207,7 @@ afterEach(() => {
 const live = new Set();
 function cleanupSync(entry) {
   if (!live.has(entry)) return; // already cleaned; never signal a pid that may be reused
+  for (const db of entry.held?.values() ?? []) db.close();
   if (entry.pgid) {
     try {
       process.kill(-entry.pgid, "SIGKILL");
@@ -261,10 +262,27 @@ export const r2File = (state) => sqliteFileIn(state, "r2/miniflare-R2BucketObjec
 export const cacheFile = (state) => sqliteFileIn(state, "cache/miniflare-CacheObject");
 
 /**
+ * Keeps one idle connection open to `file` while its Worker runs, so a test's own connection is never
+ * the last to close. workerd closes a local database after 10 s without a request; SQLite then lets the
+ * last connection that closes delete the WAL files, and a Worker query that reopens the database at that
+ * moment fails ("internal error", or "attempt to write a readonly database"). A webhook's 10 s timeout
+ * hits exactly that moment. Nothing is read through it after the first look, so it holds no lock.
+ */
+function holdOpen(file) {
+  const entry = [...live].find((e) => e.held && file.startsWith(e.state + sep));
+  if (!entry || entry.held.has(file)) return;
+  const db = new DatabaseSync(file);
+  entry.held.set(file, db);
+  db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_MS}`);
+  db.prepare("SELECT count(*) FROM sqlite_master").all(); // SQLite opens the WAL on the first read only
+}
+
+/**
  * Runs `fn(db)` on a fresh connection to a local SQLite file, then closes it. Fresh each call: a
  * long-lived connection returned stale rows while workerd wrote through its own.
  */
 function withDb(file, fn) {
+  holdOpen(file);
   const db = new DatabaseSync(file);
   try {
     db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_MS}`);
@@ -564,6 +582,8 @@ export async function startWorker({ seedSql = null, vars = {}, port: pinned = nu
       const body = state === null ? await res.text() : (await res.text(), token);
       last = `HTTP ${res.status} ${JSON.stringify(body.slice(0, 80))}`;
       if (res.status === 200 && body === token && exited === null) {
+        entry.held = new Map();
+        holdOpen(d1File(entry.state));
         // Read the running Worker's local D1 / R2 (test assertions only), straight from the files.
         const query = (sql) => d1Query(entry.state, sql);
         const exec = (sql) => d1Exec(entry.state, sql);

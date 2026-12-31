@@ -3,7 +3,7 @@
 // without stop() leaves nothing running and is not kept alive by it.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -200,6 +200,18 @@ test("D1 helpers wait for a write lock held by another process instead of failin
   d1Exec(w.state, "INSERT INTO settings (key, value_json, updated_at) SELECT 'after', '1', 0 FROM settings WHERE key = 'held'");
   assert.deepEqual(w.query("SELECT key FROM settings WHERE key IN ('held', 'after') ORDER BY key"), [{ key: "after" }, { key: "held" }], "the write waited for the commit, then ran");
   assert.equal(await done, 0, "lock holder exited cleanly");
+});
+
+// workerd closes an idle local database after 10 s. A test's read is then the only connection, and SQLite deletes
+// the WAL files when the last one closes: a Worker query reopening the database just then failed with "internal
+// error" (webhooks.test.mjs lost a delivery's result that way, CI run 52889162794). The files must outlive the read.
+test("a read after the Worker let go of an idle database leaves the WAL files in place", async () => {
+  const w = await start();
+  d1Exec(w.state, "INSERT INTO settings (key, value_json, updated_at) VALUES ('idle', '1', 0)");
+  await (await fetch(`${w.url}/`)).text(); // the Worker opens the database
+  await new Promise((r) => setTimeout(r, 12_000));
+  assert.deepEqual(w.query("SELECT key FROM settings WHERE key = 'idle'"), [{ key: "idle" }]);
+  assert.ok(existsSync(`${d1File(w.state)}-wal`), "the read closed last and deleted the WAL");
 });
 
 // The same lock, held while the Worker itself writes (an anonymous passkey challenge is stored
