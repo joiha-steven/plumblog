@@ -21,8 +21,8 @@ export const withUserProof = (method, path, body) =>
     ? { current_password: PASSWORD, ...body }
     : body;
 
-/** `body` with the proof added when `path` is a token route and the body carries none. */
+/** `body` with the proof added when `path` is a token or bot-check route and the body carries none. */
 export function withProof(path, body) {
-  if (!/\/update\/token(\/view)?$/.test(path) || !body || typeof body !== "object") return body;
+  if (!/\/update\/(token(\/view)?|turnstile)$/.test(path) || !body || typeof body !== "object") return body;
   return "current_password" in body || "reauth_credential_id" in body ? body : { ...body, current_password: PASSWORD };
 }

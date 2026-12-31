@@ -74,11 +74,9 @@ impl Before {
         ctx: &Ctx,
         p: &Principal,
         out: &JsValue,
-        mut secrets: Vec<String>,
+        secrets: Vec<String>,
     ) -> Result<Reply> {
-        if !self.secret.is_empty() {
-            secrets.push(self.secret);
-        }
+        let secrets = with_held(secrets, self.secret);
         let failed = lazy_js::field(out, "error").as_string().is_some();
         let key = lazy_js::field(out, "site_key")
             .as_string()
@@ -86,11 +84,11 @@ impl Before {
         let new = key != self.site_key;
         let body = lazy_js::field(out, "body");
         if body.is_object() {
-            let _ = Reflect::set(
-                body.unchecked_ref::<Object>(),
-                &"site_key_stored".into(),
-                &new.into(),
-            );
+            // The admin waits for another version than this one before it says the check is on.
+            let id = crate::version_id(&ctx.env).map_or(JsValue::NULL, JsValue::from);
+            for (k, v) in [("site_key_stored", JsValue::from(new)), ("version_id", id)] {
+                let _ = Reflect::set(body.unchecked_ref::<Object>(), &k.into(), &v);
+            }
         }
         // Writes the module's log records too, before the site key's own failure can hide them.
         let reply = lazy_js::answer(ctx, p, out, 200, &secrets).await?;
@@ -112,6 +110,13 @@ impl Before {
     }
 }
 
+/// The second lock's list: the tokens, and the running secret where there is one (an empty text is
+/// in every answer).
+fn with_held(mut secrets: Vec<String>, held: String) -> Vec<String> {
+    secrets.extend(Some(held).filter(|s| !s.is_empty()));
+    secrets
+}
+
 /// A site key as Cloudflare makes them (`0x4AAA...`): it goes into every page with a form.
 fn key_shaped(key: &str) -> bool {
     (1..=100).contains(&key.len())
@@ -122,7 +127,14 @@ fn key_shaped(key: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::key_shaped;
+    use super::{key_shaped, with_held};
+
+    #[test]
+    fn the_running_secret_is_under_the_second_lock() {
+        let token = || vec!["token".to_owned()];
+        assert_eq!(with_held(token(), "held".into()), ["token", "held"]);
+        assert_eq!(with_held(token(), String::new()), ["token"]);
+    }
 
     #[test]
     fn only_a_plain_key_reaches_a_page() {

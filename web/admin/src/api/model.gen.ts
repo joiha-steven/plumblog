@@ -87,6 +87,7 @@ export const ERROR_CODES = [
   "update.turnstile_elsewhere",
   "update.cloudflare_error",
   "update.needs_deploy",
+  "update.too_many_workers",
   "update.run_busy",
   "update.state_unreadable",
   "update.not_ready",
@@ -430,6 +431,10 @@ export interface CommentQueuePage {
 }
 export interface CommentSetup {
   turnstile: string;
+  token_stored: boolean;
+  admin_updates: boolean;
+  version_id: string | null;
+  deployed_by_cli: boolean;
   mail: string;
   mail_last_sent: number;
   replies: string;
@@ -797,6 +802,7 @@ export interface UpdateTurnstile {
   host_added: boolean;
   secret_stored: boolean;
   site_key_stored: boolean;
+  version_id: string | null;
 }
 export interface BackupStatus {
   enabled: boolean;
@@ -1170,6 +1176,10 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
   },
   "comment_setup": {
     "turnstile": "string",
+    "token_stored": "boolean",
+    "admin_updates": "boolean",
+    "version_id": "string|null",
+    "deployed_by_cli": "boolean",
     "mail": "string",
     "mail_last_sent": "integer",
     "replies": "string",
@@ -1556,6 +1566,7 @@ export const SHAPES: Readonly<Record<string, Readonly<Record<string, string>>>> 
     "host_added": "boolean",
     "secret_stored": "boolean",
     "site_key_stored": "boolean",
+    "version_id": "string|null",
   },
   "backup_status": {
     "enabled": "boolean",

@@ -270,13 +270,15 @@ stable_codes! {
         UpdateTokenNeedsAnalytics => "update.token_needs_analytics",
         // The bot check set up from the admin (#954): the stored token cannot edit Turnstile
         // widgets; two widgets carry the blog's name, so which one it uses cannot be told; the
-        // stored site key is no widget of this account though a secret is set (a pair the owner
+        // stored site key is no widget of this blog in this account though a secret is set (a pair the owner
         // made elsewhere), so only `replace` gives it up.
         UpdateTokenNeedsTurnstile => "update.token_needs_turnstile",
         UpdateTurnstileAmbiguous => "update.turnstile_ambiguous",
         UpdateTurnstileElsewhere => "update.turnstile_elsewhere",
         UpdateCloudflareError => "update.cloudflare_error",
         UpdateNeedsDeploy => "update.needs_deploy",
+        // The token reaches more Workers than one request may ask which of them is this one (#954).
+        UpdateTooManyWorkers => "update.too_many_workers",
         UpdateRunBusy => "update.run_busy",
         UpdateStateUnreadable => "update.state_unreadable",
         UpdateNotReady => "update.not_ready",
@@ -798,6 +800,7 @@ mod tests {
         ),
         (ErrorCode::UpdateCloudflareError, "update.cloudflare_error"),
         (ErrorCode::UpdateNeedsDeploy, "update.needs_deploy"),
+        (ErrorCode::UpdateTooManyWorkers, "update.too_many_workers"),
         (ErrorCode::UpdateRunBusy, "update.run_busy"),
         (ErrorCode::UpdateStateUnreadable, "update.state_unreadable"),
         (ErrorCode::UpdateNotReady, "update.not_ready"),

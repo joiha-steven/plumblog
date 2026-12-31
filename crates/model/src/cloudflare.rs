@@ -74,8 +74,6 @@ pub enum UsedWhen {
     Always,
     /// Stats reads with the token (the save's `statsUsed` rule).
     Stats,
-    /// The Worker has the `TURNSTILE_SECRET` secret.
-    Turnstile,
 }
 
 impl UsedWhen {
@@ -84,7 +82,6 @@ impl UsedWhen {
         match self {
             Self::Always => "always",
             Self::Stats => "stats",
-            Self::Turnstile => "turnstile",
         }
     }
 }
@@ -117,7 +114,7 @@ const fn get(
 }
 
 /// What the Worker and the blog's setup do with the one token, as permission groups: the
-/// updater's two ([`UPDATER_TOKEN_GROUPS`]), the media bucket, Turnstile (where set up),
+/// updater's two ([`UPDATER_TOKEN_GROUPS`]), the media bucket, Turnstile,
 /// statistics' read, and the revoking of the narrow tokens `blog` minted before #908. No KV:
 /// the blog binds none. The admin's token view lights each one; the one list.
 pub const ONE_TOKEN_GROUPS: &[NeededGroup] = &[
@@ -143,7 +140,7 @@ pub const ONE_TOKEN_GROUPS: &[NeededGroup] = &[
         "Turnstile Sites Write",
         false,
         "/challenges/widgets?per_page=1",
-        UsedWhen::Turnstile,
+        UsedWhen::Always,
     ),
     NeededGroup {
         group: STATS_TOKEN_GROUPS[0],

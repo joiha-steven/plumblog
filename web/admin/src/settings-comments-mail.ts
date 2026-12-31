@@ -7,6 +7,7 @@ import { type Api, type ApiError } from "./api/client";
 import { h } from "./dom";
 import { t } from "./i18n";
 import { GUIDES } from "./help";
+import { follow } from "./network";
 import { toast } from "./ui";
 
 /** Plain address rule, the same shape the Worker enforces (`plumblog_mail::valid_address`); the Worker has the last word. */
@@ -121,6 +122,7 @@ export function mailSection(api: Api, start: MailBox, offline: () => boolean, fa
     replies.sync();
   };
   sync();
+  follow(box, sync);
 
   const failed = (e: ApiError): string => (e.code === "settings.anonymity_on" ? t("admin.comments.mail_err_anonymity") : fail(e));
   box.addEventListener("change", async () => {

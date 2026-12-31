@@ -50,7 +50,7 @@ export async function token(c) {
 }
 
 /**
- * Runs `work()` only where a secret change is safe from the run (the header): under the run's
+ * Runs `work(lease)` only where a secret change is safe from the run (the header): under the run's
  * lease, with no run going and no failed run holding its rollback; else `refuse(code, detail)`'s
  * answer. The cron's old token cleanup (update-old-token.mjs) goes through here too.
  */
@@ -74,7 +74,7 @@ export async function guarded(c, refuse, work) {
     // A failed run leaves its canary as the newest upload until the owner rolls back and dismisses it.
     const held = stored?.run;
     if (held && !held.dismissed && (held.status === "failed" || holdsRestore(held))) return refuse("rollback_first", `${held.status} run at ${held.step}: roll back or dismiss it first`);
-    return await work();
+    return await work(lease);
   } finally {
     await dropLease(bucket, lease).catch((e) => console.error(`${c.log} update: lease not dropped: ${e}`));
   }

@@ -100,7 +100,7 @@ All you need is a Cloudflare account, and the free plan is enough. There are two
 1. Click it. Cloudflare copies plumblog into your GitHub account and deploys it to your Cloudflare account, with its database and image storage.
 2. It asks for one secret, `SETUP_SECRET`. Make up a long random value, at least 20 characters. A password manager can make one. When it's done, open `<your site>/admin/setup`, type that secret and create your account.
 
-That gets you a working blog, but not comments: the button doesn't set up Turnstile, Cloudflare's bot check, and without it every comment is refused. Turnstile on sign-in, your own domain and analytics need the `blog` command below once too.
+That gets you a working blog, but comments are off at first: every comment is refused until Turnstile, Cloudflare's bot check, is on. To turn it on, save a Cloudflare token in Settings > Update, then press **Turn on the bot check** in Settings > Comments. That covers sign-in too. Your own domain and analytics need the `blog` command below once.
 
 **With the `blog` command,** in a terminal. Rust, Node.js and git are only for working on plumblog itself.
 

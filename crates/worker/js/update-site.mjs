@@ -28,8 +28,8 @@ const elsewhere = (e) => e instanceof CfError && (e.status === 403 || e.status =
 
 /**
  * This Worker's `{ account, script }` with `token`: the deploy's own bindings, else the one script
- * whose versions hold the running one. Throws CfError: `needs_deploy` (no version id, or more
- * Workers than one request may ask about), `account_mismatch` (the token reaches no Worker with this
+ * whose versions hold the running one. Throws CfError: `needs_deploy` (no version id),
+ * `too_many_workers` (more than one request may ask about), `account_mismatch` (the token reaches no Worker with this
  * version), or the call's own; a call that fails any other way stops the search, never skips a Worker.
  */
 export async function locate(c, token) {
@@ -40,7 +40,7 @@ export async function locate(c, token) {
   const { call } = api(base, null, token);
   let tries = 0;
   const ask = async (path) => {
-    if (tries++ >= MAX_TRIES) throw new CfError("needs_deploy", `this version is in none of the first Workers asked about (${MAX_TRIES} calls)`);
+    if (tries++ >= MAX_TRIES) throw new CfError("too_many_workers", `this version is in none of the first Workers asked about (${MAX_TRIES} calls)`);
     try {
       return await call("GET", `${base}/accounts/${path}`);
     } catch (e) {

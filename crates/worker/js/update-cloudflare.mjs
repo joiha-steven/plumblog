@@ -67,9 +67,12 @@ export function api(base, s, token, timeoutMs = undefined) {
     try {
       doc = JSON.parse(new TextDecoder().decode(raw));
     } catch {
-      // Not JSON: classified by status alone.
+      // Not JSON: never a yes, and classified by status alone.
     }
-    if (res.status >= 200 && res.status < 300 && doc?.success !== false) return doc;
+    // Cloudflare says yes with `success: true`; its SQL API (the one text body) answers rows. Anything
+    // else on a 200 (a proxy's page, a cut answer) is no answer, never an empty one.
+    const yes = text ? Array.isArray(doc?.data) : doc?.success === true;
+    if (res.status >= 200 && res.status < 300 && yes) return doc;
     throw classify(res.status, doc, token, hide);
   }
   /** `answer`'s `result`. */

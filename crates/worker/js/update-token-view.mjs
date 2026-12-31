@@ -19,8 +19,6 @@ const MASK_MIN = 20;
 // A read is kept this long per isolate, so reopening the view asks Cloudflare nothing.
 const CACHE_MS = 60_000;
 const CACHE_MAX = 16;
-// The Worker secret that says Turnstile is set up (crates/worker comments and sign-in gates).
-const TURNSTILE_SECRET = "TURNSTILE_SECRET";
 // key -> { at, read }: the key is a SHA-256 of the account and script (or the running version, where the
 // deploy did not name them), API base and token, so a
 // replaced token never meets the old one's result and the token itself is never kept as a key.
@@ -52,8 +50,8 @@ async function ownList(c, call, account) {
   }
 }
 
-/** Whether stats and Turnstile use the token, by the save's rule; secrets unreadable: Turnstile is probed. */
-async function uses(c, cf) {
+/** Whether stats use the token, by the save's rule. */
+async function statsRead(c, cf) {
   let names = null;
   try {
     names = await cf.secretNames();
@@ -61,13 +59,12 @@ async function uses(c, cf) {
     if (!(e instanceof CfError)) throw e;
     console.error(`${c.log} update: token view: secret names unread: ${e.code}: ${e.message}`);
   }
-  return { stats: await statsUsed(c, names ?? []), turnstile: names ? names.includes(TURNSTILE_SECRET) : true };
+  return await statsUsed(c, names ?? []);
 }
 
 /** One needed group's read: "present", "missing" or "unknown"; null when the blog does not use it. */
-async function probe(c, cf, account, g, used) {
-  if (g.used_when === "stats" && !(await used).stats) return null;
-  if (g.used_when === "turnstile" && !(await used).turnstile) return null;
+async function probe(c, cf, account, g, stats) {
+  if (g.used_when === "stats" && !(await stats)) return null;
   try {
     await cf.call(g.probe_method === "POST" ? "POST" : "GET", `${account}${g.probe_path}`, typeof g.probe_body === "string" ? g.probe_body : undefined);
     return "present";
@@ -90,8 +87,8 @@ async function read(c, token, needed) {
   }
   const cf = api(c.bases.cloudflare, s, token);
   const account = `${c.bases.cloudflare}/accounts/${s.account}`;
-  const used = uses(c, cf);
-  const [list, ...probes] = await Promise.all([ownList(c, cf.call, s.account), ...needed.map((g) => probe(c, cf, account, g, used))]);
+  const stats = statsRead(c, cf);
+  const [list, ...probes] = await Promise.all([ownList(c, cf.call, s.account), ...needed.map((g) => probe(c, cf, account, g, stats))]);
   return { probes, list };
 }
 

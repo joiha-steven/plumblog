@@ -132,7 +132,7 @@
 | DELETE | `/api/v1/plugins/{name}/options` | token or session, `plugin.manage` | write counter |
 | PUT | `/api/v1/update/token` | session, `settings.manage` | write counter + re-auth |
 | POST | `/api/v1/update/token/view` | session, `settings.manage` | write counter + re-auth |
-| POST | `/api/v1/update/turnstile` | session, `settings.manage` | write counter |
+| POST | `/api/v1/update/turnstile` | session, `settings.manage` | write counter + re-auth |
 | POST | `/api/v1/update/run` | session, `settings.manage` | write counter |
 | POST | `/api/v1/update/probe` | session, `settings.manage` | write counter |
 | PUT | `/api/v1/packages/blobs/{sha}` | token or session, `theme.manage` | write counter |

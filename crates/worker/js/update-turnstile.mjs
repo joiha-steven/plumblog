@@ -1,14 +1,18 @@
 // POST /api/v1/update/turnstile (issue #954, decision 2026-12-31-turnstile-from-the-admin): sets up
 // the bot check with the stored Cloudflare token, as `blog setup` does (crates/cli/src/setup/turnstile.rs):
 // one widget named `plumblog-<script>`, this blog's host on it, its secret as TURNSTILE_SECRET. The wasm
-// writes the site key after this answers, so a stop anywhere leaves comments closed and the next
-// press finds the widget and goes on. The secret stored is always read from the widget whose key is
+// writes the site key after this answers, and a key of another widget is deleted before the new secret
+// is stored: a stop anywhere leaves the old pair as it was, or no key. Never one widget's key beside
+// another's secret, which would fail every comment and every sign-in that needs the check; without a
+// key both go on as on a blog that never had it. The next press finds the widget and goes on. The secret stored is always read from the widget whose key is
 // answered; any doubt that the running one is the same stores it again. No secret is ever answered,
 // logged or put in an error text.
 
 import { redact, remembered } from "./update-cf-token.mjs";
 import { api, CfError } from "./update-cloudflare.mjs";
 import { locate } from "./update-site.mjs";
+import { TIMEOUT_MS } from "./update-fetch.mjs";
+import { holdsLease } from "./update-state.mjs";
 import { guarded, unserved } from "./update-token.mjs";
 
 const SECRET = "TURNSTILE_SECRET";
@@ -61,22 +65,31 @@ function widgetsOf(cf, base, account) {
 
 /**
  * The widget to use, `{ widget }` (null: none yet), or `{ refusal }`. The stored site key's own
- * widget comes first, whatever its name: the owner may have made it by hand. A stored key this account does not
- * have, beside a secret, may be a working pair from elsewhere: only `replace` gives it up, unless the
+ * widget comes first, even under a name of the owner's own; one named for another Worker (`plumblog-<other>`,
+ * say from a restored database) is that blog's, not ours. A stored key that is not ours, beside a secret, may be a working pair from elsewhere: only `replace` gives it up, unless the
  * running secret is already our widget's (a press that stopped before the site key).
  */
 async function choose(c, widgets, name, bound, refuse) {
   const all = await widgets.list();
-  const stored = c.siteKey ? all.find((w) => w?.sitekey === c.siteKey) : undefined;
+  const theirs = (w) => typeof w.name === "string" && w.name.startsWith("plumblog-") && w.name !== name;
+  const stored = c.siteKey ? all.find((w) => w?.sitekey === c.siteKey && !theirs(w)) : undefined;
   if (stored) return { widget: await widgets.read(stored.sitekey) };
   const same = all.filter((w) => w?.name === name);
   const widget = same.length === 1 ? await widgets.read(same[0].sitekey) : null;
   if (c.siteKey && bound && c.fields.replace !== true && !(widget && widget.secret === c.heldSecret)) {
-    return { refusal: refuse("turnstile_elsewhere", "the stored site key is no widget of this account, and a secret is set") };
+    return { refusal: refuse("turnstile_elsewhere", "the stored site key is no widget of this blog in this account, and a secret is set") };
   }
   // Which one the blog uses cannot be told; the owner deletes the extra ones.
   if (same.length > 1) return { refusal: refuse("turnstile_ambiguous", `${same.length} widgets named ${name}`) };
   return { widget };
+}
+
+/** Checked before every write: past its lease this press could write beside an update or another press. */
+async function mustHold(c, lease, before) {
+  const held = await holdsLease(c.env.MEDIA, lease, Date.now(), TIMEOUT_MS).catch((e) => {
+    throw new CfError("state_unreadable", `lease: ${e}`);
+  });
+  if (!held) throw new CfError("run_busy", `the lease was lost before ${before}`);
 }
 
 /** `{ body, site_key, logs }`, or `{ error, detail, logs }`. `body`: what this press changed. */
@@ -88,7 +101,7 @@ export async function turnstile(c) {
   if (!token) return refuse("token_missing", "no stored token");
   const wrote = (subject, action) => logs.push({ kind: "settings.changed", subject, fields: [["action", action]] });
 
-  return await guarded(c, refuse, async () => {
+  return await guarded(c, refuse, async (lease) => {
     try {
       const s = await locate(c, token);
       const cf = api(c.bases.cloudflare, s, token);
@@ -106,20 +119,29 @@ export async function turnstile(c) {
         const no = await unserved(cf, refuse);
         if (no) return no;
       }
+      if (!found) await mustHold(c, lease, "the widget");
       const widget = found ?? (await widgets.create(name, c.host));
       secret = widget.secret;
       if (!found) wrote(name, "update.turnstile_widget");
       if (addHost) {
+        await mustHold(c, lease, "the host");
         await widgets.addHost(found, c.host);
         wrote(name, "update.turnstile_host");
       }
       if (putSecret) {
+        if (c.siteKey && c.siteKey !== widget.sitekey) {
+          await mustHold(c, lease, "the old site key");
+          await c.env.DB.prepare("DELETE FROM settings WHERE key = 'turnstile_site_key'").run();
+          wrote("turnstile_site_key", "update.turnstile_key_cleared");
+        }
+        await mustHold(c, lease, "the secret");
         await cf.putSecret(SECRET, secret);
         wrote(SECRET, "update.turnstile_secret");
       }
       return { body: { widget_created: !found, host_added: addHost, secret_stored: putSecret }, site_key: widget.sitekey, logs };
     } catch (e) {
-      if (!(e instanceof CfError)) throw new Error(redact(e?.stack ?? e, token, secret, c.heldSecret));
+      // Not Cloudflare's refusal (the database, a bug): an answer too, not a throw, so what was already made is in the log.
+      if (!(e instanceof CfError)) return { ...refuse("", e?.stack ?? String(e)), error: "internal" };
       return refuse(e.code, e.message);
     }
   });

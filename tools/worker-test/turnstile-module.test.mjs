@@ -56,7 +56,31 @@ beforeEach(() => {
   Object.assign(cf, { token: TOKEN, account: ACCOUNT, script: SCRIPT, secrets: { CLOUDFLARE_TOKEN: TOKEN }, tokens: {}, widgets: [], scripts: { [`${ACCOUNT}/${SCRIPT}`]: [VERSION, ELSE] }, versions: [], deployments: [] });
   for (const k of ["accounts", "noAccounts", "scriptsDown", "noTurnstile", "failWidget", "failSecretPut"]) delete cf[k];
   fake.calls.length = 0;
+  order.length = 0;
 });
+
+/** The one statement the module may run: the stored site key goes before another widget's secret comes. */
+const DB = {
+  prepare: (sql) => ({
+    run: async () => {
+      assert.equal(sql, "DELETE FROM settings WHERE key = 'turnstile_site_key'");
+      order.push("DELETE site key");
+      blog.siteKey = "";
+    },
+  }),
+};
+const order = [];
+
+/** Runs `work` with every call `match(method, path)` picks answered by `reply()` instead. */
+async function answering(match, reply, work) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init) => (match(init?.method ?? "GET", new URL(url).pathname) ? reply(url, init) : real(url, init));
+  try {
+    return await work();
+  } finally {
+    globalThis.fetch = real;
+  }
+}
 
 /** One call of the module as the wasm makes it; `env` names nothing unless a test does. */
 async function run(route, { fields = {}, env = {}, host = HOST, version = VERSION, token = TOKEN } = {}) {
@@ -67,7 +91,7 @@ async function run(route, { fields = {}, env = {}, host = HOST, version = VERSIO
   console.error = (...a) => errors.push(a.join(" "));
   console.log = () => {};
   try {
-    const out = await handle(input, { MEDIA: bucket, DB: null, ...(token ? { CLOUDFLARE_TOKEN: token } : {}), ...env });
+    const out = await handle(input, { MEDIA: bucket, DB, ...(token ? { CLOUDFLARE_TOKEN: token } : {}), ...env });
     said.push(JSON.stringify(out.site_key ? { ...out, site_key: "k" } : out), ...errors);
     return out;
   } finally {
@@ -127,6 +151,90 @@ test("the owner's own widget, by its stored key, is kept whatever its name", asy
   assert.deepEqual(writes(), []);
 });
 
+test("a stored key whose widget is another Worker's is not ours: only `replace` leaves it", async () => {
+  const theirs = widget({ name: "plumblog-shop", domains: ["shop.example"] });
+  cf.widgets = [theirs];
+  cf.secrets.TURNSTILE_SECRET = theirs.secret;
+  blog = { siteKey: theirs.sitekey, heldSecret: theirs.secret };
+  assert.equal((await press()).error, "update.turnstile_elsewhere");
+  assert.deepEqual([writes(), blog.siteKey, order], [[], theirs.sitekey, []]);
+  assert.deepEqual((await press({ fields: { replace: true } })).body, { widget_created: true, host_added: false, secret_stored: true });
+  assert.deepEqual(cf.widgets[0], theirs, "the other blog's widget is untouched");
+  assert.equal(cf.widgets[1].name, NAME);
+  paired();
+});
+
+test("leaving an old key: it goes before the new secret comes, so no stop leaves one beside the other", async () => {
+  const old = { siteKey: "0x4AAAfar", heldSecret: "0x4AAAsecrethand" };
+  const again = { fields: { replace: true } };
+  const reset = () => {
+    Object.assign(cf, { widgets: [], secrets: { TURNSTILE_SECRET: old.heldSecret } });
+    blog = { ...old };
+    order.length = 0;
+  };
+  // Before the key goes: the old pair as it was, and sign-in as it was.
+  reset();
+  cf.failWidget = "POST";
+  assert.equal((await press(again)).error, "update.cloudflare_error");
+  assert.deepEqual([blog.siteKey, cf.secrets.TURNSTILE_SECRET, order], [old.siteKey, old.heldSecret, []]);
+  delete cf.failWidget;
+  // After it: no key, so the check is off (comments closed, sign-in without it).
+  reset();
+  cf.failSecretPut = "TURNSTILE_SECRET";
+  const out = await press(again);
+  assert.equal(out.error, "update.cloudflare_error");
+  assert.deepEqual([blog.siteKey, cf.secrets.TURNSTILE_SECRET], ["", old.heldSecret]);
+  assert.deepEqual(out.logs.map((l) => l.fields[0][1]), ["update.turnstile_widget", "update.turnstile_key_cleared"], "what was done is said on a failure too");
+  delete cf.failSecretPut;
+  assert.equal((await press()).error, undefined, "no second word needed");
+  assert.equal(cf.widgets.length, 1);
+  paired();
+  // The same key stays while its secret is stored again: right as soon as the secret is.
+  order.length = 0;
+  blog.heldSecret = "stale";
+  assert.deepEqual((await press()).body, { ...DONE, secret_stored: true });
+  assert.deepEqual(order, []);
+  paired();
+});
+
+test("a lease lost on the way stops the press before its next write", async () => {
+  const steal = () => bucket.m.set(LEASE_KEY, { etag: "stolen", text: JSON.stringify({ holder: "x", expires_at: Date.now() + 60_000 }) });
+  const at = async (match, set) => {
+    bucket = memoryBucket();
+    Object.assign(cf, { widgets: [], secrets: { TURNSTILE_SECRET: "0x4AAAsecrethand" } });
+    blog = { siteKey: "0x4AAAfar", heldSecret: "0x4AAAsecrethand" };
+    order.length = 0;
+    set?.();
+    fake.calls.length = 0;
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const res = await real(url, init);
+      if (match(init?.method ?? "GET", new URL(url).pathname)) steal();
+      return res;
+    };
+    try {
+      const out = await press({ fields: { replace: true } });
+      assert.equal(out.error, "update.run_busy", out.detail);
+      return writes();
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  assert.deepEqual(await at((m, p) => m === "GET" && p === W), [], "no widget");
+  assert.deepEqual(await at((m, p) => m === "POST" && p === W), [`POST ${W}`], "the old key and secret stay");
+  assert.deepEqual([blog.siteKey, order], ["0x4AAAfar", []]);
+  assert.deepEqual(await at((m, p) => m === "GET" && p.startsWith(`${W}/`), () => (cf.widgets = [widget({ name: NAME })])), [], "no host");
+  assert.deepEqual(await at((m, p) => m === "PUT" && p.startsWith(`${W}/`), () => (cf.widgets = [widget({ name: NAME })])), [`PUT ${W}/0x4AAAhand`], "no secret");
+  // Lost between the key and the secret: checked again there.
+  const clear = DB.prepare;
+  DB.prepare = (sql) => ({ run: async () => (await clear(sql).run(), steal()) });
+  try {
+    assert.deepEqual(await at(() => false), [`POST ${W}`], "no secret after the key went");
+  } finally {
+    DB.prepare = clear;
+  }
+});
+
 test("any doubt about the secret stores the widget's own again", async () => {
   await press();
   const right = cf.secrets.TURNSTILE_SECRET;
@@ -144,6 +252,13 @@ test("a working pair from another account is given up only on the owner's word",
   for (const fields of [{}, { replace: false }, { replace: "true" }]) {
     assert.equal((await press({ fields })).error, "update.turnstile_elsewhere");
     assert.deepEqual([writes(), blog.siteKey, cf.secrets.TURNSTILE_SECRET], [[], "0x4AAAfar", "0x4AAAsecrethand"]);
+  }
+  // A secret listed but not running yet, or running but no longer listed, may be half of such a pair too.
+  for (const [listed, held] of [[{ TURNSTILE_SECRET: "0x4AAAsecrethand" }, ""], [{}, "0x4AAAsecrethand"]]) {
+    cf.secrets = { ...listed };
+    blog = { siteKey: "0x4AAAfar", heldSecret: held };
+    assert.equal((await press({ live: false })).error, "update.turnstile_elsewhere", JSON.stringify([Object.keys(listed), held !== ""]));
+    assert.deepEqual(writes(), []);
   }
   assert.equal((await press({ fields: { replace: true } })).error, undefined);
   paired();
@@ -178,7 +293,7 @@ test("a stop after each write: comments stay closed and the next press finishes 
   cf.secrets.TURNSTILE_SECRET = "0x4AAAsecrethand";
   blog = { siteKey: "0x4AAAfar", heldSecret: "0x4AAAsecrethand" };
   await press({ fields: { replace: true }, stored: false });
-  assert.equal(blog.siteKey, "0x4AAAfar");
+  assert.equal(blog.siteKey, "", "never the old key beside the new secret");
   assert.equal((await press()).error, undefined);
   paired();
   // A host that could not be added leaves the secret and the key alone, and says so.
@@ -255,7 +370,7 @@ test("finding itself: no proof, no write", async () => {
     ["no account in reach", "account_mismatch", () => (cf.accounts = [])],
     ["a token that may not list accounts", "account_mismatch", () => (cf.noAccounts = true)],
     ["Cloudflare failing midway", "cloudflare_error", () => (cf.scriptsDown = true)],
-    ["more Workers than one request may ask about", "needs_deploy", () => (cf.scripts = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`${ACCOUNT}/w${i}`, i === 39 ? [VERSION] : [ELSE]])))],
+    ["more Workers than one request may ask about", "too_many_workers", () => (cf.scripts = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`${ACCOUNT}/w${i}`, i === 39 ? [VERSION] : [ELSE]])))],
     ["no version id", "needs_deploy", () => ({ version: null })],
   ];
   for (const [what, code, set] of cases) {
@@ -270,6 +385,37 @@ test("finding itself: no proof, no write", async () => {
       assert.deepEqual(writes(), [], `${what}, ${route}`);
       assert.ok(fake.calls.length <= 21, `${what}, ${route}: ${fake.calls.length} calls`);
     }
+  }
+});
+
+test("finding itself: an answer that is not Cloudflare's yes stops the search, and the id must be this one", async () => {
+  const version = (m, p) => p.includes("/versions/");
+  const cases = [
+    ["429 in the search", "cloudflare_error", version, () => Response.json({ success: false, errors: [{ code: 10429, message: "slow down" }] }, { status: 429 })],
+    ["another version's answer", "account_mismatch", version, () => Response.json({ success: true, result: { id: ELSE } })],
+    ["a proxy's page", "cloudflare_error", version, () => new Response("<html>hello</html>")],
+    ["no success in it", "cloudflare_error", version, () => Response.json({ result: { id: VERSION } })],
+    ["an account id fit for no URL", "account_mismatch", (m, p) => p === "/client/v4/accounts", () => Response.json({ success: true, result: [{ id: `${ACCOUNT}/x` }, null] })],
+    ["a script id fit for no URL", "account_mismatch", (m, p) => p === `${A}/workers/scripts`, () => Response.json({ success: true, result: [{ id: "../../user" }, { id: "a/b" }] }), "custom.example"],
+  ];
+  for (const [what, code, match, reply, host] of cases) {
+    fake.calls.length = 0;
+    const out = await answering(match, reply, () => run("token", { fields: { token: TOKEN, remember: true }, token: "", ...(host ? { host } : {}) }));
+    assert.equal(out.error, `update.${code}`, `${what}: ${out.detail}`);
+    assert.deepEqual(writes(), [], what);
+    assert.deepEqual(fake.calls.filter((c) => /user|%2F|a\/b|\/x\//.test(c.path)), [], what);
+  }
+});
+
+test("a widget answer that is not one is an error, never an empty list or a missing secret", async () => {
+  for (const [what, code, reply] of [
+    ["a list that is no list", "cloudflare_error", () => Response.json({ success: true, result: {} })],
+    ["not JSON", "cloudflare_error", () => new Response("ok")],
+    ["401", "token_needs_turnstile", () => Response.json({ success: false, errors: [{ code: 10000, message: "Authentication error" }] }, { status: 401 })],
+  ]) {
+    const out = await answering((m, p) => m === "GET" && p === W, reply, () => press());
+    assert.equal(out.error, `update.${code}`, `${what}: ${out.detail}`);
+    assert.deepEqual([writes(), cf.widgets], [[], []], what);
   }
 });
 
@@ -303,4 +449,14 @@ test("no token or secret in any answer, log record or Worker log line", async ()
   assert.ok(all.includes("bad "), "the refusal is in the detail");
   assert.ok(!all.includes("ssssssss"), "no part of the secret");
   assert.ok(!all.includes(TOKEN) && !all.includes("0x4AAAsecret"), "no token, no widget secret");
+});
+
+test("a stop that is not Cloudflare's (the database): an answer with what was already made, not a lost log", async () => {
+  blog = { siteKey: "0x4AAAfar", heldSecret: "0x4AAAsecrethand" };
+  const down = { prepare: () => ({ run: async () => Promise.reject(new Error(`D1 is down ${cf.widgets[0].secret} ${TOKEN}`)) }) };
+  const out = await press({ fields: { replace: true }, env: { DB: down } });
+  assert.equal(out.error, "internal");
+  assert.deepEqual(out.logs.map((l) => l.fields[0][1]), ["update.turnstile_widget"]);
+  assert.match(out.detail, /D1 is down \[token\] \[token\]/);
+  assert.deepEqual([blog.siteKey, cf.secrets.TURNSTILE_SECRET], ["0x4AAAfar", undefined]);
 });

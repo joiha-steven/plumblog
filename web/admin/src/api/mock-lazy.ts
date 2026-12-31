@@ -10,6 +10,7 @@ type Handler = <T>(method: Method, path: string, body?: JsonBody) => Promise<Res
 export function lazyMocks(params: URLSearchParams): Handler {
   const chunks: [string, () => Promise<Handler>][] = [
     ["/api/v1/webhooks", () => import("./mock-webhooks").then((m) => m.webhooksMock(params) as Handler)],
+    ["/api/v1/update/turnstile", () => import("./mock-bot").then((m) => m.botMock as Handler)],
     ["/api/v1/update", () => import("./mock-update").then((m) => m.updateMock(params) as Handler)],
     ["/api/v1/settings/admin_updates", () => import("./mock-update").then((m) => m.updateMock(params) as Handler)],
     ["/api/v1/stats", () => import("./mock-stats").then((m) => m.statsMock(params))],

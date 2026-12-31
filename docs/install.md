@@ -2,7 +2,7 @@
 
 This page takes you from nothing to a working blog on your own Cloudflare account. You do not need to be a programmer. You do need to be willing to type a few commands into a terminal and copy them exactly.
 
-There is a shorter way if you only want a working blog: the Deploy to Cloudflare button in the [README](../README.md#install) needs no terminal. Nobody has run it end to end yet, and it leaves comments off, because it doesn't set up Turnstile. This page is the full way, with your own domain, Turnstile and updates.
+There is a shorter way if you only want a working blog: the Deploy to Cloudflare button in the [README](../README.md#install) needs no terminal. Nobody has run it end to end yet, and it leaves comments off until you save a Cloudflare token in the admin and press **Turn on the bot check** in Settings > Comments. This page is the full way, with your own domain, Turnstile and updates.
 
 - [1. What you need and what it costs](#1-what-you-need-and-what-it-costs)
 - [2. Make a Cloudflare account](#2-make-a-cloudflare-account)

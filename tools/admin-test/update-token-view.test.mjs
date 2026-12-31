@@ -1,7 +1,7 @@
 // Settings > Update: the stored token's masked view (web/admin/src/update/token-view.ts). Shared setup: update-setup.mjs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { $, btn, confirmIt, en, info, leaks, ready, setup, settle, T } from "./update-setup.mjs";
+import { $, btn, confirmIt, en, info, leaks, ready, setup, settle, T, win } from "./update-setup.mjs";
 
 const need = (group, required, present, used = true) => ({ group, required, used, probe: null, present });
 const shown = (over = {}) => ({
@@ -17,8 +17,8 @@ const shown = (over = {}) => ({
     need("Workers Scripts Write", true, true),
     need("D1 Write", true, false),
     need("Workers R2 Storage Write", false, false),
-    need("Turnstile Sites Write", false, null, false),
-    need("Account Analytics Read", false, null),
+    need("Turnstile Sites Write", false, false),
+    need("Account Analytics Read", false, null, false),
     need("Account API Tokens Write", false, true),
   ],
   extra: [],
@@ -49,8 +49,8 @@ test("nothing is read until the owner confirms; then the masked token and one wo
     ["Workers Scripts Write", "st published", T("perm_ok"), T("perm_scripts_use")],
     ["D1 Write", "st error", T("perm_missing"), `${T("perm_d1_use")} ${T("perm_d1_missing")}`],
     ["Workers R2 Storage Write", "st scheduled", T("perm_missing"), `${T("perm_r2_use")} ${T("perm_r2_missing")}`],
-    ["Turnstile Sites Write", "st", T("perm_unused"), T("perm_turnstile_use")],
-    ["Account Analytics Read", "st ic", T("perm_unknown"), T("perm_analytics_use")],
+    ["Turnstile Sites Write", "st scheduled", T("perm_missing"), `${T("perm_turnstile_use")} ${T("perm_turnstile_missing")}`],
+    ["Account Analytics Read", "st", T("perm_unused"), T("perm_analytics_use")],
     ["Account API Tokens Write", "st published", T("perm_ok"), T("perm_tokens_use")],
   ]);
   const text = $(s.box, ".upd-view").textContent;
@@ -108,4 +108,23 @@ test("Replace and Forget drop the shown view; offline the key is off", async () 
   await settle();
   assert.equal(btn(off.box, T("view_show")).disabled, true);
   assert.ok(en["admin.update.view_show"]);
+});
+
+test("sent here by Settings > Comments, the page says what comes next and leads back; otherwise it does not", async () => {
+  const back = (s) => $(s.box, 'a[href="/admin/settings/comments"]');
+  assert.equal(back(await ready({ i: info() })), null);
+  win.happyDOM.setURL("http://localhost/admin/settings/update?for=comments");
+  try {
+    const s = await ready({ i: info() });
+    assert.equal(back(s).textContent, T("back_comments"));
+    assert.ok(s.box.textContent.includes(T("for_comments")));
+  } finally {
+    win.happyDOM.setURL("http://localhost/admin/settings/update");
+  }
+});
+
+test("a token that reaches too many Workers says which one to use", async () => {
+  const s = await ready({ i: saved(), view: "update.too_many_workers" });
+  await show(s);
+  assert.ok(document.body.textContent.includes(T("token_too_many")));
 });

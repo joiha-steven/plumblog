@@ -60,7 +60,7 @@ function tokenShown(perms: string | null, stored: boolean): UpdateTokenView {
     need("Workers Scripts Write", true, true),
     need("D1 Write", true, !missing),
     need("Workers R2 Storage Write", false, false),
-    need("Turnstile Sites Write", false, null, false),
+    need("Turnstile Sites Write", false, !missing),
     need("Account Analytics Read", false, missing ? null : true),
     need("Account API Tokens Write", false, perms === "full"),
   ];

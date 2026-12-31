@@ -65,6 +65,7 @@ function refusal(code: string): string {
   if (code === "auth.forbidden") return t("admin.update.err_forbidden");
   if (code === "update.admin_disabled") return t("admin.update.err_admin_disabled");
   if (code === "update.needs_deploy") return t("admin.update.blocked_deploy");
+  if (code === "update.too_many_workers") return t("admin.update.token_too_many");
   if (code === "update.token_needs_d1") return t("admin.update.token_needs_d1");
   if (code === "update.token_needs_analytics") return t("admin.update.token_needs_analytics");
   // R2 did not answer (the lease, the run, or the stats marker a save must read): nothing changed.

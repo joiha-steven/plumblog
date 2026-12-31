@@ -41,7 +41,7 @@ export function commentsSection(content: HTMLElement, api: Api, o: SettingsOptio
     // The reads start now, beside the page's code, not after it (one request wave less before the rules can paint).
     const first = Promise.all([getOnce<{ settings: Record<string, unknown> }>(api, "/api/v1/settings"), getOnce<CommentsSetup>(api, "/api/v1/comments/setup")]);
     Promise.all([import("./settings-comments"), loadArea("general"), loadArea("comments")]).then(
-      ([m]) => m.mountCommentsSettings(content, api, top, o.offline, first),
+      ([m]) => m.mountCommentsSettings(content, api, top, o.me, o.offline, first),
       (e: unknown) => content.replaceChildren(chunkFailed("settings comments", e, load, o.offline)),
     );
   };

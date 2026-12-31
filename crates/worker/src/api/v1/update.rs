@@ -247,7 +247,7 @@ pub(super) fn set_test(handed: &Object, test: Option<TestOverrides>) {
 
 /// The owner's switch "Allow updates from the admin" ([`ADMIN_UPDATES_SETTING`]): off unless
 /// set to `true`. Every route that writes to Cloudflare checks it before any lease or call.
-pub(super) async fn admin_updates_on(ctx: &Ctx) -> Result<bool> {
+pub(crate) async fn admin_updates_on(ctx: &Ctx) -> Result<bool> {
     Ok(ctx
         .store
         .get_setting(ADMIN_UPDATES_SETTING)
@@ -274,10 +274,8 @@ pub async fn handle(ctx: &Ctx, p: &Principal, route: &str, input: &Input) -> Res
     if !allowed && starts_something(route, input) {
         return Err(admin_disabled());
     }
-    // Storing, forgetting or looking at the stored token: a stolen session cookie alone must not
-    // swap the blog's Cloudflare token or read what it may do. The same proof as adding a passkey.
-    if matches!(route, "token" | "token_view") {
-        passkey::reauthenticate(ctx, p.session_user()?, &input.proof(), "update token").await?;
+    if let Some(what) = proof_for(route) {
+        passkey::reauthenticate(ctx, p.session_user()?, &input.proof(), what).await?;
     }
     let host = update_turnstile::host(ctx, route).await?;
     let turnstile = match route {
@@ -394,10 +392,22 @@ fn needed() -> JsValue {
     list.into()
 }
 
+/// Storing, forgetting or looking at the stored token: a stolen session cookie alone must not
+/// swap the blog's Cloudflare token or read what it may do. Nor may it turn the bot check on,
+/// which gives an address 20 wrong passwords instead of 5. The same proof as adding a passkey,
+/// named for the log.
+fn proof_for(route: &str) -> Option<&'static str> {
+    match route {
+        "token" | "token_view" => Some("update token"),
+        "turnstile" => Some("bot check"),
+        _ => None,
+    }
+}
+
 /// What the owner's switch "Allow updates from the admin" holds back: a new run, storing the
 /// Cloudflare token, and setting up the bot check. Looking at the status, the health probe of a
-/// run that already started, and every way out of a run (next, cancel, roll back, dismiss, abandon) or out of a stored
-/// token (`remember: false`) stay open, so turning the switch off never strands a run.
+/// run that already started, and every way out of a run (next, cancel, roll back, dismiss,
+/// abandon) or out of a stored token (`remember: false`) stay open, so turning the switch off never strands a run.
 fn starts_something(route: &str, input: &Input) -> bool {
     match route {
         "run" => input.str("action") == Some("start"),
@@ -453,6 +463,7 @@ mod tests {
         for id in [
             RouteId::UpdateToken,
             RouteId::UpdateTokenView,
+            RouteId::UpdateTurnstile,
             RouteId::UserRole,
             RouteId::UserDisabled,
             RouteId::UserDelete,

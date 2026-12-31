@@ -65,6 +65,7 @@ pub(super) fn status(code: ErrorCode) -> u16 {
         | ErrorCode::MediaCleanMissing
         | ErrorCode::PostMultilangOff
         | ErrorCode::UpdateNeedsDeploy
+        | ErrorCode::UpdateTooManyWorkers
         | ErrorCode::UpdateRunBusy
         | ErrorCode::UpdateRunMissing
         | ErrorCode::UpdateOlderRelease
